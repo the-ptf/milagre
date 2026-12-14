@@ -28,10 +28,14 @@ function savedImages(port, task) {
 /** The photos a message brought, read before its placeholder task and their file go. */
 const attachedImages = (port, task) => (task?.images ? (port.load(task.id) ?? []) : []);
 
-/** A follow-up's photos join the task it continues, so its Chat gets them when it starts. */
+/** The states a task keeps a follow-up's photos in until its Chat starts. */
+const JOINS_IMAGES = ["needs-answer", "waiting", "needs-project"];
+
+/** A follow-up's photos join the task it continues, so its Chat gets them when it starts; past the cap the router makes them a task of their own. */
 function joinImages(port, store, taskId, images) {
   if (!images.length) return;
-  const joined = [...attachedImages(port, store.task(taskId)), ...images].slice(0, MAX_TASK_IMAGES);
+  const joined = [...attachedImages(port, store.task(taskId)), ...images];
+  if (joined.length > MAX_TASK_IMAGES) throw new Error(`Attach at most ${MAX_TASK_IMAGES} images.`);
   port.save(taskId, joined);
   store.updateTask(taskId, () => ({ images: joined.length }));
 }
@@ -87,4 +91,4 @@ function createTaskImages({ dir }) {
   };
 }
 
-module.exports = { attachedImages, checkedImages, createTaskImages, joinImages, keepMessageImages, savedImages };
+module.exports = { attachedImages, checkedImages, createTaskImages, JOINS_IMAGES, joinImages, keepMessageImages, MAX_TASK_IMAGES, savedImages };

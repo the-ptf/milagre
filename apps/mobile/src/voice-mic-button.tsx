@@ -110,15 +110,18 @@ export function DictationCapsule({
   level,
   download,
   onDiscard,
+  onCancelDownload,
   onStop,
 }: {
   phase: DictationPhase;
   level: SharedValue<number>;
   download: number | null;
   onDiscard: () => void;
+  onCancelDownload: () => void;
   onStop: () => void;
 }) {
-  if (phase === "downloading" || download !== null) return <DictationDownload progress={download ?? 0} onCancel={onDiscard} />;
+  if (phase === "downloading") return <DictationDownload progress={download ?? 0} onCancel={onDiscard} />;
+  if (phase === "idle" && download !== null) return <DictationDownload progress={download} onCancel={onCancelDownload} />;
   return <Capsule phase={phase} level={level} onDiscard={onDiscard} onStop={onStop} />;
 }
 

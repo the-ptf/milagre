@@ -470,6 +470,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             start() {},
             stop() {},
             cancel() {},
+            cancelDownload() {},
             dismiss() {},
           }),
         };
@@ -23523,8 +23524,27 @@ test("the mic is a 44 point target and the take's capsule can discard it or stop
   // While the model downloads, the mic keeps its 44 point box: a ring filling around a dropping arrow, which cancels.
   const downloading = render(DictationCapsule({ phase: "downloading", level: { value: 0 }, download: 0.4, onDiscard: () => discards++, onStop() {} }));
   assert.equal(downloading.props.accessibilityLabel, "Downloading speech model, 40 percent");
-  const elsewhere = render(DictationCapsule({ phase: "idle", level: { value: 0 }, download: 0.4, onDiscard() {}, onStop() {} }));
+  let downloadCancels = 0;
+  const elsewhere = render(
+    DictationCapsule({
+      phase: "idle",
+      level: { value: 0 },
+      download: 0.4,
+      onDiscard: () => discards++,
+      onCancelDownload: () => downloadCancels++,
+      onStop() {},
+    }),
+  );
   assert.equal(elsewhere.props.accessibilityLabel, "Downloading speech model, 40 percent", "a download another screen started still shows on this mic");
+  elsewhere.props.onPress();
+  assert.equal(downloadCancels, 1, "its ring cancels the download, not a take");
+  const takeFirst = render(
+    DictationCapsule({ phase: "recording", level: { value: 0 }, download: 0.4, onDiscard() {}, onCancelDownload: () => downloadCancels++, onStop() {} }),
+  );
+  assert.ok(
+    find(takeFirst, (node) => node.props?.accessibilityLabel === "Stop dictation"),
+    "a running take keeps its controls while another model downloads",
+  );
   const downloadStyle = downloading.props.style({ pressed: false });
   assert.equal(downloadStyle.width, 44);
   assert.equal(downloadStyle.height, 44);

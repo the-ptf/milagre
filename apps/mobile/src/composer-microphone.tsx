@@ -14,7 +14,7 @@ export function ComposerMicrophone({
   fixing: string | null;
   startDictation(): void;
   discardDictation(): void;
-  openMenu(): void;
+  openMenu?(): void;
 }) {
   const { error: dictationError, dismiss: dismissDictationError } = dictation;
   return dictation.available ? (
@@ -36,6 +36,7 @@ export function ComposerMicrophone({
           level={dictation.level}
           download={dictation.download}
           onDiscard={discardDictation}
+          onCancelDownload={dictation.cancelDownload}
           onStop={() => void dictation.stop()}
         />
       ) : (

@@ -984,6 +984,16 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
   await orchestrator.startNow(waiting.id);
   assert.deepEqual(calls.sent.at(-1).images, [screen, more], "the waiting task starts with its own photos and the follow-up's");
 
+  reply = BRIEFED;
+  const shots = Array.from({ length: 9 }, (_, index) => ({ id: `s${index}`, name: `Shot ${index}.png`, dataUrl: PNG }));
+  const full = await orchestrator.send("dark mode on billing", { images: shots });
+  await until(() => store.task(full.id)?.state === "waiting");
+  reply = { intent: "followup", task: full.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const over = await orchestrator.send("and these", { images: [screen, more] });
+  await settled(orchestrator, over.id);
+  assert.equal(store.task(full.id).images, 9, "a follow-up that would pass the photo cap leaves the waiting task as it was");
+  assert.equal(store.task(over.id)?.images, 2, "and starts a task of its own that keeps every photo");
+
   store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
   reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
   const elsewhere = await orchestrator.send("this too", { images: [screen] });

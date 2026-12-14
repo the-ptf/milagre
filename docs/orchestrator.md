@@ -88,7 +88,8 @@ Photos the owner sends reach the router when it can see images (a Claude router,
 `seesImages`); a Codex router only learns how many there are. The router treats a message with photos as a task, but
 when it still picks a follow-up the photos go with the words: into the started task's Chat, or onto the task's own photos
 while it waits or asks, so its Chat gets them when it starts (`joinImages` in `images.cjs`). The relay to another
-computer carries only text, so a follow-up with photos to a task placed there starts a new task instead. Each message also keeps its photos in `orchestrator-message-images/` until it
+computer carries only text, so a follow-up with photos to a task placed there starts a new task instead, as does one
+that would take a waiting task past its photo cap (`keepPhotos` in `task-flow.cjs`). Each message also keeps its photos in `orchestrator-message-images/` until it
 leaves the conversation, and `orchestrator:message:images` serves them to the thread, which shows them as Chats do.
 On an iPad wide enough for a docked panel, the phone app shows the desktop layout: the conversation in a centered column
 with Today and the task list beside it, hidden and shown from the header.

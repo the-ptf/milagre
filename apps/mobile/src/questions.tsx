@@ -1,7 +1,7 @@
 import { SecretQuestion } from "./secret-question";
 import { BugReportQuestion } from "./bug-report-question";
 import { useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, Text, TextInput, View } from "react-native";
+import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, Cancel01Icon, Image01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
@@ -13,9 +13,8 @@ import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
 import { Icon } from "./icons";
 import { InboxPage, InboxPager } from "./inbox-motion";
-import { DictationNotice } from "./dictation-notice";
+import { ComposerMicrophone } from "./composer-microphone";
 import { useVoiceDictation, type DictationChat } from "./voice-dictation-hook";
-import { DictationCapsule, MIC_SIZE, showsCapsule, VoiceMicButton } from "./voice-mic-button";
 import { IconButton, InlineError, PillButton, pressStyle, PullDown, Tag, useStyles } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
@@ -367,31 +366,13 @@ export function Questions({
               editable={!busy}
               style={{ flex: 1, minHeight: 44, color: colors.ink, fontSize: type.subheadline, paddingVertical: 12 }}
             />
-            {!question.secret && dictation.available && (
-              <View style={{ position: "relative" }}>
-                {dictationError ? (
-                  <DictationNotice
-                    error={dictationError}
-                    micSize={MIC_SIZE}
-                    onDismiss={dismissDictationError}
-                    onOpenSettings={() => {
-                      dismissDictationError();
-                      void Linking.openSettings();
-                    }}
-                  />
-                ) : null}
-                {showsCapsule(dictation) ? (
-                  <DictationCapsule
-                    phase={dictation.phase}
-                    level={dictation.level}
-                    download={dictation.download}
-                    onDiscard={() => void dictation.cancel()}
-                    onStop={() => void dictation.stop()}
-                  />
-                ) : (
-                  <VoiceMicButton onPress={() => startDictation(question)} />
-                )}
-              </View>
+            {!question.secret && (
+              <ComposerMicrophone
+                dictation={dictation}
+                fixing={null}
+                startDictation={() => startDictation(question)}
+                discardDictation={() => void dictation.cancel()}
+              />
             )}
             {!question.secret && !dictating && (
               <PullDown

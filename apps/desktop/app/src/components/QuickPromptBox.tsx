@@ -69,14 +69,16 @@ function usePillDrop(
   focus: () => void,
   onDragOver: (event: DragEvent<HTMLElement>) => void,
   videos: boolean,
+  sending: boolean,
 ) {
   const over = useFileDropZone(zone ?? null, (files) => {
+    if (sending) return;
     take(files);
     focus();
   });
   return {
     frame: zone ? {} : { onDragOver, onDrop: (event: DragEvent<HTMLElement>) => dropFiles(event, take) },
-    overlay: <FileDropOverlay zone={zone ?? null} over={over} label={videos ? "Drop photos or videos" : "Drop photos"} />,
+    overlay: <FileDropOverlay zone={zone ?? null} over={over && !sending} label={videos ? "Drop photos or videos" : "Drop photos"} />,
   };
 }
 
@@ -231,7 +233,7 @@ export function QuickPromptBox<Result>({
   const pill = usePillDictation(label, text, setText);
   const chips = useImageChips(Boolean(angelo), attached, text, setText, editor);
   const take = (files: File[]) => void chips.attach(attached.add(videos.take(files)));
-  const drop = usePillDrop(dropZone, take, () => (angelo ? editor.current : field.current)?.focus(), attached.onDragOver, videos.enabled);
+  const drop = usePillDrop(dropZone, take, () => (angelo ? editor.current : field.current)?.focus(), attached.onDragOver, videos.enabled, sending);
   useEffect(() => {
     if (autoFocus || focusSignal) (angelo ? editor.current : field.current)?.focus();
   }, [autoFocus, focusSignal]);

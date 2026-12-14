@@ -8,7 +8,7 @@ const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
-const { attachedImages, joinImages } = require("./images.cjs");
+const { attachedImages, JOINS_IMAGES, joinImages, MAX_TASK_IMAGES } = require("./images.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -182,8 +182,10 @@ function restoreTasks(store, schedule, settle) {
 
 /** Photos can't follow words to a task on another computer, so a follow-up there that brings them starts a new task. */
 function keepPhotos(store, task, routed) {
-  if (routed.intent !== "followup" || !task.images || !store.task(routed.followUp)?.remoteTaskId) return routed;
-  return { ...routed, intent: "task", reply: null };
+  if (routed.intent !== "followup" || !task.images) return routed;
+  const target = store.task(routed.followUp);
+  const full = JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
+  return target?.remoteTaskId || full ? { ...routed, intent: "task", reply: null } : routed;
 }
 
 /** A follow-up's words, videos and photos go to the task it continues: its question, its prompt while it waits, or its Chat. */
@@ -496,7 +498,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
     async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = [], images = []) {
-      if (["needs-answer", "waiting", "needs-project"].includes(task.state)) joinImages(ports.images, store, task.id, images);
+      if (JOINS_IMAGES.includes(task.state)) joinImages(ports.images, store, task.id, images);
       if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
       if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting" || task.state === "needs-project") {

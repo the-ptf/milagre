@@ -127,12 +127,15 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
       move({ type: "done" });
       return Promise.resolve();
     }
-    if (received !== null) cancelWhisperModel(shownModel);
     if (!take.current) return Promise.resolve();
     const gone = abandon();
     move({ type: "done" });
     return gone;
-  }, [abandon, move, release, received, shownModel]);
+  }, [abandon, move, release]);
+
+  const cancelDownload = useCallback(() => {
+    if (received !== null) cancelWhisperModel(shownModel);
+  }, [received, shownModel]);
 
   useEffect(() => {
     if (!enabled) void cancel();
@@ -306,6 +309,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
     start,
     stop,
     cancel,
+    cancelDownload,
     dismiss: useCallback(() => move({ type: "dismiss" }), [move]),
   };
 }
