@@ -22862,6 +22862,46 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.match(strip(), /Saved copy/);
 });
 
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const home = load("orchestrator-home.ts", {});
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloViewFocus } = load("use-angelo-view.ts", {
+      react: { ...react, useEffectEvent: (callback) => callback },
+      "expo-router": { useIsFocused: () => focused },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host) {
+        react.begin();
+        return useAngeloBoardTab(host, false);
+      },
+      chat(host, active = true) {
+        react.begin();
+        focused = active;
+        useAngeloViewFocus(host, null);
+      },
+    };
+  };
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", false);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
+});
+
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
   const screen = chatHost();
   const react = hookHost();

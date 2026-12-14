@@ -1,13 +1,13 @@
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Stack, useFocusEffect } from "expo-router";
+import { Stack } from "expo-router";
 import type { AgentModels } from "@milagre/shared/model";
 import type { BoardColumn, OrchestratorRole, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { accountName, openBoardItem, useAccountNames } from "./orchestrator-actions";
 import { BOARD_TABS, columnItems, type BoardItem } from "./orchestrator-board";
 import { DecidingCard, TaskCard, type Projects } from "./orchestrator-cards";
-import { lastAngeloBoard, rememberAngeloView } from "./orchestrator-home";
+import { useAngeloBoardTab } from "./use-angelo-view";
 import { useTicker } from "./orchestrator-thread";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -121,8 +121,7 @@ export function OrchestratorBoardScreen() {
   const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
   const accounts = useAccountNames(home.client);
   const now = useTicker(30_000);
-  const [tab, setTab] = useState<BoardColumn>(() => lastAngeloBoard(home.hostId, !!snapshot?.settings.boardHidden) ?? "running");
-  useFocusEffect(useCallback(() => rememberAngeloView(home.hostId, tab), [home.hostId, tab]));
+  const [tab, setTab] = useAngeloBoardTab(home.hostId, !!snapshot?.settings.boardHidden);
   const [landing, setLanding] = useState<ReadonlySet<string>>(() => new Set());
   const routingKey = items
     .filter((item) => item.kind === "deciding")

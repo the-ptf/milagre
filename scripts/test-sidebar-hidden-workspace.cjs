@@ -51,6 +51,11 @@ const angeloMessages = normalizeOrchestratorMessages([
   { id: "m14", role: "user", taskId: "t-asking", at: Date.now() - 30000, text: "Add a dark mode toggle" },
   { id: "m15", role: "bot", kind: "brief", taskId: "t-asking", at: Date.now() - 20000, text: "", brief: { title: "Add a dark mode toggle", summary: "Add a switch between light and dark appearance.", assumptions: ["It follows the system appearance until changed"], checks: [], prompt: "Add a dark mode toggle." } },
 ]);
+const angeloEvents = new Set();
+window.showWaitingTask = async (show) => {
+  const snapshot = await window.milagre.readOrchestrator();
+  for (const notify of angeloEvents) notify(show ? snapshot : { ...snapshot, tasks: [placingTask] });
+};
 window.milagre = new Proxy({
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
@@ -71,6 +76,7 @@ window.milagre = new Proxy({
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
   readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true, tourDone: true }, tasks: [waitingTask, placingTask], memory: normalizeOrchestratorMemory(null), messages: angeloMessages, assistant: null }),
+  onOrchestrator: (notify) => (angeloEvents.add(notify), () => angeloEvents.delete(notify)),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -218,13 +224,25 @@ async function browserChecks() {
     const project = `document.querySelector('[data-orchestrator-board] button[aria-label="Project"]')`;
     await pickView("Board");
     await waitFor(`!!${project}`);
-    await evaluate(`${project}.click()`);
-    const option = `[...document.querySelectorAll('[role=listbox] [role=option]')].find(row => row.textContent === 'milagre-ade')`;
-    await waitFor(`!!${option}`);
-    await evaluate(`${option}.click()`);
-    await waitFor(`${project}.textContent === 'milagre-ade'`);
+    const pickProject = async (name) => {
+      await evaluate(`${project}.click()`);
+      const option = `[...document.querySelectorAll('[role=listbox] [role=option]')].find(row => row.textContent === '${name}')`;
+      await waitFor(`!!${option}`);
+      await evaluate(`${option}.click()`);
+      await waitFor(`${project}.textContent === '${name}'`);
+    };
+    await pickProject("milagre-ade");
     await returnFromWorktree();
     assert.equal(await evaluate(`${project}?.textContent`), "milagre-ade", "Angelo restores the same filtered Board");
+    const taskCount = `document.querySelector('[data-orchestrator-board] h2 + span').textContent`;
+    await evaluate("window.showWaitingTask(false)");
+    await waitFor(`!document.querySelector('[data-orchestrator-board]').textContent.includes('Add a dark mode toggle')`);
+    assert.equal(await evaluate(`${project}.textContent`), "milagre-ade", "the selected Project stays visible when its last task disappears");
+    assert.equal(await evaluate(taskCount), "0");
+    await pickProject("All Projects");
+    await evaluate("window.showWaitingTask(true)");
+    await waitFor(`${taskCount} === '2'`);
+    assert.equal(await evaluate(`${project}.textContent`), "All Projects", "restoring a task respects the new filter");
     await pickView("Chat");
     await waitFor(`!!document.querySelector('[data-orchestrator-thread]')`);
     await returnFromWorktree();

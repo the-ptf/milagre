@@ -1,7 +1,7 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
@@ -16,7 +16,7 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
-import { rememberAngeloView } from "./orchestrator-home";
+import { useAngeloViewFocus } from "./use-angelo-view";
 import { isPhoneHeader } from "./chat-phone-header";
 import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
@@ -434,7 +434,7 @@ export function OrchestratorView() {
   const session = useSession();
   const home = useOrchestratorClient();
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
-  useFocusEffect(useCallback(() => rememberAngeloView(home.hostId, null), [home.hostId]));
+  useAngeloViewFocus(home.hostId, null);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);

@@ -42,7 +42,7 @@ export function OrchestratorBoard({
   const [over, setOver] = useState<BoardColumn | null>(null);
   const { deciding, settle, column } = useSettling(cards);
   const paths = new Set(cards.flatMap((card) => (card.task.projectPath ? [card.task.projectPath] : [])));
-  const projects = env.projects.filter((entry) => paths.has(entry.path));
+  const projects = env.projects.filter((entry) => entry.path === project || paths.has(entry.path));
   const filter = project && projects.some((entry) => entry.path === project) ? project : ALL;
   const shown = cards.filter((card) => filter === ALL || card.task.projectPath === filter);
   const render = (card: TaskCard) => {
