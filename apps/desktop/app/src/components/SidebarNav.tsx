@@ -807,7 +807,7 @@ export default memo(function SidebarNav({
           icon: scope ? scopeIcon(scope, current) : <Icon icon={BubbleChatIcon} size={18} />,
           current: current && activeId !== undefined && family.some((item) => isRowOf(item, activeId)),
           status: railLive(family).status,
-          chats: [row],
+          chats: family,
           chat: { scopeKey, id: row.id },
           shortcutHint: hintIndex >= 0 && hintIndex < 9 ? keys.jump(hintIndex) : undefined,
         };

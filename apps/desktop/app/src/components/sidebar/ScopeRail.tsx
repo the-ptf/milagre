@@ -6,6 +6,7 @@ import { menuRowClass } from "../primitives/Popover";
 import { SectionLabel } from "../primitives/SectionLabel";
 import type { SidebarRecent } from "./ChatRow";
 import { ChatMarkDotInline } from "./ChatMarks";
+import { ChatHoverCard } from "./ChatHoverCard";
 import { useDismiss } from "../../lib/use-dismiss";
 import type { RailStatus } from "../../lib/sidebar-scopes";
 
@@ -20,7 +21,7 @@ export type RailScope = {
   shortcutHint?: string;
   /** What the icon's corner shows: a chat asking or waiting wins over one running. */
   status: RailStatus;
-  /** The chats with a turn under way or waiting on the user, listed in the popover. */
+  /** A scope's chats with a turn under way or waiting on the user; a Chat item's Chat, then its sub-Chats. */
   chats: SidebarRecent[];
 };
 
@@ -88,6 +89,7 @@ export function ScopeRail({
     hide();
   };
   const open = shown ? scopes.find((scope) => scope.key === shown.key) : undefined;
+  const openChat = open?.chat;
   return (
     <div ref={railRef} onKeyDown={escape} data-scope-rail className="mx-auto flex w-8 flex-col gap-px">
       {scopes.map((scope) => (
@@ -134,6 +136,29 @@ export function ScopeRail({
       ))}
       {shown &&
         open &&
+        openChat &&
+        open.chats[0] &&
+        createPortal(
+          <div ref={popoverRef} onKeyDown={escape} data-scope-rail-popover={open.key} className="contents">
+            <ChatHoverCard
+              item={open.chats[0]}
+              linked={[]}
+              position={shown}
+              onPointerEnter={clear}
+              onPointerLeave={hideSoon}
+              onOpenLink={hide}
+              subchats={open.chats.slice(1)}
+              onOpenSubchat={(id) => {
+                hide();
+                onOpenChat(openChat.scopeKey, id);
+              }}
+            />
+          </div>,
+          document.body,
+        )}
+      {shown &&
+        open &&
+        !openChat &&
         createPortal(
           <div
             ref={popoverRef}
@@ -164,7 +189,7 @@ export function ScopeRail({
                     data-rail-chat={chat.id}
                     onClick={() => {
                       hide();
-                      onOpenChat(open.chat?.scopeKey ?? open.key, chat.id);
+                      onOpenChat(open.key, chat.id);
                     }}
                     className={menuRowClass()}
                   >
