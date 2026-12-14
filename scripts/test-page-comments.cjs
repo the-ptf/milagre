@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { CommentControls, PageCommenting } from '/src/components/agents/BrowserComments';
 import { openBrowserTab, chatBrowser } from '/src/lib/browser-panel';
 import { showBrowserPage } from '/src/lib/browser-webviews';
-import { pageComments } from '/src/lib/page-comments';
+import { addPendingComment, openPageComment, pageComments } from '/src/lib/page-comments';
 import '/src/styles.css';
 window.sent = []; window.saved = []; window.failSend = false;
 window.milagre = { pageComments: { add: async ({comments}) => { if(window.holdSave) await new Promise(resolve => { window.finishSave = resolve; }); window.saved.push(...comments); return comments.map(c => ({...c,selector:c.element.selector,point:c.element.point,label:c.element.label,createdAt:1})); } } };
@@ -19,6 +19,10 @@ const key = '/fixture#1';
 openBrowserTab(key, location.origin + '/page');
 const tab = chatBrowser(key).tabs[0];
 window.comments = () => pageComments(key);
+window.openBlankComment = () => {
+  addPendingComment(key, { ...pageComments(key).pending[0], id: "blank", text: " " });
+  openPageComment(key, "blank");
+};
 function Fixture() {
   const slot = useRef(null); const [ready, setReady] = useState(false);
   useEffect(() => { const off = showBrowserPage(key, tab.id, slot.current); setReady(true); return off; }, []);
@@ -71,6 +75,13 @@ async function checks() {
     await wait(`!document.querySelector('textarea')`);
     assert.equal(await run("sent.length"), 0, "Enter keeps without sending");
     assert.equal(await run("comments().pending[0].text"), "Keep this draft");
+    await run("window.openBlankComment()");
+    await wait(`document.activeElement?.value === " " && document.querySelector("[data-slot=artifact-comment-keep]")?.disabled`);
+    key("Enter", ["meta"]);
+    assert.equal(await run("comments().open"), "blank", "a disabled arrow keeps the blank comment open");
+    assert.equal(await run("sent.length"), 0, "a blank field cannot send the other drafts");
+    key("Escape");
+    await wait(`!document.querySelector('textarea') && comments().pending.length === 1`);
     await run(`document.querySelector('[data-slot=artifact-pin]').click()`);
     await wait(`document.activeElement?.tagName === 'TEXTAREA'`);
     assert.equal(await run(`document.querySelector('textarea').value`), "Keep this draft");

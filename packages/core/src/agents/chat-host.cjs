@@ -825,11 +825,10 @@ class ChatHost {
     let waitFor = null;
     let newTask = false;
     let admitted;
-    let pendingId, originalSession, stagedSession;
+    let pendingId, originalSession, stagedSession, toolGate;
     let queuedEntry = null;
     let duplicate = null;
-    let recoveryToken;
-    let modeRevision;
+    let recoveryToken, modeRevision;
     const saving = this.states.update(
       projectPath,
       (latest) => {
@@ -995,7 +994,7 @@ class ChatHost {
     }
     try {
       await this.states.flush(projectPath);
-      if (newTask && !compaction) await this.beforeTask({ ...request, ...target, messageId: pendingId });
+      if (newTask && !compaction) toolGate = (await this.beforeTask({ ...request, ...target, messageId: pendingId }))?.toolGate ?? null;
       if (request.limitResumeId) assertLimitResume(this, request, originalSession);
       admitted = !request.canStart || request.canStart(preparation);
       if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId, request);
@@ -1104,6 +1103,7 @@ class ChatHost {
           resumeId: target.resumeId,
           rewind: request.rewind,
           messageId: pendingId,
+          toolGate,
           ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId, claimStart: request.claimStart } : {}),
         });
         if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);

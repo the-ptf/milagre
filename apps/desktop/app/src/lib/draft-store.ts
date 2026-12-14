@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { appendQuoteMentions, quotedDraft, quotedMessage, type ComposerQuote } from "@milagre/shared/prompt-parts";
 
-export function draftKey(owner: string, sessionId: number | null | undefined): string {
-  return `${owner}#${sessionId ?? "new"}`;
+export function draftKey(owner: string | undefined, sessionId: number | null | undefined): string {
+  return `${owner ?? ""}#${sessionId ?? "new"}`;
 }
 
 type Draft = { text: string; quotes: readonly ComposerQuote[] };
