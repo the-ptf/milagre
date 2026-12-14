@@ -8,6 +8,8 @@ const REGULAR_WIDTH = 700;
 const WIDE_WIDTH = 1080;
 /** A landscape frame this tall (an unfolded iPhone Duo, not a phone on its side) pins the sidebar once the Chat keeps MIN_CHAT_BETWEEN beside it. */
 const PINNED_MIN_HEIGHT = 600;
+/** A foldable's inner screen (the iPhone Duo's, 669 at its short side, not its 466 cover) takes the iPad's layout however it is held. */
+const INNER_SCREEN_MIN = 600;
 const SIDEBAR_WIDTH = 320;
 export const CARD_MARGIN = 12;
 /** The toolbar row at the top of a resizable iPad window, which holds its window controls. */
@@ -23,9 +25,14 @@ const MIN_DOCKED_CHAT = 360;
 const MIN_CHAT_BETWEEN = 500;
 export const READING_WIDTH = 760;
 
-export function widthClass(width: number, height = 0): WidthClass {
+export function widthClass(width: number, height = 0, foldable = false): WidthClass {
   if (width >= WIDE_WIDTH || (width > height && height >= PINNED_MIN_HEIGHT && width - SIDEBAR_WIDTH - CARD_MARGIN >= MIN_CHAT_BETWEEN)) return "wide";
-  return width >= REGULAR_WIDTH ? "regular" : "compact";
+  return width >= REGULAR_WIDTH || (foldable && Math.min(width, height) >= INNER_SCREEN_MIN) ? "regular" : "compact";
+}
+
+/** The phone's own layout: a compact window on a phone, the iPhone Duo's cover included. Every iPad window, and the Duo's inner screen, take the iPad's. */
+export function phoneLayout(kind: WidthClass, pad: boolean) {
+  return kind === "compact" && !pad;
 }
 
 /**

@@ -578,7 +578,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // (header-autohide.ts) are plain logic.
       if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
-      if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
+      if (base === "split-context" && !(id in modules))
+        return { useSplitLayout: () => phoneSplit, useWidthClass: () => phoneSplit.widthClass, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {
@@ -8047,7 +8048,7 @@ test("on an iPad the PR opens in the right panel, beside Changes", () => {
   globalThis.chatPullRequest = { number: 91, title: "Fix it", url: "https://github.com/o/r/pull/91", state: "OPEN", readyToMerge: true };
   globalThis.openedPullRequests = [];
   try {
-    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194 });
+    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194, split: { ...phoneSplit, widthClass: "wide" } });
     screen.params.id = "42";
     screen.session.snapshot.project.state.sessions[42] = { id: 42, provider: "codex", worktree_id: 1 };
     find(screen.render(), (node) => node.type === "PullRequestMerge").props.onOpen();
@@ -15963,7 +15964,7 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
   assert.equal(hook.restarting, false);
 });
 
-function settingsCardHost(pages, width = 820, isPad = true) {
+function settingsCardHost(pages, width = 820) {
   const navigated = [];
   const nested = {
     key: "settings-stack",
@@ -15979,11 +15980,10 @@ function settingsCardHost(pages, width = 820, isPad = true) {
       View: "View",
       Text: "Text",
       ScrollView: "ScrollView",
-      Platform: { OS: "ios", isPad },
       StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-      useWindowDimensions: () => ({ width, height: 1180 }),
     },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
+    "./split-context": { useSplitLayout: () => ({ widthClass: require("../apps/mobile/src/split-width.ts").widthClass(width) }) },
     "expo-router": { router: { navigate: (href) => navigated.push(href) } },
     "./app/(tabs)/(settings)/settings": { SettingsView: "SettingsView" },
     "./theme": { useTheme: () => ({ colors: {} }) },
@@ -16011,9 +16011,17 @@ test("a narrow iPad window keeps the native Settings stack with no list beside i
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
-test("phones keep the native Settings stack without an iPad list", () => {
-  const host = settingsCardHost(["settings", "voice", "dictation-model"], 390, false);
-  assert.equal(host.sidebar, undefined);
+test("phones and the folded iPhone Duo keep the native Settings stack without an iPad list", () => {
+  for (const width of [390, 405]) {
+    const host = settingsCardHost(["settings", "voice", "dictation-model"], width);
+    assert.equal(host.sidebar, undefined);
+    assert.ok(find(host.card, (node) => node.type === "Pages"));
+  }
+});
+
+test("the unfolded iPhone Duo shows the Settings list beside the stack, as an iPad does", () => {
+  const host = settingsCardHost(["appearance"], 867);
+  assert.ok(find(host.sidebar, (node) => node.type === "SettingsView"));
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
