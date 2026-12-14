@@ -1,0 +1,95 @@
+# Publishes an over-the-air update to updates.milagre.cloud (our Expo Updates server: apps/updates) from main or a
+# release/native-* branch, on the MacBook Pro runner. It serves the builds made by "Mobile release (local)", which
+# point updates.url at that server; builds still on EAS Update keep taking "Mobile OTA". scripts/ota-publish.mjs
+# refuses an update no registered build's runtime takes. Runs on the MBP share one concurrency group, so an OTA and a
+# native build never overlap there.
+name: Mobile OTA (local)
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to update
+        type: choice
+        options: [ios, android, both]
+        default: ios
+      message:
+        description: What changed
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: mobile-mbp
+  cancel-in-progress: false
+jobs:
+  update:
+    name: OTA ${{ inputs.platform }}
+    runs-on: [self-hosted, macOS, mbp]
+    timeout-minutes: 45
+    environment: mobile-ota
+    env:
+      PLATFORMS: ${{ inputs.platform == 'both' && 'ios android' || inputs.platform }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - name: Only from main or a native release branch
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
+        run: |
+          echo "::error::OTA updates ship from main or a release/native-* branch only. Pick one under \"Use workflow from\"."
+          exit 1
+      - name: Check credentials
+        env:
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          for name in CLOUDFLARE_UPDATES_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then echo "::error::Set $name for the mobile-ota environment."; exit 1; fi
+          done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Check the signing key
+        env:
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
+        working-directory: apps/mobile
+        run: |
+          certificate=$(node -p 'require("./app.json").expo.updates?.codeSigningCertificate ?? ""')
+          if [ -z "$certificate" ]; then
+            echo "app.json sets no updates.codeSigningCertificate on $GITHUB_REF_NAME; publishing unsigned."
+            exit 0
+          fi
+          if [ ! -f "$certificate" ]; then
+            echo "::error::app.json signs updates with $certificate, but that file is not in $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [ -z "$EXPO_UPDATES_PRIVATE_KEY" ]; then
+            echo "::error::app.json signs updates with $certificate, but EXPO_UPDATES_PRIVATE_KEY is not set in the mobile-ota environment."
+            exit 1
+          fi
+          echo "CODE_SIGNING_CERTIFICATE=$certificate" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - name: Publish
+        env:
+          MESSAGE: ${{ inputs.message }}
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          private_key=$EXPO_UPDATES_PRIVATE_KEY
+          unset EXPO_UPDATES_PRIVATE_KEY
+          export CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN
+          unset CLOUDFLARE_UPDATES_API_TOKEN
+          if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code origin "refs/heads/$GITHUB_REF_NAME" > /dev/null; then
+            echo "::error::$GITHUB_REF_NAME is gone from origin: it merged back and main publishes for its build now."
+            exit 1
+          fi
+          for platform in $PLATFORMS; do
+            if [ -n "${CODE_SIGNING_CERTIFICATE:-}" ]; then
+              printf '%s\n' "$private_key" | node scripts/ota-publish.mjs publish --platform "$platform" --channel testflight --message "$MESSAGE" --private-key-path /dev/stdin
+            else
+              node scripts/ota-publish.mjs publish --platform "$platform" --channel testflight --message "$MESSAGE" < /dev/null
+            fi
+          done
+      - name: Remove build output
+        if: always()
+        run: rm -rf "${TMPDIR:-/tmp}"/milagre-ota-* apps/mobile/dist

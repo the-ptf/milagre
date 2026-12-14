@@ -9,6 +9,7 @@
         "scripts/html-eval/*.cjs",
         "scripts/orchestrator-eval/*.cjs",
         "scripts/dictation-eval/run.mjs",
+        "scripts/**/*.test.mjs",
         "scripts/perf/*.cjs",
         "scripts/design-council/*.cjs",
         "scripts/design-council/*.sh"
@@ -51,13 +52,17 @@
       "entry": ["src/*.ts", "src/*.mjs"],
       "project": ["src/**"]
     },
+    "apps/updates": {
+      "entry": ["src/worker.ts", "src/*.test.mjs"],
+      "project": ["src/**"]
+    },
     "apps/design-share": {
       "entry": ["src/worker.ts", "src/*.test.mjs"],
       "project": ["src/**"]
     }
   },
   "ignoreDependencies": [],
-  "ignoreBinaries": ["say", "afconvert", "swiftc"],
+  "ignoreBinaries": ["say", "afconvert", "swiftc", "openssl"],
   "ignoreIssues": {
     "apps/desktop/app/src/components/FloatingInbox.tsx": ["exports"],
     "apps/mobile/src/update-sheet.tsx": ["exports"],
