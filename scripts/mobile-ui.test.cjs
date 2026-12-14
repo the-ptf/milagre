@@ -21984,7 +21984,7 @@ test("the Fleet + scanner reads fleet invites only, asks before joining and open
   assert.match(find(member.render(), (node) => node.type === "ErrorNotice").props.message, /already in a fleet\. Leave it before joining another\./);
 });
 
-function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold }) {
+function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold, holdJoin }) {
   const host = hookHost({ effects: true });
   const routes = [];
   const commands = [];
@@ -22006,7 +22006,10 @@ function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, 
           if (hold) await hold;
           return local;
         }
-        if (command.op === "join") return joined;
+        if (command.op === "join") {
+          if (holdJoin) await holdJoin;
+          return joined;
+        }
         if (command.op === "read") {
           const next = read();
           if (next instanceof Error) throw next;
@@ -22114,6 +22117,34 @@ test("a join keeps the saved credential when retrying the same fleet, and an app
   assert.ok(!late.commands.includes("forget"), "an admitted phone keeps its credential");
 });
 
+test("after the countdown ends the join says Checking until the directory answers, and a cancelled join that got in keeps its credential", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const offline = fleetJoinScreen({ read: () => new Error("The network connection was lost."), joined: pending });
+  offline.render();
+  await settle();
+  offline.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  const tree = offline.render();
+  assert.match(texts(tree), /Checking…/);
+  assert.doesNotMatch(texts(tree), /The code expired/);
+  assert.ok(!offline.commands.includes("forget"), "nothing is forgotten before the directory answers");
+
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const admitted = fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  const late = fleetJoinScreen({ read: () => admitted, joined: admitted, holdJoin: hold });
+  late.render();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"]);
+  find(late.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"], "a join that came back allowed is kept, not forgotten");
+});
+
 test("Cancel while the join is starting sends no join", async () => {
   let release;
   const hold = new Promise((resolve) => (release = resolve));
@@ -22176,6 +22207,15 @@ test("a join request drops in for an admin, arms Allow after a moment and sends 
   assert.equal(tree, null, "the card leaves once answered here");
   overlay.view.state = fleetIn(undefined, [{ ...request, code: "777111" }]);
   assert.match(texts(overlay.render()), /Ana's iPad wants to join/, "a new request from the same device shows again");
+
+  const stale = fleetRequestsOverlay(fleetIn(undefined, [{ ...request, member: { ...ipad, id: "s" } }]));
+  stale.render();
+  t.mock.timers.tick(500);
+  find(stale.render(), (node) => node.type === "Segmented").props.onChange("full");
+  stale.view.state = fleetIn([{ ...fleetPhone, role: "approver", access: "chats" }, fleetStudio], [{ ...request, member: { ...ipad, id: "s" } }]);
+  find(stale.render(), (node) => node.type === "PillButton" && node.props.title === "Allow").props.onPress();
+  await settle();
+  assert.equal(stale.commands[0].access, "chats", "a chats-only approver can't hand out full control");
 
   const members = fleetRequestsOverlay(fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio], [request]));
   assert.equal(members.render(), null, "members don't answer join requests");

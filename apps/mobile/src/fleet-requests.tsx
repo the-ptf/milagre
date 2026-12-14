@@ -98,7 +98,11 @@ function RequestCard({
     setBusy(true);
     setError("");
     onAnswer("sent");
-    fleetCommand(allow ? { op: "allow", id: member.id, code, revision, scope: me.scope, access, role: "member" } : { op: "deny", id: member.id, code }).then(
+    fleetCommand(
+      allow
+        ? { op: "allow", id: member.id, code, revision, scope: me.scope, access: me.access === "full" ? access : "chats", role: "member" }
+        : { op: "deny", id: member.id, code },
+    ).then(
       () => onAnswer("done"),
       (e: Error) => {
         onAnswer("failed");

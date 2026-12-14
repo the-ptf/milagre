@@ -104,7 +104,7 @@ export default function FleetJoin() {
         next = { kind: "failed", message: (e as Error).message };
       }
       if (cancelled.current) {
-        if (sent.current) forget();
+        if (sent.current && !(next.kind === "result" && next.outcome === "allowed")) forget();
         return;
       }
       if (live) setPhase(next);
@@ -156,10 +156,18 @@ export default function FleetJoin() {
     </Text>
   );
   const left = phase.kind === "waiting" ? Math.max(0, phase.until - now) : 0;
-  const shown: Phase = phase.kind === "waiting" && left === 0 ? { kind: "result", outcome: "expired" } : phase;
   let content: ReactNode;
   let actions: ReactNode;
-  if (shown.kind === "joining") {
+  if (phase.kind === "waiting" && left === 0) {
+    content = (
+      <>
+        <SpinnerRing size={24} />
+        {title("Checking…")}
+        {body("The code ran out. Checking with your fleet whether an admin answered in time.")}
+      </>
+    );
+    actions = <PillButton size="large" title="Close" variant="plain" muted onPress={() => router.back()} />;
+  } else if (phase.kind === "joining") {
     content = (
       <>
         <SpinnerRing size={24} />
@@ -167,14 +175,14 @@ export default function FleetJoin() {
       </>
     );
     actions = <PillButton size="large" title="Cancel" variant="plain" muted onPress={cancel} />;
-  } else if (shown.kind === "waiting") {
+  } else if (phase.kind === "waiting") {
     content = (
       <>
         <Mark icon={UserGroupIcon} />
         {title("Waiting for an admin")}
         {body("Every admin of your fleet got a request. Check they see this code.")}
         <View style={{ marginTop: space.xxl }}>
-          <CodeCells code={shown.code} large />
+          <CodeCells code={phase.code} large />
         </View>
         <View style={{ width: 220, marginTop: space.xl }}>
           <ProgressBar value={left / FLEET_INVITE_MS} size={4} tone="ink" accessibilityLabel="Time left for this code" valueText={countdown(left)} />
@@ -188,23 +196,23 @@ export default function FleetJoin() {
         <PillButton size="large" title="Cancel" variant="plain" muted onPress={cancel} />
       </>
     );
-  } else if (shown.kind === "result") {
-    const look = RESULT[shown.outcome];
+  } else if (phase.kind === "result") {
+    const look = RESULT[phase.outcome];
     content = (
       <>
         <Mark icon={look.icon} tone={look.tone} tint={look.tint} round />
         {title(look.title)}
         {body(
-          shown.outcome === "allowed"
+          phase.outcome === "allowed"
             ? `An admin allowed this ${device} with ${me?.access === "full" ? "full control" : "Chats only"}. ${reaches === 1 ? "1 computer is" : `${reaches} computers are`} on their way.`
-            : shown.outcome === "denied"
+            : phase.outcome === "denied"
               ? "An admin of the fleet said no. Ask them before trying again."
               : "Nobody answered before the code ran out. Scan a fresh code to try again.",
         )}
       </>
     );
     actions =
-      shown.outcome === "allowed" ? (
+      phase.outcome === "allowed" ? (
         <PillButton
           size="large"
           title="Show computers"
@@ -225,7 +233,7 @@ export default function FleetJoin() {
       <>
         <Mark icon={Cancel01Icon} tone="red" tint="redTint" round />
         {title("Couldn't join")}
-        {body(shown.message)}
+        {body(phase.message)}
       </>
     );
     actions = (

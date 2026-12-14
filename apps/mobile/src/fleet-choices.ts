@@ -150,10 +150,10 @@ export const requestKey = (request: Pick<Request, "member" | "code">) => `${requ
 
 /** Requests another approver answered: gone from the directory, not answered here (by `requestKey`) and not run out. */
 export function answeredElsewhere(before: Request[], after: Directory, answeredHere: ReadonlySet<string>, now = Date.now()): AnsweredRequest[] {
-  const open = new Set(after.requests.map((request) => request.member.id));
+  const open = new Set(after.requests.map(requestKey));
   return before.flatMap((request) => {
     const id = request.member.id;
-    if (open.has(id) || answeredHere.has(requestKey(request))) return [];
+    if (open.has(requestKey(request)) || answeredHere.has(requestKey(request))) return [];
     const allowed = after.members.some((member) => member.id === id);
     if (!allowed && request.until <= now) return [];
     return [{ id, name: request.member.name, allowed }];
