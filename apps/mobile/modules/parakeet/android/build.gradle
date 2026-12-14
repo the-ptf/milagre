@@ -11,12 +11,4 @@ android {
     versionName '1.0.0'
   }
 }
-repositories {
-  ivy {
-    url 'https://github.com/k2-fsa/sherpa-onnx/releases/download/'
-    patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
-    metadataSources { artifact() }
-    content { includeModule('k2-fsa', 'sherpa-onnx') }
-  }
-}
 dependencies { implementation 'k2-fsa:sherpa-onnx:2.0.4@aar' }

@@ -21,7 +21,8 @@ public final class MilagreParakeetModule: Module {
       let samples = pcm.withUnsafeBytes { bytes in
         bytes.bindMemory(to: Int16.self).map { Float($0) / 32768 }
       }
-      return try await manager.transcribe(samples).text.trimmingCharacters(in: .whitespacesAndNewlines)
+      var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
+      return try await manager.transcribe(samples, decoderState: &state).text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     AsyncFunction("unload") {
