@@ -114,6 +114,7 @@ export async function sendOrchestratorTask(
   replyTo?: string,
   call?: string,
   videos: OrchestratorVideo[] = [],
+  holdMs?: number,
 ) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
@@ -121,6 +122,7 @@ export async function sendOrchestratorTask(
     ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
+    ...(holdMs ? { holdMs } : {}),
   });
   if (!("id" in task)) {
     requestTaskOpen(chatKey(task.projectPath, task.sessionId));

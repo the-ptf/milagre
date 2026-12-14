@@ -199,9 +199,15 @@ function routeForTask(task, routed, projects, computer) {
  * The owner's Stop on a message Angelo still works on: its lookup stops and no late reply lands, a route still being
  * decided is dropped, and the next message of the same call doesn't wait for it.
  */
-function createStops({ store, ports, settle, say, assistant }) {
+function createStops({ store, ports, settle, say, assistant, now }) {
   const stopped = new Set();
   const undecided = new Map();
+  const holds = createEffectHolds(now);
+  const dropped = (taskId, messageId) => {
+    if (!stopped.has(messageId)) return false;
+    dropRouted({ store, ports }, taskId, messageId, null);
+    return true;
+  };
   return {
     routing(messageId, decided) {
       if (messageId) undecided.set(messageId, decided);
@@ -211,10 +217,12 @@ function createStops({ store, ports, settle, say, assistant }) {
     },
     has: (messageId) => stopped.has(messageId),
     /** Whether the message was stopped while its route was decided: the task its route was for goes. */
-    dropped(taskId, messageId) {
-      if (!stopped.has(messageId)) return false;
-      dropRouted({ store, ports }, taskId, messageId, null);
-      return true;
+    dropped,
+    hold: holds.hold,
+    /** Whether a call's early words were stopped while what their route sets off waited out the call's hold. */
+    async heldBack(taskId, messageId, intent) {
+      if (intent === "chat" || !(await holds.wait(messageId))) return false;
+      return !store.task(taskId) || dropped(taskId, messageId);
     },
     /** False when nothing was pending for the message. */
     async stop(messageId) {
@@ -230,6 +238,32 @@ function createStops({ store, ports, settle, say, assistant }) {
   };
 }
 
+/** Longest hold a call may ask for, and the margin for its stop to cross the relay before the hold ends. */
+const HOLD_MAX_MS = 3000;
+const HOLD_MARGIN_MS = 600;
+
+/**
+ * A call sends words before it knows the caller has finished, so a route may answer them at once but anything it sets
+ * off (a task, a run, a lookup) waits out the call's continuation hold: a caller who goes on talking stops the message
+ * first, and the joined words are what start work. True from `wait` when it waited.
+ */
+function createEffectHolds(now) {
+  const until = new Map();
+  return {
+    hold(messageId, holdMs) {
+      const ms = Number(holdMs);
+      if (messageId && Number.isFinite(ms) && ms > 0) until.set(messageId, now() + Math.min(ms, HOLD_MAX_MS) + HOLD_MARGIN_MS);
+    },
+    async wait(messageId) {
+      const end = until.get(messageId);
+      until.delete(messageId);
+      if (!end) return false;
+      if (end > now()) await new Promise((resolve) => setTimeout(resolve, end - now()));
+      return true;
+    },
+  };
+}
+
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
@@ -240,7 +274,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   }
 
   const { draftReply, useVoices } = createReplyDrafts({ store, ports, calls: timings.calls });
-  const stops = createStops({ store, ports, settle, say, assistant });
+  const stops = createStops({ store, ports, settle, say, assistant, now });
 
   function announce(task, answers = null) {
     const event = startEvent(task, answers);
@@ -386,7 +420,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       });
       timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId)) return null;
-      if (stops.dropped(taskId, messageId)) return null;
+      if (stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
       const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
@@ -498,7 +532,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     if (!assistant.cancelQueued(chatId, receipt.clientMessageId, receipt.body)) cancelSavedLookup({ store, ports, settle, say }, chatId, receipt);
   }
 
-  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved, stopMessage: stops.stop };
+  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved, stopMessage: stops.stop, holdEffects: stops.hold };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };
