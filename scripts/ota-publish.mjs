@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -76,7 +76,8 @@ function bucket() {
   if (!args["dry-run"]) return cloudflareBucket(credentials);
   if (!args.out) fail("--dry-run needs --out <dir>.");
   const remote = credentials.accountId && credentials.token ? cloudflareBucket(credentials) : null;
-  const index = {};
+  const indexFile = join(args.out, "index.json");
+  const index = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, "utf8")) : {};
   return {
     remote: Boolean(remote),
     getText: async (key) => (remote ? remote.getText(key) : null),
@@ -85,7 +86,7 @@ function bucket() {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, body);
       index[key] = contentType;
-      writeFileSync(join(args.out, "index.json"), `${JSON.stringify(index, null, 2)}\n`);
+      writeFileSync(indexFile, `${JSON.stringify(index, null, 2)}\n`);
     },
   };
 }
