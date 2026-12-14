@@ -453,11 +453,16 @@ test("detail selection refreshes immediately through the serialized pull and sto
   assert.equal(unwatch, 1);
 });
 
-test("an already opened Project skips the first snapshot pulls but still refreshes when the socket reconnects", async () => {
+test("an already opened Project skips the first snapshot pulls but still refreshes when the socket reconnects or its open failed", async () => {
   const { timers } = clock();
   let options!: Parameters<Parameters<typeof syncProject>[0]["connect"]>[0];
   let reads = 0;
+  let openFailed = () => {};
   const stop = syncProject({
+    watchRetry: (listener) => {
+      openFailed = listener;
+      return () => {};
+    },
     connect: (given) => {
       options = given;
       return { close() {} };
@@ -475,11 +480,14 @@ test("an already opened Project skips the first snapshot pulls but still refresh
   });
   options.onStatus(true);
   assert.equal(reads, 0);
+  openFailed();
+  assert.equal(reads, 1, "the restored Chat's failed open is read again even though the socket is up");
+  await new Promise((resolve) => setImmediate(resolve));
   options.onStatus(false);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reads, 1);
-  options.onStatus(true);
   assert.equal(reads, 2);
+  options.onStatus(true);
+  assert.equal(reads, 3);
   stop();
 });
 

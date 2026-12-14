@@ -256,9 +256,9 @@ export function OrchestratorTaskSheet({ taskId, owner, inChat = false, error = "
   const { colors } = useTheme();
   const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId);
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId, confirmed);
   const session = useSession();
   const [openError, setOpenError] = useState("");
   const changedHome = owner && owner !== home.hostId;

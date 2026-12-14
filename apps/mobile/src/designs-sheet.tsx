@@ -1,4 +1,5 @@
 import { commentActivity } from "./comment-activity";
+import { useWebViewRevival } from "./webview-revival";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing } from "react-native-reanimated";
@@ -614,7 +615,7 @@ function DrawingDesignIcon() {
  */
 export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef>; onMessage: (data: string) => void }) {
   const { colors } = useTheme();
-  const [crashed, setCrashed] = useState(false);
+  const revival = useWebViewRevival();
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = designsCanvasShell(colors.surface);
@@ -634,7 +635,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     },
     [prepared],
   );
-  if (crashed || !prepared)
+  if (revival.failed || !prepared)
     return (
       <View style={{ padding: 16 }}>
         <ErrorNotice message="Could not prepare the designs." />
@@ -642,6 +643,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     );
   return (
     <DomWebView
+      key={revival.key}
       ref={ref}
       source={{ uri: prepared.uri }}
       style={{ flex: 1, backgroundColor: colors.surface }}
@@ -651,8 +653,8 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
       contentInsetAdjustmentBehavior="never"
       scrollEnabled={false}
       onMessage={(event) => onMessage(event.nativeEvent.data)}
-      onContentProcessDidTerminate={() => setCrashed(true)}
-      onRenderProcessGone={() => setCrashed(true)}
+      onContentProcessDidTerminate={revival.gone}
+      onRenderProcessGone={revival.gone}
     />
   );
 }
