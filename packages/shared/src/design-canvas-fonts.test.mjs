@@ -44,8 +44,11 @@ function page({ laidOut = true } = {}) {
   const timers = new Map();
   let nextTimer = 0;
   const window = { ReactNativeWebView: { postMessage: (data) => posted.push(JSON.parse(data)) } };
+  const heard = {};
   vm.runInNewContext(DESIGNS_CANVAS_SCRIPT, {
     window,
+    addEventListener: (type, listener) => (heard[type] = listener),
+    performance: { timeOrigin: 0 },
     document: { getElementById: (id) => nodes[id], createElement: element, addEventListener() {}, elementFromPoint: () => null },
     matchMedia: () => ({ matches: true }),
     setTimeout: (callback) => {
@@ -75,7 +78,8 @@ function page({ laidOut = true } = {}) {
     touch("pointermove", to[0], to[1], 80);
     touch("pointerup", to[0], to[1], 120);
   };
-  return { run, posted, drag, touch, marks: nodes.marks, world: nodes.world, frame: () => nodes.world.children[0].children[0] };
+  const fromFrame = (source, data) => heard.message({ source, data: { milagreCanvas: 1, ...data } });
+  return { run, posted, drag, touch, wait, fromFrame, marks: nodes.marks, world: nodes.world, frame: () => nodes.world.children[0].children[0] };
 }
 
 test("in comment mode a hold then drag on a design marks an area, a quick drag still pans and a tap pins; out of it the drag pans", () => {
@@ -149,7 +153,7 @@ test("unknown fonts and malformed heads never replace a painted design or mount 
   assert.equal(fresh.frame().srcdoc, painted);
 });
 
-test("an interactive design's frame runs scripts, and Try hands it the touches until commenting takes them back", () => {
+test("an interactive design's frame runs scripts, and Try hands it the touches; commenting keeps them only on the design in view", () => {
   const p = page();
   p.run({ t: "html", id: "home", doc: artifactDocument("<p>Layers</p>") });
   assert.equal(p.frame().getAttribute("sandbox"), "", "a layer design runs no script");
@@ -161,9 +165,95 @@ test("an interactive design's frame runs scripts, and Try hands it the touches u
   p.run({ t: "play", id: "home" });
   assert.deepEqual(p.posted.at(-1), { t: "play", id: "home" });
   assert.equal(p.frame().style.pointerEvents, "auto", "the design takes the touches on it");
+  const told = [];
+  p.frame().contentWindow = { postMessage: (message) => told.push(JSON.stringify(message)) };
   p.run({ t: "comment", on: true });
-  assert.deepEqual(p.posted.at(-1), { t: "play", id: null });
-  assert.equal(p.frame().style.pointerEvents, "none", "commenting takes them back");
+  assert.ok(
+    p.posted.some((message) => message.t === "play" && message.id === null),
+    "commenting stops Try",
+  );
+  assert.equal(p.frame().style.pointerEvents, "auto", "the design in view sorts its own touches while commenting");
+  assert.deepEqual(told, [JSON.stringify({ milagreCanvas: 1, t: "comment", on: true })]);
+  p.run({ t: "comment", on: false });
+  assert.equal(p.frame().style.pointerEvents, "none");
+  assert.equal(told.at(-1), JSON.stringify({ milagreCanvas: 1, t: "comment", on: false }));
+});
+
+test("the touch router goes in right after the design's policy, never inside the design's own markup or scripts", () => {
+  const p = page();
+  const design = '<p>Hi</p><script>const markup = "<head>Title</head>";</script>';
+  const doc = artifactDocument(design, { code: true });
+  p.run({ t: "html", id: "home", doc, run: true });
+  const policy = doc.slice(0, doc.indexOf(">", doc.indexOf("Content-Security-Policy")) + 1);
+  const srcdoc = p.frame().srcdoc;
+  assert.ok(srcdoc.startsWith(policy + "<script data-milagre-router>"));
+  assert.ok(srcdoc.endsWith(doc.slice(policy.length)), "the design's markup and scripts are untouched");
+  const unwrapped = page();
+  unwrapped.run({ t: "html", id: "home", doc: "<html><head></head><body>x</body></html>", run: true });
+  assert.doesNotMatch(unwrapped.frame().srcdoc, /milagre-router/);
+  unwrapped.run({ t: "comment", on: true });
+  assert.equal(unwrapped.frame().style.pointerEvents, "none", "a frame without the router stays still while commenting");
+});
+
+test("while commenting, touches a design hands back pin and mark like the canvas's own, and a drag the design keeps never does", () => {
+  const p = page();
+  p.run({ t: "html", id: "home", doc: artifactDocument("<input type=range>", { code: true }), run: true });
+  const win = { postMessage() {} };
+  p.frame().contentWindow = win;
+  const presses = () => p.posted.filter((message) => message.t === "press");
+  const at = (x, y) => ({ x, y, sx: x, sy: y, at: 0 });
+  p.fromFrame(win, { t: "down", id: 1, live: false, ...at(100, 200) });
+  p.fromFrame(win, { t: "up", id: 1, live: false, ...at(100, 200) });
+  assert.equal(presses().length, 0, "nothing reaches the canvas until commenting");
+  p.run({ t: "comment", on: true });
+  p.fromFrame({ postMessage() {} }, { t: "down", id: 1, live: false, ...at(100, 200) });
+  p.fromFrame({ postMessage() {} }, { t: "up", id: 1, live: false, ...at(100, 200) });
+  assert.equal(presses().length, 0, "only the design's own frame is heard");
+  p.fromFrame(win, { t: "down", id: 1, live: false, ...at(100, 200) });
+  p.fromFrame(win, { t: "up", id: 1, live: false, ...at(100, 200) });
+  assert.equal(presses().length, 1, "a tap on plain content pins");
+  assert.equal(presses().at(-1).w, undefined);
+  p.fromFrame(win, { t: "down", id: 2, live: false, ...at(100, 200) });
+  p.wait();
+  p.fromFrame(win, { t: "move", id: 2, live: false, ...at(175, 250) });
+  p.fromFrame(win, { t: "move", id: 2, live: false, ...at(250, 300) });
+  p.fromFrame(win, { t: "up", id: 2, live: false, ...at(250, 300) });
+  assert.ok(presses().at(-1).w > 0, "a hold then drag on plain content marks an area");
+  const before = presses().length;
+  p.fromFrame(win, { t: "down", id: 3, live: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "move", id: 3, live: true, ...at(160, 200) });
+  p.fromFrame(win, { t: "up", id: 3, live: true, ...at(160, 200) });
+  assert.equal(presses().length, before, "a drag on the slider stays with the design");
+  p.fromFrame(win, { t: "down", id: 4, live: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "up", id: 4, live: true, ...at(100, 200) });
+  assert.equal(presses().length, before + 1, "a tap on the slider still pins");
+  const told = [];
+  win.postMessage = (message) => told.push(JSON.stringify(message));
+  p.fromFrame(win, { t: "down", id: 6, live: true, page: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "move", id: 6, live: true, ...at(100, 260) });
+  p.wait();
+  p.fromFrame(win, { t: "up", id: 6, live: true, ...at(100, 260) });
+  assert.equal(presses().length, before + 1, "a swipe on a page that scrolls stays with the design");
+  assert.deepEqual(told, []);
+  p.fromFrame(win, { t: "down", id: 8, live: true, page: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "down", id: 9, live: true, ...at(200, 300) });
+  p.wait();
+  assert.deepEqual(told, [], "a finger resting on the page while another drags the slider stays with the design");
+  p.fromFrame(win, { t: "up", id: 9, live: true, ...at(260, 300) });
+  p.fromFrame(win, { t: "up", id: 8, live: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "down", id: 7, live: true, page: true, ...at(100, 200) });
+  p.wait();
+  assert.deepEqual(told, [JSON.stringify({ milagreCanvas: 1, t: "seize", id: 7 })], "a hold on a page that scrolls takes the touch back to mark");
+  p.fromFrame(win, { t: "move", id: 7, live: true, ...at(175, 250) });
+  p.fromFrame(win, { t: "move", id: 7, live: false, ...at(250, 300) });
+  p.fromFrame(win, { t: "up", id: 7, live: false, ...at(250, 300) });
+  assert.ok(presses().at(-1).w > 0, "and the drag marks an area");
+  p.fromFrame(win, { t: "down", id: 5, live: false, ...at(100, 200) });
+  p.run({ t: "set", rows: [{ designs: [{ id: "other", w: 390, h: 844 }] }] });
+  const pinned = presses().length;
+  p.touch("pointerdown", 120, 220, 300);
+  p.touch("pointerup", 120, 220, 360);
+  assert.equal(presses().length, pinned + 1, "a design removed mid-touch leaves no touch stuck on the canvas");
 });
 
 test("the chosen design is outlined and every other design keeps its look", () => {

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInputInstance } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import { ArrowUp02Icon, CheckmarkCircle02Icon, Delete02Icon, Image01Icon, MoreHorizontalIcon, Tick02Icon, Undo02Icon } from "./icon-data";
+import { ArrowUp01Icon, CheckmarkCircle02Icon, Delete02Icon, Image01Icon, MoreHorizontalIcon, Tick02Icon, Undo02Icon } from "./icon-data";
 import { activityAgo } from "@milagre/shared/chat-row";
 import type { ArtifactComment } from "@milagre/shared/artifact";
 import { threadReplies } from "./comment-threads";
 import { useCommentSendKey, useOnScreenReturn, useReturnKey } from "./hardware-keys";
-import { Icon, type IconData } from "./icons";
+import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Field, IconButton, InlineError, PullDown, tap } from "./ui";
@@ -106,7 +106,7 @@ function PillFrame({
   );
 }
 
-function RoundButton({ label, icon, ready, onPress }: { label: string; icon: IconData; ready: boolean; onPress: () => void }) {
+function RoundButton({ label, ready, onPress }: { label: string; ready: boolean; onPress: () => void }) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -126,14 +126,14 @@ function RoundButton({ label, icon, ready, onPress }: { label: string; icon: Ico
         backgroundColor: ready ? colors.ink : colors.field,
       }}
     >
-      <Icon icon={icon} size={16} color={ready ? colors.onInk : colors.ink4} />
+      <Icon icon={ArrowUp01Icon} size={16} color={ready ? colors.onInk : colors.ink4} />
     </Pressable>
   );
 }
 
 /**
  * A draft's pill: its text, a photo button (Designs and Artifact pages, which take images) or Delete when it is an
- * existing draft, and the check that keeps it. Return keeps it too. Drafts wait until the comment bar's Send.
+ * existing draft, and the arrow that keeps it. Return keeps it too. Drafts wait until the comment bar's Send.
  */
 export function DraftPill({
   at,
@@ -229,7 +229,7 @@ export function DraftPill({
         ) : onPhotos ? (
           <IconButton label="Add a photo" icon={Image01Icon} size={32} tone="ink3" onPress={addPhotos} />
         ) : null}
-        <RoundButton label="Keep comment" icon={Tick02Icon} ready={ready} onPress={onKeep} />
+        <RoundButton label="Keep comment" ready={ready} onPress={onKeep} />
       </View>
     </PillFrame>
   );
@@ -435,7 +435,7 @@ function ReplyField({ onSend }: { onSend: (text: string) => void }) {
         onChangeText={setText}
         style={{ paddingHorizontal: 0, paddingVertical: space.xs, fontSize: type.body, maxHeight: 120 }}
       />
-      <RoundButton label="Send reply" icon={ArrowUp02Icon} ready={ready} onPress={send} />
+      <RoundButton label="Send reply" ready={ready} onPress={send} />
     </View>
   );
 }
