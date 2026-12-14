@@ -38,6 +38,7 @@ import { Select } from "../primitives/Select";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import Tooltip from "../primitives/Tooltip";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { SettingsNavRow } from "./settings-parts";
 
 type Save = (change: BabysitChange) => Promise<void>;
@@ -327,16 +328,18 @@ export function BabysitPrsSettings({ onBack }: { onBack: () => void }) {
   const { settings, error, save } = useBabysitSettings();
   return (
     <div data-babysit-prs-page>
-      <div className="flex items-center gap-3">
-        <IconButton label="Back to Worktrees" icon={ArrowLeft01Icon} onClick={onBack} />
-        <h1 className="flex min-w-0 items-center gap-2 text-22 font-semibold tracking-[-0.02em] text-ink">
-          <span className="text-ink-3">Worktrees</span>
-          <span className="text-ink-3">
-            <Icon icon={ArrowRight01Icon} size={16} />
-          </span>
-          <span>Babysit PRs</span>
-        </h1>
-      </div>
+      <SettingsTitle
+        back={<IconButton label="Back to Worktrees" icon={ArrowLeft01Icon} onClick={onBack} />}
+        title={
+          <>
+            <span className="text-ink-3">Worktrees</span>
+            <span className="text-ink-3">
+              <Icon icon={ArrowRight01Icon} size={16} />
+            </span>
+            <span>Babysit PRs</span>
+          </>
+        }
+      />
       <InlineError size={12} className="mt-3 px-1">
         {error}
       </InlineError>

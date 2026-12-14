@@ -27,6 +27,7 @@ import { ConnectorTile } from "./ConnectorTile";
 import { useConnectors, type ConnectorsState } from "./useConnectors";
 import type { MilagreBridge } from "../../electron";
 import { SETTINGS_CARD } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 
 function ConnectorRow({
   connector,
@@ -124,13 +125,15 @@ function ConnectorsList({ title, tabs }: { title: string; tabs: ReactNode }) {
   const opened = state.connectors?.find((connector) => connector.id === open) ?? null;
   return (
     <div data-connectors-page>
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-22 font-semibold tracking-[-0.02em] text-ink">{title}</h1>
-        <Button data-connector-add onClick={() => setAdding("any")}>
-          <Icon icon={PlusSignIcon} size={14} />
-          Add connector
-        </Button>
-      </div>
+      <SettingsTitle
+        title={title}
+        action={
+          <Button data-connector-add onClick={() => setAdding("any")}>
+            <Icon icon={PlusSignIcon} size={14} />
+            Add connector
+          </Button>
+        }
+      />
       {tabs}
       <p className="mt-5 text-13 text-ink-2">
         {CONNECTORS_HINT} Sign-ins stay on {thisComputer}.
@@ -224,7 +227,7 @@ export function ConnectorsSettings({ title = CONNECTORS_TITLE }: { title?: strin
   if (view === "connectors") return <ConnectorsList title={title} tabs={tabs} />;
   return (
     <>
-      <h1 className="text-22 font-semibold tracking-[-0.02em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       {tabs}
       <McpSettings />
       <h2 className="mt-8 px-1 text-12 font-medium text-ink-3">Milagre MCP</h2>

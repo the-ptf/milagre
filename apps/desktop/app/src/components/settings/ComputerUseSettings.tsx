@@ -8,6 +8,7 @@ import type { ComputerUseApi, ComputerUsePermission, ComputerUseSettings as Sett
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { SettingsNavRow } from "./settings-parts";
 
 const AGENT_DESKTOP_URL = "https://github.com/vercel-labs/agent-desktop";
@@ -84,23 +85,27 @@ export function ComputerUseSettings({ parent = "This computer", onBack }: { pare
   const on = !!status?.enabled && !!status.supported;
   return (
     <div data-slot="computer-use-setting">
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-label={`Back to ${parent}`}
-          onClick={onBack}
-          className="flex size-7 shrink-0 items-center justify-center rounded-control bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink"
-        >
-          <Icon icon={ArrowLeft01Icon} />
-        </button>
-        <h1 className="flex min-w-0 items-center gap-2 text-22 font-semibold tracking-[-0.01em] text-ink">
-          <span className="text-ink-3">{parent}</span>
-          <span className="text-ink-3">
-            <Icon icon={ArrowRight01Icon} />
-          </span>
-          <span>Computer use</span>
-        </h1>
-      </div>
+      <SettingsTitle
+        back={
+          <button
+            type="button"
+            aria-label={`Back to ${parent}`}
+            onClick={onBack}
+            className="flex size-7 shrink-0 items-center justify-center rounded-control bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+          >
+            <Icon icon={ArrowLeft01Icon} />
+          </button>
+        }
+        title={
+          <>
+            <span className="text-ink-3">{parent}</span>
+            <span className="text-ink-3">
+              <Icon icon={ArrowRight01Icon} />
+            </span>
+            <span>Computer use</span>
+          </>
+        }
+      />
       {status && (
         <>
           <Group footer={status.supported ? undefined : "Not available on this computer."}>
