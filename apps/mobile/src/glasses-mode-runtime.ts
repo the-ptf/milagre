@@ -23,9 +23,10 @@ function glassesHint(input: { enabled: boolean; orchestratorOn: boolean; session
   if (!input.orchestratorOn) return "Turn on Angelo on your computer to use glasses mode.";
   if (input.session.phase === "starting") return "Starting glasses mode…";
   if (input.session.phase !== "ready") return "";
-  if (input.ptt === "listening") return "Listening… tap again to stop.";
-  if (input.ptt === "working") return "Getting the answer…";
-  return "Glasses mode is on. Tap the temple to talk.";
+  if (input.ptt === "opening") return "Calling Angelo…";
+  if (input.ptt === "listening") return "On a call with Angelo. Tap the temple to hang up.";
+  if (input.ptt === "working") return "Getting the answer… Tap the temple to hang up.";
+  return "Glasses mode is on. Tap the temple to call Angelo.";
 }
 
 export function useGlassesModeRuntime() {
