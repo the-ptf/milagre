@@ -15963,7 +15963,7 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
   assert.equal(hook.restarting, false);
 });
 
-function settingsCardHost(pages, width = 820, isPad = true) {
+function settingsCardHost(pages, width = 820) {
   const navigated = [];
   const nested = {
     key: "settings-stack",
@@ -15979,11 +15979,10 @@ function settingsCardHost(pages, width = 820, isPad = true) {
       View: "View",
       Text: "Text",
       ScrollView: "ScrollView",
-      Platform: { OS: "ios", isPad },
       StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-      useWindowDimensions: () => ({ width, height: 1180 }),
     },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
+    "./split-context": { useSplitLayout: () => ({ widthClass: require("../apps/mobile/src/split-width.ts").widthClass(width) }) },
     "expo-router": { router: { navigate: (href) => navigated.push(href) } },
     "./app/(tabs)/(settings)/settings": { SettingsView: "SettingsView" },
     "./theme": { useTheme: () => ({ colors: {} }) },
@@ -16011,9 +16010,17 @@ test("a narrow iPad window keeps the native Settings stack with no list beside i
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
-test("phones keep the native Settings stack without an iPad list", () => {
-  const host = settingsCardHost(["settings", "voice", "dictation-model"], 390, false);
-  assert.equal(host.sidebar, undefined);
+test("phones and the folded iPhone Duo keep the native Settings stack without an iPad list", () => {
+  for (const width of [390, 405]) {
+    const host = settingsCardHost(["settings", "voice", "dictation-model"], width);
+    assert.equal(host.sidebar, undefined);
+    assert.ok(find(host.card, (node) => node.type === "Pages"));
+  }
+});
+
+test("the unfolded iPhone Duo shows the Settings list beside the stack, as an iPad does", () => {
+  const host = settingsCardHost(["appearance"], 867);
+  assert.ok(find(host.sidebar, (node) => node.type === "SettingsView"));
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 

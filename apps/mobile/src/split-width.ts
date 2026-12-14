@@ -28,6 +28,11 @@ export function widthClass(width: number, height = 0): WidthClass {
   return width >= REGULAR_WIDTH ? "regular" : "compact";
 }
 
+/** The phone's own layout: a compact window on a phone, the iPhone Duo folded or turned upright included. Every iPad window, and an unfolded Duo, take the iPad's. */
+export function phoneLayout(kind: WidthClass, pad: boolean) {
+  return kind === "compact" && !pad;
+}
+
 /**
  * A window with a safe area at one side only, the iPhone Duo's sensor column, where iOS stands the navigation bar's
  * buttons and leaves the bar's top row to the title. A landscape iPhone keeps its bar at the top and has insets at both sides.

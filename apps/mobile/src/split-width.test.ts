@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barInTopStrip, barsInSideColumn, chatBarBottom, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
+import { barInTopStrip, barsInSideColumn, chatBarBottom, cardBottom, cardTop, clampPanelWidth, phoneLayout, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -21,6 +21,17 @@ test("a tall landscape frame pins the sidebar, a phone on its side does not", ()
   assert.equal(widthClass(788, 402), "regular", "iPhone landscape, less its camera insets");
   assert.equal(widthClass(744, 1133), "regular", "iPad mini portrait");
   assert.equal(widthClass(1024, 1366), "regular", "13-inch iPad portrait");
+});
+
+test("the iPhone Duo takes the phone layout folded or upright and the iPad's unfolded wide, live as its window changes", () => {
+  const duo = (width: number, height: number) => phoneLayout(widthClass(width, height), false);
+  assert.equal(duo(405, 678), true, "folded, the cover less its sensor column");
+  assert.equal(duo(617, 466), true, "folded and turned on its side, or Tent, which shows the cover");
+  assert.equal(duo(867, 669), false, "Book or Open, less its sensor column");
+  assert.equal(duo(669, 951), true, "Laptop: the inner panel turned upright");
+  assert.equal(phoneLayout(widthClass(402, 874), false), true, "iPhone");
+  assert.equal(phoneLayout(widthClass(375), true), false, "iPad Slide Over keeps the iPad's layout");
+  assert.equal(phoneLayout(widthClass(1366, 1024), true), false, "iPad landscape");
 });
 
 test("only the iPhone Duo's sensor column takes the navigation bar's buttons", () => {

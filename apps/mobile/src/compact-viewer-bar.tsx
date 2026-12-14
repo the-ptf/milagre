@@ -8,10 +8,11 @@ import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-grou
 import { Cancel01Icon, MoreHorizontalIcon } from "./icon-data";
 import { useBarTitleWidth, useChatInsets } from "./chat-header";
 import { space } from "./design-tokens";
+import { phoneLayout, type WidthClass } from "./split-width";
 
-/** A phone shows a Designs viewer's title row as `CompactViewerBar`; an iPad, and a viewer docked beside the Chat, keep the sheet header. */
-export function isCompactViewer(docked: boolean) {
-  return !docked && !(Platform.OS === "ios" && Platform.isPad);
+/** A phone shows a Designs viewer's title row as `CompactViewerBar`; an iPad, an unfolded iPhone Duo and a viewer docked beside the Chat keep the sheet header. */
+export function isCompactViewer(docked: boolean, widthClass: WidthClass) {
+  return !docked && phoneLayout(widthClass, Platform.OS === "ios" && Platform.isPad);
 }
 
 /** Where designs start under a `CompactViewerBar`, so a fitted one clears it: where the screen's bar ends, as in a Chat. */
