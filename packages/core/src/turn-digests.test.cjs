@@ -30,3 +30,19 @@ test("a block goes out once per Chat until it changes or the conversation loses 
   turn.commit();
   assert.equal(send("a#1", "links v3"), "");
 });
+
+test("another provider or a rewinding edit starts the blocks over, and dependents hear the start", () => {
+  const heard = [];
+  const digests = createTurnDigests(() => [{ reset: (chatId) => heard.push(`reset ${chatId}`), commit: (chatId) => heard.push(`commit ${chatId}`) }]);
+  const send = (options) => {
+    const turn = digests.turn("a#1", options);
+    const taken = turn.take("linked", "links");
+    turn.commit();
+    return taken;
+  };
+  assert.equal(send({ provider: "claude" }), "links");
+  assert.equal(send({ provider: "claude" }), "");
+  assert.equal(send({ provider: "codex" }), "links", "a new provider has never seen it");
+  assert.equal(send({ provider: "codex", rewind: true }), "links", "an edit rewinds past it");
+  assert.deepEqual(heard, ["commit a#1", "commit a#1", "reset a#1", "commit a#1", "reset a#1", "commit a#1"]);
+});

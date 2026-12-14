@@ -9,24 +9,42 @@ function sentFromDevice(value) {
   return typeof value === "string" && Object.hasOwn(PLACES, value) ? value : null;
 }
 
+// The note on where the user typed goes out when the place changes. A place counts as told once a turn carrying
+// it starts; after the conversation loses its notes (compaction), the next away message is told again.
 function createSentFromNotes() {
   const places = new Map();
+  const pending = new Map();
+  const lost = new Set();
+  const trim = (map) => map.size > MAX_CHATS && map.delete(map.keys().next().value);
   return {
     message(request, chatId) {
       const { sentFrom, ...message } = request;
       const device = sentFromDevice(sentFrom);
       const before = chatId ? places.get(chatId) : undefined;
-      const note = device ? (before === device ? null : awayNote(PLACES[device])) : before ? BACK_NOTE : null;
+      const note = device ? (before === device && !lost.has(chatId) ? null : awayNote(PLACES[device])) : before ? BACK_NOTE : null;
+      if (chatId) pending.set(chatId, device ?? "");
+      trim(pending);
       const prompt = message.prompt || message.body;
       return note && prompt ? { ...message, prompt: `${prompt}\n\n${note}` } : message;
     },
     sent(chatId, sentFrom) {
-      places.delete(chatId);
-      const device = sentFromDevice(sentFrom);
-      places.set(chatId, device ?? "");
-      if (places.size > MAX_CHATS) places.delete(places.keys().next().value);
+      if (places.has(chatId) || pending.has(chatId)) return;
+      places.set(chatId, sentFromDevice(sentFrom) ?? "");
+      trim(places);
     },
-    reset: (chatId) => places.delete(chatId),
+    commit(chatId) {
+      if (!pending.has(chatId)) return;
+      places.delete(chatId);
+      places.set(chatId, pending.get(chatId));
+      pending.delete(chatId);
+      lost.delete(chatId);
+      trim(places);
+    },
+    reset(chatId) {
+      if (!places.has(chatId)) return;
+      lost.add(chatId);
+      if (lost.size > MAX_CHATS) lost.delete(lost.values().next().value);
+    },
   };
 }
 

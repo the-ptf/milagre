@@ -522,7 +522,7 @@ function createRuntime(options) {
     await advisors?.setMode(request.chatId, permissionMode);
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
-    const turn = turnDigests.turn(request.chatId);
+    const turn = turnDigests.turn(request.chatId, { provider: request.provider, rewind: !!request.rewind });
     const roots = options.expandSkills === false ? null : await folderSkillRoots(request.cwd).catch(() => request.cwd);
     const prompt = roots ? await expandSkillPrompt(roots, request.prompt, undefined, turn.skills) : request.prompt;
     const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskRuntime.taskAccounts.cli(request.chatId, request.provider));
