@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
+import { mergeRunsReply } from "./runs-reply.ts";
 import { RelayTransportError, type RelayResponse, type RelayTransport } from "./relay-transport.ts";
 import { retryKind } from "@milagre/shared/send-retry";
 import { ATTACHMENT_PART_TYPE, readAttachmentPart } from "@milagre/shared/attachment-upload";
@@ -989,6 +990,30 @@ test("the app asks for snapshots without messages and reads a Chat's as pages", 
   assert.equal(sent[0].pages, "1");
   assert.ok(sent[1] !== undefined);
   assert.ok(sent[1].url.endsWith("/chat-messages?projectPath=%2Fp&chatId=7&before=40&turns=5"));
+});
+
+test("late snapshots and runs from before a host restart cannot replace the restarted host's questions", async () => {
+  const owner = "/restart";
+  const numbered = (epoch: string, seq: number) => answer({ epoch, version: 1, snapshot: { project: { path: owner }, runs: { seq, runs: {} } } });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const replies = [
+    async () => numbered("old", 100),
+    () => delayed.then(() => numbered("old", 101)),
+    () => delayed.then(() => answer({ seq: 102, runs: {} })),
+    async () => numbered("new", 0),
+  ];
+  const client = createClient({ address: "http://127.0.0.1:9340", token: "token" }, () => replies.shift()!());
+  await client.snapshot(owner);
+  const lateSnapshot = client.snapshot(owner);
+  const lateRuns = client.runs(owner);
+  const restarted = await client.snapshot(owner);
+  release();
+  assert.equal(restarted.runs.seq, 0);
+  assert.equal((await lateSnapshot).runs.seq, 0);
+  assert.equal(mergeRunsReply(restarted.runs, await lateRuns), restarted.runs);
 });
 
 test("runs URLs distinguish legacy, summaries only and sorted deduplicated detail selections", async () => {

@@ -159,7 +159,7 @@ test("while a computer isn't online, the window's reads come from its cache; any
     "a chat never kept reads empty",
   );
   assert.deepEqual(await call("computers:invoke", ID, "chat:messages", [`${ID}|/p`, 4, { before: 9 }]), { messages: [], hasMore: false, total: 30 });
-  assert.deepEqual(await call("computers:invoke", ID, "chat:runs", []), { runs: {}, seq: 0 });
+  await assert.rejects(call("computers:invoke", ID, "chat:runs", []), { message: "studio is offline. Your command was not sent." });
   await assert.rejects(call("computers:invoke", ID, "project:switch", [`${ID}|/never`]), { message: "studio is offline. Your command was not sent." });
   await assert.rejects(call("computers:invoke", ID, "chat:send", [{ projectPath: `${ID}|/p` }]), { message: "studio is offline. Your command was not sent." });
   // Its Routines read as last seen; a webhook URL is a secret, never kept, and a change waits for it.
@@ -286,18 +286,25 @@ test("while a computer is reconnecting, what its cache can't answer goes to it (
         list: () => [{ ...studio, state }],
         invoke: async (id, method, args) => {
           invoked.push([state, method, args]);
+          if (method === "chat:runs") return { seq: 7, runs: { "/p#1": { questions: [{ requestId: "pending" }] } } };
           return { sent: true };
         },
       },
       { cache: { get: () => null, put() {}, close() {} } },
     );
     assert.deepEqual(await call("computers:invoke", "c1", "chat:send", [{ projectPath: "c1|/p" }]), { sent: true });
+    assert.deepEqual(await call("computers:invoke", "c1", "chat:runs", []), {
+      seq: 7,
+      runs: { "c1|/p#1": { questions: [{ requestId: "pending" }] } },
+    });
   }
   assert.deepEqual(
     invoked.map(([state, method]) => [state, method]),
     [
       ["connecting", "chat:send"],
+      ["connecting", "chat:runs"],
       ["reconnecting", "chat:send"],
+      ["reconnecting", "chat:runs"],
     ],
   );
   const { call } = setup({ list: () => [{ ...studio, state: "offline" }], invoke: async () => assert.fail("an offline computer is not called") });

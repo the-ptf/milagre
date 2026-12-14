@@ -100,8 +100,8 @@ createRoot(document.getElementById("root")).render(<App />);
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
   await app.whenReady();
-  // The switch checks below read a panel's width on every frame. A window never shown keeps drawing on macOS only: under
-  const window = new BrowserWindow({ width: 1600, height: 600, show: process.platform !== "darwin", webPreferences: { backgroundThrottling: false } });
+  const offscreen = process.platform === "darwin";
+  const window = new BrowserWindow({ width: 1600, height: 600, show: !offscreen, webPreferences: { backgroundThrottling: false, offscreen } });
   const evaluate = evaluateIn(window);
   const mouse = (type, x, y, clickCount = 1) =>
     window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount, modifiers: type === "mouseMove" ? ["leftButtonDown"] : [] });
@@ -109,7 +109,7 @@ async function browserChecks() {
   const width = (selector) => evaluate(`Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width)`);
   const handle = (label) =>
     evaluate(
-      `(() => { const r = document.querySelector('[aria-label="${label}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+      `(() => { const r = document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
     );
   // A drag past a clamp stays inside the window: Linux drops pointer events outside it, so the drag would stop wherever
   const drag = async (label, wanted) => {
@@ -214,6 +214,17 @@ async function browserChecks() {
     await delay(300);
     assert.equal((await box("[data-run-chat-pane]")).width, 520, "with room again, the task's Chat is back at its width");
     assert.ok((await box("[data-angelo-thread]")).width >= 360, "beside the conversation");
+    await evaluate("window.setChanges(false)");
+    await waitFor('!document.querySelector("[data-changes-slot]")');
+    const taskChat = "Resize the task's Chat";
+    await drag(taskChat, -560);
+    assert.equal(await width("[data-run-chat-pane]"), 1080, "a wide task Chat keeps its width after release");
+    assert.equal(await evaluate(threadShown), true);
+    await drag(taskChat, -1000);
+    assert.equal(await width("[data-run-chat-pane]"), await chat(), "the task Chat can fill a wide workspace");
+    assert.equal(await evaluate(threadShown), false);
+    await drag(taskChat, 500);
+    assert.equal(await evaluate(threadShown), true, "dragging back restores the conversation");
     await evaluate("window.showSplit(false)");
 
     await window.loadURL(process.argv[2]);

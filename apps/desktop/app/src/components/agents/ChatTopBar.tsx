@@ -99,7 +99,7 @@ export function useTabMenu(panels: Tabs["panels"], projectPath: string, chatId: 
   const { rules } = useKeybindings();
   const designs = useDesignOffer(chatId === null ? null : `${projectPath}#${chatId}`);
   const entries: (TabMenuEntry | null)[] = [
-    shown.terminal
+    shown.terminal && !shown.terminal.open
       ? { key: "terminal", title: "Terminal", icon: ComputerTerminal01Icon, shortcut: shortcutLabel(rules, "terminal.toggle"), onSelect: shown.terminal.toggle }
       : null,
     shown.browser

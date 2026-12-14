@@ -1,11 +1,11 @@
-import { sessionIdFromKey } from "./agent-runs";
-import { requestTab } from "./workspace-stage";
 import { createContext, useEffect } from "react";
 import type { TerminalInfo } from "@milagre/shared/terminal";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { dispose, pruneTerminals } from "./terminal-registry";
 import { addTerminal, applyTerminalList, chatTerminals, setTerminalPanelOpen, setTerminalPicking } from "./terminal-store";
 import { bridgeForKey } from "./computer-bridge";
+
+export { useTerminalOwner } from "./terminal-store";
 
 export type TerminalPlace = { path: string; label: string };
 
@@ -38,16 +38,16 @@ function follow() {
 async function refreshTerminals(chatId: string) {
   const change = changes.get(chatId) ?? 0;
   const { terminals } = await bridgeForKey(chatId).terminals.list({ chatId });
+  if ((changes.get(chatId) ?? 0) !== change) return;
   pruneTerminals(chatId, new Set(terminals.map((terminal) => terminal.id)));
   applyTerminalList(chatId, terminals);
-  if ((changes.get(chatId) ?? 0) === change) listed.add(chatId);
+  listed.add(chatId);
 }
 
 export async function openTerminal(chatId: string, cwd?: string, command?: string): Promise<TerminalInfo> {
   const terminal = await bridgeForKey(chatId).terminals.open({ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) });
   focusNext = terminal.id;
   addTerminal(terminal);
-  requestTab(chatId, { kind: "terminal", chatId: sessionIdFromKey(chatId), terminalId: terminal.id }, true);
   return terminal;
 }
 
@@ -61,13 +61,33 @@ export function newTerminal(chatId: string, places: TerminalPlace[] | undefined,
   void openTerminal(chatId, places?.[0]?.path).catch((error) => notify(`Couldn't open a Terminal: ${ipcErrorMessage(error)}`));
 }
 
-export function toggleTerminalPanel(chatId: string, places: TerminalPlace[] | undefined, notify: (message: string) => void) {
-  const current = chatTerminals(chatId);
-  if (current.open) setTerminalPanelOpen(chatId, false);
-  else if (current.terminals.length) {
-    if (current.active) focusNext = current.active;
-    setTerminalPanelOpen(chatId, true);
-  } else newTerminal(chatId, places, notify);
+export async function toggleTerminalPanel(
+  chatId: string,
+  selectedChatId: string | null,
+  places: TerminalPlace[] | undefined,
+  notify: (message: string) => void,
+  current: () => boolean,
+) {
+  if (chatTerminals(chatId).open) return setTerminalPanelOpen(chatId, false);
+  if (selectedChatId && selectedChatId !== chatId) {
+    try {
+      do {
+        await refreshTerminals(selectedChatId);
+      } while (current() && !listed.has(selectedChatId));
+    } catch (error) {
+      if (current()) notify(`Couldn't list Terminals: ${ipcErrorMessage(error)}`);
+      return;
+    }
+    if (!current()) return;
+  }
+  const owner = selectedChatId && chatTerminals(selectedChatId).active ? selectedChatId : chatId;
+  const active = chatTerminals(owner).active;
+  if (!active) {
+    if (selectedChatId) newTerminal(selectedChatId, places, notify);
+    return;
+  }
+  focusNext = active;
+  setTerminalPanelOpen(owner, true);
 }
 
 export async function busyTerminals(chatId: string): Promise<string[]> {
