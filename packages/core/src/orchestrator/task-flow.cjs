@@ -1,5 +1,6 @@
 const { chatLink } = require("@milagre/shared/chat-link");
 const { projectMentionTokens } = require("@milagre/shared/prompt-parts");
+const { mentionedProject } = require("@milagre/shared/prompt-mentions");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
@@ -191,13 +192,23 @@ function restoreTasks(store, schedule, settle) {
   }
 }
 
-/** A follow-up whose task moved to another Project, Chat or computer while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer or past a waiting task's cap, starts a task of its own. */
-function standAlone(store, task, routed, others) {
+/**
+ * Words and photos only reach a Chat the owner chose. A follow-up whose task was rerouted (another Project, role, Chat or
+ * computer) while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer
+ * or past a waiting task's cap, starts a task of its own, and so does a photo message the router would run in a Project
+ * the owner didn't name with `@project:`.
+ */
+function standAlone(store, task, routed, others, projects) {
+  if (routed.intent === "run" && task.images && mentionedProject(task.request ?? task.prompt, projects)?.path !== routed.projectPath)
+    return { ...routed, intent: "task", reply: null };
   if (routed.intent !== "followup") return routed;
   const target = store.task(routed.followUp);
   const seen = others.find((entry) => entry.id === routed.followUp);
   const changed = (key) => seen?.[key] && seen[key] !== target?.[key];
-  const moved = target && (changed("projectPath") || changed("sessionId") || changed("remoteComputerId"));
+  const moved =
+    target &&
+    seen &&
+    (changed("projectPath") || changed("role") || changed("sessionId") || (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null));
   if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
   const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
   return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
@@ -235,7 +246,7 @@ function routeForTask(task, routed, projects, computer, store, others) {
         question: null,
         reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
       }
-    : placeableRoute(requiredTask(standAlone(store, task, routed, others), task), task.request ?? task.prompt, computer);
+    : placeableRoute(requiredTask(standAlone(store, task, routed, others, projects), task), task.request ?? task.prompt, computer);
   const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
   if (sourceProject) route.projectPath = sourceProject.path;
   return route;

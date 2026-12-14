@@ -1049,6 +1049,21 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
     "a task moved here from another computer counts as moved, even with the same Project and Chat number",
   );
   assert.equal(calls.sent.length, sentBefore);
+  const followUp = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  for (const [change, why] of [
+    [{ remoteComputerId: "studio" }, "a task moved from here to another computer with the same Project and Chat number counts as moved"],
+    [{ role: "research" }, "a task rerouted to another role in the same Project counts as moved"],
+  ]) {
+    store.updateTask(first.id, () => ({ remoteComputerId: null, remoteTaskId: null, role: "build" }));
+    ports.routerCall = () => async () => {
+      store.updateTask(first.id, () => change);
+      return JSON.stringify(followUp);
+    };
+    const next = await orchestrator.send("this one too", { images: [screen] });
+    await settled(orchestrator, next.id);
+    assert.equal(store.task(next.id)?.state, "needs-project", why);
+    assert.equal(calls.sent.length, sentBefore);
+  }
   ports.routerCall = route;
 
   store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
@@ -1061,13 +1076,23 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
 test("photos reach the Project's own Chat when Angelo runs the message there", async (t) => {
   const call = async () => JSON.stringify({ intent: "run", reply: "Running it in rdfood.", project: "/p/rdfood" });
   const sent = [];
-  const { orchestrator } = setup(t, {
+  const { orchestrator, store } = setup(t, {
     extraPorts: { routerCall: () => call, chatExists: async () => false, send: async (request) => sent.push(request), replyAfter: async () => null },
   });
   const screen = { id: "a", name: "Screen.png", dataUrl: PNG };
-  await orchestrator.send("run this in rdfood", { images: [screen] });
+  await orchestrator.send("run this in @project:rdfood", { images: [screen] });
   await until(() => sent.length === 1);
   assert.deepEqual(sent[0].images, [screen]);
+
+  const unnamed = await orchestrator.send("run this in rdfood", { images: [screen] });
+  await settled(orchestrator, unnamed.id);
+  await until(() => store.task(unnamed.id)?.state === "started");
+  assert.equal(sent.filter((request) => request.worktreeId === "main").length, 1, "photos reach a Project's runner only when the owner named that Project");
+  assert.deepEqual(
+    sent.filter((request) => request.worktreeId !== "main").map((request) => request.images),
+    [[screen]],
+    "a photo message the router would run in a Project the owner didn't name becomes a task, whose own Chat gets them",
+  );
 });
 
 test("a task whose start fails says so in the conversation", async (t) => {
