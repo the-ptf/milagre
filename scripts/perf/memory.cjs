@@ -164,16 +164,18 @@ async function walkChat(page) {
       `(() => { const el = ${SCROLLER}; return el ? { top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight, messages: document.querySelectorAll('[data-slot="message"]').length } : null; })()`,
     );
   await until(read, "a scrollable Chat", 60000);
+  const earlierLeft = `[...document.querySelectorAll('[aria-label="Conversation"] button')].some((button) => /earlier messages/.test(button.textContent))`;
   let unchanged = 0;
   let last = 0;
   for (let step = 0; step < 400 && unchanged < 6; step++) {
     await page.evaluate(`(() => { const el = ${SCROLLER}; el.scrollTop = Math.max(0, el.scrollTop - el.clientHeight * 3); })()`);
     await delay(150);
     const now = await read();
-    if (now.top === 0 && now.height === last) unchanged++;
+    if (now.top === 0 && now.height === last && !(await page.evaluate(earlierLeft))) unchanged++;
     else unchanged = 0;
     last = now.height;
   }
+  if (unchanged < 6) throw new Error("large-chat: earlier messages were still loading after 400 scrolls up");
   const top = await read();
   for (let step = 0; step < 2000; step++) {
     const now = await page.evaluate(
@@ -290,11 +292,12 @@ async function runOnce(name, options) {
     sampler.setPhase("settle");
     await delay(options.settle * 1000);
     const settleEnd = Date.now();
+    await sampler.stop();
     const heap = await page.call("Runtime.getHeapUsage");
     const dom = await page.evaluate(`document.getElementsByTagName("*").length`);
     if (options.profile) await profile(page, browser, app.pid, work, `${options.profile}-${name}`);
-    await sampler.stop();
     const steady = sampler.samples.filter((taken) => taken.phase === "settle" && taken.at >= settleEnd - options.window * 1000);
+    if (!steady.length) throw new Error(`${name}: no samples in the last ${options.window} s of the settle`);
     const pick = (list, read) => round(mb(median(list.map(read))));
     const peakOf = (read) => mb(Math.max(...sampler.samples.map(read)));
     const kinds = [...new Set(sampler.samples.flatMap((taken) => Object.keys(taken.kinds)))];
@@ -531,7 +534,7 @@ async function main() {
     allowPositionals: true,
     options: {
       runs: { type: "string", default: "5" },
-      settle: { type: "string", default: "30" },
+      settle: { type: "string", default: "45" },
       window: { type: "string", default: "10" },
       root: { type: "string" },
       out: { type: "string" },
@@ -550,12 +553,15 @@ async function main() {
     if (!SCENARIOS.includes(scenario))
       throw new Error(`Usage: memory.cjs [all|${SCENARIOS.join("|")}] [options], or memory.cjs compare before.json after.json`);
   const root = path.resolve(values.root ?? path.join(__dirname, "../.."));
+  const [runs, settle, window] = [values.runs, values.settle, values.window].map(Number);
+  if (!(Number.isInteger(runs) && runs > 0 && window > 0 && settle >= window))
+    throw new Error("--runs must be a whole number above 0, and --settle at least --window, which must be above 0");
   const result = await bench({
     scenarios,
     root,
-    runs: Number(values.runs),
-    settle: Number(values.settle),
-    window: Number(values.window),
+    runs,
+    settle,
+    window,
     profile: values.profile && path.resolve(values.profile),
     flag: values.flag,
     eval: values.eval,
