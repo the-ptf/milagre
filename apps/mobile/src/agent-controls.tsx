@@ -5,7 +5,7 @@ import { ArrowDown01Icon, FlashIcon, Shield01Icon, ShieldAlertIcon, SecurityChec
 import type { PermissionMode } from "@milagre/shared/model";
 import type { MobileModel } from "./turn-options";
 import { Icon, ProviderLogo } from "./icons";
-import { hitSlopFor, lineHeight, type } from "./design-tokens";
+import { hitSlopFor, lineHeight, radius, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { pressStyle } from "./ui";
 import { useComposer, useSession } from "./session";
@@ -102,6 +102,10 @@ export function PermissionChip({ mode, disabled, onPress }: { mode: PermissionMo
         {
           minHeight: 32,
           paddingHorizontal: 8,
+          borderRadius: radius.full,
+          borderWidth: 1,
+          borderColor: colors.lineStrong,
+          backgroundColor: colors.surface,
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
@@ -111,6 +115,7 @@ export function PermissionChip({ mode, disabled, onPress }: { mode: PermissionMo
     >
       <PermissionIcon mode={mode} size={16} />
       <Text style={{ color: colors[ink], fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}>{PERMISSION_MODE_LABEL[mode]}</Text>
+      <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
     </Pressable>
   );
 }

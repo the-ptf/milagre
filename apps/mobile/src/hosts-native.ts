@@ -11,7 +11,9 @@ import {
 import { dictationLanguage, speechModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
 import { parseDictationAction, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { createChatDefaultsStore } from "./chat-defaults-store";
+import { fleetHosts } from "./fleet-native";
 import { createHostsStore } from "./hosts-store";
+import { createFleetChoices, createSavedHosts } from "./fleet-choices";
 import { createNavigationStore } from "./navigation-store";
 import { createProjectOrderStore } from "./project-order-store";
 import { createFoldedProjectsStore } from "./folded-projects-store";
@@ -41,11 +43,17 @@ export const savedHiddenProjects = createHiddenProjectsStore({
     await temp.move(new File(Paths.document, key), { overwrite: true });
   },
 });
+const snoozeKey = "milagre.computer-update-snoozes";
+export const savedUpdateSnoozes = {
+  load: () => storage.getItemAsync(snoozeKey),
+  save: (value: string) => storage.setItemAsync(snoozeKey, value),
+};
 export const savedProviderUpdateDismissals = createProviderUpdateDismissals(storage);
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);
 export const savedNavigation = createNavigationStore(storage);
-export const savedHosts = createHostsStore(storage);
+const independentHosts = createHostsStore(storage);
+export const savedHosts = { ...independentHosts, ...createSavedHosts(independentHosts, fleetHosts, createFleetChoices(storage)) };
 export const savedChatDefaults = createChatDefaultsStore(storage);
 export const useChatDefaultsVersion = () => useSyncExternalStore(savedChatDefaults.subscribe, savedChatDefaults.version);
 
@@ -71,32 +79,6 @@ export async function readPermission(): Promise<"ask" | "auto" | "full" | null> 
 }
 const muriloModeKey = "milagre.murilo-mode.v1";
 const toolCallDisplayKey = "milagre.tool-call-display.v1";
-const floatingInboxKey = "milagre.floating-inbox.v1";
-export async function readFloatingInbox(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(floatingInboxKey)) === "on";
-  } catch {
-    return false;
-  }
-}
-export async function saveFloatingInbox(on: boolean) {
-  try {
-    await preferences.setItemAsync(floatingInboxKey, on ? "on" : "off");
-  } catch {}
-}
-const floatingInboxActivityKey = "milagre.floating-inbox-activity.v1";
-export async function readFloatingInboxActivity(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(floatingInboxActivityKey)) !== "off";
-  } catch {
-    return true;
-  }
-}
-export async function saveFloatingInboxActivity(on: boolean) {
-  try {
-    await preferences.setItemAsync(floatingInboxActivityKey, on ? "on" : "off");
-  } catch {}
-}
 export async function readToolCallDisplay(): Promise<ToolCallDisplay> {
   try {
     const saved = await preferences.getItemAsync(toolCallDisplayKey);
@@ -175,20 +157,6 @@ export async function readPanelWidth(): Promise<number | null> {
 export async function savePanelWidth(width: number) {
   try {
     await preferences.setItemAsync(panelWidthKey, String(Math.round(width)));
-  } catch {}
-}
-const orchestratorSideKey = "milagre.ipad-orchestrator-side.v1";
-/** Whether the iPad shows the Orchestrator's Today and Tasks panel beside the conversation; shown until hidden. */
-export async function readOrchestratorSide(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(orchestratorSideKey)) !== "off";
-  } catch {
-    return true;
-  }
-}
-export async function saveOrchestratorSide(on: boolean) {
-  try {
-    await preferences.setItemAsync(orchestratorSideKey, on ? "on" : "off");
   } catch {}
 }
 const dictationFixUpKey = "milagre.dictation-fix-up.v1";

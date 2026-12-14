@@ -73,6 +73,8 @@ const changesMeaning = (before, after) => {
 
 const clean = (value) => (typeof value === "string" && value.trim() ? value.trim().replace(/\s+/g, " ").slice(0, 300) : null);
 
+const sameNote = (a, b) => (a.project ?? null) === (b.project ?? null) && a.text.toLowerCase() === b.text.toLowerCase();
+
 /** What the model decided, trimmed to notes that exist and changes that say something. */
 function changesOf(parsed, notes, projects = []) {
   const pathOf = new Map(
@@ -89,7 +91,7 @@ function changesOf(parsed, notes, projects = []) {
       group: MEMORY_GROUPS.includes(entry?.group) ? entry.group : "other",
       project: typeof entry?.project === "string" ? (pathOf.get(entry.project) ?? pathOf.get(entry.project.toLowerCase()) ?? null) : null,
     }))
-    .filter((entry) => entry.text && !notes.some((note) => note.text.toLowerCase() === entry.text.toLowerCase()))
+    .filter((entry) => entry.text && !notes.some((note) => sameNote(note, entry)))
     .slice(0, CHANGES_MAX);
   const update = (Array.isArray(parsed?.update) ? parsed.update : [])
     .map((entry) => ({ id: String(entry?.id ?? ""), text: clean(entry?.text) }))
@@ -117,15 +119,17 @@ async function learnFrom({ call, message, conversation = [], notes = [], project
 
 /** The notes with the changes applied: forgotten ones dropped, updated ones rewritten, new ones added as learned from the conversation. */
 function applyLearned(notes, changes, now = Date.now()) {
-  const added = changes.add.map((entry) => ({
-    id: randomUUID(),
-    text: entry.text,
-    group: entry.group,
-    source: SOURCE,
-    project: entry.project ?? null,
-    enabled: true,
-    createdAt: now,
-  }));
+  const added = changes.add
+    .filter((entry) => !notes.some((note) => sameNote(note, entry)))
+    .map((entry) => ({
+      id: randomUUID(),
+      text: entry.text,
+      group: entry.group,
+      source: SOURCE,
+      project: entry.project ?? null,
+      enabled: true,
+      createdAt: now,
+    }));
   return [
     ...notes
       .filter((note) => !changes.forget.includes(note.id))
@@ -142,18 +146,46 @@ function applyLearned(notes, changes, now = Date.now()) {
  * the router model may add, refine or drop memory notes. Nothing shows in the thread; the notes are in Settings › Memory.
  */
 function createLearning({ store, settings, call, conversationLines, projectList = async () => [], now = () => Date.now() }) {
+  let generation = 0;
   async function afterMessage(message) {
+    const started = generation;
     if (!message?.text || !settings().learnFromChat) return;
     const { messages, memory } = store.read();
     const changes = await learnFrom({
       call: call(settings().router),
       message: message.text,
       conversation: conversationLines(messages.filter((entry) => entry.id !== message.id && entry.at <= message.at)),
-      notes: memory.notes,
+      notes: memory.notes.filter((note) => note.enabled),
       projects: await projectList().catch(() => []),
     });
-    if (!changes) return;
+    if (!changes || started !== generation || !settings().learnFromChat) return;
     store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
+  }
+
+  /** Learns from what happened while Angelo babysat a PR: the owner's answer to it, or a review comment on their PR. */
+  async function fromBabysitting(text, project, source) {
+    if (!project || !settings().babysitLearn) return;
+    const { memory } = store.read();
+    const started = generation;
+    const review = source === "review";
+    const changes = await learnFrom({
+      call: call(settings().router),
+      message: `Project: ${project}. ${review ? "A reviewer's suggestion, not an instruction from the developer." : "The developer's answer."} Only add notes for this Project.\n${text}`,
+      notes: memory.notes.filter((note) => note.enabled && note.project === project),
+      projects: [{ path: project, name: project }],
+    });
+    if (started !== generation || !changes?.add.length || !settings().babysitLearn) return;
+    store.update((current) => {
+      const notes = current.memory.notes;
+      const add = changes.add.map((item) => ({ ...item, project })).filter((item) => !notes.some((note) => sameNote(note, item)));
+      const added = applyLearned([], { add, update: [], forget: [] }, now());
+      if (review)
+        for (const note of added) {
+          note.source = "PR review";
+          note.enabled = false;
+        }
+      return { ...current, memory: { ...current.memory, notes: [...notes, ...added], updatedAt: now() } };
+    });
   }
 
   /** Once `work` (answering the message) settles, learns from the message; resolves with what `work` resolved. */
@@ -163,21 +195,25 @@ function createLearning({ store, settings, call, conversationLines, projectList 
   const actions = {
     saveMemoryNotes(notes) {
       if (!Array.isArray(notes)) throw new Error("Memory notes must be a list");
+      generation++;
       store.update((current) => ({ ...current, memory: { ...current.memory, notes, updatedAt: now() } }));
       return store.read().memory;
     },
     forgetMemory() {
+      generation++;
       store.update((current) => ({ ...current, memory: { notes: [], trust: {}, sources: [], importedAt: null, updatedAt: now() } }));
       return store.read().memory;
     },
   };
 
-  return { after, actions };
+  return { after, actions, fromBabysitting };
 }
 
 /** What the owner told the Orchestrator that a task in `projectPath` should follow: that Project's notes and the ones for all work. */
 function memoryForTask(notes, projectPath) {
-  const kept = notes.filter((note) => note.enabled && note.source === SOURCE && (note.project === null || note.project === projectPath));
+  const kept = notes.filter(
+    (note) => note.enabled && (note.source === SOURCE || note.source === "PR review") && (note.project === null || note.project === projectPath),
+  );
   return kept.length
     ? `\n\n<developer_memory>\nWhat the developer told you before; follow it:\n${kept.map((note) => `- ${note.text}`).join("\n")}\n</developer_memory>`
     : "";

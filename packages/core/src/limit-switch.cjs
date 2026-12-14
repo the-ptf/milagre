@@ -39,16 +39,15 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
   }
 
   async function switchTo(projectPath, sessionId, provider, accountId, token) {
-    if (token && !token.valid()) return { continued: false, label: "another account" };
-    const snapshot = await assign(
-      projectPath,
-      provider,
-      accountId,
-      token ? { canAssign: token.valid, preserveChat: `${projectPath}#${sessionId}` } : undefined,
-    );
-    if (!snapshot) return { continued: false, label: "another account" };
+    const chatId = `${projectPath}#${sessionId}`;
+    const policy = token && chats.resumePolicy?.(chatId);
+    const canAssign = () => token.valid() && (!policy || policy.allowed());
+    if (token && !canAssign()) return null;
+    const snapshot = await assign(projectPath, provider, accountId, token ? { canAssign, preserveChat: chatId } : undefined);
+    if (!snapshot) return token ? null : { continued: false, label: "another account" };
     const account = snapshot.providers.find((group) => group.provider === provider)?.accounts.find((item) => item.id === accountId);
     const label = account?.email || account?.label || "another account";
+    if (snapshot.cleanupWarning) return { continued: false, label, snapshot, cleanupWarning: snapshot.cleanupWarning };
     const continued = (!token || token.valid()) && (await chats.continueAfterLimit(projectPath, Number(sessionId), provider, label, token));
     return { continued, label };
   }

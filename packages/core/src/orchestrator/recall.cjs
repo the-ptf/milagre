@@ -45,7 +45,8 @@ const cancelledTitle = (message) => message.text.replace(/^Cancelled /, "");
 function lineOf(message) {
   if (cancellation(message)) return `(the developer cancelled the task "${flat(cancelledTitle(message), 120)}" before it started)`;
   const photos = message.images ? ` [attached ${message.images === 1 ? "1 photo" : `${message.images} photos`}]` : "";
-  return `${message.role === "user" ? "developer" : "you"}: ${flat(message.text)}${photos}`;
+  const videos = message.videos?.length ? ` [attached ${message.videos.length === 1 ? "1 video" : `${message.videos.length} videos`}]` : "";
+  return `${message.role === "user" ? "developer" : "you"}: ${flat(message.text)}${photos}${videos}`;
 }
 
 /**

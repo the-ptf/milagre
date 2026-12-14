@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "@typescript/typescript6";
-import { SETTINGS_INDEX, SETTINGS_PAGES } from "./settings-index.ts";
+import { SETTINGS_INDEX, SETTINGS_PAGES, searchPhoneSettings } from "./settings-index.ts";
 
 const shared = (name: string) => `../../../packages/shared/src/${name}`;
 
@@ -11,33 +11,32 @@ const shared = (name: string) => `../../../packages/shared/src/${name}`;
  * the shared modules its row titles, groups and hints come from. A section a route starts to render must be added here.
  */
 const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
-  computers: ["app/(settings)/computers.tsx"],
-  routines: ["app/routines.tsx"],
-  appearance: ["app/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
+  fleet: ["app/(tabs)/(settings)/fleet.tsx", shared("use-fleet.ts")],
+  computers: ["app/(tabs)/(settings)/computers.tsx", "fleet-computers.tsx"],
+  routines: ["app/(tabs)/(routines)/routines.tsx"],
+  appearance: ["app/(tabs)/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
   "chat-display": [
-    "app/(settings)/chat-display.tsx",
+    "app/(tabs)/(settings)/chat-display.tsx",
     "chat-display-section.tsx",
     "snooze-settings-section.tsx",
     "mac-settings-sections.tsx",
-    "device-notes-setting.tsx",
     shared("chat-row.ts"),
     shared("chat-display.ts"),
-    shared("device-notes.mjs"),
   ],
-  voice: ["app/(settings)/voice.tsx", "voice-section.tsx"],
-  "dictation-language": ["app/(settings)/dictation-language.tsx"],
-  "dictation-model": ["app/(settings)/dictation-model.tsx"],
-  notifications: ["app/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],
-  "browser-settings": ["app/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
-  archived: ["app/(settings)/archived.tsx"],
-  models: ["app/(settings)/models.tsx", "context-settings-section.tsx", shared("context-settings.mjs")],
-  accounts: ["app/(settings)/accounts.tsx", "accounts-section.tsx"],
-  "usage-limits": ["app/(settings)/usage-limits.tsx", "limit-switch-section.tsx"],
-  usage: ["app/(settings)/usage.tsx", "usage-section.tsx"],
-  "token-usage": ["app/(settings)/token-usage.tsx", "token-usage-section.tsx"],
-  skills: ["app/(settings)/skills.tsx"],
+  voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx"],
+  "dictation-language": ["app/(tabs)/(settings)/dictation-language.tsx"],
+  "dictation-model": ["app/(tabs)/(settings)/dictation-model.tsx"],
+  notifications: ["app/(tabs)/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],
+  "browser-settings": ["app/(tabs)/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
+  archived: ["app/(tabs)/(settings)/archived.tsx"],
+  models: ["app/(tabs)/(settings)/models.tsx", "context-settings-section.tsx", shared("context-settings.mjs")],
+  accounts: ["app/(tabs)/(settings)/accounts.tsx", "accounts-section.tsx"],
+  "usage-limits": ["app/(tabs)/(settings)/usage-limits.tsx", "limit-switch-section.tsx"],
+  usage: ["app/(tabs)/(settings)/usage.tsx", "usage-section.tsx"],
+  "token-usage": ["app/(tabs)/(settings)/token-usage.tsx", "token-usage-section.tsx"],
+  skills: ["app/(tabs)/(settings)/skills.tsx"],
   mcp: [
-    "app/(settings)/mcp.tsx",
+    "app/(tabs)/(settings)/mcp.tsx",
     "connectors-section.tsx",
     "connector-detail.tsx",
     "connector-gallery.tsx",
@@ -47,25 +46,25 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
     shared("linear.ts"),
     shared("email.mjs"),
   ],
-  secrets: ["app/(settings)/secrets.tsx", "secret-sharing-section.tsx", shared("secrets.mjs")],
-  worktrees: ["app/(settings)/worktrees.tsx", "mac-settings-sections.tsx", shared("main-sync.ts"), shared("ade-import.ts")],
-  "babysit-prs": ["app/(settings)/babysit-prs.tsx", "babysit-section.tsx"],
+  secrets: ["app/(tabs)/(settings)/secrets.tsx", "secret-sharing-section.tsx", shared("secrets.mjs")],
+  worktrees: ["app/(tabs)/(settings)/worktrees.tsx", "mac-settings-sections.tsx", shared("main-sync.ts"), shared("ade-import.ts")],
+  "babysit-prs": ["app/(tabs)/(settings)/babysit-prs.tsx", "babysit-section.tsx"],
   "orchestrator-settings": [
-    "app/(settings)/orchestrator-settings.tsx",
+    "app/(tabs)/(settings)/orchestrator-settings.tsx",
     "orchestrator-settings-section.tsx",
     "orchestrator-voice-section.tsx",
     "orchestrator-section.tsx",
     "orchestrator-roles-section.tsx",
     "orchestrator-projects-section.tsx",
   ],
-  "orchestrator-memory": ["app/(settings)/orchestrator-memory.tsx", "orchestrator-memory-section.tsx"],
-  "phone-sharing": ["app/(settings)/phone-sharing.tsx", "published-pages-section.tsx", "baguette-row.tsx"],
-  simlock: ["app/(settings)/simlock.tsx", "simlock-section.tsx"],
-  "this-mac": ["app/(settings)/this-mac.tsx", "mac-settings-sections.tsx", shared("auto-update.ts")],
-  "computer-use": ["app/(settings)/computer-use.tsx", "computer-use-section.tsx"],
-  experimental: ["app/(settings)/experimental.tsx", "experimental-section.tsx", shared("workspace-tabs.ts")],
-  keybindings: ["app/(settings)/keybindings.tsx", "keybindings-section.tsx"],
-  "design-system": ["app/(settings)/design-system.tsx", "design-system-catalogue.ts"],
+  "orchestrator-memory": ["app/(tabs)/(settings)/orchestrator-memory.tsx", "orchestrator-memory-section.tsx"],
+  "phone-sharing": ["app/(tabs)/(settings)/phone-sharing.tsx", "published-pages-section.tsx", "baguette-row.tsx"],
+  simlock: ["app/(tabs)/(settings)/simlock.tsx", "simlock-section.tsx"],
+  "this-mac": ["app/(tabs)/(settings)/this-mac.tsx", "mac-settings-sections.tsx", shared("auto-update.ts")],
+  "computer-use": ["app/(tabs)/(settings)/computer-use.tsx", "computer-use-section.tsx"],
+  experimental: ["app/(tabs)/(settings)/experimental.tsx", "experimental-section.tsx", shared("workspace-tabs.ts")],
+  keybindings: ["app/(tabs)/(settings)/keybindings.tsx", "keybindings-section.tsx"],
+  "design-system": ["app/(tabs)/(settings)/design-system.tsx", "design-system-catalogue.ts"],
 };
 
 /**
@@ -74,6 +73,9 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
  */
 const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
+  "fleet: Open Church": "shown only when opening a disabled feature directly",
+  "computers: Your fleet": "drawn only with Fleet on; search finds the Fleet page by its own name",
+  "computers: Leave fleet": "drawn only with Fleet on; the Fleet page, found by its own name, has Leave fleet too",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "accounts: Usage limits": "opens the Usage limits page",
@@ -198,4 +200,11 @@ test("every row with a fixed title is indexed or left out on purpose", () => {
     assert.ok(present.has(key), `NOT_INDEXED lists ${key}, which no page draws any more`);
     assert.ok(!indexed.has(key), `${key} is both indexed and listed in NOT_INDEXED`);
   }
+});
+
+test("Fleet search leads to Church until this device opts in", () => {
+  const hits = (fleet: boolean) => searchPhoneSettings("Fleet", { connected: false, ipad: false, fleet }).map(({ entry }) => entry.page);
+  assert.ok(hits(false).includes("experimental"));
+  assert.ok(!hits(false).includes("fleet"));
+  assert.ok(hits(true).includes("fleet"));
 });

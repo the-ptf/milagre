@@ -2,6 +2,7 @@ const { fillLogin, createLoginGuard, REFUSED } = require("./browser-login-fill.c
 
 const loginGuard = createLoginGuard();
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { z } = require("zod");
 
@@ -173,28 +174,87 @@ const inside = (root, file) => {
 };
 const megabytes = (size) => (size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`);
 
-async function uploadable(paths, roots) {
-  const real = (await Promise.all(roots.map((root) => fs.promises.realpath(root).catch(() => null)))).filter(Boolean);
+const realRoots = async (roots) => (await Promise.all(roots.map((root) => fs.promises.realpath(root).catch(() => null)))).filter(Boolean);
+
+async function uploadable(paths, roots, askRoots) {
+  const [real, asked] = await Promise.all([realRoots(roots), realRoots(askRoots)]);
   return Promise.all(
     paths.map(async (file) => {
       if (!path.isAbsolute(file)) throw new Error(`${file} is not an absolute path.`);
       const resolved = await fs.promises.realpath(file).catch(() => {
         throw new Error(`${file} doesn't exist.`);
       });
-      if (!real.some((root) => inside(root, resolved)))
+      const own = real.some((root) => inside(root, resolved));
+      if (!own && !asked.some((root) => inside(root, resolved)))
         throw new Error(`${file} is outside this Chat's Worktrees and ~/Downloads. Copy it into the Worktree first.`);
       const stat = await fs.promises.stat(resolved);
       if (!stat.isFile()) throw new Error(`${file} is not a file.`);
-      return { path: resolved, name: path.basename(resolved), size: stat.size };
+      return { path: resolved, name: path.basename(resolved), size: stat.size, asks: !own };
     }),
   );
+}
+
+function pageOrigin(url) {
+  try {
+    const { origin } = new URL(url);
+    return origin === "null" ? url.slice(0, 200) : origin;
+  } catch {
+    return String(url).slice(0, 200);
+  }
+}
+
+async function approveUpload(uploads, files, target) {
+  const decision = await (uploads.approve?.({
+    requestId: `upload-${randomUUID()}`,
+    kind: "other",
+    tool: "Milagre",
+    allowForChat: false,
+    title: `Upload ${files.map((file) => file.name).join(", ")} to ${pageOrigin(target.url)}?`,
+    description: "The agent wants to send files from your Downloads folder, outside this Chat's Worktrees, to this page.",
+    detail: JSON.stringify({ files: files.map((file) => file.path), page: target.url }, null, 2),
+  }) ?? "deny");
+  if (decision === "cancelled") throw new Error("The approval card closed before the user answered, so nothing was uploaded.");
+  if (decision !== "allow" && decision !== "allow-for-chat")
+    throw new Error("The user declined this upload from ~/Downloads. Don't try again unless they ask; copy the file into the Worktree if they want it sent.");
+}
+
+async function stillOnApprovedSite(session, target) {
+  const { currentIndex, entries } = await session.send("Page.getNavigationHistory");
+  if (pageOrigin(entries?.[currentIndex]?.url ?? "") !== pageOrigin(target.url))
+    throw new Error("The page went to another site while the user decided, so nothing was uploaded. Ask again on the page they approved.");
+}
+
+async function chosenFiles(paths, uploads, target, session) {
+  const chosen = await uploadable(paths, await uploads.roots(), (await uploads.askRoots?.()) ?? []);
+  const asked = chosen.filter((file) => file.asks);
+  if (!asked.length) return { chosen, guard: async () => {} };
+  await approveUpload(uploads, asked, target);
+  return { chosen, guard: () => stillOnApprovedSite(session, target) };
+}
+
+async function setFiles(session, params, guard) {
+  await guard();
+  await session.send("DOM.setFileInputFiles", params, 60000);
+}
+
+/**
+ * @param {string} chatId
+ * @param {(chatId: string) => Promise<string[]>} worktreePaths
+ * @param {{ askApproval(chatId: string, request: object, options?: { everyMode?: boolean }): Promise<string> }} agents
+ */
+function chatUploads(chatId, worktreePaths, agents) {
+  return {
+    roots: () => worktreePaths(chatId),
+    askRoots: async () => [path.join(require("node:os").homedir(), "Downloads")],
+    approve: (request) => agents.askApproval(chatId, request, { everyMode: true }),
+  };
 }
 
 /**
  * @param {string} chatId
  * @param {{ devtools(request: { chatId: string; page?: string }): Promise<{ target: { id: string; title: string; url: string }; session: any; state: any; panel?: boolean }>; list(request: { chatId: string }): Promise<{ targets: { id: string; url: string; source: string }[] }> }} browsers
  * @param {{ openInPanel(chatId: string, url: string): void; closePage?(chatId: string, targetId: string): Promise<unknown>; closeAll?(chatId: string): Promise<unknown> }} panel
- * @param {{ roots(): Promise<string[]>; chooserWaitMs?: number }} [uploads] the folders browser_upload may send files from
+ * @param {{ roots(): Promise<string[]>; askRoots?(): Promise<string[]>; approve?(request: object): Promise<string>; chooserWaitMs?: number }} [uploads] the folders browser_upload may send files from, and those it asks the user about first
  */
 function browserFillTool(chatId, on, done) {
   return {
@@ -368,7 +428,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
     {
       name: "browser_upload",
       description:
-        "Attach local files to a file field of the page, as choosing them in the file picker would. `ref` is either the file input itself or the button or label that opens the picker (file inputs are often hidden, so the snapshot shows only the button); `selector` is a CSS selector for a file input the snapshot doesn't list. Files must be inside this Chat's Worktrees or ~/Downloads; up to 20 at once, any size.",
+        "Attach local files to a file field of the page, as choosing them in the file picker would. `ref` is either the file input itself or the button or label that opens the picker (file inputs are often hidden, so the snapshot shows only the button); `selector` is a CSS selector for a file input the snapshot doesn't list. Files must be inside this Chat's Worktrees or ~/Downloads, and each upload from ~/Downloads waits for the user's approval; up to 20 at once, any size.",
       input: {
         page,
         ref: ref.optional(),
@@ -379,7 +439,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
       run: async (input) => {
         if (!input.ref === !input.selector) throw new Error("Pass a ref or a selector.");
         const { target, session, state, files } = await on(input);
-        const chosen = await uploadable(input.paths, await uploads.roots());
+        const { chosen, guard } = await chosenFiles(input.paths, uploads, target, session);
         const summary = chosen.map((file) => `${file.name} (${megabytes(file.size)})`).join(", ");
         const placed = files ? await files(chosen.map((file) => file.path)) : chosen.map((file) => file.path);
         let node;
@@ -397,7 +457,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
         );
         if (field) {
           if (!field.multiple && placed.length > 1) throw new Error("That file field takes one file.");
-          await session.send("DOM.setFileInputFiles", { files: placed, backendNodeId: node }, 60000);
+          await setFiles(session, { files: placed, backendNodeId: node }, guard);
           await settle();
           return done(target, `Attached ${summary}.`);
         }
@@ -422,7 +482,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
             throw new Error(`Clicking ${input.ref} opened no file picker. Take a snapshot and pass the button that opens it, or the file input's selector.`);
           if (chooser.mode === "selectSingle" && placed.length > 1) throw new Error("That file field takes one file.");
           if (!chooser.backendNodeId) throw new Error("The file picker that opened has no field to set files on.");
-          await session.send("DOM.setFileInputFiles", { files: placed, backendNodeId: chooser.backendNodeId }, 60000);
+          await setFiles(session, { files: placed, backendNodeId: chooser.backendNodeId }, guard);
         } finally {
           off();
           await session.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
@@ -619,4 +679,4 @@ function useLogins(source) {
   logins = source;
 }
 
-module.exports = { browserPageToolDefinitions, useLogins };
+module.exports = { browserPageToolDefinitions, chatUploads, useLogins };

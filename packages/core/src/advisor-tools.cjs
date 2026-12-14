@@ -13,6 +13,31 @@ const createInput = z.strictObject({
   effort: z.string().min(1).max(40).optional(),
   mode: z.enum(["analysis", "execution"]).optional(),
 });
+function compactProviders(all) {
+  return Object.fromEntries(
+    Object.entries(all).map(([provider, entry]) => [
+      provider,
+      entry.available
+        ? {
+            available: true,
+            ...(entry.analysis !== undefined ? { analysis: entry.analysis } : {}),
+            models: (entry.models ?? []).map((model) => ({
+              id: model.id,
+              ...(model.efforts?.length ? { efforts: model.efforts } : {}),
+              ...(model.recommended ? { recommended: true } : {}),
+            })),
+          }
+        : { available: false, ...(entry.analysis !== undefined ? { analysis: entry.analysis } : {}), ...(entry.problem ? { problem: entry.problem } : {}) },
+    ]),
+  );
+}
+
+function advisorRecord(record, transcript) {
+  if (transcript) return record;
+  const { transcript: _steps, question: _question, request: _request, ...rest } = record;
+  return rest;
+}
+
 function advisorToolDefinitions(chatId, manager) {
   const tool = (name, description, input, readOnly, run) => ({
     name,
@@ -24,8 +49,8 @@ function advisorToolDefinitions(chatId, manager) {
   });
   const id = { advisorId: z.string().startsWith("advisor:").max(100) };
   return [
-    tool("advisor_providers", "Discover available advisor providers and their reported models/efforts for this Chat.", {}, true, () =>
-      manager.providers(chatId),
+    tool("advisor_providers", "Discover available advisor providers and their reported model ids and efforts for this Chat.", {}, true, async () =>
+      compactProviders(await manager.providers(chatId)),
     ),
     tool(
       "create_advisor",
@@ -41,8 +66,12 @@ function advisorToolDefinitions(chatId, manager) {
       false,
       (args) => manager.followup(chatId, args.advisorId, args.prompt),
     ),
-    tool("advisor_read", "Inspect a settled advisor after its completion notice. Returns status, transcript and output; do not poll.", id, true, (args) =>
-      manager.read(chatId, args.advisorId),
+    tool(
+      "advisor_read",
+      "Inspect a settled advisor after its completion notice. Returns status and output; transcript: true adds the last 100 steps, the original question and request. Do not poll.",
+      { ...id, transcript: z.boolean().optional() },
+      true,
+      async (args) => advisorRecord(await manager.read(chatId, args.advisorId), args.transcript),
     ),
     tool("advisor_stop", "Stop an advisor owned by this Chat and discard its queued prompts.", id, false, (args) => manager.stop(chatId, args.advisorId)),
   ];

@@ -55,7 +55,6 @@ export interface AppSettings {
   editorId: string;
   claudeReplies: ClaudeReplies;
   openLinksIn: OpenLinksIn;
-  tldrEnabled: boolean;
   chatOrder: ChatOrder;
   chatList: ChatList;
   chatRowShow: ChatRowShow;
@@ -87,7 +86,7 @@ const LEGACY_THEME_KEY = "milagre-theme";
 const THEMES = new Set<ThemePreference>(["system", "light", "dark"]);
 const USAGE_DISPLAYS = new Set<UsageDisplay>(["used", "remaining"]);
 const CLAUDE_REPLIES = new Set<ClaudeReplies>(["concise", "normal"]);
-const CHAT_ORDERS = new Set<ChatOrder>(["created", "recent"]);
+const CHAT_ORDERS = new Set<ChatOrder>(["created", "recent", "free"]);
 const DEFAULTS: AppSettings = {
   theme: "system",
   colorTheme: DEFAULT_THEME_ID,
@@ -106,7 +105,6 @@ const DEFAULTS: AppSettings = {
   editorId: "",
   claudeReplies: "concise",
   openLinksIn: "milagre",
-  tldrEnabled: true,
   chatOrder: "created",
   chatList: "list",
   chatRowShow: DESKTOP_CHAT_ROW_SHOW,
@@ -157,7 +155,6 @@ function load(): AppSettings {
       floatingInboxActivity: typeof saved.floatingInboxActivity === "boolean" ? saved.floatingInboxActivity : true,
       keepAwake: typeof saved.keepAwake === "boolean" ? saved.keepAwake : DEFAULTS.keepAwake,
       editorId: typeof saved.editorId === "string" ? saved.editorId : DEFAULTS.editorId,
-      tldrEnabled: typeof saved.tldrEnabled === "boolean" ? saved.tldrEnabled : DEFAULTS.tldrEnabled,
       claudeReplies: CLAUDE_REPLIES.has(saved.claudeReplies as ClaudeReplies) ? saved.claudeReplies! : DEFAULTS.claudeReplies,
       openLinksIn: saved.openLinksIn === "external" ? "external" : DEFAULTS.openLinksIn,
       chatOrder: CHAT_ORDERS.has(saved.chatOrder as ChatOrder) ? saved.chatOrder! : DEFAULTS.chatOrder,

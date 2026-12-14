@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { sessionIdFromKey } from "../../lib/agent-runs";
 import { requestClose, requestTab, useStage, useWorkspaceTabsOn } from "../../lib/workspace-stage";
 import type { DockPage } from "./dock-feedback";
@@ -7,8 +7,9 @@ const announcedIn = new Map<string, string>();
 
 /**
  * With Workspace tabs, a Chat's designs show while their tab is in front: opening them (a card, the agent starting a
- * design) asks for the tab, unread when the agent did it, and the tab coming forward opens its page; the panel shows only
- * while its tab is in front. A Chat's transcript waits in a hidden <Activity> while another Chat shows, and its effects run
+ * design, picking a page in the panel) asks for the tab, unread when the agent did it, and the tab coming forward opens
+ * its page. A page the user opened in the panel waits for its tab instead of being put back, or the two would trade it
+ * forever; one the agent opened behind the tab in front gives way to it. The panel shows only while its tab is in front. A Chat's transcript waits in a hidden <Activity> while another Chat shows, and its effects run
  * again when it comes back: an opening is announced once, so coming back keeps the tab the user left in front.
  */
 export function useDesignsStage(
@@ -31,8 +32,12 @@ export function useDesignsStage(
     requestTab(chatId, { kind: "designs", chatId: sessionIdFromKey(chatId), page: opened.page }, !opened.agent);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- asks once per opening, named by its page and nonce
   }, [announced]);
+  const followed = useRef<string | null>(null);
   useEffect(() => {
-    if (stagedPage && opened?.page !== stagedPage) open(stagedPage);
+    const tabMoved = followed.current !== stagedPage;
+    followed.current = stagedPage;
+    if (!stagedPage || opened?.page === stagedPage) return;
+    if (tabMoved || !opened || opened.agent) open(stagedPage);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- follows the staged page, not each render's callback
   }, [stagedPage, opened?.page]);
   const hidden = tabsOn && !staged;

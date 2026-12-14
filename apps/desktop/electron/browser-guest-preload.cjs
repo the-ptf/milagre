@@ -4,7 +4,8 @@
 // - that a password field took input (typed by the person, or set by Milagre's saved-login fill), so agents' reads stop;
 // - whether that password shows as text anywhere in the frame (a "Show password" button), so screenshots stop too;
 // - in the top frame, the site, username and password of a sign-in the person submits, so Milagre can offer to save it.
-// A sign-in form that would send a password by GET, in the address, is sent by POST instead.
+// A sign-in form that would send a password by GET, in the address, is sent by POST instead. A mouse's back and forward
+// buttons (3 and 4) go back and forward in the page's history, as in Chrome, unless the page takes the press.
 const { ipcRenderer } = require("electron");
 
 const USERNAME_TYPES = new Set(["text", "email", "tel", ""]);
@@ -198,6 +199,15 @@ document.addEventListener(
     if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
     const form = formOf(event.target);
     if (!submitsNatively(form)) offer(event, form ?? document);
+  },
+  true,
+);
+
+addEventListener(
+  "mouseup",
+  (event) => {
+    const step = event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
+    if (step) setTimeout(() => event.defaultPrevented || history.go(step));
   },
   true,
 );

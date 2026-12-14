@@ -1,46 +1,41 @@
 import { useSyncExternalStore } from "react";
 import { parseDevicePins, setPin, type DevicePins } from "@milagre/shared/chat-pins";
 import type { AgentSession } from "@milagre/shared/model";
-import { preferenceStorage as localStorage } from "./preference-storage.ts";
+import { deviceStore } from "./device-store.ts";
+import type { ChatOrdering, FreeOrder } from "./chat-list.ts";
+import { useSettings } from "./settings.ts";
 
-const STORAGE_KEY = "milagre.chatPins";
+const pins = deviceStore("milagre.chatPins", parseDevicePins, {});
 
-function load(): DevicePins {
-  try {
-    return parseDevicePins(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"));
-  } catch {
-    return {};
-  }
+function parseFreeOrder(raw: unknown): FreeOrder {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const kept: Record<string, number> = {};
+  for (const [key, rank] of Object.entries(raw)) if (/#\d+$/.test(key) && typeof rank === "number" && Number.isFinite(rank)) kept[key] = rank;
+  return kept;
 }
 
-let current: DevicePins | undefined;
-const listeners = new Set<() => void>();
+const freeOrder = deviceStore("milagre.chatFreeOrder", parseFreeOrder, {});
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+function useChatPins(): DevicePins {
+  return useSyncExternalStore(pins.subscribe, pins.get);
 }
 
-function getPins() {
-  return (current ??= load());
-}
-
-export function useChatPins(): DevicePins {
-  return useSyncExternalStore(subscribe, getPins);
+/** This device's pins and the Chat order to list by: Free order carries the ranks the user dragged Chats to. */
+export function useChatPlacement(): { pins: DevicePins; order: ChatOrdering } {
+  const { chatOrder } = useSettings();
+  const ranks = useSyncExternalStore(freeOrder.subscribe, freeOrder.get);
+  return { pins: useChatPins(), order: chatOrder === "free" ? ranks : chatOrder };
 }
 
 type Sessions = Iterable<Pick<AgentSession, "id" | "pinned" | "pin_order">>;
 
 export function pinChat(scope: string, sessions: Sessions, id: number, order: number | null) {
-  current = setPin(getPins(), scope, sessions, id, order);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-  } catch {}
-  listeners.forEach((listener) => listener());
+  pins.set(setPin(pins.get(), scope, sessions, id, order));
 }
 
-window.addEventListener("storage", (event) => {
-  if (event.key !== STORAGE_KEY) return;
-  current = load();
-  listeners.forEach((listener) => listener());
-});
+export const getFreeOrder = freeOrder.get;
+
+/** Saves the ranks a drop in Free order gave (`freeDrop`), on this device only. */
+export function placeChats(ranks: Readonly<Record<string, number>>) {
+  if (Object.keys(ranks).length) freeOrder.set({ ...freeOrder.get(), ...ranks });
+}

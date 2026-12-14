@@ -820,6 +820,13 @@ test("the design tools tell any agent, a subagent too, to design on the Chat's c
   assert.match(tools.design_show.description, /Read Milagre's design skill \(milagre:design in your Skill tool, or skill_read\) for both formats/);
   assert.match(tools.design_show.description, /to revise a design, keep its id/);
   assert.match(tools.design_apply.description, /^Revise a design on this Chat's Paradise, keeping its id; any agent or subagent/);
+  assert.match(tools.design_show.description, /icons, images/);
+  assert.match(tools.design_show.description, /When the user names another design tool, use that tool instead/);
+  assert.match(tools.design_show.description, /revising an existing id requires expectedVersion from design_read/);
+  assert.match(tools.design_show.description, /rendered design as an image, with layout warnings or console messages; check them/);
+  assert.match(tools.design_show.description, /resolve it with artifact_resolve_comment/);
+  const artifactShow = htmlArtifactToolDefinitions(CHAT, {}).find((tool) => tool.name === "artifact_show");
+  assert.match(artifactShow.description, /one live HTML artifact page.*read Milagre's artifacts skill/);
 });
 
 test("page snapshots capture every design beyond the former 20-design cap", async (t) => {

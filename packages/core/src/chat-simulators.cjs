@@ -145,7 +145,7 @@ function simulatorToolDefinitions(chatId, api) {
     {
       name: "simulator_attach",
       description:
-        "Attach the exact iOS simulator, Android emulator or iPhone on a cable you are using to this Chat so the user can view it from desktop or phone. Does not boot a device or start streaming. Get its deviceId from simulator_list.",
+        "Attach the exact iOS simulator, Android emulator or iPhone on a cable you are using to this Chat so the user can view it from desktop or phone. Does not boot a device or start streaming. Get its deviceId from simulator_list. Before the first attach, read Milagre's simulator skill.",
       input: { deviceId: z.string().min(1).max(256) },
       readOnly: false,
       run: async ({ deviceId }) =>

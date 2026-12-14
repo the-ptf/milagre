@@ -70,8 +70,9 @@ export function useBtw(client: Client | null, chatId: string | null | undefined,
     void stopQuestion().catch(() => {});
   }, [client, chatId, offline]);
   const dismiss = useCallback(() => {
-    if (state) setDismissed(state.requestId);
-    stop();
-  }, [state, stop]);
+    if (!state) return stop();
+    setDismissed(state.requestId);
+    if (client && chatId && !offline) void client.call("chat:btw-stop", [chatId, { clear: true, requestId: state.requestId }]).catch(() => {});
+  }, [client, chatId, offline, state, stop]);
   return { state: state && state.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop, dismiss };
 }

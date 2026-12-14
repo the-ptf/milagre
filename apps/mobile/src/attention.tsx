@@ -3,8 +3,6 @@ import { AppState, View } from "react-native";
 import { useSession } from "./session";
 import { radius } from "./design-tokens";
 import { useTheme } from "./theme";
-import { useFloatingInbox } from "./floating-inbox-setting";
-import { FloatingInboxChip } from "./inbox";
 
 const NONE: string[] = [];
 type AttentionClient = { attention: () => Promise<string[]> };
@@ -56,10 +54,4 @@ export function useAttention(): string[] {
 export function AttentionDot() {
   const { colors } = useTheme();
   return <View accessibilityLabel="Needs attention" style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.orange }} />;
-}
-
-export function FloatingInboxSlot({ bottom }: { bottom?: number }) {
-  const { client } = useSession();
-  const [floatingInbox] = useFloatingInbox();
-  return floatingInbox && client ? <FloatingInboxChip bottom={bottom} /> : null;
 }

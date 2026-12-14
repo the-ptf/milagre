@@ -6,7 +6,7 @@ import * as Font from "expo-font";
 import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
 import type { SkillCatalog } from "@milagre/shared/model";
-import { projectMentionLabel, promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
+import { promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
 import { MentionStatus } from "./prompt-mention-menu";
 import { SuggestionList } from "./prompt-suggestions";
 import { useComposerSuggestions } from "./composer-suggestions";
@@ -22,6 +22,8 @@ import {
   draftSelection,
   editImageMentions,
   editShownPrompt,
+  shownComputerMention,
+  shownProjectMention,
   shownPrompt,
   shownQuoteMention,
   shownSelection,
@@ -80,10 +82,17 @@ function draftEdit(draft: string, shown: ShownPrompt, text: string, images: numb
 }
 
 function shownPart(shown: ShownPrompt, part: PromptPart) {
-  if (part.kind === "project") return `@${projectMentionLabel(part.name)}`;
+  if (part.kind === "project") return shownProjectMention(part.name);
+  if (part.kind === "computer") return shownComputerMention(part.name);
   if (part.kind === "quote") return shownQuoteMention(part.index);
   const span = part.kind === "chat" ? shown.spans.find((item) => item.start === part.start) : undefined;
   return span ? shown.text.slice(span.shownStart, span.shownEnd) : part.text;
+}
+
+function glyphColor(part: PromptPart, colors: ReturnType<typeof useTheme>["colors"]) {
+  if (part.kind === "image") return IMAGE_COLOR;
+  if (part.kind === "file") return fileKind(part.path).color;
+  return part.kind === "skill" ? colors.accentInk : colors.ink2;
 }
 
 type FieldMarksProps = { marks: readonly PromptPart[]; provisional: Parameters<typeof splitProvisional>[1]; shown: ShownPrompt; glyphs: boolean };
@@ -92,6 +101,10 @@ function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colo
     part.kind === "text" ? (
       <Text key={index} style={revising ? { color: colors.ink2, backgroundColor: colors.hover } : { color: colors.ink }}>
         {text}
+      </Text>
+    ) : part.kind === "orchestrator" ? (
+      <Text key={index} style={{ color: colors.accentInk, backgroundColor: colors.accentTint }}>
+        {part.text}
       </Text>
     ) : part.kind === "quote" ? (
       <Text key={index} style={{ color: colors.ink, backgroundColor: colors.hover }}>
@@ -106,10 +119,10 @@ function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colo
         <Text
           style={{
             fontFamily: GLYPHS,
-            color: part.kind === "image" ? IMAGE_COLOR : part.kind === "file" ? fileKind(part.path).color : colors.accentInk,
+            color: glyphColor(part, colors),
           }}
         >
-          {part.text[0]}
+          {shownPart(shown, part)[0]}
         </Text>
         {part.kind === "image" ? (
           <>
@@ -734,7 +747,7 @@ function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mi
   if (!pill) return <View>{children}</View>;
   const leading = pill.leading;
   const trailing = pill.renderTrailing(mic, dictate, dictating);
-  const row = { flexDirection: "row", alignItems: "flex-end", gap: space.sm } as const;
+  const row = { flexDirection: "row", alignItems: "center", gap: space.sm } as const;
   return (
     <View style={{ gap: space.sm }}>
       <View onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)} style={row}>

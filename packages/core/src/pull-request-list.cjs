@@ -72,6 +72,8 @@ function toItem(node, viewer, sized) {
     deletions: Number(sizes?.deletions) || 0,
     createdAt: node.createdAt ?? "",
     updatedAt: node.updatedAt ?? "",
+    mergedAt: node.mergedAt ?? null,
+    headRefOid: node.headRefOid ?? "",
     mergeable: enumOr(node.mergeable, ["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
     reviewDecision: enumOr(node.reviewDecision, ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"]),
     reviewRequested: Boolean(viewer) && reviewers.includes(viewer),
@@ -475,15 +477,16 @@ function pullRequestTools({ read, act, host, scope, inProjectScope, caller }) {
   return [
     read(
       "pull_requests_list",
-      "List GitHub pull requests in the repositories of this computer's Projects (open by default), newest first, with checks, review decision, whether the user's review is requested, and the Chats that opened them.",
-      { state: z.enum(["open", "merged", "closed", "all"]).default("open") },
-      async ({ state }) => {
+      "List GitHub pull requests in the repositories of this computer's Projects (open by default), newest first, with checks, review decision, whether the user's review is requested, and the Chats that opened them. Returns the newest 50 unless limit says otherwise, with a count of the rest.",
+      { state: z.enum(["open", "merged", "closed", "all"]).default("open"), limit: z.number().int().min(1).max(500).default(50) },
+      async ({ state, limit }) => {
         const list = await host.pullRequests({ state });
         const active = scope();
         const items = list.items
           .map((item) => ({ ...item, projects: item.projects.filter((project) => inProjectScope(active, project.path)) }))
-          .filter((item) => item.projects.length);
-        return { ...list, items };
+          .filter((item) => item.projects.length)
+          .toSorted((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
+        return { ...list, items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };
       },
     ),
     act(

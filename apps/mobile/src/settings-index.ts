@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { CHAT_LIST_TITLE } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import { LINEAR_HINT, LINEAR_MOVE_TO_STARTED_HINT, LINEAR_MOVE_TO_STARTED_TITLE, LINEAR_TITLE } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
 import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
@@ -16,6 +15,7 @@ import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue
  * a page of the connected Mac's settings (hidden with none connected), "ipad" for one only an iPad shows.
  */
 export const SETTINGS_PAGES = {
+  fleet: { title: "Fleet" },
   computers: { title: "Computers" },
   routines: { title: "Routines", needs: "computer" },
   appearance: { title: "Appearance" },
@@ -55,13 +55,11 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notify when waiting",
-    description: "Approvals and questions that need your input.",
     keywords: "alerts push approval question",
   },
   {
     page: "notifications",
     title: "Notify when finished",
-    description: "Completed turns and turns that fail.",
     keywords: "alerts push done complete failed",
   },
   {
@@ -72,7 +70,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notification chime",
-    description: "Plays when a Chat finishes or needs you, on this phone. Picking one plays it.",
     keywords: "sound alert tone",
   },
   {
@@ -152,12 +149,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "While the agent works",
     group: "Messages during a turn",
     keywords: "steer queue follow-up send now later",
-  },
-  {
-    page: "chat-display",
-    title: DEVICE_NOTES_LABEL,
-    description: DEVICE_NOTES_DESCRIPTION,
-    keywords: "sent from phone ipad tokens",
   },
   {
     page: "models",
@@ -256,19 +247,8 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "This iPhone",
     keywords: "device phone name",
   },
+  { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
-  {
-    page: "experimental",
-    title: "Floating inbox",
-    description: "A movable inbox button in the Chat. Tap to answer questions or approve requests. Flick it toward the left or right edge to tuck it away.",
-    keywords: "button questions approvals",
-  },
-  {
-    page: "experimental",
-    title: "Show Chat activity",
-    description: "Include working Chats with a progress summary and finished updates. Off: only questions and permission requests.",
-    keywords: "floating inbox progress",
-  },
   {
     page: "experimental",
     title: WORKSPACE_TABS_LABEL,
@@ -349,6 +329,24 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Turn on Angelo",
     keywords: "orchestrator router one box route prompt project model account subchat board church",
   },
+  {
+    page: "orchestrator-settings",
+    title: "Suggest separate work in Chats",
+    group: "Stepping into Chats",
+    keywords: "suggest separate work opt in interventions scope",
+  },
+  { page: "orchestrator-settings", title: "Which Chats", group: "Stepping into Chats", keywords: "suggest separate work opt in interventions scope" },
+  {
+    page: "orchestrator-settings",
+    title: "Babysit PRs from sidebar Chats",
+    group: "Stepping into Chats",
+    keywords: "babysit pull request heartbeat tray quiet hand off",
+  },
+  { page: "orchestrator-settings", title: "Take over", group: "Stepping into Chats", keywords: "babysit idle ask right away" },
+  { page: "orchestrator-settings", title: "Babysit PRs from Angelo's tasks", group: "Babysitting", keywords: "babysit task pull requests" },
+  { page: "orchestrator-settings", title: "Use my memory", group: "Babysitting", keywords: "babysit memory preferences" },
+  { page: "orchestrator-settings", title: "Learn from babysitting", group: "Babysitting", keywords: "babysit memory learn review comments answers" },
+  { page: "orchestrator-settings", title: "Tell me when a PR is ready", group: "Babysitting", keywords: "babysit notify merge ready" },
   { page: "orchestrator-settings", title: "Name", group: "Look", keywords: "rename orchestrator" },
   { page: "orchestrator-settings", title: "Mascot color", group: "Look", keywords: "pebble avatar" },
   { page: "orchestrator-settings", title: "Mascot avatar", group: "Look", keywords: "pebble shape open bot avatar" },
@@ -529,8 +527,9 @@ const SEARCH_ITEMS: readonly PhoneSettingsItem[] = [
  * The Settings pages and rows matching `query`, best first, as the Settings search and the Chats search list them. A page
  * of the connected Mac's settings counts only with one connected, and Keybindings only on an iPad, as on the list.
  */
-export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
+export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean; fleet?: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
   const shown = (route: SettingsRoute) => {
+    if (route === "fleet") return shows.fleet === true;
     const needs: string | undefined = (SETTINGS_PAGES[route] as { needs?: string }).needs;
     return needs === "computer" ? shows.connected : needs === "ipad" ? shows.ipad : true;
   };

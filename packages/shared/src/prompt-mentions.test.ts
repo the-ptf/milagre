@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  draftComputerMentions,
   draftSelection,
   droppedImageMentions,
   editShownPrompt,
+  shownComputerMention,
   shownPrompt,
   shownSelection,
   isMentionOfFile,
@@ -65,6 +67,24 @@ test("text typed against a chat mention gets a space so the mention survives", (
   assert.deepEqual(editShownPrompt(draft, view, "@Fix logins", { start: 10, end: 10 }), { value: "@chat:42 s", caret: 10 });
   assert.deepEqual(editShownPrompt(draft, view, "@Fix login.", { start: 10, end: 10 }), { value: "@chat:42.", caret: null });
   assert.deepEqual(editShownPrompt(draft, view, "x@Fix login", { start: 0, end: 0 }), { value: "x @chat:42", caret: 2 });
+});
+
+test("a computer mention shows its icon and name, and Backspace removes all of it", () => {
+  const draft = 'on a computer @computer:"Victor XPro"';
+  const parts = promptParts(draft, {
+    skills: [],
+    files: () => false,
+    computers: draftComputerMentions(draft, [{ id: "x", name: "Victor XPro", online: true }]),
+  });
+  const view = shownPrompt(parts, () => undefined);
+  assert.equal(view.text, `on a computer ${shownComputerMention("Victor XPro")}`);
+  assert.equal(shownComputerMention("Victor XPro"), "\uFF20Victor XPro", "the chip font draws \uFF20 as the computer icon");
+  const end = view.text.length - 1;
+  assert.deepEqual(editShownPrompt(draft, view, view.text.slice(0, -1), { start: end, end }), { value: "on a computer ", caret: 14 });
+  assert.deepEqual(editShownPrompt(draft, view, `${view.text}s`, { start: view.text.length + 1, end: view.text.length + 1 }), {
+    value: `${draft} s`,
+    caret: draft.length + 2,
+  });
 });
 
 test("a draft without chat mentions passes edits through", () => {
@@ -166,7 +186,7 @@ test("a Project mention picked from the menu carries its path, so two Projects w
     ["/work/app", "/home/app"],
   );
   const parts = promptParts("in @project:/home/app now", { skills: [], files: () => false, projects: (name) => projectsNamed(name, projects).length > 0 });
-  assert.equal(shownPrompt(parts, () => undefined).text, "in @app now", "the field reads the folder, not the path");
+  assert.equal(shownPrompt(parts, () => undefined).text, "in \uFE6Bapp now", "the field reads the folder icon and name, not the path");
 });
 
 test("arrow keys move the menu selection and wrap at both ends", () => {

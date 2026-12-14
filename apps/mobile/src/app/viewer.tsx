@@ -22,8 +22,6 @@ import { lineHeight, radius, type } from "../design-tokens";
 import { pressStyle } from "../ui";
 import { useMedia } from "../chat-reply";
 import { viewerImages, type MediaValue, type ThumbRect } from "../viewer-store";
-import { RailNavButton, useRailItems } from "../side-rail";
-import { RAIL_NAVIGATION } from "../rail-store";
 
 const SPRING = { stiffness: 360, damping: 32, mass: 0.6, useNativeDriver: true } as const;
 const FILL = 0.78;
@@ -195,8 +193,6 @@ export default function Viewer() {
     });
   };
 
-  const closeOnRail = useRailItems(<RailNavButton kind="close" onPress={close} />, RAIL_NAVIGATION);
-
   const pull = {
     onTouchStart: ({ nativeEvent: e }: { nativeEvent: { pageX: number; pageY: number; timestamp: number } }) => {
       touch.current = { x: e.pageX, y: e.pageY, t: e.timestamp };
@@ -292,22 +288,18 @@ export default function Viewer() {
             </Text>
           )}
         </View>
-        {closeOnRail ? (
-          <View style={{ width: 44 }} />
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={6}
-            onPress={close}
-            style={({ pressed }) => [
-              { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.onMediaTint, alignItems: "center", justifyContent: "center" },
-              pressStyle({ pressed }),
-            ]}
-          >
-            <Icon icon={Cancel01Icon} tone="onMedia" size={20} />
-          </Pressable>
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={6}
+          onPress={close}
+          style={({ pressed }) => [
+            { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.onMediaTint, alignItems: "center", justifyContent: "center" },
+            pressStyle({ pressed }),
+          ]}
+        >
+          <Icon icon={Cancel01Icon} tone="onMedia" size={20} />
+        </Pressable>
       </Animated.View>
       {images.length > 1 && (
         <Animated.View

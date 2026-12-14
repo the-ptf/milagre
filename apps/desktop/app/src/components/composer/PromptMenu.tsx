@@ -5,7 +5,7 @@ import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { useDismiss } from "../../lib/use-dismiss";
 
-const TraySlot = createContext<HTMLDivElement | null | undefined>(undefined);
+export const TraySlot = createContext<HTMLDivElement | null | undefined>(undefined);
 
 export function PromptMenuFrame({
   placement = "docked",

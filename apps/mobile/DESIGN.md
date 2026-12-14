@@ -114,14 +114,14 @@ The `type` and `lineHeight` scales in `design-tokens.ts`: the iOS Dynamic Type d
 
 ## Radius
 
-| Token             | Value | Use                                                   |
-| ----------------- | ----- | ----------------------------------------------------- |
-| `radius.chip`     | 6     | Checkboxes, square tags                               |
-| `radius.control`  | 10    | Rows (iPad hover), fields, controls                   |
-| `radius.card`     | 14    | Cards and grouped lists                               |
-| `radius.sheet`    | 20    | Sheets, your message's bubble, the iPad Settings card |
-| `radius.composer` | 24    | The composer; its tray is composer + 4                |
-| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars            |
+| Token             | Value | Use                                           |
+| ----------------- | ----- | --------------------------------------------- |
+| `radius.chip`     | 6     | Checkboxes, square tags                       |
+| `radius.control`  | 10    | Rows (iPad hover), fields, controls           |
+| `radius.card`     | 14    | Cards and grouped lists                       |
+| `radius.sheet`    | 20    | Your message's bubble, the iPad Settings card |
+| `radius.composer` | 24    | The composer; its tray is composer + 4        |
+| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars    |
 
 Every corner sets `borderCurve: "continuous"`. A nested corner is the outer radius less the padding between them.
 
@@ -152,11 +152,11 @@ line, 56 with a subtitle, 48 compact (`rowMetrics`).
 Elevation is `boxShadow` from `theme.ts`, each token with its own hairline ring in `line`, so an elevated surface takes
 no border. Grouped cards are flat: the surface with a hairline (`useStyles().card`), no shadow.
 
-| Token           | Light                  | Dark                   | Use                                                                               |
-| --------------- | ---------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `shadowCard`    | `0 1px 3px #0000000f`  | `0 1px 3px #00000040`  | An inline card; Android's raised segment                                          |
-| `shadowRaised`  | `0 4px 20px #0000000f` | `0 4px 20px #00000059` | Floating controls: the inbox button, the undo panel, viewer chrome; Android glass |
-| `shadowOverlay` | `0 8px 28px #00000017` | `0 8px 28px #00000080` | The iPad Settings card, a secret or bug report card over the composer             |
+| Token           | Light                  | Dark                   | Use                                                                   |
+| --------------- | ---------------------- | ---------------------- | --------------------------------------------------------------------- |
+| `shadowCard`    | `0 1px 3px #0000000f`  | `0 1px 3px #00000040`  | An inline card; Android's raised segment                              |
+| `shadowRaised`  | `0 4px 20px #0000000f` | `0 4px 20px #00000059` | Floating controls: the undo panel, viewer chrome; Android glass       |
+| `shadowOverlay` | `0 8px 28px #00000017` | `0 8px 28px #00000080` | The iPad Settings card, a secret or bug report card over the composer |
 
 ## Surfaces
 

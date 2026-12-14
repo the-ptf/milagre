@@ -9,7 +9,7 @@ import { startTaskNow } from "../../lib/orchestrator-store";
 import { undoHistory } from "../../lib/undo-history";
 import { Button, buttonClass } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
-import { BUBBLE } from "./BriefCard";
+import { ANGELO_COLUMN, BUBBLE } from "./BriefCard";
 
 const KIND_ICON: Record<ReplyCardKind, IconSvgElement> = {
   issue: Ticket01Icon,
@@ -111,7 +111,7 @@ export function BulkActions({ cards }: { cards: readonly TaskCard[] }) {
 /** What the Orchestrator's own Chat put under its answer: issues, events, messages, PRs, files and pages, one row each. */
 export function ReplyCards({ cards }: { cards: readonly ReplyCard[] }) {
   return (
-    <div data-reply-cards className="flex w-[500px] max-w-[85%] flex-col divide-y divide-line self-start overflow-hidden bg-surface" style={BUBBLE}>
+    <div data-reply-cards className={`flex w-full ${ANGELO_COLUMN} flex-col divide-y divide-line self-start overflow-hidden bg-surface`} style={BUBBLE}>
       {cards.map((card) => {
         const key = `${card.kind}:${card.url ?? card.title}`;
         const body = (
@@ -144,7 +144,7 @@ export function ReplyCards({ cards }: { cards: readonly ReplyCard[] }) {
 /** Where an answer came from, as small chips that open in the browser. */
 export function SourceChips({ sources }: { sources: readonly ReplySource[] }) {
   return (
-    <div data-reply-sources className="flex max-w-[85%] flex-wrap gap-1.5 self-start">
+    <div data-reply-sources className={`flex ${ANGELO_COLUMN} flex-wrap gap-1.5 self-start`}>
       {sources.map((source) => (
         <a
           key={source.url}

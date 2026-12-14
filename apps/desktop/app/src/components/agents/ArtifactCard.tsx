@@ -664,7 +664,7 @@ export function ArtifactsProvider({
       ),
     [],
   );
-  const onPage = useCallback((page: DockPage) => setOpenedIn((current) => current && { ...current, page, comment: undefined }), []);
+  const onPage = useCallback((page: DockPage) => setOpenedIn((current) => current && { ...current, page, comment: undefined, agent: undefined }), []);
   const [anchor, chatShown] = useShown();
   const shownRef = useRef(chatShown);
   shownRef.current = chatShown;

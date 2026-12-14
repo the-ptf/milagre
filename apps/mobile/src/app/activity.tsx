@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
-import { usePageClose, usePageParams } from "../panel-page";
-import { Cancel01Icon } from "../icon-data";
+import { usePageParams } from "../panel-page";
 import { activitySummary, replyActivity } from "@milagre/shared/reply-parts";
 import type { ChatStep } from "@milagre/shared/model";
 import { waitingStepIds } from "@milagre/shared/tool-activity";
@@ -9,7 +8,7 @@ import { ToolRow } from "../tool-row";
 import { ChatStepSubagents } from "../subagent-step-row";
 import { Markdown } from "../markdown";
 import { useSession } from "../session";
-import { CircleButton, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
+import { PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { useChatPage } from "../chat-pages";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 
@@ -26,7 +25,6 @@ function ActivitySubagents({ id, children }: { id: string; children: ReactNode }
 export default function ActivitySheet() {
   const styles = useStyles();
   const { id, message, stepId } = usePageParams<{ id: string; message: string; stepId?: string }>();
-  const close = usePageClose();
   const session = useSession();
   const project = session.snapshot?.project;
   const chatId = `${project?.path}#${id}`;
@@ -73,11 +71,7 @@ export default function ActivitySheet() {
   return (
     <ActivitySubagents id={id}>
       <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: 40, flexGrow: 1 }}>
-        <SheetHeader
-          title={selected ? "Tool call" : "Activity"}
-          subtitle={!selected && summary.text ? (run ? "Running" : summary.text) : undefined}
-          leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />}
-        />
+        <SheetHeader title={selected ? "Tool call" : "Activity"} subtitle={!selected && summary.text ? (run ? "Running" : summary.text) : undefined} />
         <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
           {outputPending && (
             // A live region, as pr-overview's caption: "status" is no accessibilityRole, and Android rejects the view with it.

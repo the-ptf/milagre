@@ -18,6 +18,8 @@ export type MenuSection = { title?: string; items: MenuItem[] };
 export type NativeMenuTrigger = {
   title?: string;
   icon?: NativePickerIconName;
+  /** The desktop icon an icon-only SwiftUI trigger draws in place of `systemImage`. */
+  image?: NativePickerIconName;
   systemImage: string;
   disabled?: boolean;
   maxWidth?: number;

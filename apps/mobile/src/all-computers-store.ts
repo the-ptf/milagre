@@ -1,3 +1,4 @@
+import { awayClock } from "./away-clock.ts";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { Client, OpenProject, ProjectPreview, RecentProject, Snapshot } from "./client";
 import type { ComputerChatList } from "./computer-chat-disk";
@@ -60,7 +61,7 @@ const STUCK_FOR = 5 * 60 * 1000;
 const STALE = new Error("This computer was replaced.");
 const SKIPPED = new Error("This computer is not answering.");
 const isLink = (path: string) => path.startsWith("milagre-link:");
-const credentials = (host: SavedHost) =>
+export const credentials = (host: SavedHost) =>
   JSON.stringify([host.token, host.address, host.relay?.hostId, host.relay?.key, host.relay?.url, host.relay?.direct, host.access?.id, host.access?.secret]);
 const deterministic = (error: unknown) => {
   const status = (error as { status?: unknown } | null)?.status;
@@ -103,8 +104,7 @@ export function createAllComputersStore(deps: StoreDeps) {
   let order: string[] = [];
   const consumers = new Set<{ policy: ViewPolicy }>();
   let foreground = true;
-  // Counts the app's trips out of the foreground: iOS closes its sockets there, so a read on its way when the app left
-  let departures = 0;
+  const away = awayClock(deps.now);
   let expandAll = false;
   let isFolded: (hostId: string, path: string) => boolean = () => false;
   const listeners = new Set<() => void>();
@@ -268,7 +268,7 @@ export function createAllComputersStore(deps: StoreDeps) {
     const run = (async () => {
       let succeeded = 0;
       let failed = 0;
-      const departed = departures;
+      const departed = away.departures;
       const dead = () => succeeded === 0 && failed >= 2;
       const skipped = () => dead() || idle();
       const tracked = async <T>(weight: number, work: () => Promise<T>): Promise<T> => {
@@ -278,7 +278,7 @@ export function createAllComputersStore(deps: StoreDeps) {
           return value;
         } catch (error) {
           if (error === STALE || error === SKIPPED) throw error;
-          if (departed !== departures) throw SKIPPED;
+          if (departed !== away.departures) throw SKIPPED;
           failed++;
           throw error;
         }
@@ -386,7 +386,7 @@ export function createAllComputersStore(deps: StoreDeps) {
         );
         if (!alive(entry, client)) return;
         flush();
-        const cutOff = departed !== departures && succeeded === 0;
+        const cutOff = departed !== away.departures && succeeded === 0;
         if (!cutOff && failed > 0 && succeeded === 0) {
           entry.failures++;
           entry.state = entry.failures >= (entry.lastSuccess ? 2 : 1) ? "offline" : entry.state === "online" ? "online" : "checking";
@@ -555,7 +555,7 @@ export function createAllComputersStore(deps: StoreDeps) {
     setForeground(next: boolean) {
       if (foreground === next) return;
       foreground = next;
-      if (!next) departures++;
+      if (away.change(next)) for (const entry of doubtOffline(entries.values())) publish(entry);
       reconcile();
     },
     refreshAll(): Promise<void> {
@@ -609,6 +609,12 @@ export function createAllComputersStore(deps: StoreDeps) {
       };
     },
   };
+}
+
+function doubtOffline(entries: Iterable<Entry>): Entry[] {
+  const doubted = [...entries].filter((entry) => entry.state === "offline");
+  for (const entry of doubted) entry.state = "checking";
+  return doubted;
 }
 
 function storeList(disk: StoreDeps["disk"], entry: Entry) {

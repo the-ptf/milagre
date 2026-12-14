@@ -24,7 +24,7 @@ const COMMANDS = {
     usage: "milagre pair [flags]",
     flags: [["--no-qr", "Print pairing links without terminal QR codes."]],
     examples: ["milagre pair", "milagre pair --no-qr"],
-    note: "Pairing lasts 10 minutes. Approve computers with milagre devices allow KEY.",
+    note: "Pairing lasts 10 minutes. Approve a new phone or computer with milagre devices allow CODE, after checking it shows the same code.",
   },
   status: {
     description: "Show the running server's status as JSON.",
@@ -38,15 +38,15 @@ const COMMANDS = {
   },
   devices: {
     description: "List, approve and remove paired devices.",
-    usage: "milagre devices <command> [key] [flags]",
+    usage: "milagre devices <command> [code or key] [flags]",
     commands: [
       ["list", "List paired devices."],
-      ["pending", "List computers waiting for approval."],
-      ["allow <key>", "Approve a waiting computer."],
-      ["deny <key>", "Reject a waiting computer."],
+      ["pending", "List phones and computers waiting for approval, with the code each one shows."],
+      ["allow <code>", "Approve a waiting device by the code it shows, or by its key."],
+      ["deny <code>", "Reject a waiting device by the code it shows, or by its key."],
       ["remove <key>", "Remove a paired device and close its connections."],
     ],
-    examples: ["milagre devices pending", "milagre devices allow KEY", "milagre devices list"],
+    examples: ["milagre devices pending", "milagre devices allow 042917", "milagre devices list"],
   },
   computers: {
     description: "Manage connections to other Milagre computers from the owning daemon.",

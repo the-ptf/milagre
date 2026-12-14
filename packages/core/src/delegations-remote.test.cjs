@@ -28,6 +28,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
   const studioNotes = [];
   const delivered = [];
   const approvals = [];
+  const approvalOptions = [];
   const reports = [];
   const made = [];
   const finished = [];
@@ -100,8 +101,9 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
       note: async (key, note) => deskNotes.push({ key, ...note }),
       permissionMode: () => mode,
       deliveryMode: () => mode,
-      approve: async (_key, request) => {
+      approve: async (_key, request, options) => {
         approvals.push(request);
+        approvalOptions.push(options);
         return decision;
       },
       changed: () => {},
@@ -115,7 +117,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
     },
   });
   const finish = (key, turnId = "t1") => studio.observe(key, { type: "turn-started", turnId }).then(() => studio.observe(key, { type: "turn-completed" }));
-  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, reports, made, finish, finished };
+  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, approvalOptions, reports, made, finish, finished };
 }
 
 async function waitFor(check, timeoutMs = 5000) {
@@ -241,12 +243,35 @@ test("studio refuses a Worktree it doesn't have, and the reason reaches the aski
   assert.equal(fake.desk.snapshot().delegations.length, 0);
 });
 
-test("in Ask mode a Delegation follows the receiving Chat's mode: no card unless it would run in a higher mode", async () => {
-  const fake = pair({ mode: "ask", decision: "deny", studioMode: "ask" });
-  await send(fake);
-  assert.equal(fake.approvals.length, 0, "the receiving Chat runs at the same mode, so no card");
-  assert.equal(fake.delivered.length, 1);
+test("the first Delegation from a Chat to another computer asks the user, in any mode, until they allow that computer for the Chat", async () => {
+  for (const mode of ["ask", "full"]) {
+    const denied = pair({ mode, studioMode: mode, decision: "deny" });
+    await assert.rejects(send(denied), /denied/);
+    assert.equal(denied.approvals.length, 1);
+    assert.equal(denied.approvals[0].title, "Send a Delegation to web / main / a new Chat on studio?");
+    assert.equal(denied.approvals[0].allowForChat, true);
+    assert.equal(denied.approvals[0].delegation.computer, "studio");
+    assert.deepEqual(denied.approvalOptions[0], { everyMode: true }, "Full permission doesn't answer it for the user");
+    assert.equal(denied.delivered.length, 0, "nothing ran on studio");
+    assert.deepEqual(denied.net.calls, ["delegation:prepare"]);
+  }
 
+  const once = pair({ decision: "allow" });
+  await send(once);
+  await send(once);
+  assert.equal(once.approvals.length, 2, "Allow covers one Delegation");
+  assert.equal(once.delivered.length, 2);
+
+  const always = pair({ decision: "allow-for-chat" });
+  await send(always);
+  await send(always);
+  assert.equal(always.approvals.length, 1, "Always allow covers this Chat and computer");
+  assert.equal(always.delivered.length, 2);
+  await always.desk.delegate("/api#2", { computer: "studio", worktree: "/web", chat: "new", message: "Another Chat asks again" });
+  assert.equal(always.approvals.length, 2, "another Chat still asks");
+});
+
+test("in Ask mode a Delegation to a Chat in a higher mode on the other computer asks with that mode", async () => {
   const raised = pair({ mode: "ask", studioMode: "full", decision: "deny" });
   await assert.rejects(send(raised, { chat: "/web#4" }), /denied/);
   assert.match(raised.approvals[0].title, /in Full permission\?$/);

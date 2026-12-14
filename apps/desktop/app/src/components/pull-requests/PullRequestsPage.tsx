@@ -1,16 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDownIcon, GitPullRequestIcon, LaptopIcon, RefreshIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { GitMergeIcon, GitPullRequestIcon, RefreshIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import {
-  PULL_REQUEST_SORTS,
+  PULL_REQUEST_FILTER_DEFAULTS,
+  PULL_REQUEST_SORT_DEFAULT,
   filterPullRequests,
-  groupPullRequests,
+  pullRequestChips,
   pullRequestFilterValues,
+  pullRequestFiltersChanged,
+  pullRequestParents,
+  pullRequestStackLinks,
   sortPullRequests,
+  type PullRequestFilters,
   type PullRequestRow,
+  type PullRequestSort,
 } from "@milagre/shared/pull-request-list";
 import { isDimmed, useComputers } from "../../lib/computers";
+import { isModalOpen } from "../../lib/modal";
 import { flyToOrchestrator, sendOrchestratorTask } from "../../lib/orchestrator-store";
 import { bridgeFor } from "../../lib/computer-bridge";
 import {
@@ -28,20 +35,18 @@ import { undoHistory } from "../../lib/undo-history";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { prefetchPullRequest } from "../changes/usePullRequest";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
-import { IconButton } from "../primitives/Button";
+import { Button, IconButton } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { ScrollArea } from "../primitives/ScrollArea";
-import { SectionLabel } from "../primitives/SectionLabel";
-import { Skeleton } from "../primitives/Skeleton";
-import { ChoiceMenu } from "./ChoiceMenu";
-import { FiltersMenu } from "./FiltersMenu";
-import { PullRequestItem, type ReviewForMe } from "./PullRequestItem";
-import { PullRequestPane } from "./PullRequestPane";
+import { ShortcutKeys } from "../primitives/ShortcutKeys";
+import { FilterChips, type FilterChip } from "./FilterChips";
+import { PullRequestItem, PullRequestItemSkeleton } from "./PullRequestItem";
+import { PullRequestPane, type ReviewForMe } from "./PullRequestPane";
 
-const CARD = "divide-y divide-line overflow-hidden rounded-card bg-surface shadow-card";
 const NOTE_HEIGHT = 40;
+const DIVIDER = "ml-[46px] h-px bg-line";
 
 export type OpenPullRequestChat = (computerId: string, projectPath: string, sessionId: number) => void;
 
@@ -62,6 +67,7 @@ function useReviewForMe(urls: readonly string[], report: boolean) {
   const running = useMemo(() => reviewingUrls(cards, urls), [cards, urls]);
   const { enabled, mascotColor, name } = orchestrator.settings;
   const review = (row: PullRequestRow): ReviewForMe => ({
+    name,
     color: mascotColor,
     busyLabel: `${name} reviewing`,
     reviewing: sending.has(row.url) || running.has(row.url),
@@ -89,15 +95,12 @@ function useReviewForMe(urls: readonly string[], report: boolean) {
 
 function LoadingRows() {
   return (
-    <div data-pr-loading className={`mt-5 ${CARD}`}>
-      {[0, 1, 2].map((index) => (
-        <div key={index} className="flex h-12 items-center gap-3 px-4">
-          <Skeleton className="size-4 rounded-full" />
-          <span className="grid flex-1 gap-1.5">
-            <Skeleton className="h-3 w-2/3" />
-            <Skeleton secondary className="h-2.5 w-1/3" />
-          </span>
-        </div>
+    <div data-pr-loading className="mt-2">
+      {["first", "second", "third"].map((slot, index) => (
+        <Fragment key={slot}>
+          {index > 0 && <div className={DIVIDER} />}
+          <PullRequestItemSkeleton />
+        </Fragment>
       ))}
     </div>
   );
@@ -125,12 +128,13 @@ function MoreRows({ loading, settled }: { loading: boolean; settled: boolean }) 
   );
 }
 
-/** Every PR in the repositories of the Projects on this computer and the paired ones, grouped by what they need from you. */
+/** Every PR in the repositories of the Projects on this computer and the paired ones, as one list under filter chips. */
 export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestChat }) {
   const data = usePullRequests();
   const { thisMac, computers } = useComputers();
   const [prefs, setPrefs] = useState(startPrefs);
   const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const spin = useRefreshSpin(() => refreshPullRequests({ force: true }), data.reading);
@@ -147,6 +151,17 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => setPullRequestListState(prefs.filters.state), [prefs.filters.state]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "f" || isModalOpen())
+        return;
+      event.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const update = (patch: Partial<PullRequestPrefs>) =>
     setPrefs((current) => {
       const next = { ...current, ...patch };
@@ -159,7 +174,9 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
   const computerName = (id: string) => (id === LOCAL_COMPUTER ? thisMac : (computers.find((computer) => computer.id === id)?.name ?? "Computer"));
   const rows = useMemo(() => (picked === "all" ? data.rows : data.rows.filter((row) => row.computerIds.includes(picked))), [data.rows, picked]);
   const values = useMemo(() => pullRequestFilterValues(rows), [rows]);
-  const groups = useMemo(() => groupPullRequests(sortPullRequests(filterPullRequests(rows, prefs.filters, query), prefs.sort)), [rows, prefs, query]);
+  const shown = useMemo(() => sortPullRequests(filterPullRequests(rows, prefs.filters, query), prefs.sort), [rows, prefs, query]);
+  const parents = useMemo(() => pullRequestParents(data.rows), [data.rows]);
+  const links = useMemo(() => pullRequestStackLinks(shown, parents), [shown, parents]);
   const open = selected ? data.rows.find((row) => row.url === selected) : undefined;
 
   const rowComputer = (row: PullRequestRow) => {
@@ -168,15 +185,47 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
   };
   const empty = !data.loading && data.rows.length === 0;
   const state = prefs.filters.state;
+  const computerChip: FilterChip[] =
+    computerChoices.length > 0
+      ? [
+          {
+            id: "computer",
+            title: "Computer",
+            value: picked === "all" ? "All computers" : computerName(picked),
+            changed: picked !== "all",
+            options: [
+              { value: "all", label: "All computers", checked: picked === "all" },
+              ...computerChoices.map((id) => {
+                const view = computers.find((computer) => computer.id === id);
+                const note = id === LOCAL_COMPUTER ? "This computer" : view && isDimmed(view) ? "Offline" : "";
+                return { value: id, label: note ? `${computerName(id)} (${note.toLowerCase()})` : computerName(id), checked: picked === id };
+              }),
+            ],
+          },
+        ]
+      : [];
+  const sharedChips = pullRequestChips(prefs.filters, prefs.sort, values);
+  const chips: FilterChip[] = [...sharedChips.slice(0, -1), ...computerChip, ...sharedChips.slice(-1)];
+  const changed = pullRequestFiltersChanged(prefs.filters, prefs.sort) || picked !== "all";
+  const pick = (id: string, value: string | null) => {
+    if (id === "sort") update({ sort: value as PullRequestSort });
+    else if (id === "computer") update({ computer: value ?? "all" });
+    else update({ filters: { ...prefs.filters, [id]: value } as PullRequestFilters });
+  };
 
   return (
     <div data-pull-requests-page className="flex h-full min-h-0 flex-1 gap-3">
       <ScrollArea className="h-full min-w-0 flex-1">
         <div className="mx-auto w-full max-w-[1000px] px-6 pt-[var(--window-chrome-height)] pb-10">
-          <div data-pr-toolbar className="flex items-center gap-2 pt-2">
-            <label className="flex h-8 min-w-36 flex-1 cursor-text items-center gap-2 rounded-full bg-surface px-3 text-ink-3 shadow-btn">
+          <div data-pr-toolbar className="flex items-center gap-3 pt-2">
+            <h1 className="flex min-w-0 flex-1 items-baseline gap-2 text-22 font-semibold text-ink">
+              Pull requests
+              {!data.loading && <span className="text-15 font-normal text-ink-3 tabular-nums">{shown.length}</span>}
+            </h1>
+            <label className="flex h-8 w-64 shrink cursor-text items-center gap-2 rounded-full bg-surface pr-1.5 pl-3 text-ink-3 shadow-btn">
               <Icon icon={Search01Icon} size={16} className="shrink-0" />
               <input
+                ref={search}
                 data-pr-search
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -185,46 +234,13 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
                   event.preventDefault();
                   setQuery("");
                 }}
-                placeholder="Search pull requests, or label:bug"
+                placeholder="Search, or label:bug"
                 aria-label="Search pull requests"
                 spellCheck={false}
                 className="min-w-0 flex-1 bg-transparent text-13 text-ink outline-none placeholder:text-ink-3"
               />
+              {!query && <ShortcutKeys shortcut="⌘F" compact />}
             </label>
-            <ChoiceMenu
-              label="Sort"
-              data-pr-sort={prefs.sort}
-              value={prefs.sort}
-              choices={PULL_REQUEST_SORTS.map((sort) => ({ value: sort.id, label: sort.label }))}
-              onChange={(sort) => update({ sort })}
-            >
-              <Icon icon={ArrowUpDownIcon} size={16} className="text-ink-3" />
-              Sort
-            </ChoiceMenu>
-            <FiltersMenu filters={prefs.filters} values={values} onChange={(filters) => update({ filters })} />
-            {computerChoices.length > 0 && (
-              <ChoiceMenu
-                label="Computer"
-                data-pr-computer={picked}
-                value={picked}
-                width={240}
-                choices={[
-                  { value: "all", label: "All computers" },
-                  ...computerChoices.map((id) => {
-                    const view = computers.find((computer) => computer.id === id);
-                    return {
-                      value: id,
-                      label: computerName(id),
-                      trailing: id === LOCAL_COMPUTER ? "This computer" : view && isDimmed(view) ? "Offline" : undefined,
-                    };
-                  }),
-                ]}
-                onChange={(computer) => update({ computer })}
-              >
-                <Icon icon={LaptopIcon} size={16} className="text-ink-3" />
-                <span className="max-w-32 truncate">{picked === "all" ? "All" : computerName(picked)}</span>
-              </ChoiceMenu>
-            )}
             <IconButton
               size={32}
               variant="secondary"
@@ -243,6 +259,14 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
               </span>
             </IconButton>
           </div>
+          <div className="mt-3">
+            <FilterChips
+              chips={chips}
+              changed={changed}
+              onPick={pick}
+              onReset={() => update({ filters: { ...PULL_REQUEST_FILTER_DEFAULTS }, sort: PULL_REQUEST_SORT_DEFAULT, computer: "all" })}
+            />
+          </div>
           <InlineError data-pr-error className="mt-4 px-1">
             {data.errors[0]}
           </InlineError>
@@ -250,41 +274,44 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
           {empty && (
             <EmptyState
               data-pr-empty
-              icon={GitPullRequestIcon}
               size="page"
-              title={`No ${state === "all" ? "" : `${state} `}pull requests in your Projects' repositories`}
+              title={`No ${state === "all" ? "" : `${state} `}pull requests`}
+              preview={{ icons: [GitPullRequestIcon, GitPullRequestIcon, GitPullRequestIcon], tone: "green" }}
+              action={
+                <Button variant="secondary" shape="pill" onClick={() => update({ filters: { ...prefs.filters, state: state === "open" ? "merged" : "open" } })}>
+                  <Icon icon={state === "open" ? GitMergeIcon : GitPullRequestIcon} size={16} />
+                  {state === "open" ? "Show merged" : "Show open"}
+                </Button>
+              }
             />
           )}
-          {!empty && !data.loading && groups.length === 0 && (
-            <p data-pr-none className="mt-5 px-1 text-13 text-ink-3">
+          {!empty && !data.loading && shown.length === 0 && (
+            <p data-pr-none className="mt-5 px-4 text-13 text-ink-3">
               No pull requests match.
             </p>
           )}
-          {groups.map((group) => (
-            <section key={group.id} data-pr-group={group.id} className="mt-5 space-y-2">
-              <SectionLabel className="flex items-center gap-1.5 px-1">
-                {group.label}
-                <span className="font-normal tabular-nums">{group.items.length}</span>
-              </SectionLabel>
-              <div className={CARD}>
-                {group.items.map((row) => (
+          {shown.length > 0 && (
+            <div data-pr-list className="mt-2">
+              {shown.map((row, index) => (
+                <Fragment key={row.url}>
+                  {index > 0 && <div className={DIVIDER} />}
                   <PullRequestItem
-                    key={row.url}
                     row={row}
                     findings={row.state === "OPEN" ? counts?.get(row.url) : undefined}
                     selected={row.url === selected}
                     narrow={Boolean(open)}
                     computer={picked === "all" ? rowComputer(row) : null}
-                    review={orchestrator.enabled && group.id === "review" && row.state === "OPEN" ? orchestrator.review(row) : null}
+                    stackedOn={parents.get(row.url)?.number}
+                    link={{ up: Boolean(links[index - 1]), down: Boolean(links[index]) }}
                     now={now}
                     onSelect={() => setSelected(row.url)}
                     onIntent={() => prefetch(row)}
                     onOpenChat={(chat) => onOpenChat(chat.computerId, chat.projectPath, chat.chatId)}
                   />
-                ))}
-              </div>
-            </section>
-          ))}
+                </Fragment>
+              ))}
+            </div>
+          )}
           {data.hasMore && !data.loading && <MoreRows key={`${data.rows.length}:${data.pagesRead}`} loading={data.loadingMore} settled={!data.reading} />}
         </div>
       </ScrollArea>
@@ -294,8 +321,10 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
             key={open.url}
             row={open}
             sourceComputer={open.state === "OPEN" ? counts?.get(open.url)?.source : undefined}
+            rows={data.rows}
             review={orchestrator.enabled ? orchestrator.review(open) : null}
             onClose={() => setSelected(null)}
+            onOpenChat={(chat) => onOpenChat(chat.computerId, chat.projectPath, chat.chatId)}
           />
         </div>
       )}

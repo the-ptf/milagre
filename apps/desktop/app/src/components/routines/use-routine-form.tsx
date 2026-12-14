@@ -15,12 +15,12 @@ import {
   formToInput,
   formToUpdate,
   isCommentRoutine,
-  scheduleCron,
+  routineFormTriggerText,
   withRunIn,
   type RoutineFormField,
   type RoutineFormState,
 } from "@milagre/shared/routine-form";
-import { ORCHESTRATOR_WHERE, triggerChipText } from "@milagre/shared/routines";
+import { ORCHESTRATOR_WHERE } from "@milagre/shared/routines";
 import type { RoutineCreate, RoutineLinearOptions, RoutineTargets, RoutineUpdate } from "../../electron";
 import type { SelectOption } from "../primitives/Select";
 import { ProviderLogo } from "../ProviderLogo";
@@ -49,23 +49,6 @@ function draftTrigger(state: RoutineFormState): RoutineTrigger {
   if (state.trigger === "linear") return { kind: "linear", workspace: state.linear.workspace, event: state.linear.event };
   if (state.trigger === "webhook") return { kind: "webhook", hookId: "", signed: false };
   return { kind: "schedule", cron: "", timezone: state.schedule.timezone };
-}
-
-function draftTriggerText(state: RoutineFormState): string {
-  if (state.trigger === "schedule") {
-    const made = scheduleCron(state.schedule);
-    return made.cron ? triggerChipText({ kind: "schedule", cron: made.cron, timezone: state.schedule.timezone }, localZone()) : "Schedule";
-  }
-  if (state.trigger === "linear")
-    return triggerChipText({
-      kind: "linear",
-      workspace: state.linear.workspace,
-      event: state.linear.event,
-      ...(state.linear.team ? { team: state.linear.team } : {}),
-      ...(state.linear.label ? { label: state.linear.label } : {}),
-      ...(state.linear.state ? { state: state.linear.state } : {}),
-    });
-  return "Webhook";
 }
 
 const LINEAR_WHEN: SelectOption<RoutineFormState["linear"]["event"]>[] = [
@@ -247,11 +230,13 @@ export function useRoutineForm({
   const placeholders = useMemo(() => placeholdersFor(draftTrigger(state)), [state]);
   const project = targets?.projects.find((entry) => entry.path === state.projectPath);
 
-  const submit = async (): Promise<RoutineSaved | null> => {
+  const submit = async (onInvalid: (field: RoutineFormField) => void): Promise<RoutineSaved | null> => {
     const checked = flow && !state.prompt.trim() ? { ...state, prompt: "flow" } : state;
     const result = initial ? formToUpdate(checked, initial) : formToInput(checked);
     if (result.field !== undefined) {
-      setErrors({ [comment && ["project", "runIn", "chat"].includes(result.field) ? "workspace" : result.field]: result.error });
+      const field = comment && ["project", "runIn", "chat"].includes(result.field) ? "workspace" : result.field;
+      setErrors({ [field]: result.error });
+      onInvalid(field);
       return null;
     }
     setBusy(true);
@@ -352,8 +337,6 @@ export function useRoutineForm({
     { value: "runs", label: "After a number of Runs" },
     { value: "date", label: "On a date" },
   ];
-  const minutes = EVERY_MINUTES as readonly number[];
-  const hours = EVERY_HOURS as readonly number[];
   const projectName = project?.name ?? (state.projectPath ? (state.projectPath.split("/").at(-1) ?? state.projectPath) : "");
   const chatTitle = chatOptions.find((option) => option.value === state.chatId)?.label;
 
@@ -384,7 +367,7 @@ export function useRoutineForm({
     heartbeat,
     placeholders,
     whereText: whereLabel(where, chatTitle, projectName),
-    triggerText: draftTriggerText(state),
+    triggerText: routineFormTriggerText(state, localZone()),
     fallback: fallbackApplies(state),
     fallbackValue: state.fallbackModel ? `${state.fallbackProvider}:${state.fallbackModel}` : "",
     setFallback: (value: string) => {
@@ -397,7 +380,6 @@ export function useRoutineForm({
     },
     flow,
     setFlow,
-    ready: state.name.trim().length > 0 && (flow || state.prompt.trim().length > 0),
     options: {
       model: modelOptions,
       fallback: fallbackOptions,
@@ -409,7 +391,7 @@ export function useRoutineForm({
       stop: stopOptions,
       linearWhen: LINEAR_WHEN,
     },
-    every: { minutes, hours },
+    every: { minutes: EVERY_MINUTES, hours: EVERY_HOURS },
   };
 }
 

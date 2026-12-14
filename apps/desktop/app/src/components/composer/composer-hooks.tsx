@@ -6,7 +6,9 @@ import { type UndoIntent } from "../checkpoints/UndoPanel";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { useChatsGroup, useProjectGroups } from "../../lib/project-copies";
 import { isModalOpen } from "../../lib/modal";
-import type { ChatComposerProps } from "./chat-composer-props";
+import type { ChatComposerProps, ComposerSession } from "./chat-composer-props";
+import { alwaysSteers } from "@milagre/shared/queued-messages";
+import type { ModelProvider } from "@milagre/shared/model";
 import { useSendLaunch } from "./use-send-launch";
 import { useDockHeight } from "../../lib/use-dock-height";
 
@@ -196,4 +198,9 @@ export function useUndoFlow({ runtimeChat, isSending, readOnlyHistory, offlineNa
     undoTask,
     previewRecovery,
   };
+}
+
+/** The prompt composer's view of the turn it would steer: who runs it, and whether this Chat steers every follow-up. */
+export function composerRun(session: ComposerSession | undefined, runningProvider: ModelProvider | undefined) {
+  return { runningProvider, steers: alwaysSteers(session) };
 }

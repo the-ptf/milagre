@@ -2,7 +2,7 @@
 // page reads only what a row needs to sort and filter, and the sizes and counts follow (pull-request-list-sizes.cjs).
 const PAGE = 99;
 
-const ROW_FIELDS = `number title url state isDraft createdAt updatedAt mergeable reviewDecision headRefName baseRefName
+const ROW_FIELDS = `number title url state isDraft createdAt updatedAt mergedAt headRefOid mergeable reviewDecision headRefName baseRefName
 author{login avatarUrl} repository{nameWithOwner} labels(first:10){nodes{name color}}
 reviewRequests(first:20){nodes{requestedReviewer{__typename ... on User{login}}}}`;
 const STATS = `additions deletions commits(last:1){nodes{commit{statusCheckRollup{state

@@ -275,7 +275,9 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     intervals = new Map(),
     intervalDelays = new Map(),
     peers = [],
-    states = [];
+    states = [],
+    events = [],
+    captures = [];
   let serial = 0;
   for (const id of [
     "config",
@@ -288,6 +290,7 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "image",
     "canvas",
     "failure",
+    "failure-text",
     "message",
     "retry",
     "control",
@@ -307,7 +310,9 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "pose-laptop",
     "pose-tent",
     "hinge-angle",
-    "hinge-apply",
+    "hinge-value",
+    "fold",
+    "reconnect",
     "keyboard",
     "typing",
     "type-row",
@@ -316,7 +321,6 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "paste",
     "copy",
     "typing-note",
-    "keys-hint",
     "toast",
   ])
     elements[id] = {
@@ -369,6 +373,21 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     documentElement: { style: rootStyle, dataset: {} },
     hidden: false,
     getElementById: (id) => elements[id],
+    createElement: () => {
+      const operations = [];
+      const capture = {
+        operations,
+        getContext: () => ({
+          scale: (...args) => operations.push(["scale", ...args]),
+          translate: (...args) => operations.push(["translate", ...args]),
+          rotate: (...args) => operations.push(["rotate", ...args]),
+          drawImage: (picture, ...args) => operations.push(["drawImage", Object.keys(elements).find((id) => elements[id] === picture), ...args]),
+        }),
+        toDataURL: () => `data:image/png;base64,${capture.width}x${capture.height}`,
+      };
+      captures.push(capture);
+      return capture;
+    },
     addEventListener: (name, fn) => {
       listeners[name] = fn;
     },
@@ -382,6 +401,7 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
         const message = JSON.parse(json);
         if (message.event === "state") states.push(message.state);
         else if (message.event === "clipboard") clipboard.push(message);
+        else if (message.event === "screen" || message.event === "capture") events.push(message);
         else void bridge.receive(message);
       },
     },
@@ -445,6 +465,8 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     states,
     drawn,
     clipboard,
+    events,
+    captures,
     timeout(delay) {
       for (const [id, value] of timers)
         if (value.delay === delay) {
@@ -495,13 +517,16 @@ test("Duo actions follow host capability, preserve reported pose, and pause touc
     await h.flush();
     assert.equal(h.elements[`pose-${pose}`]["aria-pressed"], "true");
   }
+  assert.equal(h.elements.hinge.hidden, false, "the hinge sits with the controls, not behind More");
+  assert.equal(h.elements["hinge-value"].textContent, `${state.hingeAngle}°`, "the model and value follow the reported angle");
   h.elements["hinge-angle"].value = "123";
   h.elements["hinge-angle"].emit("input");
-  h.document.activeElement = h.elements["hinge-apply"];
-  // Live frame/status rendering can land between the field's blur and Apply's click.
+  assert.equal(h.elements["hinge-value"].textContent, "123°", "dragging previews the angle on the model");
+  assert.equal(h.elements.fold.style["--hinge"], "123deg");
+  // Live frame/status rendering while the slider is held must not snap it back.
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.elements["hinge-angle"].value, "123");
-  h.elements["hinge-apply"].emit("click");
+  h.elements["hinge-angle"].emit("change");
   await h.flush();
   assert.deepEqual(calls.findLast(([method]) => method === "input")[1].event, { kind: "hinge", angle: 123 });
   assert.equal(
@@ -510,10 +535,13 @@ test("Duo actions follow host capability, preserve reported pose, and pause touc
   );
   for (const poll of h.intervals.values()) await poll();
   await h.flush();
-  for (const value of ["", "-1", "181", "NaN"]) {
+  assert.equal(h.elements["hinge-angle"].value, "123");
+  for (const value of ["123", "-1", "181", "NaN"]) {
     h.elements["hinge-angle"].value = value;
-    h.elements["hinge-apply"].emit("click");
+    h.elements["hinge-angle"].emit("change");
   }
+  await h.flush();
+  assert.equal(h.elements["hinge-angle"].value, "123", "a refused or unchanged angle returns the slider to the reported one");
   state.controlling = false;
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.elements["pose-book"].disabled, true);
@@ -626,10 +654,11 @@ test("Reconnect is available on a live stream and releases it before opening the
   const calls = [],
     h = browserHarness(fakeHost(calls));
   await h.flush();
-  assert.equal(h.elements.retry.hidden, false);
-  assert.equal(h.elements.retry.disabled, false);
+  assert.equal(h.elements.retry.hidden, true, "the centred Reconnect is only for a failure");
+  assert.equal(h.elements.reconnect.hidden, false);
+  assert.equal(h.elements.reconnect.disabled, false);
   assert.equal(h.elements.video.listenerCount("playing"), 1);
-  h.elements.retry.emit("click");
+  h.elements.reconnect.emit("click");
   await h.flush();
   const methods = calls.map(([method]) => method);
   assert.ok(methods.indexOf("close") < methods.lastIndexOf("open"));
@@ -657,10 +686,10 @@ test("Reconnect remains available if input becomes unready after a live stream",
   ready = false;
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.states.at(-1), "connecting");
-  assert.equal(h.elements.retry.hidden, false);
-  assert.equal(h.elements.retry.disabled, false, "a stalled input channel can be reopened");
+  assert.equal(h.elements.reconnect.hidden, false);
+  assert.equal(h.elements.reconnect.disabled, false, "a stalled input channel can be reopened");
   ready = true;
-  h.elements.retry.emit("click");
+  h.elements.reconnect.emit("click");
   await h.flush();
   assert.equal(calls.filter(([method]) => method === "open").length, 2);
   assert.equal(h.states.at(-1), "live");
@@ -835,7 +864,7 @@ test("a status poll during repair does not strand the viewer on the removed capa
   release();
   await h.flush();
   await h.flush();
-  assert.equal(h.elements.failure.hidden, true, h.elements.failure.textContent);
+  assert.equal(h.elements.failure.hidden, true, h.elements["failure-text"].textContent);
   assert.equal(h.elements.message.textContent, "You control this simulator");
 });
 for (const failingMethod of ["frame", "status"])
@@ -1039,7 +1068,7 @@ test("connection failures are visible in the screen area and retry clears them",
   });
   await h.flush();
   assert.equal(h.elements.failure.hidden, false);
-  assert.match(h.elements.failure.textContent, /helper could not start/);
+  assert.match(h.elements["failure-text"].textContent, /helper could not start/);
   h.elements.retry.emit("click");
   assert.equal(h.elements.failure.hidden, true);
   h.bridge.dispose();
@@ -1351,7 +1380,7 @@ test("a viewer without WebCodecs explains that it cannot show Simlock video", as
   });
   await h.flush();
   await h.flush();
-  assert.match(h.elements.failure.textContent, /cannot decode simulator video/);
+  assert.match(h.elements["failure-text"].textContent, /cannot decode simulator video/);
 });
 
 const formatsHost = (calls, frames, opens = []) => {
@@ -1443,8 +1472,6 @@ test("a focused screen sends keys to the simulator, leaves Command chords alone 
   await h.flush();
   assert.equal(h.document.activeElement, h.elements.stage);
   h.elements.stage.emit("focus");
-  assert.equal(h.elements.stage.dataset.keys, "true");
-  assert.equal(h.elements["keys-hint"].hidden, false);
   const shift = key("ShiftLeft", "Shift", { shiftKey: true });
   h.elements.stage.emit("keydown", shift);
   const letter = key("KeyA", "A", { shiftKey: true });
@@ -1466,7 +1493,6 @@ test("a focused screen sends keys to the simulator, leaves Command chords alone 
     { kind: "key", phase: "up", usage: 4 },
     { kind: "key", phase: "up", usage: 225 },
   ]);
-  assert.equal(h.elements.stage.dataset.keys, "false");
 });
 test("older hosts without keyboard support keep keys with the page and hide typing controls", async () => {
   const calls = [];
@@ -1536,4 +1562,53 @@ test("a viewer without control sees typing disabled and a host error leaves the 
   await h.flush();
   assert.equal(h.elements["typing-note"].textContent, "Simulator clipboard is busy. Try again.");
   assert.equal(h.elements.failure.hidden, true);
+});
+
+test("a comment's capture is cut from the frame on screen, upright, and the screen's place is reported for overlays", async () => {
+  const h = browserHarness(fakeHost([]));
+  h.elements.video.videoWidth = 1104;
+  h.elements.video.videoHeight = 2208;
+  await h.flush();
+  const screen = h.events.findLast((event) => event.event === "screen");
+  assert.deepEqual(screen.rect, { left: 162, top: 24, width: 276, height: 552 });
+  h.window.simulatorCapture({ id: "c1", area: { x: 0.25, y: 0.5, w: 0.5, h: 0.25 }, screen: { width: 276, height: 552 } });
+  await h.flush();
+  assert.deepEqual(
+    h.events.findLast((event) => event.event === "capture"),
+    {
+      channel: "milagre-simulator",
+      event: "capture",
+      id: "c1",
+      image: "data:image/png;base64,552x552",
+      width: 552,
+      height: 552,
+    },
+  );
+  assert.deepEqual(h.captures.at(-1).operations, [
+    ["scale", 1, 1],
+    ["translate", 276, 0],
+    ["rotate", 0],
+    ["drawImage", "video", -552, -1104, 1104, 2208],
+  ]);
+  h.window.simulatorCapture({ id: "c2", area: { x: 0, y: 0, w: 0, h: 0.2 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "Nothing to capture there.");
+  h.window.simulatorCapture({ id: "moved", area: { x: 0, y: 0, w: 0.5, h: 0.5 }, screen: { width: 552, height: 276 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen changed. Comment again.");
+  h.elements.video.videoWidth = 2208;
+  h.elements.video.videoHeight = 1104;
+  h.window.simulatorCapture({ id: "c3", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen is still turning. Try again.");
+  h.bridge.dispose();
+});
+
+test("a capture fails plainly before the first frame", async () => {
+  const h = browserHarness(fakeHost([]), { playVideo: false });
+  await h.flush();
+  h.window.simulatorCapture({ id: "early", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen isn't showing yet.");
+  h.bridge.dispose();
 });

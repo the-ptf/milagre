@@ -34,6 +34,23 @@ function dictationTools(read, act, host) {
   ];
 }
 
+const CHAT_LIST_INPUT = {
+  worktreeId: z.number().int().positive().optional(),
+  archived: z.boolean().default(false),
+  limit: z.number().int().min(1).max(500).default(50),
+};
+
+async function newestChats(host, { archived, limit, ...args }) {
+  const all = (await host.chats(args)).filter((chat) => archived || !chat.archived).sort((a, b) => b.id - a.id);
+  return { chats: all.slice(0, limit), ...(all.length > limit ? { more: all.length - limit } : {}) };
+}
+
+async function newestWorktrees(host, { projectPath, limit, offset = 0 }) {
+  const all = (await host.worktrees(projectPath)).sort((a, b) => b.id - a.id);
+  const rest = all.length - offset - limit;
+  return { worktrees: all.slice(offset, offset + limit), ...(rest > 0 ? { more: rest } : {}) };
+}
+
 function managementToolGroups({ host, operations, grantChatProject = () => {} }) {
   return ["projects", "worktrees", "chats"].map((id) => ({
     id,
@@ -118,7 +135,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
             (args) => host.setProjectAccount(args, assertActive),
           ),
           ...dictationTools(read, act, host),
-          ...orchestratorTools({ read, act, host, assertActive, caller, currentScope }),
+          ...orchestratorTools({ read, act, host, assertActive, caller, currentScope, connectionId, grant: (granted) => grantChatProject(caller, granted) }),
           ...pullRequestTools({ read, act, host, scope: currentScope, inProjectScope, caller }),
           read(
             "project_list",
@@ -157,9 +174,9 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
         return [
           read(
             "worktree_list",
-            "List registered Worktrees in a Project. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
-            projectInput,
-            (args) => host.worktrees(args.projectPath),
+            "List a Project's registered Worktrees, most recently registered (highest id) first: 50 unless limit says otherwise, from offset, with a count of the rest. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
+            { ...projectInput, limit: z.number().int().min(1).max(500).default(50), offset: z.number().int().min(0).default(0) },
+            (args) => newestWorktrees(host, args),
           ),
           mutate(
             "worktree_create",
@@ -202,12 +219,12 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
       const chatInput = { ...projectInput, chatId: z.string().min(1).max(8192) };
       const granted = () => currentScope().permissionMode;
       return [
-        ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller }),
+        ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller, granted, assertActive }),
         read(
           "chat_list",
-          "List Chats and current progress in an allowed Project.",
-          { ...projectInput, worktreeId: z.number().int().positive().optional() },
-          (args) => host.chats(args),
+          "List Chats and current progress in an allowed Project, newest first: the newest 50 unless limit says otherwise, with a count of the rest. Archived Chats are left out unless archived is true.",
+          { ...projectInput, ...CHAT_LIST_INPUT },
+          (args) => newestChats(host, args),
         ),
         read(
           "chat_read",

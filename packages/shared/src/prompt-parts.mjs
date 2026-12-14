@@ -187,9 +187,17 @@ export function matchesParadiseMention(query) {
 
 const namesMention = (prompt, name) => new RegExp(`(^|\\s)@${name}(?=$|\\s|[.,!?;:)\\]}])`, "i").test(prosePrompt(prompt));
 
+/** Where the prompt's prose calls Angelo with `@Angelo` or `@Orchestrator` (any case), outside code. */
+export function orchestratorMentionTokens(prompt) {
+  return Array.from(prosePrompt(prompt).matchAll(/(^|\s)@(angelo|orchestrator)(?=$|\s|[.,!?;:)\]}])/gi), (match) => {
+    const start = match.index + match[1].length;
+    return { start, end: start + 1 + match[2].length };
+  });
+}
+
 /** Whether the prompt's prose calls the Orchestrator with `@Orchestrator` (any case), outside code and quotes. */
 export function mentionsOrchestrator(prompt) {
-  return namesMention(prompt, "angelo") || namesMention(prompt, "orchestrator");
+  return orchestratorMentionTokens(prompt).length > 0;
 }
 
 /** Whether the prompt's prose asks for Milagre's Browser panel with `@Browser` (any case), outside code and quotes. */
@@ -351,13 +359,19 @@ function quoteTokens(prompt, quotes) {
   return numberedTokens(prompt, QUOTE_TOKEN, quotes);
 }
 
-/** Render saved computer and Project mentions even when the viewer cannot resolve their names. */
+/** Render saved computer, Project and Angelo mentions even when the viewer cannot resolve their names. */
 export function sentPromptParts(prompt, opts) {
   return promptParts(prompt, { ...opts, computers: () => true, projects: () => true });
 }
 
-/** Split a prompt into text, skill, chat, computer, Project, file, image and quote parts. The parts' text joins back into the prompt. */
-export function promptParts(prompt, { skills, files, images = 0, quotes = 0, chats = () => false, computers = () => false, projects = () => false }) {
+/**
+ * Split a prompt into text, skill, chat, computer, Project, Angelo, file, image and quote parts. The parts' text joins back
+ * into the prompt. `@Angelo` is a part unless `orchestrator` is false, as in Angelo's own composer, where it names nothing.
+ */
+export function promptParts(
+  prompt,
+  { skills, files, images = 0, quotes = 0, chats = () => false, computers = () => false, projects = () => false, orchestrator = true },
+) {
   const marks = [];
   let offset = 0;
   for (const part of promptSkillParts(prompt, skills)) {
@@ -372,6 +386,9 @@ export function promptParts(prompt, { skills, files, images = 0, quotes = 0, cha
   }
   for (const token of projectMentionTokens(prompt)) {
     if (projects(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "project", ...token });
+  }
+  for (const token of orchestrator ? orchestratorMentionTokens(prompt) : []) {
+    if (!marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "orchestrator", ...token });
   }
   for (const token of fileTokens(prompt, files)) {
     if (marks.some((mark) => token.start < mark.end && token.end > mark.start)) continue;
@@ -400,7 +417,9 @@ export function promptParts(prompt, { skills, files, images = 0, quotes = 0, cha
             ? { kind: "chat", text, id: mark.id, start: mark.start }
             : mark.kind === "computer" || mark.kind === "project"
               ? { kind: mark.kind, text, name: mark.name }
-              : { kind: mark.kind, text, index: mark.index },
+              : mark.kind === "orchestrator"
+                ? { kind: "orchestrator", text }
+                : { kind: mark.kind, text, index: mark.index },
     );
     end = mark.end;
   }

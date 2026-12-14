@@ -1,5 +1,7 @@
 import { createContext, useContext, useRef, useState } from "react";
 import {
+  CancelCircleIcon,
+  CheckmarkCircle02Icon,
   Download04Icon,
   FolderTransferIcon,
   LibraryIcon,
@@ -43,6 +45,8 @@ export function DesignFrameMenu({
   modes,
   mode,
   onMode,
+  chosen,
+  onToggleChoice,
   onShare,
   onAddToLibrary,
 }: {
@@ -53,6 +57,8 @@ export function DesignFrameMenu({
   modes: readonly DesignMode[];
   mode: DesignMode;
   onMode: (mode: DesignMode) => void;
+  chosen: boolean;
+  onToggleChoice: ((design: ArtifactRef) => void) | null;
   onShare?: (design: ArtifactRef) => void;
   onAddToLibrary?: (design: ArtifactRef) => void;
 }) {
@@ -75,6 +81,16 @@ export function DesignFrameMenu({
       </Tooltip>
       {open && (
         <Popover anchor={anchor} label={`${shown.title} actions`} onClose={() => onOpen(false)}>
+          {onToggleChoice && (
+            <MenuRow
+              icon={chosen ? CancelCircleIcon : CheckmarkCircle02Icon}
+              title={chosen ? "Unchoose this design" : "Choose this design"}
+              onClick={() => {
+                onOpen(false);
+                onToggleChoice(shown);
+              }}
+            />
+          )}
           {modes.length > 1 &&
             modes.map((item) => (
               <MenuRow
@@ -101,9 +117,9 @@ export function DesignFrameMenu({
           />
           {onShare && (
             <MenuRow
-              data-slot="artifact-share-design"
+              data-slot="artifact-frame-share"
               icon={Share08Icon}
-              title="Share this design…"
+              title="Share"
               onClick={() => {
                 onOpen(false);
                 onShare(shown);
@@ -147,7 +163,7 @@ export function DesignFrameMenu({
             <MenuRow
               data-slot="artifact-add-library"
               icon={LibraryIcon}
-              title="Add to Project library…"
+              title="Add to library"
               onClick={() => {
                 onOpen(false);
                 onAddToLibrary(shown);

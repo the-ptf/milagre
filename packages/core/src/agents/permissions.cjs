@@ -1,9 +1,10 @@
 const path = require("node:path");
 const { PLAN_TOOL_NAMES } = require("../chat-plan-tools.cjs");
-const { TASK_BLOCKED_TOOL } = require("@milagre/shared/orchestrator");
+const { TASK_BLOCKED_TOOL, WORK_SUGGESTION_TOOL } = require("@milagre/shared/orchestrator");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { BUNDLED_SKILLS_DIRECTORY } = require("../bundled-skills.cjs");
+const { savedResultsDirectory } = require("../tool-result-limit.cjs");
 
 const DENIED_MESSAGE = "Denied in Milagre";
 const CANCELLED_MESSAGE = "The turn was cancelled in Milagre.";
@@ -197,6 +198,7 @@ const OWN_CHAT_TOOLS = [
   "conclude_negotiation",
   "flow_step_output",
   TASK_BLOCKED_TOOL,
+  WORK_SUGGESTION_TOOL,
 ];
 const ROUTINE_READS = ROUTINE_TOOL_NAMES.filter((name) => name === "routine_list");
 const PLAN_TOOLS = new Set([...PLAN_TOOL_NAMES, ...ROUTINE_READS, ...SELF_GATED_TOOLS, ...OWN_CHAT_TOOLS]);
@@ -319,7 +321,7 @@ class WorkspaceAccess {
   answer({ kind, files = [] }, mode) {
     if (!files.length) return null;
     const inside = (roots) => roots.some((root) => insideWorkspace([root], files, this.cwd));
-    if (kind === "read" && inside([this.skillsDirectory])) return { decision: "allow", learn: [] };
+    if (kind === "read" && inside([this.skillsDirectory, savedResultsDirectory()].filter(Boolean))) return { decision: "allow", learn: [] };
     if (inside(this.readOnlyRoots)) {
       if (kind === "edit") return { decision: "deny", message: PENDING_WORKTREE_MESSAGE };
       return kind === "read" ? { decision: "allow", learn: [] } : null;
@@ -337,20 +339,20 @@ class PendingPermissions {
     this.answers = new Map();
   }
 
-  add(request, answer, { inWorkspace = false, safeCommand = false } = {}) {
-    if (this.mode === "full") {
+  add(request, answer, { inWorkspace = false, safeCommand = false, everyMode = false } = {}) {
+    if (this.mode === "full" && !everyMode) {
       answer("allow");
       return;
     }
     const autoAllows = (request.kind === "edit" && inWorkspace) || (request.kind === "command" && safeCommand);
-    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows });
+    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows, everyMode });
     this.emit({ type: "permission-request", ...request });
   }
 
   setMode(mode) {
     this.mode = mode;
     for (const [requestId, pending] of Array.from(this.answers)) {
-      if (mode === "full" || (mode === "auto" && pending.autoAllows)) this.resolve(requestId, "allow");
+      if (!pending.everyMode && (mode === "full" || (mode === "auto" && pending.autoAllows))) this.resolve(requestId, "allow");
     }
   }
 

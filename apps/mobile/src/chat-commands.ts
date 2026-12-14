@@ -1,9 +1,9 @@
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import type { Dispatch, SetStateAction } from "react";
-import { router } from "expo-router";
 import type { AgentSession } from "@milagre/shared/model";
 import { STORAGE_COMMAND, STORAGE_COMMAND_HINT } from "@milagre/shared/storage";
 import type { SideQuestionTurn } from "./chat-branch-actions";
+import { openSettingsPage } from "./tab-navigation";
 
 export const NO_CHECKPOINTS: CheckpointApi = {
   list: async () => [],
@@ -64,7 +64,7 @@ export function runComposerCommand({
     const host = hosts.find((item) => item.id === targetHost || item.address === targetHost);
     if (!host) return false;
     clear();
-    router.push({ pathname: "/computer-cleanup", params: { id: host.id } });
+    openSettingsPage({ pathname: "/computer-cleanup", params: { id: host.id } });
     return true;
   }
   return false;

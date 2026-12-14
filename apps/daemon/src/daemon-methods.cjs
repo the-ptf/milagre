@@ -4,6 +4,7 @@ const { transportDiagnostics } = require("./relay-host.cjs");
 const { peerPolicy } = require("./peer-policy.cjs");
 const { listDirs } = require("./remote-files.cjs");
 const { readMedia, scopeRootsVia } = require("./media-access.cjs");
+const { createAttachmentCheck } = require("./remote-reach.cjs");
 const { APP_UPDATE_METHODS } = require("./host-updates.cjs");
 const { BROWSER_SIGN_IN_METHODS } = require("./host-browser-sign-ins.cjs");
 
@@ -86,6 +87,7 @@ function daemonStatus(request, { policy }, { runtime, desktopCommands, computers
       "desktop:register",
       "desktop:respond",
       "desktop:invoke",
+      ...(policy ? [] : ["fleet:command", "fleet:connect", "fleet:setting"]),
       ...PHONE_METHODS,
       ...DEVICE_METHODS,
       ...PUSH_METHODS,
@@ -114,8 +116,20 @@ async function desktopMethod(request, { policy, key, connection }, { desktopComm
   throw new Error(`Unknown command: ${request.method}`);
 }
 
-function phoneMethods({ phone, push, liveActivity }) {
+function phoneMethods({ phone, push, liveActivity, fleet }) {
   return {
+    "fleet:setting": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.setting(request.args[0]);
+    },
+    "fleet:command": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.command(request.args[0]);
+    },
+    "fleet:connect": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.connect(request.args[0]);
+    },
     "phone:status": (request) => {
       let result = phone.status();
       if (transportDiagnostics) {
@@ -166,7 +180,7 @@ function phoneMethods({ phone, push, liveActivity }) {
 
 function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignIns, browserPages, dataDir, homeDir }) {
   return {
-    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method)])),
+    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method, request.args)])),
     ...Object.fromEntries(BROWSER_SIGN_IN_METHODS.map((method) => [method, (request) => browserSignIns.invoke(request.method, request.args)])),
     "browser:page-url": (request) => browserPages.open(request.args[0]),
     "browser:release-page-url": (request) => browserPages.release(request.args[0]),
@@ -199,10 +213,24 @@ function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignI
   };
 }
 
-function hostMethods({ runtime, computers, patchClients, readState, windowFocused, sentNumber, formOf, leanResult, prepareResult, eventSeq, epoch }) {
+function hostMethods({
+  runtime,
+  hostUpdates,
+  computers,
+  patchClients,
+  readState,
+  windowFocused,
+  sentNumber,
+  formOf,
+  leanResult,
+  prepareResult,
+  eventSeq,
+  epoch,
+}) {
   return {
-    "daemon:snapshot": async (request, { key, capturePages }) => {
-      const whole = { ...runtime.snapshot(), eventSeq: eventSeq() };
+    "daemon:snapshot": async (request, { key, capturePages, policy }) => {
+      const source = { ...runtime.snapshot(), eventSeq: eventSeq() };
+      const whole = policy?.snapshot ? policy.snapshot(source) : source;
       if (request.args[0]?.paged !== true) return whole;
       await prepareResult?.(whole, patchClients.get(key));
       const snapshot = leanResult(whole, patchClients.get(key));
@@ -231,7 +259,8 @@ function hostMethods({ runtime, computers, patchClients, readState, windowFocuse
       await runtime.chatOpened(view.chatId);
       return undefined;
     },
-    "daemon:stop": async () => {
+    "daemon:stop": async (request) => {
+      if (request.args[0]?.forUpdate) hostUpdates.requireIdle();
       await runtime.close();
       return { stopping: true };
     },
@@ -266,6 +295,7 @@ function runtimeArgs(request, policy) {
 function createDaemonMethods(deps) {
   const table = Object.assign(Object.create(null), hostMethods(deps), serviceMethods(deps), phoneMethods(deps));
   table["daemon:status"] = (request, connection) => daemonStatus(request, connection, deps);
+  const peerAttachments = createAttachmentCheck({ dataDir: deps.dataDir, call: (method, args) => deps.runtime.invoke(method, args) });
   async function handle(request, connection) {
     if (request.method === "daemon:status") return table["daemon:status"](request, connection);
     if (request.method.startsWith("computers:")) {
@@ -275,10 +305,18 @@ function createDaemonMethods(deps) {
       });
     }
     if (request.method.startsWith("desktop:")) return desktopMethod(request, connection, deps);
+    const peer = connection.policy === peerPolicy ? (connection.context?.peerKey ?? "") : null;
+    if (peer !== null) {
+      const settled = await peerAttachments.settled(request.method, request.args, peer);
+      if (settled) return settled;
+      request = { ...request, args: await peerAttachments(request.method, request.args, peer) };
+    }
     const own = table[request.method];
     const result = own ? await own(request, connection) : TO_RUNTIME;
     if (result !== TO_RUNTIME) return result;
-    return deps.runtime.invoke(request.method, runtimeArgs(request, connection.policy), connection.context);
+    const answer = await deps.runtime.invoke(request.method, runtimeArgs(request, connection.policy), connection.context);
+    if (peer !== null) peerAttachments.accepted(request.method, request.args, peer);
+    return answer;
   }
   return { handle };
 }

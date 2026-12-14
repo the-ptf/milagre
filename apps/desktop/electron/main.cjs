@@ -74,6 +74,8 @@ const { BrowserWindow, shell, dialog } = background;
 let showMainWindow = () => null;
 const { bringForward, createChatLinks } = require("./chat-links.cjs");
 const chatLinks = createChatLinks({ app, focus: () => showMainWindow() });
+const MICROPHONE_SETTINGS =
+  process.platform === "win32" ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 const notificationsSupported = () => background.notifications(Notification.isSupported());
 protocol.registerSchemesAsPrivileged([
   { scheme: "milagre-artifact", privileges: { standard: true, secure: true, stream: true } },
@@ -251,7 +253,6 @@ async function startDesktop() {
     windows: () => BrowserWindow.getAllWindows(),
     setDockIcon: (image) => background.setDockIcon(image),
   });
-  const appIcon = appIcons.store;
   const { createReleaseChannelStore, prepareUpdater } = require("./release-channel.cjs");
   const { createAppUpdates, createAutoInstall, deferUpdater, stageNativeUpdate, watchAppUpdates } = require("./app-updates.cjs");
   const updateLog = require("./update-log.cjs").createUpdateLog(path.join(app.getPath("userData"), "updates.log"));
@@ -266,7 +267,7 @@ async function startDesktop() {
     enabled: app.isPackaged,
     prepare: () => prepareUpdater(updater.loaded(), releaseChannel.get()),
     stage: () => (process.platform === "darwin" ? stageNativeUpdate(updater.loaded(), require("electron").autoUpdater) : Promise.resolve()),
-    stopHost: () => runtime.close({ stopHost: true }),
+    stopHost: () => stopForUpdate(),
     resumeHost: () => runtime.reopen(),
     prepareQuit: () => prepareQuit(),
     relaunch: () => {
@@ -290,6 +291,7 @@ async function startDesktop() {
     return next;
   });
   ipcMain.handle("update:install", () => updates.install());
+  ipcMain.handle("update:install-version", (_event, version) => updates.installVersion(version));
   const readAutoUpdate = () =>
     void runtime
       ?.invoke("app-update:auto:read", [])
@@ -313,7 +315,7 @@ async function startDesktop() {
           .invoke("computers:browser-pages", [
             {
               port: request.port,
-              prefix: request.prefix,
+              prefix: request.remotePrefix,
               pages: remote.map((page) => ({ id: page.id, chatKey: page.chatId, title: page.title, url: page.url })),
             },
           ])
@@ -370,11 +372,7 @@ async function startDesktop() {
   });
   registerDictation(ipcMain, dictation);
   registerTurnDetection(ipcMain, { dataDir: app.getPath("userData") });
-  ipcMain.handle("app:dictation-open-settings", () =>
-    shell.openExternal(
-      process.platform === "win32" ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-    ),
-  );
+  ipcMain.handle("app:dictation-open-settings", () => shell.openExternal(MICROPHONE_SETTINGS));
   ipcMain.handle("image:copy", (_event, file) => copyImageFile(file));
   ipcMain.handle("image:save", (event, file, name) => saveImageFile(event, file, name));
   ipcMain.handle("image:menu", (event, file, name) => {
@@ -658,7 +656,7 @@ async function startDesktop() {
       windowChrome,
       appIconFile,
       publicDir,
-      appIcon,
+      appIcon: appIcons.store,
       OPAQUE_BACKGROUND,
       hasOpenedProjectsBefore,
       simpleIntro,
@@ -700,7 +698,7 @@ async function startDesktop() {
     else void updates.check();
   });
 
-  const { prepareQuit, confirmQuit } = registerQuitFlow({
+  const { prepareQuit, confirmQuit, stopForUpdate } = registerQuitFlow({
     app,
     dialog,
     BrowserWindow,

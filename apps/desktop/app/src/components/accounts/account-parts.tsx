@@ -33,7 +33,7 @@ export function DefaultChip() {
   return <span className="shrink-0 rounded-inline bg-green-tint px-1 text-10 font-medium text-green-ink">Default</span>;
 }
 
-export function DetailHeader({ icon, title, status }: { icon: ReactNode; title: string; status: ReactNode }) {
+export function DetailHeader({ icon, title, status }: { icon: ReactNode; title: ReactNode; status: ReactNode }) {
   return (
     <header className="flex items-center gap-3 border-b border-line px-6 py-5">
       {icon}

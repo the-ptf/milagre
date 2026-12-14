@@ -1,3 +1,5 @@
+const { createCallTimings } = require("./call-timings.cjs");
+
 const FIRST_ACTIVITY = new Set(["step-started", "text-delta", "turn-completed", "turn-failed"]);
 const HELD = 50;
 
@@ -28,7 +30,10 @@ function createStartTimings({ now, log = (line) => console.info(line) }) {
     log(`[orchestrator] task ${taskId} ${outcome} ${seconds(entry.at - entry.from)} after its message (${phases})`);
   }
 
+  const calls = createCallTimings({ now, log });
+
   return {
+    calls,
     begin(taskId) {
       tasks.delete(taskId);
       enter(taskId, "context");
@@ -45,6 +50,7 @@ function createStartTimings({ now, log = (line) => console.info(line) }) {
     failed: (taskId) => finish(taskId, "failed to start"),
     elsewhere: (taskId, computer) => finish(taskId, `went to ${computer}`),
     observe(chatKey, event) {
+      calls.observe(chatKey, event);
       if (!FIRST_ACTIVITY.has(event?.type)) return;
       for (const [taskId, entry] of tasks) if (entry.chatKey === chatKey) return finish(taskId, "started");
     },

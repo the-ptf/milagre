@@ -44,10 +44,10 @@ function startLanHost({
   idleMs = IDLE_MS,
   openPeer,
   canPair = () => false,
-  allowComputer,
+  awaitAllow,
   batchMs,
 }) {
-  const channels = createPhoneChannels({ identity, phones, token, bridgeUrl, canPair, WebSocket, fetch, random, helloMs, openPeer, allowComputer, batchMs });
+  const channels = createPhoneChannels({ identity, phones, token, bridgeUrl, canPair, WebSocket, fetch, random, helloMs, openPeer, awaitAllow, batchMs });
   const sockets = new Map();
   const perAddress = new Map();
   const alive = new WeakSet();
@@ -147,7 +147,7 @@ function startLanHost({
       resolve({
         port: server.address().port,
         connectedKeys: () => channels.keysOf(session),
-        drop: (key) => channels.dropKey(session, key),
+        drop: (key, fleetOnly = false) => channels.dropKey(session, key, fleetOnly),
         async close() {
           clearInterval(pinger);
           for (const conn of session.conns.keys()) channels.dropConn(session, conn, false);

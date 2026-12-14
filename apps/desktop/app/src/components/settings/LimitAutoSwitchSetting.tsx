@@ -6,7 +6,7 @@ import { ipcErrorMessage } from "@milagre/shared/result";
 import { bridgeFor } from "../../lib/computer-bridge";
 import { DetailHeader, DetailRow } from "../accounts/account-parts";
 import { Button } from "../primitives/Button";
-import { Checkbox, SettingCheckbox } from "../primitives/Checkbox";
+import { SettingCheckbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
 import { Icon } from "../primitives/Icon";
 import { ProviderLogo } from "../ProviderLogo";
@@ -58,7 +58,6 @@ export function useLimitSettings(computerId: string) {
 }
 
 function BanRiskDialog({ onConfirm, onClose }: { onConfirm: () => void; onClose: () => void }) {
-  const [understood, setUnderstood] = useState(false);
   return (
     <Dialog
       role="alertdialog"
@@ -72,33 +71,23 @@ function BanRiskDialog({ onConfirm, onClose }: { onConfirm: () => void; onClose:
           Switch accounts automatically?
         </span>
       }
-      description="When a Chat hits its plan's limit, Milagre moves the Project to your next signed-in account and keeps going."
       onClose={onClose}
       actions={
         <>
           <Button variant="secondary" onClick={onClose}>
             Keep it off
           </Button>
-          <Button variant="danger" disabled={!understood} onClick={onConfirm}>
+          <Button variant="danger" onClick={onConfirm}>
             Turn on anyway
           </Button>
         </>
       }
     >
-      <div className="mt-4 grid gap-3">
-        <div role="alert" className="grid gap-1 rounded-control bg-red-tint p-3">
-          <p className="text-13 font-medium text-red-ink">This can get your accounts suspended or banned</p>
-          <p className="text-12 text-ink-2">
-            Anthropic and OpenAI don't allow using several accounts to get around usage limits. If they detect it, they can suspend or ban every account
-            involved. Milagre can't prevent that.
-          </p>
-        </div>
-        <p className="text-12 text-ink-3">
-          Safer: <span className="font-medium text-ink">Continue when the limit resets</span> waits for the same account.
+      <div role="alert" className="mt-4 grid gap-1 rounded-control bg-red-tint p-3">
+        <p className="text-13 font-medium text-red-ink">This can get your accounts suspended or banned</p>
+        <p className="text-12 text-ink-2">
+          Anthropic and OpenAI don't allow using several accounts to get around usage limits. If they detect it, they can suspend or ban every account involved.
         </p>
-        <label className="flex items-center gap-2 text-13 text-ink">
-          <Checkbox checked={understood} onCheckedChange={setUnderstood} />I understand the risk to these accounts
-        </label>
       </div>
     </Dialog>
   );

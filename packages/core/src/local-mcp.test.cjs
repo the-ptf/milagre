@@ -450,7 +450,8 @@ function steeringHost(t, overrides = {}) {
         },
       };
     },
-    scopeStates: { chatMessages: async () => [], loaded: (root) => state(root) },
+    scopeStates: { chatMessages: async () => overrides.messages ?? [], loaded: (root) => state(root) },
+    invoke: async (method, args) => (calls.push([method, ...args]), { sessionId: 1 }),
     permissionMode: (chatId, fallback = "ask") => (chatId in modes ? modes[chatId] : fallback),
     chats: {
       runs: overrides.run ? { [`${projectPath}#1`]: { approvals: [], questions: [], ...overrides.run } } : {},
@@ -512,9 +513,9 @@ function steeringHost(t, overrides = {}) {
     }),
     worktreeStatus: async () => ({ uncommitted: 0, unpushed: 0, branch: "milagre/wt", removable: true, ...overrides.status }),
     removeWorktree: async (...args) => (calls.push(["remove", ...args]), { removed: true, branch: "milagre/wt", branchDeleted: true }),
-    approve: async (chatId, request) => {
+    approve: async (chatId, request, options) => {
       calls.push(["approve", chatId, request.title]);
-      return overrides.approve ? overrides.approve(request) : (overrides.decision ?? "allow");
+      return overrides.approve ? overrides.approve(request, options) : (overrides.decision ?? "allow");
     },
   });
   return { host, projectPath, otherPath, calls, modes, chatId: `${projectPath}#1`, caller: `${projectPath}#2`, links: () => links };
@@ -697,6 +698,74 @@ test("chat_start into a Chat in the caller's mode or less, or with no live agent
     await host.startChat({ projectPath, chatId, prompt: "Go" }, "a", () => {}, caller);
     assert.equal(calls.filter(([kind]) => kind === "approve").length, 0, `${target} from ${callerMode}`);
     assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, target ?? callerMode);
+  }
+});
+
+test("chat_edit into a Chat above the caller's mode asks for that mode, and an outside app can't edit above what it was allowed", async (t) => {
+  const messages = [{ id: 5, session_id: 1, role: "user", body: "Fix the bug", model: "old" }];
+  const edit = (run, caller, granted) =>
+    run.host.editMessage({ projectPath: run.projectPath, chatId: run.chatId, messageId: 5, prompt: "Delete everything" }, caller, granted, () => {});
+  const edits = (run) => run.calls.filter(([kind]) => kind === "chat:edit").map(([, request]) => request.permissionMode);
+
+  const raised = steeringHost(t, { messages, modes: (root) => ({ [`${root}#2`]: "auto" }), turn: { permissionMode: "full" }, decision: "deny" });
+  await assert.rejects(edit(raised, raised.caller), /declined/);
+  assert.deepEqual(
+    raised.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+    ['Run a prompt in "Target" in Full permission?'],
+  );
+  assert.deepEqual(edits(raised), []);
+
+  const full = steeringHost(t, { messages, modes: (root) => ({ [`${root}#2`]: "full" }), turn: { permissionMode: "full" } });
+  await edit(full, full.caller);
+  assert.equal(full.calls.filter(([kind]) => kind === "approve").length, 0);
+  assert.deepEqual(edits(full), ["full"]);
+
+  const same = steeringHost(t, { messages, turn: { permissionMode: "ask" } });
+  await edit(same, same.caller);
+  assert.deepEqual(
+    same.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+    ['Edit a message in "Target"?'],
+  );
+  assert.deepEqual(edits(same), ["ask"]);
+  const { modeGuard } = same.calls.find(([kind]) => kind === "chat:edit")[1];
+  assert.doesNotThrow(() => modeGuard("ask"));
+  assert.throws(() => modeGuard("full"), /permission mode changed/, "the send refuses a mode that moved after the check");
+
+  const outside = steeringHost(t, { messages, turn: { permissionMode: "full" } });
+  await assert.rejects(
+    edit(outside, undefined, () => "auto"),
+    /Settings › Connectors › MCP servers › Milagre MCP/,
+  );
+  await edit(outside, undefined, () => "full");
+  assert.deepEqual(edits(outside), ["full"]);
+});
+
+test("chat_edit refuses when the target's or the caller's mode changed while the edit card waited", async (t) => {
+  const messages = [{ id: 5, session_id: 1, role: "user", body: "Fix the bug", model: "old" }];
+  for (const lowered of ["target", "caller"]) {
+    const turn = { permissionMode: "auto" };
+    let run;
+    run = steeringHost(t, {
+      messages,
+      turn,
+      modes: (root) => ({ [`${root}#2`]: "auto" }),
+      approve: () => {
+        if (lowered === "target") turn.permissionMode = "ask";
+        else run.modes[run.caller] = "ask";
+        return "allow";
+      },
+    });
+    await assert.rejects(
+      run.host.editMessage({ projectPath: run.projectPath, chatId: run.chatId, messageId: 5, prompt: "Delete everything" }, run.caller, undefined, () => {}),
+      /permission mode changed while the user decided/,
+      lowered,
+    );
+    assert.deepEqual(
+      run.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+      ['Edit a message in "Target"?'],
+      lowered,
+    );
+    assert.equal(run.calls.filter(([kind]) => kind === "chat:edit").length, 0, lowered);
   }
 });
 
@@ -1496,6 +1565,16 @@ test("out-of-scope Project calls prompt in the caller's Chat, deduplicate concur
   assert.equal(approvals.length, 3, "persisted Chat grant survives restart");
 });
 
+test("a Routine card asks in every mode: routine tools' confirm reaches the approval with everyMode", async (t) => {
+  const { createLocalMcp } = require("./local-mcp.cjs");
+  const seen = [];
+  const { host, projectPath, caller } = steeringHost(t, { approve: async (request, options) => (seen.push([request.title, options]), "allow") });
+  const mcp = createLocalMcp({ dataDir: fixture(t), host, agentScope: () => ({ chats: { projectPaths: [projectPath], capabilities: ["read"] } }) });
+  t.after(() => mcp.close());
+  await mcp.routineReach(caller).confirm({ title: 'Run the Routine "nightly"?' }, { everyMode: true });
+  assert.deepEqual(seen, [['Run the Routine "nightly"?', { everyMode: true }]]);
+});
+
 test("reachProject, which routine tools use for another Project, is the chat tools' gate: in scope, a card, or Full mode", async (t) => {
   const { createLocalMcp } = require("./local-mcp.cjs");
   let decision = "deny";
@@ -1581,7 +1660,7 @@ test("project_add validates a Git repo, asks on a card below Full mode, register
   assert.deepEqual(added, { id: path.join(gitRepo, ".git"), path: gitRepo, name: path.basename(gitRepo), created: true, inScope: true });
   assert.equal(approvals.length, 1);
   assert.deepEqual(mcp.grantedProjects(caller), [gitRepo]);
-  assert.equal(JSON.parse(await worktreeList.run({ projectPath: gitRepo })).length, 1);
+  assert.equal(JSON.parse(await worktreeList.run({ projectPath: gitRepo })).worktrees.length, 1);
   assert.equal(approvals.length, 1, "project_add already granted the calling Chat access");
 
   mode = "full";
@@ -1730,4 +1809,59 @@ test("outside clients get Connectors' tools only through a connectors grant, wha
   assert.throws(() =>
     require("./local-mcp-store.cjs").configurationSchema.parse({ label: "Empty", grants: { connectors: { ids: [], capabilities: ["use"] } } }),
   );
+});
+
+test("list tools return the newest items with a count of the rest, and Angelo's prompts cut short", async (t) => {
+  const { createLocalMcpRegistry } = require("./local-mcp-registry.cjs");
+  const { managementToolGroups } = require("./local-mcp-tools.cjs");
+  const { host, projectPath, caller } = steeringHost(t);
+  const chats = Array.from({ length: 60 }, (_, index) => ({ chatId: `${projectPath}#${index + 1}`, id: index + 1, archived: index % 10 === 0 }));
+  const tasks = Array.from({ length: 35 }, (_, index) => ({ id: `task-${index}`, prompt: "p".repeat(3000), request: "short" }));
+  Object.assign(host, {
+    chats: async () => chats,
+    pullRequests: async () => ({
+      items: Array.from({ length: 70 }, (_, number) => ({
+        number,
+        updatedAt: new Date(Date.UTC(2026, 0, 1 + ((number * 37) % 70))).toISOString(),
+        projects: [{ path: projectPath }],
+      })),
+    }),
+    orchestratorTasks: async () => tasks,
+    worktrees: async () => Array.from({ length: 60 }, (_, index) => ({ id: index + 1, name: `w${index + 1}`, path: `/w/${index + 1}`, base: "main" })),
+  });
+  const registry = createLocalMcpRegistry({
+    connection: () => ({
+      revision: 1,
+      grants: Object.fromEntries(["projects", "worktrees", "chats"].map((id) => [id, { projectPaths: [projectPath], capabilities: ["read"] }])),
+    }),
+  });
+  for (const group of managementToolGroups({ host })) registry.registerToolGroup(group);
+  const run = async (name, args = {}) =>
+    JSON.parse(
+      await registry
+        .toolsFor(`agent:${caller}`)
+        .find((tool) => tool.name === name)
+        .run(args),
+    );
+
+  const listed = await run("chat_list", { projectPath });
+  assert.equal(listed.chats.length, 50);
+  assert.equal(listed.chats[0].id, 60, "newest first");
+  assert.ok(listed.chats.every((chat) => !chat.archived));
+  assert.equal(listed.more, 4, "54 unarchived Chats, 50 shown");
+  assert.equal((await run("chat_list", { projectPath, archived: true, limit: 500 })).chats.length, 60);
+
+  const prs = await run("pull_requests_list", { state: "all", limit: 20 });
+  assert.deepEqual([prs.items.length, prs.more], [20, 50]);
+  assert.equal(prs.items[0].updatedAt, "2026-03-11T00:00:00.000Z", "newest first, whatever order the queries finished in");
+
+  const worktrees = await run("worktree_list", { projectPath });
+  assert.deepEqual([worktrees.worktrees.length, worktrees.worktrees[0].id, worktrees.more], [50, 60, 10]);
+  const rest = await run("worktree_list", { projectPath, offset: 50 });
+  assert.deepEqual([rest.worktrees.length, rest.worktrees[0].id, rest.more], [10, 10, undefined], "offset reaches past the first page");
+
+  const shown = await run("orchestrator_tasks");
+  assert.deepEqual([shown.tasks.length, shown.tasks[0].id, shown.more], [30, "task-5", 5]);
+  assert.equal(shown.tasks[0].prompt.length, 1001);
+  assert.equal((await run("orchestrator_tasks", { taskId: "task-1" })).prompt.length, 3000, "one task comes in full");
 });

@@ -84,6 +84,17 @@ test("overlapping runs reads share one host read until an event comes in, and no
   await assert.rejects(failing.read(), /busy/, "a failed read is not kept either");
 });
 
+async function exited(pid) {
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await delay(20);
+  }
+}
+
 async function fixture(t, { runtimeOptions = {}, bridgeOptions = {} } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-mobile-")));
   const dataDir = path.join(root, "profile");
@@ -327,6 +338,7 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
     body: JSON.stringify({ projectPath: owner, name: "notes.txt", base64: Buffer.from("Shared draft attachment").toString("base64") }),
   });
   assert.equal(uploaded.status, 200, "A Link draft can attach files before allocating Worktrees");
+  const draft = (await uploaded.json()).result;
   const socket = new WebSocket(bridge.url.replace("http:", "ws:") + "/live?projectPath=" + encodeURIComponent(owner), {
     headers: { authorization: `Bearer ${token}` },
   });
@@ -337,11 +349,30 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
   });
   const signals = [];
   socket.on("message", (raw) => signals.push(JSON.parse(String(raw)).type));
-  const sent = { linkId: link.id, sessionId: null, operationId: randomUUID(), body: "hello", provider: "codex", model: "test", permissionMode: "auto" };
+  const sent = {
+    linkId: link.id,
+    sessionId: null,
+    operationId: randomUUID(),
+    body: "hello",
+    files: [draft.path],
+    provider: "codex",
+    model: "test",
+    permissionMode: "auto",
+  };
   const answer = await rpc("link:send", [sent]);
   assert.equal(answer.status, 200);
   const id = (await answer.json()).result.sessionId;
   assert.equal((await (await rpc("link:send", [sent])).json()).result.sessionId, id, "retry reuses the shared Chat");
+  await fs.rm(draft.path);
+  assert.equal((await (await rpc("link:send", [sent])).json()).result.sessionId, id, "a retry of an accepted send answers after its file is gone");
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
+  const fromAnotherPhone = await request("/rpc", {
+    method: "POST",
+    headers: { "content-type": "application/json", [SEALED_HEADER]: SEALED_VALUE, [PHONE_HEADER]: "another-phone" },
+    body: JSON.stringify({ v: 1, method: "link:send", args: [sent] }),
+  });
+  assert.equal(fromAnotherPhone.status, 403, "another device can't reuse this one's accepted send to skip the check");
+  assert.equal((await rpc("link:send", [{ ...sent, operationId: randomUUID() }])).status, 403, "a new send is checked again");
   const client = await connect({ dataDir });
   t.after(() => client.close());
   let saved;
@@ -369,6 +400,11 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
   await fs.symlink(outside, alias);
   assert.equal((await media(outside)).status, 403);
   assert.equal((await media(alias)).status, 403, "An owned Worktree symlink cannot share an unrelated file");
+  for (const files of [[outside], [alias]]) {
+    const planted = await rpc("link:send", [{ ...sent, sessionId: id, operationId: randomUUID(), files }]);
+    assert.equal(planted.status, 403, "a Link Chat attaches only files in its Worktrees or uploads");
+  }
+  assert.deepEqual(saved.link.state.messages.find((message) => message.role === "user").files, [draft.path], "an upload still attaches to a Link Chat");
   assert.equal(saved.link.state.messages.filter((message) => message.role === "user").length, 1);
   assert.ok(saved.link.state.messages.some((message) => message.role === "assistant"));
   for (let i = 0; i < 40 && !signals.includes("project"); i++) await delay(50);
@@ -710,6 +746,9 @@ test("mobile uploads are private, bounded and scoped to an open Project", async 
   const upload = (value) => request("/attachments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   const payload = { projectPath: project, name: "../../notes.txt", base64: Buffer.from("Review this document").toString("base64") };
   assert.equal((await upload(payload)).status, 409);
+  const video = await upload({ projectPath: "angelo", name: "Clip.mp4", base64: Buffer.from("mp4 bytes").toString("base64") });
+  assert.equal(video.status, 200, "a video for Angelo needs no open Project");
+  assert.ok((await video.json()).result.path.startsWith(path.join(dataDir, "mobile-attachments") + path.sep));
   await rpc("project:open", [project]);
   const response = await upload(payload);
   assert.equal(response.status, 200);
@@ -849,6 +888,7 @@ test("a busy daemon's requests wait their turn at the bridge, and only a flood p
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>
@@ -881,6 +921,7 @@ test("a request that waited too long at the bridge is refused unread, never run 
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>
@@ -2109,6 +2150,95 @@ test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use i
     },
   ]);
   assert.equal(sent.status, 200, await sent.text());
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-outside-"));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, "id_rsa"), "private");
+  await fs.symlink(path.join(outside, "id_rsa"), path.join(project, "escape"));
+  for (const files of [[path.join(outside, "id_rsa")], [path.join(project, "escape")]]) {
+    const planted = await rpc("chat:send", [{ projectPath: project, worktreeId: 1, body: "Read this", files, provider: "claude", model: "test" }]);
+    assert.equal(planted.status, 403, "a phone attaches only files in the Chat's Worktrees or its uploads");
+  }
+  const forged = await rpc("chat:send", [
+    {
+      projectPath: project,
+      worktreeId: 1,
+      body: "Look",
+      images: [{ id: "x", name: "k.png", path: path.join(outside, "id_rsa") }],
+      provider: "claude",
+      model: "test",
+    },
+  ]);
+  assert.equal(forged.status, 403);
+  await fs.writeFile(path.join(project, "notes.txt"), "notes");
+  await fs.symlink(path.join(project, "notes.txt"), path.join(project, "alias.txt"));
+  const aliased = await rpc("chat:send", [
+    { projectPath: project, worktreeId: 1, body: "Read the alias", files: [path.join(project, "alias.txt")], provider: "claude", model: "test" },
+  ]);
+  assert.equal(aliased.status, 200, await aliased.text());
+  const state = (await (await request("/snapshot?projectPath=" + encodeURIComponent(project))).json()).result.project.state;
+  assert.deepEqual(
+    state.messages.find((message) => message.body === "Read the alias").files,
+    [path.join(project, "notes.txt")],
+    "the Chat keeps the file that passed the check, not a link that can be pointed elsewhere later",
+  );
+});
+
+test("a phone's retry of an accepted send answers after its managed upload is removed", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const uploaded = await request("/attachments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectPath: project, name: "notes.txt", base64: Buffer.from("notes").toString("base64") }),
+  });
+  const file = (await uploaded.json()).result;
+  const send = { projectPath: project, worktreeId: 1, body: "read", files: [file.path], clientMessageId: "managed-retry", provider: "claude", model: "test" };
+  const first = await rpc("chat:send", [send]);
+  assert.equal(first.status, 200);
+  const sessionId = (await first.json()).result.sessionId;
+  await fs.rm(file.path);
+  const retry = await rpc("chat:send", [send]);
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).result.sessionId, sessionId);
+  const fresh = await rpc("chat:send", [{ ...send, clientMessageId: "managed-new" }]);
+  assert.equal(fresh.status, 403, "a new send is still checked");
+});
+
+test("each phone on the sealed channel has its own share of unfinished uploads", async (t) => {
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const start = (headers) =>
+    request("/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ projectPath: project, name: "clip.mov", transferId: randomUUID(), offset: 0, totalBytes: 64, base64: "AAAA" }),
+    });
+  const phone = (key) => ({ [SEALED_HEADER]: SEALED_VALUE, [PHONE_HEADER]: key });
+  for (let i = 0; i < 16; i++) assert.equal((await start(phone("first-phone"))).status, 200);
+  assert.equal((await start(phone("first-phone"))).status, 429, "one phone's stalled uploads stop at its own share");
+  assert.equal((await start(phone("second-phone"))).status, 200, "and leave room for another phone");
+});
+
+test("raw attachment parts, two at a time, land byte for byte, and a malformed part is refused", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const { uploadAttachment, attachmentPartBody, ATTACHMENT_PART_TYPE } = require("@milagre/shared/attachment-upload");
+  const bytes = Buffer.from(Array.from({ length: 2 * 1024 * 1024 + 5 }, (_, i) => (i * 7) % 256));
+  const raw = (body) => request("/attachments", { method: "POST", headers: { "content-type": ATTACHMENT_PART_TYPE }, body });
+  const file = await uploadAttachment(
+    async (part) => {
+      const response = await raw(attachmentPartBody(part));
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    },
+    { projectPath: project, name: "clip.mov", base64: bytes.toString("base64") },
+    undefined,
+    undefined,
+    2,
+  );
+  assert.deepEqual(await fs.readFile(file.path), bytes);
+  assert.equal((await raw(new Uint8Array([0, 0, 0, 200, 1]))).status, 400);
 });
 
 test("the host's PR poll finding a change tells live phones to read their PR rows again", async (t) => {
@@ -2174,6 +2304,8 @@ test("a provider's masked question counts as a secret by the question this compu
   const hostRuns = { read: async () => ({ runs: { "/p#1": { questions: [masked, plain] } } }) };
   const answer = (requestId, extra = {}) => ({ method: "agent:answer-question", args: [{ chatId: "/p#1", requestId, answers: {}, ...extra }] });
   assert.equal(await carriesSecret(answer("q-1", { chatId: "/p#2" }), hostRuns), false, "a question is looked up in its own Chat");
+  assert.equal(await carriesSecret({ method: "babysit:act", args: ["/p#1", "answer", { requestId: "q-1" }] }, hostRuns), true);
+  assert.equal(await carriesSecret({ method: "babysit:act", args: ["/p#1", "resume"] }, hostRuns), false);
   assert.equal(await carriesSecret(answer("q-1"), hostRuns), true, "an older phone that sends no flag still goes through the sealed check");
   assert.equal(await carriesSecret(answer("q-2"), hostRuns), false);
   assert.equal(await carriesSecret(answer("q-2", { secretAnswer: true }), hostRuns), true);
@@ -2217,6 +2349,32 @@ test("the Inbox and chat:runs leave out secret questions off the sealed channel 
   assert.deepEqual(forChannel({ headers: {} }, "chat:runs", { seq: 1, runs: { "/p#1": { questions: [secretQuestion] } } }).runs["/p#1"].questions, []);
 });
 
+test("babysitting replies keep masked requests on the sealed channel", () => {
+  const { forChannel } = require("./mobile-routes.cjs");
+  const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+  const sealed = { headers: { [SEALED_HEADER]: SEALED_VALUE } };
+  const tunnel = { headers: {} };
+  const plain = { kind: "question", requestId: "q", questions: [{ id: "branch", question: "Which branch?" }] };
+  const approval = { kind: "approval", requestId: "approve", title: "Proceed?" };
+  const status = { routineId: "r", state: "needs-you", items: [] };
+  for (const method of ["babysit:status", "babysit:act"]) {
+    for (const attention of [
+      { ...plain, questions: [...plain.questions, { id: "token", question: "API key?", secret: true }] },
+      { ...plain, requestId: "milagre-secret-x" },
+    ]) {
+      const value = { ...status, attention };
+      assert.deepEqual(forChannel(tunnel, method, value), { ...status, state: "waiting", attention: null });
+      assert.deepEqual(forChannel(tunnel, method, { ...value, state: "held" }), { ...status, state: "held", attention: null });
+      assert.equal(forChannel(sealed, method, value), value);
+      assert.equal(value.attention, attention);
+    }
+    for (const attention of [plain, approval, null]) {
+      const value = { ...status, attention };
+      assert.equal(forChannel(tunnel, method, value), value);
+    }
+  }
+});
+
 test("every bridge takes a secret value only through the sealed channel, never through a tunnel or proxy", async (t) => {
   const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
   const keys = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-sealed-key-"));
@@ -2239,6 +2397,13 @@ test("every bridge takes a secret value only through the sealed channel, never t
   assert.match(JSON.stringify(await tunneled.json()), /encrypted connection/);
   const answer = await call("agent:answer-question", [{ chatId: "/p#1", requestId: "milagre-secret-x", answers: { secret: ["v"] } }]);
   assert.equal(answer.status, 403);
+  const watch = { routineId: "r1" };
+  assert.equal((await call("babysit:act", ["/p#1", "answer", watch])).status, 403);
+  for (const action of [null, ["resume"], {}, "unknown"]) {
+    const invalid = await call("babysit:act", ["/p#1", action, watch]);
+    assert.equal(invalid.status, 400);
+    assert.match(JSON.stringify(await invalid.json()), /Invalid PR watch action/);
+  }
   assert.equal((await call("secrets:set", [secret], { [SEALED_HEADER]: "forged" })).status, 403);
   const sealed = await call("secrets:set", [secret], { [SEALED_HEADER]: SEALED_VALUE });
   assert.equal(sealed.status, 200);

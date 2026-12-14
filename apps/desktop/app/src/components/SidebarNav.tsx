@@ -6,18 +6,7 @@ import { setBarControlsWidth, useWindowChrome } from "../lib/window-chrome";
 import { ResizeHandle } from "./primitives/ResizeHandle";
 import { useProjectImages } from "../lib/project-images";
 
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Add01Icon,
   BubbleChatIcon,
@@ -57,7 +46,7 @@ import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { UndoToasts } from "./UndoToasts";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
 import { updateSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
+import { useChatPlacement } from "../lib/chat-pins";
 import { SettingsButton } from "./sidebar/SettingsButton";
 import { RECENT_PROJECTS_CHANGED } from "../lib/project-list";
 import {
@@ -80,7 +69,7 @@ import { DoneSection, type DoneEntry } from "./sidebar/DoneSection";
 import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
-import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
+import { settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
 import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
@@ -89,7 +78,7 @@ import { sidebarModes, splitGroupRows } from "../lib/sidebar-modes";
 import { ScopeMenuItem, ScopeHeader, ScopeBody } from "./sidebar/ScopeHeader";
 import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, PinnedArea } from "./sidebar/ChatLists";
 import { dragScopeHeader } from "./sidebar/scope-drag";
-import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
+import { foldTabRows, isRowOf, reopenFromDone, snoozedRows, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
@@ -266,7 +255,7 @@ export default memo(function SidebarNav({
   const currentKey = selectedLink ? `milagre-link:${selectedLink.id}` : (projectPath ?? "");
   const donePending = useDonePending();
   const snoozePending = useSnoozePending();
-  const { chatOrder, chatRowShow, chatList, workspaceTabs } = useSettings();
+  const { chatRowShow, chatList, workspaceTabs } = useSettings();
   const sidebarMenu = useSidebarMenu();
   const listedRecents = useMemo(
     () => foldTabRows(withSnoozePending(currentKey, withDonePending(currentKey, hostRecents, donePending), snoozePending), workspaceTabs),
@@ -274,7 +263,7 @@ export default memo(function SidebarNav({
   );
   const recents = useMemo(() => withoutSetAside(listedRecents), [listedRecents]);
   const { settings: doneSettings } = useDoneSettings();
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const { thisMac, computers } = useComputers();
   const remote = useComputerScopes(computers);
   const multi = computers.length > 0;
@@ -334,7 +323,6 @@ export default memo(function SidebarNav({
   const scopeOrder = useRef<string[]>(lastLists.order ?? readScopeOrder());
   const showHints = useShortcutHints() && hintsEnabled;
 
-  const pickChat = useCallback((item: SidebarRecent) => onPick?.(frontChat(item), item.label, item.prompt), [onPick]);
   const workspace = { name: workspaceName, image: workspaceImage, monogram: workspaceName.trim().slice(0, 1).toUpperCase() || "M" };
   const projects = projectPath
     ? projectRows({ recent: recentProjects, currentPath: projectPath, currentName: workspaceName })
@@ -463,7 +451,10 @@ export default memo(function SidebarNav({
   );
   useEffect(() => rememberScopeRows(currentKey, recents), [currentKey, recents]);
   const marks = useMemo(() => runMarkSets(runningKeys, waitingKeys, askingKeys), [runningKeys, waitingKeys, askingKeys]);
-  const { withBeats, actionsFor, pickerFor, hoverFor } = useScopeRowHandles({
+  const { withBeats, actionsFor, pickChat, pickerFor, openRailChat, hoverFor } = useScopeRowHandles({
+    currentKey,
+    recents,
+    onPick,
     scopeStates,
     scopeChatActions,
     onScopeArchiveCheck,
@@ -526,7 +517,7 @@ export default memo(function SidebarNav({
           state,
           list,
           dimmed: scope.computerId !== LOCAL_COMPUTER && isDimmed(computers.find((computer) => computer.id === scope.computerId)),
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -553,7 +544,7 @@ export default memo(function SidebarNav({
           current,
           list,
           offline,
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -631,12 +622,6 @@ export default memo(function SidebarNav({
     if (key.startsWith("milagre-link:")) onSwitchLink?.(key.slice("milagre-link:".length));
     else onSwitchProject?.(key);
   };
-  const openRailChat = (key: string, id: string) => {
-    if (key === currentKey) {
-      const item = recents.find((row) => row.id === id);
-      if (item) pickChat(item);
-    } else onOpenScopeChat?.(key, id);
-  };
   const currentLinkId = selectedLink ? null : linkProjectIdOf(projectPath);
   const linkScopes: LinkScopeChats[] = showAll
     ? groups.flatMap(({ scope, list, pinned, rest }) =>
@@ -669,7 +654,7 @@ export default memo(function SidebarNav({
           {
             key: currentKey,
             list: { onPick: pickChat, actions: chatActions, computer: rowComputer(currentKey) },
-            snoozed: listedRecents.filter(inSnoozed),
+            snoozed: snoozedRows(listedRecents),
           },
         ]
   )

@@ -109,14 +109,14 @@ module.exports = {
   // Another computer's daemon delegating to this Mac's Projects (spec 2026-10-23).
   "delegation:targets": [],
   "orchestrator:capacity": [],
+  "orchestrator:files:held": request({ paths: array(s) }, ["paths"]),
   "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
-  "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any) }, [
-    "prompt",
-    "title",
-    "origin",
-    "role",
-  ]),
+  "orchestrator:cancel-handoff": request({ id: s, ledgerId: nullable(s) }, ["id", "ledgerId"]),
+  "orchestrator:start-here": request(
+    { prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any), sourceChatId: s, suggestionId: s, handoffLedgerId: s },
+    ["prompt", "title", "origin", "role"],
+  ),
   "delegation:prepare": request({ worktree: s, chat: s, mode: s, newWorktree: b, agent: delegationAgent }, ["worktree", "chat"]),
   "delegation:receive": request(
     { id: s, worktree: s, chat: s, message: s, mode: s, newWorktree: b, agent: delegationAgent, from: object({ label: s, computer: s }, []) },

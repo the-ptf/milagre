@@ -31,6 +31,7 @@ export function createSimulatorInputQueue(
   failed: (error: Error) => void,
   limit?: number,
 ): { push(event: SimulatorInput): void; dispose(): void };
+export const SIMULATOR_BRIDGE: { channel: "milagre-simulator"; noun: "simulator"; methods: SimulatorMethod[] };
 export function createSimulatorBridge(
   call: (method: SimulatorMethod, args: Record<string, unknown>) => Promise<unknown>,
   respond: (response: SimulatorRpcResponse) => void,

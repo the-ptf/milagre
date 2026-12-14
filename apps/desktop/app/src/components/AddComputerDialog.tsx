@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LaptopIcon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
+import { formatPairingCode } from "@milagre/shared/relay-crypto";
 import { SettingCheckbox } from "./primitives/Checkbox";
 import { Button } from "./primitives/Button";
 import { Dialog } from "./primitives/Dialog";
@@ -26,10 +27,10 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
   const typedName = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState<{ code: string | null } | null>(null);
   const reads = useRef(0);
 
-  useEffect(() => window.milagre.onComputerAddPending(() => setWaiting(true)), []);
+  useEffect(() => window.milagre.onComputerAddPending((code) => setWaiting({ code })), []);
   const addingNow = useRef(false);
   useEffect(() => {
     addingNow.current = adding;
@@ -67,7 +68,7 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
   async function add() {
     if (!preview || adding) return;
     setAdding(true);
-    setWaiting(false);
+    setWaiting(null);
     setError(null);
     const result: AddComputerResult = await window.milagre.computers.add(selectedLink, { name: name.trim() || preview.name }).catch((cause: unknown) => ({
       ok: false as const,
@@ -76,7 +77,7 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
     }));
     addingNow.current = false;
     setAdding(false);
-    setWaiting(false);
+    setWaiting(null);
     if (result.ok) onAdded(result.computer);
     else if (result.code !== "cancelled") setError(result.message);
   }
@@ -98,7 +99,9 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
         waiting && preview ? (
           <>
             <p role="status" data-add-computer-waiting className="mr-auto self-center text-13 text-ink-2">
-              Waiting for {preview.name} to allow {thisComputer}…
+              {waiting.code
+                ? `Waiting for ${preview.name} to allow ${thisComputer}. Check that it shows ${formatPairingCode(waiting.code)}.`
+                : `Waiting for ${preview.name} to allow ${thisComputer}…`}
             </p>
             <Button variant="ghost" onClick={() => void window.milagre.computers.cancelAdd()}>
               Cancel
@@ -152,7 +155,6 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
           }}
         />
       </div>
-      <p className="mt-1 text-12 text-ink-3">Automatic tries private routes first. Private pairing needs both devices on the same network or tailnet.</p>
       {preview && (
         <div data-add-computer-found className="mt-3 flex items-center gap-3 rounded-card bg-hover p-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-hover-2 text-ink-2">

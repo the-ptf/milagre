@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentOpening,
+  askedAfter,
   warmWhileTyping,
   cheerLabel,
   lastStarted,
@@ -205,12 +206,13 @@ test("the skill a message opens with, without its slash", () => {
 
 test("the working line follows a message, then the task's start steps, then its agent until it writes", () => {
   const routing = { state: "routing", step: null, computer: null, createdAt: 5 };
-  assert.deepEqual(workingLine({ at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…" });
-  assert.deepEqual(workingLine({ at: 3, status: "Deciding what to do with it…", call: null }, routing), {
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…", messageId: "m" });
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: "Deciding what to do with it…", call: null }, routing), {
     since: 3,
     status: "Deciding what to do with it…",
+    messageId: "m",
   });
-  assert.equal(workingLine({ at: 3, status: null, call: "c1" }, routing), null);
+  assert.equal(workingLine({ id: "m", at: 3, status: null, call: "c1" }, routing), null);
   assert.deepEqual(workingLine(null, routing), { since: 5, status: "Starting the task…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "worktree" }), { since: 5, status: "Making the Worktree…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "account", computer: "Studio" }), { since: 5, status: "Starting on Studio…" });
@@ -269,4 +271,31 @@ test("typing to Angelo warms its router once, then again after ten seconds", () 
   clock = 10_000;
   typed("fix the");
   assert.equal(warmed, 2);
+});
+
+test("a question Angelo asks before starting follows the last message row about its task", () => {
+  const question = { text: "Settings or the top bar?", options: [] };
+  const row = (id, taskId) => ({ type: "message", key: id, message: { id, taskId } });
+  const rows = [
+    row("m1", "t1"),
+    { type: "time", key: "time-m2", label: "Today" },
+    row("m2", null),
+    { type: "call", key: "call-m3", call: "c1", messages: [{ id: "m3", taskId: "t1" }] },
+    row("m4", null),
+  ];
+  const tasks = [
+    { id: "t1", state: "needs-answer", question },
+    { id: "t2", state: "needs-answer", question },
+    { id: "t3", state: "waiting", question: null },
+  ];
+  assert.deepEqual(
+    [...askedAfter(rows, tasks)],
+    [
+      ["m1", ["t1"]],
+      ["m4", ["t2"]],
+    ],
+  );
+  assert.equal(askedAfter([], tasks).size, 0);
+  const onlyCall = [{ type: "call", key: "call-m9", call: "c2", messages: [{ id: "m9", taskId: null }] }];
+  assert.deepEqual([...askedAfter(onlyCall, tasks.slice(0, 1))], [["call-m9", ["t1"]]]);
 });

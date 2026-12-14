@@ -16,7 +16,7 @@ import { UsageLimitsDetail, useLimitSettings } from "./settings/LimitAutoSwitchS
 
 function AccountsBrowser({ computerId, computerLabel, remote, online }: { computerId: string; computerLabel: string; remote: string | null; online: boolean }) {
   const accounts = useAccounts(computerId, remote, online);
-  const { scopes, error: scopesError, load: loadScopes } = useAccountScopes(computerId);
+  const { scopes, error: scopesError, afterAssignment } = useAccountScopes(computerId);
   const usage = useAccountUsage(useUsageSource(computerId));
   const limits = useLimitSettings(computerId);
   const [chosen, setChosen] = useState<AccountPick | null>(null);
@@ -56,6 +56,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
             <TerminalDetail provider={pick.provider as ModelProvider} snapshot={snapshot} computerLabel={computerLabel} checking={checking} onCheck={check} />
           ) : picked ? (
             <AccountDetail
+              key={rowKey(picked.provider, picked.account.id)}
               provider={picked.provider}
               account={picked.account}
               snapshot={snapshot}
@@ -67,8 +68,9 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
               scopes={scopes}
               scopesError={scopesError}
               act={(action, provider, value) => void accounts.act(action, provider, value)}
+              rename={(provider, id, label) => void accounts.rename(provider, id, label)}
               reload={check}
-              reloadScopes={loadScopes}
+              afterAssignment={afterAssignment}
               onSnapshot={accounts.setSnapshot}
             />
           ) : null}

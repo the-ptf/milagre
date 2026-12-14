@@ -5,6 +5,8 @@ export type ProviderAccount = {
   id: string;
   provider: ModelProvider;
   label: string;
+  /** The default account carries a name the user gave it instead of its built-in one. */
+  renamed?: true;
   state: "unknown" | "ready" | "signed-out" | "signing-in" | "error";
   email?: string;
   plan?: string;
@@ -16,6 +18,7 @@ export type ProviderAccount = {
 export type AccountsSnapshot = { providers: { provider: ModelProvider; installed?: boolean; selectedId: string; accounts: ProviderAccount[] }[] };
 
 export type ProjectAccountScope = {
+  cleanupWarnings?: Partial<Record<ModelProvider, string>>;
   key: string;
   name: string;
   kind: "project" | "link";
@@ -24,6 +27,8 @@ export type ProjectAccountScope = {
   accounts?: Partial<Record<ModelProvider, string>>;
 };
 export type ProjectAccountsSnapshot = {
+  cleanupWarnings?: Partial<Record<ModelProvider, string>>;
+  cleanupWarning?: string;
   scopeKey: string;
   providers: { provider: ModelProvider; accountId: string | null; effectiveId: string; defaultId: string; accounts: ProviderAccount[] }[];
 };

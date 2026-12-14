@@ -2,6 +2,7 @@ import { Children, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
+  ApiIcon,
   Calendar01Icon,
   Clock01Icon,
   Copy01Icon,
@@ -14,9 +15,8 @@ import {
   Shield01Icon,
   Tag01Icon,
   UserMultipleIcon,
-  WebhookIcon,
 } from "./icon-data";
-import { EVERY_HOURS, EVERY_MINUTES, type RoutineFormField, type RoutineFormState, type RoutineLinearEvent } from "@milagre/shared/routine-form";
+import { ROUTINE_REPEAT_PRESETS, type RoutineFormField, type RoutineFormState, type RoutineLinearEvent } from "@milagre/shared/routine-form";
 import type { ModelProvider } from "@milagre/shared/model";
 import type { RoutineWithRuns } from "./use-routines";
 import type { modelsFor } from "./turn-options";
@@ -62,7 +62,7 @@ const ANY_TEAM = "__any";
 export const TRIGGERS: { id: RoutineFormState["trigger"]; label: string; icon: IconData }[] = [
   { id: "schedule", label: "On a schedule", icon: Clock01Icon },
   { id: "linear", label: "Linear event", icon: Tag01Icon },
-  { id: "webhook", label: "Webhook", icon: WebhookIcon },
+  { id: "webhook", label: "Webhook", icon: ApiIcon },
 ];
 const EVENTS: { id: RoutineLinearEvent; title: string }[] = [
   { id: "label-added", title: "Label added" },
@@ -186,17 +186,10 @@ export function scheduleCard({ form, colors, change }: FormContext) {
         sections={[
           {
             title: "Every",
-            items: EVERY_MINUTES.map((value) => ({
-              id: `min:${value}`,
-              title: `${value} min`,
-              checked: form.schedule.mode === "every" && form.schedule.unit === "min" && form.schedule.every === value,
-            })),
-          },
-          {
-            items: EVERY_HOURS.map((value) => ({
-              id: `h:${value}`,
-              title: `${value} h`,
-              checked: form.schedule.mode === "every" && form.schedule.unit === "h" && form.schedule.every === value,
+            items: ROUTINE_REPEAT_PRESETS.map((preset) => ({
+              id: `${preset.unit}:${preset.every}`,
+              title: `${preset.every} ${preset.unit}`,
+              checked: form.schedule.mode === "every" && form.schedule.unit === preset.unit && form.schedule.every === preset.every,
             })),
           },
           {
@@ -375,22 +368,28 @@ export function linearCard({ form, resolved, linearOptions, change }: FormContex
   );
 }
 
-export function webhookCard({ form, routine, url, colors, styles, change, rotate }: FormContext) {
+export function WebhookAddress({ url, colors, styles, rotate }: FormContext) {
+  if (!url) return null;
+  return (
+    <View style={{ gap: 12, paddingBottom: 12 }}>
+      <Text selectable numberOfLines={2} style={[styles.code, { color: colors.ink2 }]}>
+        {url}
+      </Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <PillButton title="Copy" icon={Copy01Icon} secondary onPress={() => void Clipboard.setStringAsync(url)} style={{ flex: 1 }} />
+        <PillButton title="Rotate" icon={Refresh01Icon} secondary onPress={rotate} style={{ flex: 1 }} />
+      </View>
+    </View>
+  );
+}
+
+export function webhookCard(context: FormContext) {
+  const { form, routine, url, colors, change } = context;
   const signed = form.webhook.signed === true || !!form.webhook.signingSecret.trim();
   return (
     <Card>
-      <FormRow icon={WebhookIcon} label="URL" value={url ? "" : "After you create it"} />
-      {url ? (
-        <View style={{ gap: 12, paddingBottom: 12 }}>
-          <Text selectable numberOfLines={2} style={[styles.code, { color: colors.ink2 }]}>
-            {url}
-          </Text>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <PillButton title="Copy" icon={Copy01Icon} secondary onPress={() => void Clipboard.setStringAsync(url)} style={{ flex: 1 }} />
-            <PillButton title="Rotate" icon={Refresh01Icon} secondary onPress={rotate} style={{ flex: 1 }} />
-          </View>
-        </View>
-      ) : null}
+      <FormRow icon={ApiIcon} label="URL" value={url ? "" : "After you create it"} />
+      {WebhookAddress(context)}
       <FormRow icon={Shield01Icon} label="Check signature">
         <RowCheckbox
           label="Check signature"

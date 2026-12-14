@@ -3,6 +3,7 @@ import { ArrowDown01Icon, GitMergeIcon, Tick02Icon } from "@hugeicons/core-free-
 import { cheerLabel } from "@milagre/shared/orchestrator-thread";
 import { useMotionScale } from "../../lib/ease";
 import { HOVER_FILL } from "../agents/StepRow";
+import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SweepText } from "../primitives/SweepText";
 import { Mascot, type Look } from "./Mascot";
@@ -18,8 +19,23 @@ const LOOKS: Look[] = [
   { x: 0, y: -0.7 },
 ];
 
-/** While the Orchestrator reads a message or places a task: Pebble looking around, what it is doing, and for how long. */
-export function WorkingLine({ since, color, status }: { since: number; color: string; status: string }) {
+/**
+ * While the Orchestrator reads a message or places a task: Pebble looking around, what it is doing, and for how long.
+ * `onStop` stops the work on the owner's message `messageId`, so a new question doesn't wait behind it.
+ */
+export function WorkingLine({
+  since,
+  color,
+  status,
+  messageId,
+  onStop,
+}: {
+  since: number;
+  color: string;
+  status: string;
+  messageId?: string;
+  onStop?: (messageId: string) => void;
+}) {
   const scale = useMotionScale();
   const [tick, setTick] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -31,7 +47,7 @@ export function WorkingLine({ since, color, status }: { since: number; color: st
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <div role="status" data-orchestrator-working className="mt-3 flex items-center gap-2.5 px-1 pt-1 text-12 text-ink-3">
+    <div role="status" data-orchestrator-working className="group/working mt-3 flex w-fit max-w-full items-center gap-2.5 px-1 pt-1 text-12 text-ink-3">
       <span className="sr-only">Working</span>
       <Mascot size={28} color={color} mood="thinking" look={scale ? (LOOKS[tick % LOOKS.length] ?? null) : null} />
       <span aria-hidden className="flex min-w-0 items-center gap-1.5">
@@ -40,6 +56,17 @@ export function WorkingLine({ since, color, status }: { since: number; color: st
         </SweepText>
         <span className="shrink-0 tabular-nums">· {Math.max(0, Math.floor((now - since) / 1000))}s</span>
       </span>
+      {messageId && onStop && (
+        <Button
+          variant="quiet"
+          size={24}
+          data-orchestrator-stop
+          className="[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-[:not(:hover,:focus-within)]/working:opacity-0"
+          onClick={() => onStop(messageId)}
+        >
+          Stop
+        </Button>
+      )}
     </div>
   );
 }

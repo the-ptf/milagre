@@ -61,7 +61,8 @@ export function limitChoices(snapshot, limit, now = new Date()) {
     });
 }
 
-export function switchedText({ continued, label }) {
+export function switchedText({ continued, label, cleanupWarning }) {
+  if (cleanupWarning) return cleanupWarning;
   return continued ? `Switched to ${label}. Continuing…` : `Switched to ${label}. Send your message again to continue.`;
 }
 

@@ -1,4 +1,5 @@
 const { createDirectRunner } = require("./direct-run.cjs");
+const { antigravityWindowQuota } = require("../antigravity-usage.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
@@ -9,7 +10,9 @@ const { createOrchestratorStore } = require("../orchestrator/store.cjs");
 const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
+const { routineRuns } = require("../orchestrator/execution-grant.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
+const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
@@ -19,6 +22,8 @@ const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
+const { pullRequestUrls } = require("../merged-work.cjs");
+const { mergedClean, worktreeStatus } = require("../worktree-cleanup.cjs");
 
 const QUESTION_SCHEMA = {
   type: "object",
@@ -101,19 +106,32 @@ function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
   };
 }
 
-/** A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full. */
+function windowsUsage(windows) {
+  const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
+  return {
+    usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
+    ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
+  };
+}
+
+/**
+ * A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full.
+ * An Antigravity account also carries each quota's usage, since its Gemini and partner models have separate limits.
+ */
 function signedInAccountUsage(snapshot, now = Date.now()) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
     .map((entry) => {
       const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent) && !(Date.parse(window.resetsAt) <= now));
-      const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
-      return {
-        provider: entry.provider,
-        accountId: entry.account.id,
-        usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
-        ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
-      };
+      const quotas =
+        entry.provider === "antigravity"
+          ? {
+              quotas: Object.fromEntries(
+                ["gemini", "partner"].map((quota) => [quota, windowsUsage(windows.filter((window) => antigravityWindowQuota(window) === quota))]),
+              ),
+            }
+          : {};
+      return { provider: entry.provider, accountId: entry.account.id, ...windowsUsage(windows), ...quotas };
     });
 }
 
@@ -140,11 +158,127 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
   };
 }
 
+/** The Chat queue entry that holds the message Angelo sent there as `clientMessageId`, if it hasn't started. */
+async function queuedId(states, key, clientMessageId) {
+  const session = (await states.get(projectOfKey(key)))?.sessions?.[sessionIdFromKey(key)];
+  return session?.queued?.find((entry) => entry.clientMessageId === clientMessageId)?.id ?? null;
+}
+
+/**
+ * A lookup in its Chat's queue, found by the message id Angelo sent it under; removed only when it hasn't started.
+ * `interruptTurn` interrupts the Chat only while its running turn is the one that message started (`starter`) and no
+ * newer message steered it, deciding and interrupting inside the Project's state update so no message the owner sends can land in between. A turn still
+ * waiting for a provider handoff's brief has the handoff cancelled instead, as Stop does.
+ */
+function lookupQueue(states, commands, chats = null, agents = null) {
+  return {
+    interruptTurn: async (key, clientMessageId) => {
+      const sessionId = sessionIdFromKey(key);
+      let interrupted = false;
+      await states.update(
+        projectOfKey(key),
+        (state) => {
+          if (chats?.activeTurn(key)?.starter !== clientMessageId) return state;
+          const said = state.messages.findLast((message) => message.session_id === sessionId && message.role === "user");
+          if (said?.clientMessageId !== clientMessageId) return state;
+          interrupted = true;
+          const stopping = chats.preparing?.has(key) ? chats.cancelHandoff(key) : agents?.interrupt(key);
+          void stopping?.catch((error) => console.warn("Milagre couldn't stop a lookup's turn:", error.message));
+          return state;
+        },
+        { chats: [sessionId] },
+      );
+      return interrupted;
+    },
+    queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
+    removeQueued: async (key, clientMessageId) => {
+      const id = await queuedId(states, key, clientMessageId);
+      return Boolean(id) && (await commands.get("chat:queue-remove")({}, key, id)) === true;
+    },
+  };
+}
+
+async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
+  let result;
+  await states.update(
+    projectPath,
+    (state) => {
+      const active = duplicate ? Boolean(chats.activeTurn(chatKey(projectPath, sessionId)) || chats.willResume(state.sessions[sessionId])) : undefined;
+      result = replyAfter(state, sessionId, messageId, active);
+      return state;
+    },
+    { chats: [sessionId] },
+  );
+  return result;
+}
+
+/** The task sweep's ports for moving a task's Chat to Done once its pull requests merged. */
+function mergedTaskPorts({ states, patchChat, byUrls }) {
+  return {
+    pullRequests: byUrls,
+    pullRequestUrls,
+    workMerged: async (projectPath, sessionId, heads) => {
+      const state = await states.get(projectPath);
+      const worktree = state.worktrees[state.sessions[sessionId]?.worktree_id];
+      if (!worktree?.base || worktree.path === projectPath) return true;
+      return mergedClean(await worktreeStatus(worktree.path, worktree.base).catch(() => null), worktree.path, heads);
+    },
+    markDone: (projectPath, sessionId, mergedAt) => patchChat(projectPath, sessionId, { done: true }, { family: true, mergedAt }),
+  };
+}
+
+function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState }) {
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
+  routines?.useAngelo?.({
+    settings: () => orchestrator.settings(),
+    memory: (projectPath) => orchestrator.memoryFor(projectPath),
+    learn: (text, project, source) => orchestrator.learnFromBabysitting(text, project, source),
+    stop: stopChat,
+    answer: (chatId, requestId, answers, images, summary) => answerQuestion({ chatId, requestId, answers, images, summary }),
+  });
+  commands.handle("babysit:status", (_event, chatId) => routines?.babysitStatus(String(chatId)) ?? null);
+  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(chatId, action, input ?? {}));
+}
+
+function isTaskChat(store, projectPath, session, taskId) {
+  if (!session || session.archived || session.readOnlyReason || typeof taskId !== "string" || !taskId || session.orchestrator?.taskId !== taskId) return false;
+  const task = store.task(taskId);
+  return Boolean(
+    task &&
+    !task.remoteTaskId &&
+    !task.remoteComputerId &&
+    (task.state === "started" || task.state === "failed") &&
+    task.projectPath === projectPath &&
+    task.sessionId === session.id,
+  );
+}
+
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
-  { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
+  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+  {
+    projectRegistry,
+    projectName,
+    updateProject,
+    defaultProjectBase,
+    stopChat,
+    archiveChat,
+    patchChat,
+    respondPermission,
+    answerQuestion,
+    remote,
+    git,
+    routines,
+  },
+  { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
+  const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
   const store = createOrchestratorStore({
     file: path.join(dataDir, "orchestrator.json"),
     emit: (channel, value) => {
@@ -183,16 +317,14 @@ function registerOrchestrator(
       runDirect,
       images,
       messageImages,
+      uploadsRoot: () => uploadsRoot(dataDir),
       models: (projectPath) => commands.get("agent:models")({}, projectPath),
       taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);
         return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false, prs);
       },
-      taskPullRequests: (task) =>
-        (states.states.get(task.projectPath)?.sessions?.[task.sessionId]?.summary?.pullRequests ?? []).filter(
-          (ref) => typeof ref === "string" && ref.includes("/pull/"),
-        ),
-      pullRequests: async (urls) => (await pullRequests?.byUrls(urls)) ?? [],
+      taskPullRequests: (task) => pullRequestUrls(states.states.get(task.projectPath)?.sessions?.[task.sessionId]),
+      pullRequests: byUrls,
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
@@ -210,12 +342,14 @@ function registerOrchestrator(
         return sessionId;
       },
       send: async (request) => {
-        const { started } = await chats.send(request);
+        const { started, sessionId, duplicate } = await chats.send(request);
         void started?.catch?.((error) => console.warn("[orchestrator] a task's first turn failed to start:", error.message));
+        return { sessionId, duplicate };
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
-      stop: (key) => stopChat(key),
+      stop: stopChat,
+      ...lookupQueue(states, commands, chats, agents),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
@@ -230,7 +364,8 @@ function registerOrchestrator(
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
         return Boolean(session && !session.archived);
       },
-      replyAfter: async ({ projectPath, sessionId }, messageId) => replyAfter(await linkedMessages(projectPath, [sessionId]), sessionId, messageId),
+      sendStatus: (projectPath, messageId) => chats.sendStatus(projectPath, messageId),
+      replyAfter: (chat, messageId, duplicate) => readAssistantReply(states, chats, chat, messageId, duplicate),
       serviceNames: async () =>
         (
           (await commands
@@ -280,32 +415,8 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
-  commands.handle("orchestrator:read", () => orchestrator.snapshot());
-  commands.handle("orchestrator:projects", () => orchestrator.projects());
-  commands.handle("orchestrator:computers", () => orchestrator.computers());
-  commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
-  commands.handle("orchestrator:send", (event, prompt, options) => orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant));
-  commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
-  commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
-  commands.handle("orchestrator:task:undo", (_event, taskId) => orchestrator.undo(String(taskId)));
-  commands.handle("orchestrator:task:move", (_event, taskId, column) => orchestrator.move(String(taskId), String(column)));
-  commands.handle("orchestrator:task:delete", (_event, taskId) => orchestrator.remove(String(taskId)));
-  commands.handle("orchestrator:task:reroute", (_event, taskId, change) => orchestrator.reroute(String(taskId), change ?? {}));
-  commands.handle("orchestrator:task:dismiss", (_event, taskId) => orchestrator.dismiss(String(taskId)));
-  commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
-  commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
-  commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
-  commands.handle("orchestrator:task:checks", (_event, taskId, change) => orchestrator.changeChecks(String(taskId), change));
-  commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
-  commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
-  commands.handle("orchestrator:capacity", () => orchestrator.capacity());
-  commands.handle("orchestrator:statuses", () => orchestrator.statuses());
-  commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
-  commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
-  commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
-  commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
-  commands.handle("orchestrator:memory:merge", (_event, memory) => memorySync.merge(memory));
+  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
+  registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,
     ports: {
@@ -314,6 +425,7 @@ function registerOrchestrator(
       heldState: (projectPath) => states.states.get(projectPath),
       chatKey,
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
+      ...mergedTaskPorts({ states, patchChat, byUrls: pullRequests ? byUrls : null }),
       images,
       remote,
       withTimeout,
@@ -338,18 +450,26 @@ function registerOrchestrator(
     },
   });
   routines?.onApprovalWaiting((waiting) => autopilot.considerFlow(waiting));
+  const suggestions = require("../orchestrator/work-suggestions.cjs").createWorkSuggestions({
+    store,
+    orchestrator,
+    executionScopeForChat,
+    sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
+  });
+  commands.handle("orchestrator:suggestion:resolve", (_event, id, action) => suggestions.resolve(id, action));
   const taskTools = createTaskTools({
     taskOf: (chatId) => states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator ?? null,
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
   });
   const watcher = {
+    queueRemoved: orchestrator.queueRemoved,
     observe(chatId, event) {
       autopilot.observe(chatId, event);
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
     },
     limitRouting: (chatId) => orchestrator.limitRouting(chatId),
-    tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
+    tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
   validation?.useTaskChecks(
@@ -360,7 +480,49 @@ function registerOrchestrator(
       block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
     }),
   );
-  return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
+  return {
+    isTaskChat: (projectPath, session, taskId) => isTaskChat(store, projectPath, session, taskId),
+    taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }),
+    autopilot: watcher,
+  };
 }
 
-module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = { isTaskChat, lookupQueue, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+
+function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
+  commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {
+    if (!Number.isSafeInteger(sessionId) || sessionId < 1) return false;
+    const session = heldState(projectPath)?.sessions[sessionId];
+    return session?.id === sessionId && isTaskChat(store, projectPath, session, taskId);
+  });
+  commands.handle("orchestrator:read", () => orchestrator.snapshot());
+  commands.handle("orchestrator:projects", () => orchestrator.projects());
+  commands.handle("orchestrator:computers", () => orchestrator.computers());
+  commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
+  commands.handle("orchestrator:send", (event, prompt, options) =>
+    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff),
+  );
+  commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
+  commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
+  commands.handle("orchestrator:task:undo", (_event, taskId) => orchestrator.undo(String(taskId)));
+  commands.handle("orchestrator:task:move", (_event, taskId, column) => orchestrator.move(String(taskId), String(column)));
+  commands.handle("orchestrator:task:delete", (_event, taskId) => orchestrator.remove(String(taskId)));
+  commands.handle("orchestrator:task:reroute", (_event, taskId, change) => orchestrator.reroute(String(taskId), change ?? {}));
+  commands.handle("orchestrator:task:dismiss", (_event, taskId) => orchestrator.dismiss(String(taskId)));
+  commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
+  commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
+  commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
+  commands.handle("orchestrator:task:checks", (_event, taskId, change) => orchestrator.changeChecks(String(taskId), change));
+  commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
+  commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
+  commands.handle("orchestrator:capacity", () => orchestrator.capacity());
+  commands.handle("orchestrator:files:held", (_event, request) => orchestrator.heldFiles(request ?? {}));
+  commands.handle("orchestrator:statuses", () => orchestrator.statuses());
+  commands.handle("orchestrator:message:stop", (_event, messageId) => orchestrator.stopMessage(String(messageId)));
+  commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
+  commands.handle("orchestrator:cancel-handoff", (_event, request) => orchestrator.cancelHandoff(request ?? {}));
+  commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
+  commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
+  commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
+  commands.handle("orchestrator:memory:merge", (_event, memory) => memorySync.merge(memory));
+}

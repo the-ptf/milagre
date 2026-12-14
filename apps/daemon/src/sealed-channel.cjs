@@ -1,6 +1,7 @@
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 
 const SEALED_HEADER = "x-milagre-sealed";
+const PHONE_HEADER = "x-milagre-phone";
 const SEALED_VALUE = randomBytes(24).toString("hex");
 
 /**
@@ -14,4 +15,10 @@ function isSealed(req) {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-module.exports = { SEALED_HEADER, SEALED_VALUE, isSealed };
+/** The paired device a sealed request came from, as the channel stamped it; null off the sealed channel. */
+function sealedPhone(req) {
+  const key = req?.headers?.[PHONE_HEADER];
+  return isSealed(req) && typeof key === "string" && key ? key : null;
+}
+
+module.exports = { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER, isSealed, sealedPhone };

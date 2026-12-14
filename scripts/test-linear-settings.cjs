@@ -23,6 +23,8 @@ window.milagre = {
   // Worktrees shows the Babysit PRs row, which reads the host's babysitting settings.
   readBabysitSettings: async () => ({ enabled: false }),
   onBabysitSettings: () => () => {},
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [], listRecentProjects: async () => [], listProjects: async () => [],
   readLinearEnabled: async () => ({ enabled, moveToStarted: window.__moveToStarted }),
   saveLinearMoveToStarted: async (value) => ({ moveToStarted: (window.__moveToStarted = value) }),

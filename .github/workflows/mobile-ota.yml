@@ -1,6 +1,9 @@
-# Publishes an over-the-air update (EAS Update, channel testflight) from main to the phone builds already installed.
-# Each platform runs on its own and refuses to publish when its latest finished build has a different native
-# fingerprint: that update would reach no phone. Run "Mobile release" for that platform first.
+# Publishes an over-the-air update (EAS Update, channel testflight) from main or a release/native-* branch to the phone
+# builds already installed. An update reaches only the builds whose runtime is the branch's native fingerprint, so main's
+# updates keep reaching the current build while a release branch's reach the build made from it. Each platform runs on
+# its own and refuses to publish when no finished build has the branch's fingerprint: that update would reach no phone.
+# Run "Mobile release" for that platform first. When app.json sets updates.codeSigningCertificate, the update is signed
+# with EXPO_UPDATES_PRIVATE_KEY from the mobile-ota environment.
 name: Mobile OTA
 on:
   workflow_dispatch:
@@ -34,10 +37,10 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - name: Only from main
-        if: github.ref != 'refs/heads/main'
+      - name: Only from main or a native release branch
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
         run: |
-          echo "::error::OTA updates ship from main only. Pick main under \"Use workflow from\"."
+          echo "::error::OTA updates ship from main or a release/native-* branch only. Pick one under \"Use workflow from\"."
           exit 1
       - name: Check EXPO_TOKEN
         run: |
@@ -47,35 +50,74 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - name: Check the signing key
+        env:
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
+        working-directory: apps/mobile
+        run: |
+          certificate=$(node -p 'require("./app.json").expo.updates?.codeSigningCertificate ?? ""')
+          if [ -z "$certificate" ]; then
+            echo "app.json sets no updates.codeSigningCertificate on $GITHUB_REF_NAME; publishing unsigned."
+            exit 0
+          fi
+          if [ ! -f "$certificate" ]; then
+            echo "::error::app.json signs updates with $certificate, but that file is not in $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [ -z "$EXPO_UPDATES_PRIVATE_KEY" ]; then
+            echo "::error::app.json signs updates with $certificate, but EXPO_UPDATES_PRIVATE_KEY is not set in the mobile-ota environment."
+            exit 1
+          fi
+          echo "Signing with the private key for $certificate."
+          echo "CODE_SIGNING_CERTIFICATE=$certificate" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - name: Check a build can take the update
         working-directory: apps/mobile
         run: |
           fingerprint=$(npx expo-updates fingerprint:generate --platform "$PLATFORM" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).hash')
-          npx eas-cli@latest build:list --platform "$PLATFORM" --status finished --channel testflight --limit 1 --json --non-interactive > "$RUNNER_TEMP/build.json"
-          build=$(node -p 'const [b] = JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP + "/build.json", "utf8")); b ? `${b.runtime?.version} ${b.appBuildVersion}` : ""')
-          read -r runtime number <<< "$build"
-          echo "main fingerprint $fingerprint"
-          echo "latest $PLATFORM build $number, runtime $runtime"
-          if [ -z "$fingerprint" ] || [ "$fingerprint" = undefined ] || [ -z "$runtime" ] || [ "$runtime" = undefined ]; then
-            echo "::error::Could not read the fingerprint of main or of the latest $PLATFORM build."
+          echo "$GITHUB_REF_NAME $PLATFORM fingerprint $fingerprint"
+          if [ -z "$fingerprint" ] || [ "$fingerprint" = undefined ]; then
+            echo "::error::Could not read the $PLATFORM fingerprint of $GITHUB_REF_NAME."
             exit 1
           fi
-          if [ "$fingerprint" != "$runtime" ]; then
-            echo "::error::main's $PLATFORM fingerprint ($fingerprint) differs from build $number ($runtime), so this update would reach no phone. Run Mobile release for $PLATFORM first."
+          npx eas-cli@latest build:list --platform "$PLATFORM" --status finished --channel testflight --runtime-version "$fingerprint" --limit 1 --json --non-interactive > "$RUNNER_TEMP/match.json"
+          npx eas-cli@latest build:list --platform "$PLATFORM" --status finished --channel testflight --limit 1 --json --non-interactive > "$RUNNER_TEMP/latest.json"
+          describe='const [b] = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); b ? `${b.runtime?.version} ${b.appBuildVersion} ${b.gitCommitHash?.slice(0, 8)}` : ""'
+          read -r runtime number commit <<< "$(node -p "$describe" "$RUNNER_TEMP/match.json")"
+          read -r latest_runtime latest_number latest_commit <<< "$(node -p "$describe" "$RUNNER_TEMP/latest.json")"
+          echo "latest $PLATFORM build ${latest_number:-none}, runtime ${latest_runtime:-none}, commit ${latest_commit:-none}"
+          if [ "$runtime" != "$fingerprint" ]; then
+            echo "::error::No finished $PLATFORM build has $GITHUB_REF_NAME's fingerprint ($fingerprint), so this update would reach no phone. Run Mobile release for $PLATFORM from the branch whose native change made this fingerprint first."
             exit 1
           fi
+          echo "$PLATFORM build $number (commit $commit) has $GITHUB_REF_NAME's fingerprint and takes this update."
       - name: Publish
         working-directory: apps/mobile
         env:
           MESSAGE: ${{ inputs.message }}
+          EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
         run: |
+          private_key=$EXPO_UPDATES_PRIVATE_KEY
+          unset EXPO_UPDATES_PRIVATE_KEY
           EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD)
           export EXPO_PUBLIC_GIT_COMMIT
-          npx eas-cli@latest update --channel testflight --environment production --platform "$PLATFORM" --message "$MESSAGE" --non-interactive --json > "$RUNNER_TEMP/update.json"
+          if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code origin "refs/heads/$GITHUB_REF_NAME" > /dev/null; then
+            echo "::error::$GITHUB_REF_NAME is gone from origin: it merged back and main publishes for its build now."
+            exit 1
+          fi
+          signing=()
+          if [ -n "${CODE_SIGNING_CERTIFICATE:-}" ]; then
+            key="$RUNNER_TEMP/expo-updates-private-key.pem"
+            trap 'rm -f "$key"' EXIT
+            (umask 077 && printf '%s\n' "$private_key" > "$key")
+            signing=(--private-key-path "$key")
+          fi
+          unset private_key
+          npx eas-cli@latest update --channel testflight --environment production --platform "$PLATFORM" --message "$MESSAGE ($GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT)" "${signing[@]}" --non-interactive --json > "$RUNNER_TEMP/update.json"
           node -e '
             const [u] = JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP + "/update.json", "utf8"));
-            const line = `${process.env.PLATFORM} OTA group ${u.group}, runtime ${u.runtimeVersion}, main ${process.env.EXPO_PUBLIC_GIT_COMMIT}`;
+            const signed = process.env.CODE_SIGNING_CERTIFICATE ? "signed" : "unsigned";
+            const line = `${process.env.PLATFORM} OTA group ${u.group}, runtime ${u.runtimeVersion}, ${process.env.GITHUB_REF_NAME} ${process.env.EXPO_PUBLIC_GIT_COMMIT}, ${signed}`;
             console.log(line);
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + "\n");
           '

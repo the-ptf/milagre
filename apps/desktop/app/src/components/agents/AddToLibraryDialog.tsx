@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DesignLibraryEntry, DesignLibraryPage } from "@milagre/shared/artifact";
 import { bridgeForKey } from "../../lib/computer-bridge";
+import { showToast } from "../../lib/toast";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { InlineError } from "../primitives/InlineError";
@@ -32,7 +33,9 @@ export function AddToLibraryDialog({
     setAdding(true);
     setError("");
     try {
-      onAdded(await bridgeForKey(chatId).artifacts.addToLibrary({ chatId, designId: source.designId, page, ...(source.tab ? { tab: source.tab } : {}) }));
+      const entry = await bridgeForKey(chatId).artifacts.addToLibrary({ chatId, designId: source.designId, page, ...(source.tab ? { tab: source.tab } : {}) });
+      showToast("Added to library");
+      onAdded(entry);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setAdding(false);
@@ -49,7 +52,7 @@ export function AddToLibraryDialog({
       <Dialog
         as="form"
         data-slot="add-to-library"
-        title="Add to Project library"
+        title="Add to library"
         description={`Every Chat in this Project can open ${source.title}, and their agents can keep working on it. This Chat's copy stays as it is.`}
         onClose={adding ? undefined : onClose}
         onSubmit={() => void add()}

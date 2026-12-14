@@ -41,8 +41,30 @@ function createLiveDesigns({ readKit, kitOwner = async () => undefined, implemen
     if (!pinned || fingerprint(pinned) !== pin.fingerprint) return null;
     return latest && latest.version > pin.version ? latest : null;
   }
+  async function pin(chatId, kit) {
+    if (!kit || typeof kit !== "object" || "colors" in kit || !readKit) return kit;
+    if (typeof kit.id !== "string" || !Number.isInteger(kit.version)) throw Error("A kit reference needs its id and version from design_kit_read.");
+    const saved = await readKit({ chatId, id: kit.id, version: kit.version });
+    if (!saved) throw Error(`This Project has no kit "${kit.id}". Read it with design_kit_read.`);
+    return saved;
+  }
   return {
     fingerprint,
+    /** A kit sent as {id, version} becomes that saved version's snapshot, in a document or a document operation's patch. */
+    async pinKits(chatId, { document, operations }) {
+      return {
+        document: document?.kit ? { ...document, kit: await pin(chatId, document.kit) } : document,
+        operations: operations
+          ? await Promise.all(
+              operations.map(async (operation) =>
+                operation?.op === "document" && operation.patch?.kit
+                  ? { ...operation, patch: { ...operation.patch, kit: await pin(chatId, operation.patch.kit) } }
+                  : operation,
+              ),
+            )
+          : operations,
+      };
+    },
     /** `from` is the version the document came from: the design it was copied from, else its own previous document. */
     async verify(chatId, document, from, previous) {
       if (!document.kit || !readKit || isDeepStrictEqual(document.kit, (from?.document ?? previous)?.kit)) return;

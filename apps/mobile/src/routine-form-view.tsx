@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { Add01Icon, Cancel01Icon, PencilEdit02Icon } from "./icon-data";
 import {
   emptyRoutineForm,
   formFromRoutine,
@@ -10,10 +9,14 @@ import {
   formToUpdate,
   deleteWarning,
   isCommentRoutine,
+  ROUTINE_FORM_STEPS,
+  routineStepForField,
+  routineStepProblem,
   withRunIn,
   type RoutineFormField,
   type RoutineFormProblem,
   type RoutineFormState,
+  type RoutineFormStep,
 } from "@milagre/shared/routine-form";
 import { pickerProviders } from "@milagre/shared/providers";
 import { useSession } from "./session";
@@ -22,32 +25,15 @@ import { useRpc } from "./use-rpc";
 import { modelsFor } from "./turn-options";
 import { confirm } from "./confirm-store";
 import { DetailPane } from "./detail-pane";
-import { Icon } from "./icons";
-import { CheckRow, CircleButton, ErrorNotice, Field, Group, PageScroll, PillButton, SectionLabel, SheetHeader, useSheetBottomInset, useStyles } from "./ui";
-import { space, type } from "./design-tokens";
+import { SheetHeader, useStyles } from "./ui";
 import { useTheme } from "./theme";
-import {
-  Problem,
-  TRIGGERS,
-  deviceTimezone,
-  linearCard,
-  scheduleCard,
-  webhookCard,
-  type FormContext,
-  type Hook,
-  type LinearOptions,
-  type Targets,
-} from "./routine-form-parts";
-import { promptSection, runSection, stopSection } from "./routine-form-run";
+import { deviceTimezone, type FormContext, type Hook, type LinearOptions, type Targets } from "./routine-form-parts";
+import { RoutineFormFooter, RoutineFormStepContent, type Kind } from "./routine-form-steps";
+import { useRoutineStepMotion } from "./routine-form-motion";
+import { RoutineFormLayout } from "./routine-form-layout";
 
 /** Set when the editor sits in the card beside the Routines list on an iPad, instead of in its own sheet. */
 export type RoutineFormPane = { width: number; onCancel: () => void; onSaved: (id: string, flow: boolean) => void; onDeleted: () => void };
-type Kind = "prompt" | "flow";
-
-const KINDS: { id: Kind; label: string; hint: string }[] = [
-  { id: "prompt", label: "Single prompt", hint: "One turn on a prompt" },
-  { id: "flow", label: "Flow", hint: "Steps, checks and approvals" },
-];
 const failureText = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 
 function formTitle(editing: boolean, created: boolean, flow: boolean) {
@@ -86,24 +72,6 @@ async function submitRoutine(client: Client, routine: RoutineWithRuns | undefine
   return { id: result?.routine?.id ?? result?.id ?? "", hookUrl: result?.hookUrl };
 }
 
-type Submit = { title: string; loading: boolean; disabled: boolean; onPress: () => void };
-
-function submitButton(form: RoutineFormState, state: { editing: boolean; flow: boolean; saving: boolean; blocked: boolean }, onPress: () => void): Submit {
-  const { editing, flow } = state;
-  const incomplete = !editing && (!form.name.trim() || (!flow && !form.prompt.trim()));
-  return { title: editing ? "Save" : flow ? "Create flow" : "Create Routine", loading: state.saving, disabled: state.blocked || incomplete, onPress };
-}
-
-function paneView(pane: RoutineFormPane, title: string, closeLabel: string, onClose: () => void, submit: Submit, body: ReactNode) {
-  return (
-    <DetailPane width={pane.width} title={title} closeLabel={closeLabel} onClose={onClose} trailing={<PillButton {...submit} />}>
-      <PageScroll style={{ flex: 1 }} contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: space.xl }} automaticallyAdjustKeyboardInsets>
-        {body}
-      </PageScroll>
-    </DetailPane>
-  );
-}
-
 function askDiscard(onDiscard: () => void) {
   Alert.alert("Discard changes?", "Your changes to this Routine will not be saved.", [
     { text: "Keep editing", style: "cancel" },
@@ -111,78 +79,81 @@ function askDiscard(onDiscard: () => void) {
   ]);
 }
 
-function formTop(context: FormContext, kind: Kind, pickKind: (kind: Kind) => void, unavailable: string | null, allowed: boolean | null) {
-  const { form, editing, styles, change, problemFor } = context;
-  const heartbeat = form.runIn === "chat";
-  return (
-    <>
-      {unavailable ? (
-        <Text style={styles.muted}>
-          {unavailable === "older" ? "Update Milagre on your computer to use Routines." : "Routines aren't available on this connection."}
-        </Text>
-      ) : null}
-      {allowed === false ? <Text style={styles.caption}>{"Your computer can't run Routines yet. Saving this one allows it."}</Text> : null}
-      <Field
-        label="Name"
-        hideLabel
-        leading={<Icon icon={PencilEdit02Icon} tone="ink3" size={20} />}
-        placeholder="Name this Routine"
-        autoCapitalize="sentences"
-        value={form.name}
-        onChangeText={(name) => change({ name })}
-        style={{ fontSize: type.callout, fontWeight: "500" }}
-      />
-      <Problem text={problemFor("name")} />
-      {editing ? null : (
-        <Group title="Each Run" role="radiogroup" inset={0}>
-          {KINDS.map((item) => (
-            <CheckRow key={item.id} title={item.label} subtitle={item.hint} checked={kind === item.id} onPress={() => pickKind(item.id)} />
-          ))}
-        </Group>
-      )}
-      {editing ? null : <SectionLabel>Starts</SectionLabel>}
-      <View style={{ display: editing ? "none" : "flex" }}>
-        <Group role="radiogroup" accessibilityLabel="Starts">
-          {TRIGGERS.map((item) => {
-            const selected = form.trigger === item.id;
-            return (
-              <CheckRow
-                key={item.id}
-                title={item.label}
-                leading={<Icon icon={item.icon} tone="ink2" size={20} />}
-                checked={selected}
-                disabled={editing && !selected}
-                onPress={() =>
-                  change(item.id !== "schedule" && heartbeat ? { ...withRunIn(form, "worktree", context.now), trigger: item.id } : { trigger: item.id })
-                }
-              />
-            );
-          })}
-        </Group>
-      </View>
-    </>
-  );
+function useFormSteps(id: string, resolved: RoutineFormState, routine: RoutineWithRuns | undefined, flow: boolean, blocked: boolean) {
+  const [{ step, direction }, setPosition] = useState<{ step: RoutineFormStep; direction: "forward" | "backward" | null }>({
+    step: id ? "Review" : "Start",
+    direction: null,
+  });
+  const motion = useRoutineStepMotion();
+  const [returnToReview, setReturnToReview] = useState(false);
+  const validation = routineStepProblem(resolved, step, { routine, flow });
+  const adjacentStep = (offset: number) => ROUTINE_FORM_STEPS[ROUTINE_FORM_STEPS.indexOf(step) + offset] ?? step;
+  const moveTo = (next: RoutineFormStep) => {
+    if (next !== step) setPosition({ step: next, direction: motion.prepare(step, next) });
+  };
+  return {
+    step,
+    direction,
+    animations: motion.animations,
+    validation,
+    nextTitle: returnToReview ? "Back to Review" : "Next",
+    editStep: (next: RoutineFormStep) => {
+      setReturnToReview(true);
+      moveTo(next);
+    },
+    back: () => {
+      setReturnToReview(false);
+      moveTo(adjacentStep(-1));
+    },
+    advance: () => {
+      if (!validation && !blocked) moveTo(returnToReview ? "Review" : adjacentStep(1));
+    },
+  };
 }
 
-function formBody(context: FormContext, top: ReactNode, error: string, remove: (() => void) | null) {
-  const { form, routine, colors, styles, problemFor } = context;
+function displayedProblemFor(problem: RoutineFormProblem | null, step: RoutineFormStep, name: string, validation: RoutineFormProblem | null) {
+  const visible = problem ?? (step === "Start" && name.trim() && validation?.field !== "name" ? validation : null);
+  return (...fields: RoutineFormField[]) => (visible && fields.includes(visible.field) ? visible.error : "");
+}
+
+function editStatus(id: string, routine: RoutineWithRuns | undefined, loading: boolean) {
+  if (!id || routine) return "";
+  return loading ? "Loading Routine…" : "This Routine is no longer on your computer.";
+}
+
+function RoutineFormSurface({
+  pane,
+  title,
+  children,
+  createdId,
+  flow,
+  dirty,
+}: {
+  pane?: RoutineFormPane;
+  title: string;
+  children: ReactNode;
+  createdId: string;
+  flow: boolean;
+  dirty: boolean;
+}) {
+  const styles = useStyles();
+  if (pane) {
+    const close = () => {
+      if (createdId) pane.onSaved(createdId, flow);
+      else if (dirty) askDiscard(pane.onCancel);
+      else pane.onCancel();
+    };
+    return (
+      <DetailPane width={pane.width} title={title} closeLabel={createdId ? "Done" : "Cancel"} onClose={close}>
+        {children}
+      </DetailPane>
+    );
+  }
   return (
-    <View style={{ padding: 16, paddingTop: 8, gap: 12 }}>
-      {error ? <ErrorNotice message={error} /> : null}
-      {top}
-      {form.trigger === "schedule" ? scheduleCard(context) : null}
-      {form.trigger === "linear" ? linearCard(context) : null}
-      {form.trigger === "webhook" ? webhookCard(context) : null}
-      <Problem text={problemFor("trigger", "schedule", "timezone", "workspace", "label", "state", "signingSecret")} />
-      {runSection(context)}
-      {promptSection(context)}
-      {stopSection(context)}
-      {routine && remove ? (
-        <View style={[styles.card, { gap: 12, marginTop: 12 }]}>
-          <Text style={[styles.footnote, { color: colors.ink2 }]}>{deleteWarning(routine)}</Text>
-          <PillButton title="Delete Routine" secondary destructive onPress={remove} />
-        </View>
-      ) : null}
+    // Keep the form inside one native view. Flattening this root makes iOS treat its background as the sheet's backdrop.
+    <View collapsable={false} style={{ backgroundColor: styles.screen.backgroundColor }}>
+      <SheetHeader title={title} />
+      {children}
     </View>
   );
 }
@@ -192,7 +163,6 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const params = useLocalSearchParams<{ id?: string; runIn?: string }>();
   const styles = useStyles();
   const { colors } = useTheme();
-  const bottomInset = useSheetBottomInset();
   const session = useSession();
   const { client } = session;
   const routines = useRoutines(client);
@@ -210,7 +180,6 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const [problem, setProblem] = useState<RoutineFormProblem | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [footerHeight, setFooterHeight] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [closing, setClosing] = useState(false);
   const [kind, setKind] = useState<Kind>("prompt");
@@ -236,6 +205,9 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   ]).data;
   const hook = useRpc<Hook>(routine?.trigger.kind === "webhook" && client ? client : null, "routines:hook", [routine?.id ?? ""]);
   const resolved = resolveForm(form, linearOptions, currentProjectOf(targets, session.snapshot?.project.path));
+  const blocked = !client || !!routines.unavailable || saving;
+  const navigation = useFormSteps(id, resolved, routine, flow, blocked);
+  const { step, validation, editStep } = navigation;
   const [headerFor, setHeaderFor] = useState("");
   if (hook.data && routine && loadedFor === routine.id && headerFor !== routine.id) {
     setHeaderFor(routine.id);
@@ -250,16 +222,15 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
     edited();
     setForm((current) => ({ ...current, ...patch }));
   };
-  const changeRunIn = (runIn: RoutineFormState["runIn"]) => {
+  const changeRunIn = (target: RoutineFormState["runIn"]) => {
     edited();
-    setForm((current) => withRunIn(current, runIn, Date.now()));
+    setForm((current) => withRunIn(current, target, Date.now()));
   };
   const pickKind = (next: Kind) => {
     edited();
     setKind(next);
     if (next === "flow" && (form.runIn === "chat" || form.runIn === "orchestrator")) setForm((current) => withRunIn(current, "worktree", Date.now()));
   };
-  const problemFor = (...fields: RoutineFormField[]) => (problem && fields.includes(problem.field) ? problem.error : "");
   const saved = (savedId: string) => {
     setClosing(true);
     if (pane) pane.onSaved(savedId, flow);
@@ -270,7 +241,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   };
 
   async function save() {
-    if (!client || saving) return;
+    if (!client || blocked || step !== "Review" || (id && !routine)) return;
     setError("");
     setSaving(true);
     try {
@@ -278,6 +249,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
       if (!result) return;
       if ("problem" in result) {
         setProblem(result.problem);
+        editStep(routineStepForField(result.problem.field));
         return;
       }
       await routines.refresh();
@@ -333,61 +305,51 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
     url: hookUrl || hook.data?.url || "",
     change,
     changeRunIn,
-    problemFor,
+    problemFor: displayedProblemFor(problem, step, form.name, validation),
     rotate: () => void rotate(),
     models: providers.flatMap((provider) => modelsFor(provider, session.models).map((model) => ({ ...model, provider }))),
     now,
   };
   const title = formTitle(editing, !!createdId, flow);
-  const body = formBody(
-    context,
-    formTop(context, kind, pickKind, routines.unavailable ?? null, routines.enabled),
-    error,
-    routine && !createdId ? () => void remove() : null,
-  );
-  const submit = submitButton(form, { editing, flow, saving, blocked: !client || !!routines.unavailable }, () => void save());
-
-  if (pane)
-    return paneView(
-      pane,
-      title,
-      createdId ? "Done" : "Cancel",
-      () => {
-        if (createdId) pane.onSaved(createdId, flow);
-        else if (dirty) askDiscard(pane.onCancel);
-        else pane.onCancel();
-      },
-      { ...submit, title: editing ? "Save" : "Create" },
-      body,
-    );
+  const pending = editStatus(id, routine, routines.loading);
   return (
-    // Keep the form and its footer inside one native view. Flattening this root makes iOS treat its background as a
-    <View collapsable={false} style={styles.screen}>
-      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
-      <PageScroll
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: footerHeight }}
-        scrollIndicatorInsets={{ bottom: footerHeight }}
-        automaticallyAdjustKeyboardInsets
+    <RoutineFormSurface pane={pane} title={title} createdId={createdId} flow={flow} dirty={dirty}>
+      <RoutineFormLayout
+        docked={!!pane}
+        step={step}
+        direction={navigation.direction}
+        animations={navigation.animations}
+        footer={
+          pending ? null : (
+            <RoutineFormFooter
+              step={step}
+              editing={editing}
+              flow={flow}
+              back={navigation.back}
+              next={navigation.advance}
+              nextTitle={navigation.nextTitle}
+              save={() => void save()}
+              blocked={blocked}
+              invalid={!!validation}
+              saving={saving}
+            />
+          )
+        }
       >
-        {body}
-      </PageScroll>
-      <View
-        onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: colors.line,
-          backgroundColor: colors.page,
-          padding: 16,
-          paddingBottom: bottomInset,
-        }}
-      >
-        <PillButton {...submit} icon={editing ? undefined : Add01Icon} />
-      </View>
-    </View>
+        <RoutineFormStepContent
+          context={context}
+          step={step}
+          kind={kind}
+          pickKind={pickKind}
+          goTo={editStep}
+          saving={saving}
+          unavailable={routines.unavailable ?? null}
+          allowed={routines.enabled}
+          error={error}
+          pending={pending}
+          remove={createdId ? null : () => void remove()}
+        />
+      </RoutineFormLayout>
+    </RoutineFormSurface>
   );
 }

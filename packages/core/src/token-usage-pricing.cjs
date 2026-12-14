@@ -31,7 +31,7 @@ function priceOf(models, model) {
   const bare = model.replace(/^.*[/.](?=claude-|gpt-|o\d)/, "");
   if (models[bare]) return models[bare];
   const undated = bare.replace(/-\d{8}$/, "").replace(/-\d{4}-\d{2}-\d{2}$/, "");
-  return models[undated] ?? null;
+  return models[undated] ?? models[`${undated}-preview`] ?? null;
 }
 
 function load(file) {

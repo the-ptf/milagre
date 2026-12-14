@@ -2,85 +2,59 @@ import {
   PULL_REQUEST_FILTER_CHOICES,
   PULL_REQUEST_FILTER_DEFAULTS,
   PULL_REQUEST_SORTS,
-  activePullRequestFilters,
+  PULL_REQUEST_SORT_DEFAULT,
+  pullRequestChips,
   pullRequestFilterValues,
+  pullRequestFiltersChanged,
+  type PullRequestChipOption,
+  type PullRequestFilterChip,
   type PullRequestFilters,
   type PullRequestRow,
   type PullRequestSort,
 } from "@milagre/shared/pull-request-list";
+import type { MenuSection } from "./primitives/menu";
 
 export type PullRequestsSettings = { filters: PullRequestFilters; sort: PullRequestSort };
-type FilterChoice = { id: string; title: string; checked: boolean };
-export type FilterGroup = { id: string; title: string; value: string; choices: FilterChoice[] };
+export type FilterChipMenu = { id: PullRequestFilterChip["id"]; title: string; value: string; changed: boolean; sections: MenuSection[] };
 
-export const PULL_REQUESTS_DEFAULTS: PullRequestsSettings = { filters: { ...PULL_REQUEST_FILTER_DEFAULTS }, sort: "updated" };
+export const PULL_REQUESTS_DEFAULTS: PullRequestsSettings = { filters: { ...PULL_REQUEST_FILTER_DEFAULTS }, sort: PULL_REQUEST_SORT_DEFAULT };
 export const RESET_FILTERS = "reset";
 
 type FixedKey = keyof typeof PULL_REQUEST_FILTER_CHOICES;
-type OpenKey = "author" | "label" | "project";
 
-const FIXED: { key: FixedKey; title: string }[] = [
-  { key: "state", title: "State" },
-  { key: "involvement", title: "Involvement" },
-];
-const LATER: { key: FixedKey; title: string }[] = [
-  { key: "draft", title: "Draft" },
-  { key: "review", title: "Review" },
-  { key: "checks", title: "Checks" },
-  { key: "chat", title: "Chat" },
-];
+const item = (key: string, option: PullRequestChipOption) => ({
+  id: option.value === null ? `any:${key}` : `${key}:${option.value}`,
+  title: option.label,
+  checked: option.checked,
+});
 
-function fixedGroup(settings: PullRequestsSettings, key: FixedKey, title: string): FilterGroup {
-  const current = settings.filters[key];
-  const choices = (PULL_REQUEST_FILTER_CHOICES[key] as { id: string; label: string }[]).map((choice) => ({
-    id: `${key}:${choice.id}`,
-    title: choice.label,
-    checked: choice.id === current,
+/** The chip row's menus: each chip opens its own choices, More a submenu per filter it holds. */
+export function pullRequestChipMenus(settings: PullRequestsSettings, rows: readonly PullRequestRow[]): FilterChipMenu[] {
+  return pullRequestChips(settings.filters, settings.sort, pullRequestFilterValues(rows)).map((chip) => ({
+    id: chip.id,
+    title: chip.title,
+    value: chip.value,
+    changed: chip.changed,
+    sections: chip.groups
+      ? [
+          {
+            items: chip.groups.map((group) => ({
+              id: group.id,
+              title: group.title,
+              subtitle: group.value,
+              submenu: group.options.map((option) => item(group.id, option)),
+            })),
+          },
+        ]
+      : [{ title: chip.title, items: chip.options.map((option) => item(chip.id, option)) }],
   }));
-  return { id: key, title, value: choices.find((choice) => choice.checked)?.title ?? "", choices };
 }
 
-function openGroup(settings: PullRequestsSettings, key: OpenKey, title: string, values: { id: string; title: string }[]): FilterGroup {
-  const current = settings.filters[key];
-  const choices = [
-    { id: `any:${key}`, title: "Any", checked: current === null },
-    ...values.map((value) => ({ id: `${key}:${value.id}`, title: value.title, checked: value.id === current })),
-  ];
-  return { id: key, title, value: choices.find((choice) => choice.checked)?.title ?? current ?? "Any", choices };
-}
-
-/** The Filters menu: one submenu per filter and Sort, each choice checked when it is the one in use. */
-export function pullRequestFilterGroups(settings: PullRequestsSettings, rows: readonly PullRequestRow[]): FilterGroup[] {
-  const values = pullRequestFilterValues(rows);
-  const sort = PULL_REQUEST_SORTS.map((choice) => ({ id: `sort:${choice.id}`, title: choice.label, checked: choice.id === settings.sort }));
-  return [
-    ...FIXED.map(({ key, title }) => fixedGroup(settings, key, title)),
-    openGroup(
-      settings,
-      "author",
-      "Author",
-      values.authors.map((login) => ({ id: login, title: login })),
-    ),
-    openGroup(
-      settings,
-      "label",
-      "Labels",
-      values.labels.map((name) => ({ id: name, title: name })),
-    ),
-    ...LATER.map(({ key, title }) => fixedGroup(settings, key, title)),
-    openGroup(
-      settings,
-      "project",
-      "Project",
-      values.projects.map((project) => ({ id: project.path, title: project.name })),
-    ),
-    { id: "sort", title: "Sort", value: sort.find((choice) => choice.checked)?.title ?? "", choices: sort },
-  ];
-}
+export const filtersChanged = (settings: PullRequestsSettings) => pullRequestFiltersChanged(settings.filters, settings.sort);
 
 /** The settings after picking a menu item's `id`. */
 export function applyFilterChoice(settings: PullRequestsSettings, id: string): PullRequestsSettings {
-  if (id === RESET_FILTERS) return { ...settings, filters: { ...PULL_REQUEST_FILTER_DEFAULTS, state: settings.filters.state } };
+  if (id === RESET_FILTERS) return PULL_REQUESTS_DEFAULTS;
   const at = id.indexOf(":");
   if (at < 0) return settings;
   const kind = id.slice(0, at);
@@ -91,9 +65,6 @@ export function applyFilterChoice(settings: PullRequestsSettings, id: string): P
   if (kind in PULL_REQUEST_FILTER_CHOICES && !PULL_REQUEST_FILTER_CHOICES[kind as FixedKey].some((choice) => choice.id === value)) return settings;
   return { ...settings, filters: { ...settings.filters, [kind]: value } };
 }
-
-/** The count the Filters button shows: filters away from their defaults, State left out. */
-export const activeFilterCount = (settings: PullRequestsSettings) => activePullRequestFilters(settings.filters);
 
 export { reviewForMePrompt as reviewPrompt } from "@milagre/shared/pr-review";
 

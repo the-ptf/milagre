@@ -8,7 +8,7 @@ import { scopeKey } from "@milagre/shared/chat-scopes";
 import type { NamedProjectLink } from "@milagre/shared/model";
 import type { RegisteredProject } from "../client";
 import { useSession } from "../session";
-import { usePanelNavigation } from "../side-panels";
+import { openChat } from "../tab-navigation";
 import { ProjectIcon } from "../project-icon";
 import { useRpc } from "../use-rpc";
 import { CheckboxBox, CircleButton, ErrorNotice, Field, PageScroll, PillButton, SheetHeader, pressStyle, useStyles } from "../ui";
@@ -24,7 +24,6 @@ export default function LinkProjects() {
   const session = useSession();
   const { linkId } = useLocalSearchParams<{ linkId?: string }>();
   const editing = linkId ? session.recent.find((item) => item.link?.id === linkId) : undefined;
-  const navigate = usePanelNavigation();
   const current = useRef(session.client);
   useEffect(() => {
     current.current = session.client;
@@ -69,7 +68,7 @@ export default function LinkProjects() {
         return;
       }
       await session.reloadProjects();
-      navigate({ pathname: "/chat", params: { projectPath: scopeKey({ kind: "link", linkId: link.id }), hostId: client.url } });
+      openChat({ pathname: "/chat", params: { projectPath: scopeKey({ kind: "link", linkId: link.id }), hostId: client.url } });
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -89,7 +88,7 @@ export default function LinkProjects() {
       if (current.current !== client) return;
       const kept = deletedLinkText(linkName, result.kept);
       if (kept) showArchiveNotice(kept);
-      if (open && sameNavigation) navigate("/projects");
+      if (open && sameNavigation) router.dismissTo("/projects");
       else router.back();
     } catch (failure) {
       setError(linkDeleteError(failure));

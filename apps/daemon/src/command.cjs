@@ -23,9 +23,31 @@ async function printPairing(client, { output = process.stdout, qr = output.isTTY
   if (status.pairingLink !== status.computerLink) output.write(`\nPhone pairing link:\n${status.pairingLink}\n`);
   if (qr) output.write(await require("qrcode").toString(status.pairingLink, { type: "terminal", small: true }));
   output.write(`\nPairing closes at ${new Date(status.pairingUntil).toISOString()}. Keep these links private.\n`);
-  output.write("On desktop, use Settings > Phone & sharing > Add computer and paste the link.\nApprove it here with: milagre devices allow KEY\n");
+  output.write(
+    "On desktop, use Settings > Phone & sharing > Add computer and paste the link.\nApprove it here with: milagre devices allow CODE (the code both screens show)\n",
+  );
   output.write("Use the same MILAGRE_DATA_DIR or --data-dir for every command.\n");
   return status;
+}
+
+function waitingLine(device) {
+  const phone = device.kind === "phone";
+  const name = JSON.stringify(device.name || (phone ? "Unnamed phone" : "Unnamed computer"));
+  const answer = device.code ? `${device.code}` : device.key;
+  const check = device.code ? ` Check that it shows ${device.code}.` : "";
+  return `${phone ? "Phone" : "Computer"} ${name} is waiting.${check} Approve: milagre devices allow ${answer} (use this profile)`;
+}
+
+function devicesArgs(action, argument, count) {
+  if (!["list", "pending", "allow", "deny", "remove"].includes(action)) throw new Error("Use milagre devices <list|pending|allow CODE|deny CODE|remove KEY>");
+  const needsKey = ["allow", "deny", "remove"].includes(action);
+  const byCode = action !== "remove" && /^\d{3} ?\d{3}$/.test(argument ?? "");
+  if (needsKey && !byCode && (!argument || !/^[A-Za-z0-9_-]{43}$/.test(argument)))
+    throw new Error(
+      action === "remove" ? "Pass a device key from milagre devices list" : "Pass the code the device shows, or its key from milagre devices pending",
+    );
+  if (count !== (needsKey ? 3 : 2)) throw new Error("Unexpected devices arguments");
+  return needsKey ? [argument] : [];
 }
 
 async function main(args = process.argv.slice(2)) {
@@ -77,12 +99,8 @@ async function main(args = process.argv.slice(2)) {
     callArgs = argument ? JSON.parse(argument) : [];
     if (!Array.isArray(callArgs)) throw new Error("JSON_ARGS must be an array");
   } else if (command === "devices" && !productCommand) {
-    if (!["list", "pending", "allow", "deny", "remove"].includes(action)) throw new Error("Use milagre devices <list|pending|allow KEY|deny KEY|remove KEY>");
-    const needsKey = ["allow", "deny", "remove"].includes(action);
-    if (needsKey && (!argument || !/^[A-Za-z0-9_-]{43}$/.test(argument))) throw new Error("Pass a device key from milagre devices pending or list");
-    if (positionals.length !== (needsKey ? 3 : 2)) throw new Error("Unexpected devices arguments");
+    callArgs = devicesArgs(action, argument, positionals.length);
     method = `devices:${action}`;
-    callArgs = needsKey ? [argument] : [];
   } else method = `daemon:${command}`;
 
   const { connect } = require("./client.cjs");
@@ -113,12 +131,7 @@ async function main(args = process.argv.slice(2)) {
       client = await connect({ dataDir });
       await client.call("daemon:state-patches", [{ messages: false, transcripts: false, archivedSubagents: false }]);
       client.on("event", ({ channel, payload }) => {
-        if (channel === "devices:pending")
-          for (const device of payload.requests) {
-            console.log(
-              `Computer ${JSON.stringify(device.name || "Unnamed computer")} is waiting. Approve: milagre devices allow ${device.key} (use this profile)`,
-            );
-          }
+        if (channel === "devices:pending") for (const device of payload.requests) console.log(waitingLine(device));
       });
       for (const project of values.project ?? []) await client.call("project:open", [path.resolve(project)]);
       console.log(`Milagre is running (PID ${process.pid}).\nProfile: ${dataDir}`);

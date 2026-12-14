@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useSplit } from "./split-context";
-import { CARD_MARGIN, SIDEBAR_WIDTH, widthClass } from "./split-width";
+import { CARD_MARGIN, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
 import { chrome, radius } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -42,15 +41,13 @@ export function PopoverFrame({
   const { colors } = useTheme();
   const frame = useFrame();
   const insets = useSafeAreaInsets();
-  const { pinned } = useSplit();
   if (!usePopover()) return children;
-  const sidebar = pinned ? SIDEBAR_WIDTH + CARD_MARGIN : 0;
-  const left = frame.left + sidebar;
-  const width = Math.min(WIDTH, frame.width - sidebar - 32);
+  const left = frame.left;
+  const width = Math.min(WIDTH, frame.width - 32);
   const bottom = Math.max(insets.bottom, CARD_MARGIN) + (center ? 0 : ABOVE_COMPOSER);
   const room = frame.height - bottom - insets.top - chrome.header - CARD_MARGIN;
   const edge = end ? { right: frame.right + 16 } : { left: left + 16 };
-  const place = center ? { marginLeft: left + (frame.width - sidebar - width) / 2 } : { position: "absolute" as const, bottom, ...edge };
+  const place = center ? { marginLeft: left + (frame.width - width) / 2 } : { position: "absolute" as const, bottom, ...edge };
   return (
     <View style={[StyleSheet.absoluteFill, center && { justifyContent: "center" }]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onDismiss} />

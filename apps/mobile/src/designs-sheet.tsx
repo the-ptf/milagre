@@ -1,4 +1,5 @@
 import { commentActivity } from "./comment-activity";
+import { useWebViewRevival } from "./webview-revival";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing } from "react-native-reanimated";
@@ -7,7 +8,6 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { MoreHorizontalIcon } from "./icon-data";
 import {
   designGroups,
   designKitLabel,
@@ -23,7 +23,7 @@ import {
 import type { ArtifactRef } from "@milagre/shared/model";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { CircleButton, ErrorNotice, PullDown, SheetHeader, tap, useStyles } from "./ui";
+import { ErrorNotice, PullDown, tap, useStyles } from "./ui";
 import { confirmSheet } from "./confirm-store";
 import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
@@ -47,6 +47,7 @@ import type { DesignMode } from "@milagre/shared/design-modes";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { useDesignBuildIn } from "./design-build-in";
 import { pageFileName } from "./page-file-name";
+import { ViewerActionsTrigger, ViewerHeader, isCompactViewer, useCompactCanvasTop } from "./compact-viewer-bar";
 
 type CanvasView = { mode: "design" | "canvas"; id: string | null };
 type CanvasCommand = Record<string, unknown> & { t: string };
@@ -103,6 +104,8 @@ export function DesignsSheet({
   const { client, snapshot, reconnects } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
+  const compact = isCompactViewer(!!onClose);
+  const canvasTop = useCompactCanvasTop(compact);
   const source = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
   const chatKey = hostId && chatId ? `${hostId}|${chatId}|designs` : null;
 
@@ -228,7 +231,6 @@ export function DesignsSheet({
     },
     [command],
   );
-  const [railed, setRailed] = useState(false);
 
   const layout = useMemo(
     () =>
@@ -241,10 +243,10 @@ export function DesignsSheet({
   const layoutKey = JSON.stringify(layout);
   useEffect(() => {
     if (!summaries?.length) return;
-    const bottom = insets.bottom + (railed ? 0 : TOOLBAR_ROOM);
-    command({ t: "set", rows: layout, focus: id, pad: { top: 0, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
+    const bottom = insets.bottom + TOOLBAR_ROOM;
+    command({ t: "set", rows: layout, focus: id, pad: { top: canvasTop, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, insets.bottom, railed, colors.ink3, colors.accent, colors.orange, command, epoch]);
+  }, [layoutKey, insets.bottom, canvasTop, colors.ink3, colors.accent, colors.orange, command, epoch]);
 
   useEffect(() => {
     command({ t: "comment", on: commenting });
@@ -409,7 +411,7 @@ export function DesignsSheet({
   const summary = ordered.find((design) => design.id === shownId);
   const row = rows.find((item) => item.designs.some((design) => design.id === shownId));
 
-  const remove = (design: Artifact) =>
+  const remove = (design: ArtifactRef) =>
     confirmSheet(`Delete ${design.title}?`, "Every version of this design and the comments on it are deleted.", [
       {
         text: "Delete",
@@ -435,12 +437,12 @@ export function DesignsSheet({
     ]);
 
   const canvasMode = view.mode === "canvas";
+  const shownRef = shown && refOf(shown);
   const latest = shown && "latest" in shown ? shown.latest : (summary?.versions ?? 1);
   const menu = designActionsMenu({
     shown,
     latest,
-    showResolved,
-    chosen: choice.isChosen(shown && refOf(shown)),
+    chosen: choice.isChosen(shownRef),
     sharing,
     presentation: shareActions.presentation,
     mode: shown && modes[shown.id],
@@ -454,16 +456,16 @@ export function DesignsSheet({
   };
   const choose = (action: string) => {
     if (action === "resolved") return setShowResolved(!showResolved);
-    if (action === "share") return openArtifactShare(hostId, chatId, "workspace");
-    if (!shown || shareActions.choose(action, shown.id)) return;
-    if (action === "choose") choice.choose(refOf(shown));
-    else if (action === "unchoose") choice.unchoose(refOf(shown));
-    else if (action === "delete") remove(shown);
-    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shown.id]: action.slice("mode:".length) as DesignMode }));
-    else if (isLibraryAdd(action)) addShownToLibrary(action, shown.id);
+    if (canvasMode && action === "share") return openArtifactShare(hostId, chatId, "workspace");
+    if (!shownRef || shareActions.choose(action, shownRef.id)) return;
+    if (action === "choose") choice.choose(shownRef);
+    else if (action === "unchoose") choice.unchoose(shownRef);
+    else if (action === "delete") remove(shownRef);
+    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shownRef.id]: action.slice("mode:".length) as DesignMode }));
+    else if (isLibraryAdd(action)) addShownToLibrary(action, shownRef.id);
     else if (action.startsWith("version:")) {
       const number = Number(action.slice("version:".length));
-      setVersions((current) => ({ ...current, [shown.id]: number >= latest ? null : number }));
+      setVersions((current) => ({ ...current, [shownRef.id]: number >= latest ? null : number }));
     }
   };
 
@@ -518,26 +520,20 @@ export function DesignsSheet({
   const moreMenu = canvasMode ? canvasActionsMenu(showResolved, sharing) : menu;
   const more = source && moreMenu.length > 0 && (
     <PullDown key="actions" label="Design actions" sections={moreMenu} onSelect={choose}>
-      <CircleButton label="Design actions" icon={MoreHorizontalIcon} asTrigger />
+      <ViewerActionsTrigger compact={compact} />
     </PullDown>
   );
   const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
-  useEffect(() => setRailed(chrome.rail), [chrome.rail]);
+  const pageTitle = <ArtifactPageTitle title={title} subtitle={subtitle} sections={pages.sections} onSelect={pages.choose} compact={compact} />;
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
-      <SheetHeader
-        title={title}
-        subtitle={subtitle}
-        center={<ArtifactPageTitle title={title} subtitle={subtitle} sections={pages.sections} onSelect={pages.choose} />}
-        leading={chrome.leading}
-        trailing={chrome.trailing}
-      />
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <ViewerHeader compact={compact} title={title} subtitle={subtitle} center={pageTitle} close={close} chrome={chrome} />
       <View style={{ flex: 1 }}>
         {!source ? (
-          <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open this page.</Text>
+          <Text style={[styles.muted, { padding: 16, paddingTop: 16 + canvasTop }]}>Reconnect to your computer to open this page.</Text>
         ) : listError && !summaries ? (
-          <View style={{ padding: 16 }}>
+          <View style={{ padding: 16, paddingTop: 16 + canvasTop }}>
             <ErrorNotice message={listError} />
           </View>
         ) : (
@@ -619,7 +615,7 @@ function DrawingDesignIcon() {
  */
 export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef>; onMessage: (data: string) => void }) {
   const { colors } = useTheme();
-  const [crashed, setCrashed] = useState(false);
+  const revival = useWebViewRevival();
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = designsCanvasShell(colors.surface);
@@ -639,7 +635,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     },
     [prepared],
   );
-  if (crashed || !prepared)
+  if (revival.failed || !prepared)
     return (
       <View style={{ padding: 16 }}>
         <ErrorNotice message="Could not prepare the designs." />
@@ -647,6 +643,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     );
   return (
     <DomWebView
+      key={revival.key}
       ref={ref}
       source={{ uri: prepared.uri }}
       style={{ flex: 1, backgroundColor: colors.surface }}
@@ -656,8 +653,8 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
       contentInsetAdjustmentBehavior="never"
       scrollEnabled={false}
       onMessage={(event) => onMessage(event.nativeEvent.data)}
-      onContentProcessDidTerminate={() => setCrashed(true)}
-      onRenderProcessGone={() => setCrashed(true)}
+      onContentProcessDidTerminate={revival.gone}
+      onRenderProcessGone={revival.gone}
     />
   );
 }

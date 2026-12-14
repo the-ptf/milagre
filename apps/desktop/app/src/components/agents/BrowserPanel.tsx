@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence } from "motion/react";
 import {
@@ -10,8 +10,6 @@ import {
   Cancel01Icon,
   Globe02Icon,
   Link01Icon,
-  LinkSquare02Icon,
-  Login03Icon,
   PlusSignIcon,
   Refresh01Icon,
   Unlink04Icon,
@@ -50,8 +48,6 @@ import { portUrl } from "../../lib/ports";
 import { CommentControls, PageCommenting, useSentPageComments, type SendPageComments } from "./BrowserComments";
 import { listenToLoginOffers, removePasswordWarning, useLoginOffer } from "../../lib/browser-login-offers";
 import { PasswordWarningCard } from "./PasswordWarningCard";
-import { ImportSignInsDialog } from "../settings/ImportSignInsDialog";
-import { SIGN_IN_IMPORT_DIALOG } from "@milagre/shared/browser-sign-ins";
 import { SaveLoginCard, SaveLoginKey } from "./SaveLoginCard";
 import { shortcutLabel, useKeybindings } from "../../lib/keybindings";
 import { isRemoteKey } from "../../lib/computer-bridge";
@@ -401,18 +397,6 @@ function DiscoveredTab({
   );
 }
 
-/** Import sign-ins from a browser on this computer: only a Chat on this computer shares the panel session they land in. */
-function ImportSignIns({ chatKey, onImported, children }: { chatKey: string; onImported?: () => void; children: (open: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  if (isRemoteKey(chatKey) || !window.milagreBrowserPanel?.importSources) return null;
-  return (
-    <>
-      {children(() => setOpen(true))}
-      {open && <ImportSignInsDialog onClose={() => setOpen(false)} onImported={() => onImported?.()} />}
-    </>
-  );
-}
-
 function TabIcon({ tab }: { tab: BrowserTab }) {
   const [broken, setBroken] = useState(false);
   if (tab.loading) return <SpinnerRing size={12} />;
@@ -504,16 +488,6 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
       <SaveLoginCard chatKey={chatKey} tabId={tab.id} anchor={anchor} />
       <PasswordWarningCard tabId={tab.id} anchor={anchor} />
       <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />
-      <ImportSignIns chatKey={chatKey} onImported={() => page()?.reload()}>
-        {(open) => (
-          <Tooltip label={SIGN_IN_IMPORT_DIALOG.panelButton} side="bottom" align="end">
-            <IconButton label={SIGN_IN_IMPORT_DIALOG.panelButton} icon={Login03Icon} data-browser-import-sign-ins onClick={open} />
-          </Tooltip>
-        )}
-      </ImportSignIns>
-      <Tooltip label="Open in your default browser" side="bottom" align="end">
-        <IconButton label="Open in your default browser" icon={LinkSquare02Icon} disabled={blank} onClick={() => window.open(tab.url, "_blank")} />
-      </Tooltip>
     </form>
   );
 }
@@ -596,14 +570,6 @@ function StartPage({
         <p className="max-w-[280px] text-center text-12 text-ink-3">Enter an address above, like localhost:3000. Servers this Chat starts show here too.</p>
       )}
       {streamed.others.length > 0 && <OtherBrowsers chatKey={chatKey} streamed={streamed} onAttach={onAttach} />}
-      <ImportSignIns chatKey={chatKey}>
-        {(open) => (
-          <Button variant="secondary" size={28} data-browser-start-import onClick={open}>
-            <Icon icon={Login03Icon} size={14} />
-            {SIGN_IN_IMPORT_DIALOG.panelButton}
-          </Button>
-        )}
-      </ImportSignIns>
       {streamed.error && (
         <p role="alert" className="max-w-[300px] text-center text-12 text-red-ink">
           {streamed.error}

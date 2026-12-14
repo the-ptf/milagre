@@ -40,19 +40,31 @@ test("the window reads this Mac's name with the computers, and hears each change
   assert.deepEqual(sent, [["computers:changed", { thisMac: "victor-mbp", computers: [studio] }]]);
 });
 
+test("Try now asks the service to dial the computer itself, not through a call the offline guard turns away, and answers with the list", async () => {
+  const dialed = [];
+  const { call } = setup({
+    redial: async (id) => {
+      dialed.push(id);
+      return [studio];
+    },
+  });
+  assert.deepEqual(await call("computers:redial", "c1"), { thisMac: "victor-mbp", computers: [studio] });
+  assert.deepEqual(dialed, ["c1"]);
+});
+
 test("adding tells the asking window when the other Mac asks its owner, and a refusal comes back as words and a code", async () => {
   const calls = [];
   const { call, windowSent } = setup({
     async add(link, options, { onPending }) {
       calls.push([link, options]);
-      onPending();
+      onPending("042917");
       if (link === "bad") throw Object.assign(new Error("studio didn't allow this Mac."), { code: "denied" });
       return studio;
     },
   });
   assert.deepEqual(await call("computers:add", "milagre://pair?x", { name: "Studio" }), { ok: true, computer: studio });
   assert.deepEqual(calls, [["milagre://pair?x", { name: "Studio" }]]);
-  assert.deepEqual(windowSent, [["computers:pending", undefined]]);
+  assert.deepEqual(windowSent, [["computers:pending", { code: "042917" }]]);
   assert.deepEqual(await call("computers:add", "bad", {}), { ok: false, code: "denied", message: "studio didn't allow this Mac." });
   assert.deepEqual(await call("computers:add", "plain", { name: 7 }), { ok: true, computer: studio });
   assert.deepEqual(calls.at(-1), ["plain", { name: undefined }], "a name that isn't text is left out");
@@ -148,16 +160,18 @@ test("while a computer isn't online, the window's reads come from its cache; any
   );
   assert.deepEqual(await call("computers:invoke", ID, "chat:messages", [`${ID}|/p`, 4, { before: 9 }]), { messages: [], hasMore: false, total: 30 });
   assert.deepEqual(await call("computers:invoke", ID, "chat:runs", []), { runs: {}, seq: 0 });
-  await assert.rejects(call("computers:invoke", ID, "project:switch", [`${ID}|/never`]), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "chat:send", [{ projectPath: `${ID}|/p` }]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "project:switch", [`${ID}|/never`]), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "chat:send", [{ projectPath: `${ID}|/p` }]), { message: "studio is offline. Your command was not sent." });
   // Its Routines read as last seen; a webhook URL is a secret, never kept, and a change waits for it.
   assert.deepEqual(await call("computers:invoke", ID, "routines:list", []), {
     routines: [{ id: `${ID}|abcd1234`, target: { kind: "chat", chatId: `${ID}|/p#4` }, runs: [] }],
   });
   assert.deepEqual(await call("computers:invoke", ID, "routines:enabled:read", []), { enabled: true });
-  await assert.rejects(call("computers:invoke", ID, "routines:targets", []), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "routines:hook", [`${ID}|abcd1234`]), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "routines:update", [`${ID}|abcd1234`, { enabled: false }]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "routines:targets", []), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "routines:hook", [`${ID}|abcd1234`]), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "routines:update", [`${ID}|abcd1234`, { enabled: false }]), {
+    message: "studio is offline. Your command was not sent.",
+  });
 
   // The window paints a chat from its copy while the computer, online, answers: the copy comes back qualified.
   await call("computers:remember", ID, {
@@ -225,7 +239,7 @@ test("a computer away still says where its Chats home is, and its kept home read
     state: { sessions: { 1: { id: 1 } } },
   });
   // Making the home needs the computer.
-  await assert.rejects(call("computers:invoke", ID, "chats:ensure", []), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "chats:ensure", []), { message: "studio is offline. Your command was not sent." });
 });
 
 test("the copy an opened Project's state leaves is written after the answer, and follows each change", async (t) => {
@@ -287,7 +301,7 @@ test("while a computer is reconnecting, what its cache can't answer goes to it (
     ],
   );
   const { call } = setup({ list: () => [{ ...studio, state: "offline" }], invoke: async () => assert.fail("an offline computer is not called") });
-  await assert.rejects(call("computers:invoke", "c1", "chat:send", [{}]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", "c1", "chat:send", [{}]), { message: "studio is offline. Your command was not sent." });
 });
 
 test("a damaged cache file is deleted so it rebuilds, warns once, and never fails the call", async (t) => {
@@ -312,7 +326,7 @@ test("a damaged cache file is deleted so it rebuilds, warns once, and never fail
   await fs.writeFile(path.join(dir, ID, "cache.sqlite"), Buffer.alloc(4096, 7));
   let state = "offline";
   const { call } = setup({ list: () => [{ ...studio, id: ID, state }], invoke: async () => [{ path: "/p", name: "p" }] }, { cache });
-  await assert.rejects(call("computers:invoke", ID, "chat:send", [{}]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "chat:send", [{}]), { message: "studio is offline. Your command was not sent." });
   assert.equal(await call("computers:invoke", ID, "chat:messages", [`${ID}|/p`, 1, {}]).then((r) => r.total), 0);
   await call("computers:invoke", ID, "project:recent", []);
   await assert.rejects(fs.stat(path.join(dir, ID, "cache.sqlite")), { code: "ENOENT" }, "the damaged copy was deleted");
@@ -376,4 +390,39 @@ test("a Project opened from a computer's offline copy, and a window's note about
       `computers: ${ID} ${ID}|/p opened Chat 9 from a copy without a number, which lacks it (1 Chats)`,
     ],
   );
+});
+
+test("a paired desktop can only request an offered Claude or Antigravity release on the same computer", async () => {
+  const installs = [];
+  let paired = studio;
+  const offers = [
+    { provider: "claude", version: "1.2.3", queueState: "available" },
+    { provider: "antigravity", version: "2.0.1", queueState: "failed" },
+    { provider: "codex", version: "1.0.0" },
+  ];
+  const { call } = setup({
+    list: () => [paired],
+    invoke: async (id, method, args) => {
+      assert.equal(id, studio.id);
+      if (method === "agent:provider-updates") return offers;
+      assert.equal(method, "agent:install-offer");
+      installs.push(args);
+      return { ok: true };
+    },
+  });
+  const install = (...args) => call("computers:invoke", studio.id, "agent:install-offer", args);
+  await assert.rejects(call("computers:invoke", studio.id, "agent:update-cli", ["claude", "1.2.3"]), /Not available on a remote computer/);
+  for (const args of [["claude"], ["codex", "1.0.0"], ["claude", "9.9.9"], ["claude", "1.2.3", "extra"]]) await assert.rejects(install(...args), /CLI update/);
+  const requestId = crypto.randomUUID();
+  await install("claude", "1.2.3", requestId);
+  await install("antigravity", "2.0.1");
+  offers[0].queueState = "updating";
+  await assert.rejects(install("claude", "1.2.3"), /no longer available/);
+  const switched = install("antigravity", "2.0.1");
+  paired = { ...studio, addedAt: 10 };
+  await assert.rejects(switched, /no longer available/);
+  assert.deepEqual(installs, [
+    ["claude", "1.2.3", requestId],
+    ["antigravity", "2.0.1"],
+  ]);
 });

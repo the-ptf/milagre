@@ -248,6 +248,8 @@ test("a draft shows a computer mention this viewer can't resolve as a chip once 
   assert.deepEqual(computerChips("Send to my @computer:Arketa computer"), ["@computer:Arketa"]);
   assert.deepEqual(computerChips("Send to my @computer:Arketa"), [], "the name being typed at the end stays text");
   assert.deepEqual(computerChips("Send to my @computer:Arketa."), ["@computer:Arketa"]);
+  assert.deepEqual(computerChips('Send to my @computer:"Victor XPro"'), ['@computer:"Victor XPro"'], "a closing quote ends the name");
+  assert.deepEqual(computerChips('Send to my @computer:"Victor XP'), [], "an open quote is still being typed");
   assert.deepEqual(computerChips("Run it on @computer:Santo"), ["@computer:Santo"], "a known computer is a chip at once");
   const answer = "Send to my @computer:Arketa computer";
   assert.deepEqual(
@@ -388,6 +390,19 @@ test("@Angelo, or the old @Orchestrator, is a call to Angelo, never a file chip"
   assert.equal(mentionsOrchestrator("`@orchestrator`"), false);
   const parts = promptParts("@Orchestrator go", { skills: [], files: () => true });
   assert.ok(!parts.some((part) => "path" in part && part.path === "Orchestrator"));
+});
+
+test("@Angelo is a tag in a sent prompt and a draft, plain text in code and in Angelo's own composer", () => {
+  const opts = { skills: [], files: () => true };
+  assert.deepEqual(sentPromptParts("hey @Angelo, fix `@angelo` then @orchestrator", opts), [
+    { kind: "text", text: "hey " },
+    { kind: "orchestrator", text: "@Angelo" },
+    { kind: "text", text: ", fix `@angelo` then " },
+    { kind: "orchestrator", text: "@orchestrator" },
+  ]);
+  assert.deepEqual(promptParts("@angelo go", opts)[0], { kind: "orchestrator", text: "@angelo" });
+  assert.deepEqual(promptParts("@Angelo go", { ...opts, orchestrator: false }), [{ kind: "text", text: "@Angelo go" }]);
+  assert.deepEqual(promptParts("@Angelos me@angelo.dev", { ...opts, files: () => false }), [{ kind: "text", text: "@Angelos me@angelo.dev" }]);
 });
 
 test("@Browser asks for the Browser panel, never a file chip", () => {

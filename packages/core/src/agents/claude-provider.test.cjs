@@ -276,7 +276,6 @@ function claude(
   {
     script = scripts.reply,
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     env = process.env,
@@ -291,7 +290,6 @@ function claude(
   const session = new ClaudeSession({
     cwd: "/repo",
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     env,
@@ -1327,17 +1325,6 @@ test("a login failure on a later turn keeps the chat's id, and only a fresh logg
   assert.deepEqual(events.at(-1), failedWith(loginMessage("claude"), { login: true }));
 });
 
-test("TLDR can be disabled when starting or resuming Claude", async (t) => {
-  for (const resumeId of [undefined, "session-existing"]) {
-    const { session, events, calls } = claude(t, { tldrEnabled: false, resumeId });
-    await session.startTurn(TURN);
-    await ended(events);
-    assert.ok(!calls.options.systemPrompt.append.includes("# tldr eval"));
-    assert.match(calls.options.systemPrompt.append, /TLDR.*disabled/);
-    assert.equal(calls.options.resume, resumeId);
-  }
-});
-
 test("only the read, plan, own-canvas and self-gated Milagre tools skip Claude's approval; the rest follow the Chat's mode", async (t) => {
   const tool = (name, readOnly) => ({ name, description: name, input: {}, readOnly, run: async () => `${name} ran` });
   const tools = [
@@ -1417,9 +1404,12 @@ test("a Chat's linked tools are served in-process and allowed without Claude's o
     readOnly,
     run: async () => `${name} ran`,
   });
+  const own = (name, readOnly = false) => ({ name, description: name, input: {}, readOnly, run: async () => `${name} ran` });
   const linked = {
     tools: [
       { name: "linked_overview", description: "Summary", input: {}, readOnly: true, run: async () => "summary of web" },
+      own("tasks_set"),
+      own("design_show"),
       connector("search", true),
       connector("send", false),
     ],
@@ -1432,9 +1422,21 @@ test("a Chat's linked tools are served in-process and allowed without Claude's o
     milagre: { type: "sdk", name: "milagre", instance: {} },
     slack_a: { type: "sdk", name: "slack_a", instance: {} },
   });
-  assert.deepEqual(sdk.calls.options.allowedTools, ["mcp__milagre__linked_overview", "mcp__slack_a__search"]);
-  assert.equal(made[0].alwaysLoad, true);
-  assert.equal(made[0].tools.length, 1);
+  assert.deepEqual(sdk.calls.options.allowedTools, [
+    "mcp__milagre__linked_overview",
+    "mcp__milagre__tasks_set",
+    "mcp__milagre__design_show",
+    "mcp__slack_a__search",
+  ]);
+  assert.equal(made[0].alwaysLoad, undefined, "milagre tools wait behind Claude's tool search unless listed in ALWAYS_LOADED");
+  assert.deepEqual(
+    made[0].tools.map((tool) => [tool.name, tool.extras.alwaysLoad, tool.extras.searchHint]),
+    [
+      ["linked_overview", undefined, undefined],
+      ["tasks_set", true, undefined],
+      ["design_show", undefined, "screen, mockup, wireframe, UI prototype"],
+    ],
+  );
   assert.equal(made[0].tools[0].extras.annotations.readOnlyHint, true);
   assert.deepEqual(await made[0].tools[0].handler({}), { content: [{ type: "text", text: "summary of web" }], isError: false });
   assert.equal(made[1].alwaysLoad, undefined, "connector tools stay deferred behind Claude's tool search");
@@ -1443,6 +1445,52 @@ test("a Chat's linked tools are served in-process and allowed without Claude's o
     ["search", "send"],
   );
   assert.deepEqual(await made[1].tools[1].handler({}), { content: [{ type: "text", text: "send ran" }], isError: false });
+});
+
+test("an analysis-only Claude, which has no ToolSearch, loads every milagre tool up front", async (t) => {
+  const sdk = fakeSdk(scripts.reply);
+  const made = [];
+  const loadSdk = async () => ({
+    ...(await sdk.loadSdk()),
+    tool: (name, description, input, handler, extras) => ({ name, description, input, handler, extras }),
+    createSdkMcpServer: (options) => {
+      made.push(options);
+      return { type: "sdk", name: options.name, instance: {} };
+    },
+  });
+  const events = [];
+  const linked = { tools: [{ name: "linked_overview", description: "Summary", input: {}, readOnly: true, run: async () => "summary" }] };
+  const session = new ClaudeSession({
+    cwd: "/repo",
+    command: "/usr/local/bin/claude",
+    analysisOnly: true,
+    linked,
+    emit: (event) => events.push(event),
+    loadSdk,
+  });
+  t.after(() => session.close());
+  await session.startTurn(TURN);
+  await ended(events);
+  assert.deepEqual(sdk.calls.options.tools, []);
+  assert.equal(made[0].alwaysLoad, true);
+});
+
+test("a user's auto tool search becomes on, so a 1M-window model still defers milagre's tools", async (t) => {
+  for (const [value, expected] of [
+    ["auto", "true"],
+    ["auto:5", "true"],
+    ["false", "false"],
+    [undefined, undefined],
+  ]) {
+    const sdk = fakeSdk(scripts.reply);
+    const events = [];
+    const env = value === undefined ? { PATH: "/usr/bin" } : { PATH: "/usr/bin", ENABLE_TOOL_SEARCH: value };
+    const session = new ClaudeSession({ cwd: "/repo", command: "/usr/local/bin/claude", env, emit: (event) => events.push(event), loadSdk: sdk.loadSdk });
+    t.after(() => session.close());
+    await session.startTurn(TURN);
+    await ended(events);
+    assert.equal(sdk.calls.options.env.ENABLE_TOOL_SEARCH, expected, `ENABLE_TOOL_SEARCH=${value}`);
+  }
 });
 
 test("Everywhere servers join mcpServers and off servers are toggled after init", async (t) => {
@@ -1568,6 +1616,74 @@ test("Report only denies push and reply in Full, and the next user turn allows b
   await session.startTurn({ ...TURN, permissionMode: "full" });
   assert.deepEqual(await bash("git push", "t5"), {});
   assert.deepEqual(await bash(reply, "reply-2"), {});
+});
+
+test("a turn's tool calls wait for its undo capture, and a steered message keeps that wait", async (t) => {
+  const { session, calls } = claude(t, { script: scripts.held });
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await session.startTurn({ ...TURN, permissionMode: "full", toolGate });
+  await waitUntil(() => calls.options);
+  assert.equal(calls.options.hooks.PreToolUse[0].timeout, 600);
+  const hook = calls.options.hooks.PreToolUse[0].hooks[0];
+  let answered = false;
+  const edit = hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {}, tool_use_id: "e1" }, "e1").then((result) => {
+    answered = true;
+    return result;
+  });
+  await session.startTurn({ ...TURN, prompt: "and the tests", permissionMode: "full" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  release();
+  assert.deepEqual(await edit, {});
+});
+
+test("a message that starts a fresh turn while the last turn's undo capture runs keeps that capture's wait", async (t) => {
+  const { session, events, calls } = claude(t, { script: scripts.held });
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await session.startTurn({ ...TURN, permissionMode: "full", toolGate });
+  await waitUntil(() => calls.options);
+  calls.release();
+  await ended(events);
+  await session.startTurn({ ...TURN, prompt: "and the tests", permissionMode: "full" });
+  let answered = false;
+  const edit = calls.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {}, tool_use_id: "e2" }, "e2").then(
+    (result) => {
+      answered = true;
+      return result;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  release();
+  assert.deepEqual(await edit, {});
+});
+
+test("a new task that reaches a turn Claude already started waits for its own undo capture", async (t) => {
+  const { session, calls } = claude(t, { script: scripts.held });
+  await session.startTurn({ ...TURN, permissionMode: "full" });
+  await waitUntil(() => calls.options);
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await session.startTurn({ ...TURN, prompt: "and the tests", permissionMode: "full", toolGate });
+  let answered = false;
+  const edit = calls.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {}, tool_use_id: "e3" }, "e3").then(
+    (result) => {
+      answered = true;
+      return result;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  release();
+  assert.deepEqual(await edit, {});
 });
 
 test("a guarded command that reaches canUseTool is denied there too", async (t) => {

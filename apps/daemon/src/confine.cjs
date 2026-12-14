@@ -52,8 +52,6 @@ const PATHS = Object.freeze({
   "chat-documents:attach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:detach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:set-note": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
-  "device-notes:read": denied,
-  "device-notes:save": denied,
   "computer-use:settings:read": denied,
   "computer-use:settings:save": denied,
   "computer-use:status": denied,
@@ -136,7 +134,7 @@ const PATHS = Object.freeze({
   "project-git:read": ([projectPath]) => [projectPath],
   "project-git:save": ([projectPath]) => [projectPath],
   "project-validation:read": ([projectPath]) => [projectPath],
-  "project-validation:save": ([projectPath]) => [projectPath],
+  "project-validation:save": denied,
   "main-sync:read": ([projectPath]) => [projectPath],
   "main-sync:save": ([projectPath]) => [projectPath],
   "main-sync:default:read": none,
@@ -169,6 +167,7 @@ const PATHS = Object.freeze({
   "app-update:state": none,
   "app-update:check": denied,
   "app-update:install": denied,
+  "app-update:install-version": denied,
   "browser:sign-ins": none,
   "browser:sign-ins:clear": denied,
   "keybindings:read": none,
@@ -179,11 +178,14 @@ const PATHS = Object.freeze({
   "context:settings:save": denied,
   "babysit:settings:read": none,
   "babysit:settings:save": denied,
+  "babysit:status": ([chatId]) => [chatProject(chatId)],
+  "babysit:act": denied,
   "done:settings:read": none,
   "done:settings:save": denied,
   "orchestrator:read": none,
   "orchestrator:projects": none,
   "orchestrator:computers": none,
+  "orchestrator:suggestion:resolve": denied,
   "orchestrator:settings:save": denied,
   "orchestrator:send": denied,
   "orchestrator:task:project": denied,
@@ -198,6 +200,7 @@ const PATHS = Object.freeze({
   "orchestrator:task:cancel": denied,
   "orchestrator:task:checks": denied,
   "orchestrator:message:images": denied,
+  "orchestrator:message:stop": denied,
   "orchestrator:memory:import": denied,
   "orchestrator:memory:save": denied,
   "orchestrator:memory:forget": denied,
@@ -222,12 +225,13 @@ const PATHS = Object.freeze({
   "linear:issues": none,
   "linear:worktree-issues": ([projectPath]) => [projectPath],
   "github:issues": ([value]) => [value?.projectPath],
+  "chat:task-target": ([projectPath]) => [projectPath],
   "chat:send-status": ([projectPath]) => [projectPath],
   "checkpoint:list": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:preview": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:restore": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:rewind": ([value]) => [chatProject(value?.chatId)],
-  "validation:run": ([value]) => [chatProject(value?.chatId)],
+  "validation:run": denied,
   "validation:stop": ([value]) => [chatProject(value?.chatId)],
   "validation:log": ([value]) => [chatProject(value?.chatId)],
   "chat:ports": ([chatId]) => [chatProject(chatId)],
@@ -262,6 +266,7 @@ const PATHS = Object.freeze({
   "accounts:cancel": none,
   "accounts:code": none,
   "accounts:remove": none,
+  "accounts:rename": none,
   "mcp:accounts": none,
   "mcp:check": none,
   "mcp:definition": none,
@@ -289,10 +294,12 @@ const PATHS = Object.freeze({
   "usage:accounts:cached": denied,
   "agent:answer-question": ([value]) => [chatProject(value?.chatId)],
   "agent:dismiss-suggestion": ([value]) => [chatProject(value?.chatId)],
-  "agent:set-permission-mode": ([value]) => [chatProject(value?.chatId)],
+  "agent:set-permission-mode": denied,
   "agent:models": (args) => (args[0] == null ? [] : [args[0]]),
   "agent:provider-updates": () => [],
   "agent:update-cli": denied,
+  "agent:install-offer": denied,
+  "agent:install-outcome": denied,
   "agent:cli-status": (args) => (args[0] == null ? [] : [args[0]]),
   "scope:retry-save": ([scope]) => [scope],
   "chat:patch": ([projectPath]) => [projectPath],
@@ -397,6 +404,44 @@ function createConfinement({ allowedRoot, uploadsDir }) {
   }
 
   async function filterResult(method, result) {
+    if (method === "orchestrator:read" && result?.suggestions) {
+      const allowed = new Set();
+      const sources = new Set([
+        ...result.suggestions.map((item) => item.chatId),
+        ...[...result.tasks, ...result.messages].map((item) => item.sourceChatId).filter(Boolean),
+      ]);
+      await Promise.all(
+        [...sources].map(async (key) => {
+          if (await allows(chatProject(key))) allowed.add(key);
+        }),
+      );
+      const suggestions = result.suggestions.filter((item) => allowed.has(item.chatId));
+      const readable = await Promise.all(
+        result.tasks.map(
+          (task) => !task.sourceChatId || (allowed.has(task.sourceChatId) && (!task.projectPath || task.remoteComputerId || allows(task.projectPath))),
+        ),
+      );
+      const tasks = result.tasks.filter((_, index) => readable[index]);
+      const hiddenIds = new Set(result.tasks.filter((_, index) => !readable[index]).map((task) => task.id));
+      const visibleIds = new Set([...tasks, ...suggestions].map((item) => item.id));
+      for (const message of result.messages)
+        if (message.taskId && !hiddenIds.has(message.taskId) && (message.sourceChatId === null || allowed.has(message.sourceChatId)))
+          visibleIds.add(message.taskId);
+      const messages = result.messages.filter(
+        (message) =>
+          (!message.sourceChatId || allowed.has(message.sourceChatId)) &&
+          (!message.taskId || (!hiddenIds.has(message.taskId) && visibleIds.has(message.taskId))) &&
+          (message.taskIds ?? []).every((id) => !hiddenIds.has(id) && visibleIds.has(id)),
+      );
+      const visibleMessages = new Set(messages.map((message) => message.id));
+      return {
+        ...result,
+        canResolveSuggestions: false,
+        suggestions,
+        tasks,
+        messages: messages.map((message) => (message.replyTo && !visibleMessages.has(message.replyTo.id) ? { ...message, replyTo: null } : message)),
+      };
+    }
     if (method === "skills:list" && result && Array.isArray(result.skills)) {
       const kept = await Promise.all(result.skills.map((skill) => skill.scope === "bundled" || (skill.scope === "workspace" && allows(skill.path))));
       return {
@@ -457,7 +502,7 @@ function sendRequest(request) {
     const { path: _path, sourcePath: _sourcePath, ...rest } = image;
     return rest;
   });
-  return { ...request, ...(images ? { images } : {}) };
+  return { ...request, permissionMode: "ask", ...(images ? { images } : {}) };
 }
 
 module.exports = { createConfinement, PATHS, REFUSED, MCP_REFUSED, NOTIFICATIONS_OFF, TOO_LONG, MAX_BODY };

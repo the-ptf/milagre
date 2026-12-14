@@ -1,7 +1,24 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack } = require("./chat-session-state.cjs");
+const {
+  cancelledLimitState,
+  waitsForTurn,
+  duplicateSend,
+  withLimitFields,
+  sessionForSend,
+  sentMessage,
+  withoutQueued,
+  appendQueued,
+  undoQueued,
+  withNativeSessions,
+  turnOptions,
+  queueEntry,
+  previousSend,
+  sentTwin,
+  sendRolledBack,
+} = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
+const { removeFromQueue } = require("./chat-queue-removal.cjs");
+const { createTurnHolds } = require("./turn-holds.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
-const { randomUUID } = require("node:crypto");
 const { ChatImages, queuedImages } = require("../chat-images.cjs");
 const { storeImages, withLoadedSubagent } = require("../project-content.cjs");
 const { ipcErrorMessage } = require("@milagre/shared/result");
@@ -24,29 +41,17 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
-const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
-const { eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
+const { assertLimitResume, eligibleLimitTurn, accountSwitchRequest, runLimitResume, scheduledResume, DAY_MS } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
 const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context-settings");
 const { routineRunOf } = require("@milagre/shared/routines");
+const { babysitGuard } = require("../babysit-guard.cjs");
 const { ESCALATION_LEVEL, owesTurn } = require("../escalation-guard.cjs");
 
+const missingQueuedMessage = () => Object.assign(new Error("That queued message was already sent or removed."), { queueGone: true });
 const RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
-function withLimitFields(state, sessionId, fields) {
-  const session = state.sessions[sessionId];
-  const next = { ...session };
-  for (const [name, value] of Object.entries(fields)) {
-    if (value === undefined) delete next[name];
-    else next[name] = value;
-  }
-  return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
-}
-function duplicateSend(message) {
-  return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
-}
-
 const RESUME_BODY = "Milagre restarted. Continue where you left off.";
 const RESUME_PROMPT =
   "Milagre, the app running you, closed while you were working and has just opened again, so your last turn was cut off. Continue where you left off. Check what is already done before repeating any of it.";
@@ -56,9 +61,6 @@ const resumePrompt = (questions = []) =>
     ? `${RESUME_PROMPT} You were waiting for the user's answer to ${questions.map((question) => `"${question}"`).join(" and ")}. That question is gone: ask it again with your question tool.`
     : RESUME_PROMPT;
 
-const LIMIT_PROMPT =
-  "Your last turn stopped because the account hit its plan's usage limit, and Milagre switched this chat to another account. Continue where you left off; if the last request has no answer yet, answer it now. Check what is already done before repeating any of it.";
-
 function applySwitch(session, from, to) {
   const parked = { ...session.native_sessions };
   if (session.native_session_id) parked[from] = session.native_session_id;
@@ -67,12 +69,9 @@ function applySwitch(session, from, to) {
   return withNativeSessions({ ...session, provider: to }, resumeId, parked);
 }
 
-function revertSwitch(session, from, to) {
-  const parked = { ...session.native_sessions };
-  if (session.native_session_id) parked[to] = session.native_session_id;
-  const resumeId = parked[from];
-  delete parked[from];
-  return withNativeSessions({ ...session, provider: from }, resumeId, parked);
+function prepareSwitch(dividerId, sessionId, from, to, catchUp, previousTurn) {
+  const { promise: done, resolve: settle } = Promise.withResolvers();
+  return { controller: new AbortController(), done, settle, dividerId, catchUp, from, to, sessionId, previousTurn };
 }
 
 function compactionProvider(session) {
@@ -85,7 +84,7 @@ function failHandoff(latest, divider, sessionId, from, to) {
   const session = latest.sessions[sessionId];
   return {
     ...latest,
-    sessions: session && from !== to && session.provider === to ? { ...latest.sessions, [sessionId]: revertSwitch(session, from, to) } : latest.sessions,
+    sessions: session && from !== to && session.provider === to ? { ...latest.sessions, [sessionId]: applySwitch(session, to, from) } : latest.sessions,
     messages: latest.messages.map((item) => (item === divider ? { ...item, context: { ...item.context, status: "failed" } } : item)),
   };
 }
@@ -129,6 +128,8 @@ class ChatHost {
     readSubagents = async () => [],
     handoverTools,
     beforeSend = async () => {},
+    beforeChatSend,
+    resumePolicy,
     assertWritable = () => {},
     contextSettings = () => CONTEXT_DEFAULTS,
     beforeTask = async () => {},
@@ -150,6 +151,8 @@ class ChatHost {
       readSubagents,
       handoverTools,
       beforeSend,
+      beforeChatSend,
+      resumePolicy,
       assertWritable,
       contextSettings,
       beforeTask,
@@ -171,11 +174,14 @@ class ChatHost {
     this.openChat = null;
     this.notes = new Map();
     this.turns = new Map();
+    this.turnStarts = new Map();
     this.writeMode = createModeWrites();
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
+    this.turnHolds = createTurnHolds(this.pendingSends);
     this.queueWaiters = new Map();
+    this.pendingRemovals = new Map();
     this.sendNext = new Map();
   }
 
@@ -211,7 +217,7 @@ class ChatHost {
   liftBabysitGuard(chatId) {
     for (const turns of [this.startingTurns, this.turns]) {
       const turn = turns.get(chatId);
-      if (!turn?.guard || turn.guard.level === ESCALATION_LEVEL) continue;
+      if (!turn?.guard || turn.guard.runner || turn.guard.level === ESCALATION_LEVEL) continue;
       const { guard: _guard, ...rest } = turn;
       turns.set(chatId, rest);
     }
@@ -482,9 +488,9 @@ class ChatHost {
   async startQueued(chatId, id, token, steer = false) {
     const projectPath = projectOfKey(chatId);
     const sessionId = sessionIdFromKey(chatId);
-    if (!steer && (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId))) return false;
+    if (!steer && (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId))) return "busy";
     const entry = (await this.states.get(projectPath)).sessions[sessionId]?.queued?.find((item) => item.id === id);
-    if (!entry) return false;
+    if (!entry) return "gone";
     const { body, images, files = [], context, turn, prompt, clientMessageId, operationId } = entry;
     let sent;
     try {
@@ -508,16 +514,18 @@ class ChatHost {
     } catch (error) {
       if (token && !token.valid()) {
         if (this.limitResumeReasons.get(chatId) !== "send") await this.holdQueue(chatId);
-        return false;
+        return "busy";
       }
-      if (error.queueBusy) return false;
+      if (error.queueGone) return "gone";
+      if (error.queueBusy) return "busy";
       throw error;
     }
+    if (sent.duplicate) return "gone";
     const waiter = this.queueWaiters.get(id);
     this.queueWaiters.delete(id);
     if (waiter) void sent.started.then(waiter, () => waiter(null));
     else this.onQueuedStart(chatId, entry, sent.started);
-    return true;
+    return "started";
   }
 
   async sendQueuedNow(chatId, id, { ifPresent = false } = {}) {
@@ -525,11 +533,11 @@ class ChatHost {
     const session = state.sessions[sessionIdFromKey(chatId)];
     if (!session?.queued?.some((item) => item.id === id)) {
       if (ifPresent) return { interrupt: false };
-      throw new Error("That queued message was already sent or removed.");
+      throw missingQueuedMessage();
     }
     const entry = session.queued.find((item) => item.id === id);
     if (entry.context?.kind !== "compaction" && this.canSteerQueued(chatId, session, state)) {
-      if (await this.startQueued(chatId, id, undefined, true)) return { interrupt: false };
+      if ((await this.startQueued(chatId, id, undefined, true)) !== "busy") return { interrupt: false };
     }
     if (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId)) {
       this.sendNext.set(chatId, id);
@@ -551,28 +559,7 @@ class ChatHost {
   }
 
   async removeQueued(chatId, id) {
-    const projectPath = projectOfKey(chatId);
-    const sessionId = sessionIdFromKey(chatId);
-    let removed = null;
-    const { state, changed } = await this.states.update(
-      projectPath,
-      (latest) => {
-        const session = latest.sessions[sessionId];
-        removed = session?.queued?.find((item) => item.id === id) ?? null;
-        if (!removed) return latest;
-        return { ...latest, sessions: { ...latest.sessions, [sessionId]: withoutQueued(session, id) } };
-      },
-      { chats: [] },
-    );
-    if (!changed) return false;
-    await this.states.flush(projectPath);
-    this.broadcast(projectPath, state);
-    if (this.sendNext.get(chatId) === id) this.sendNext.delete(chatId);
-    const waiter = this.queueWaiters.get(id);
-    this.queueWaiters.delete(id);
-    if (waiter) waiter({ turnId: null, steered: false, cancelled: true, removed: true });
-    else this.onQueuedRemoved(chatId, removed);
-    return true;
+    return removeFromQueue(this, chatId, id);
   }
 
   async updatePlan(chatId, change) {
@@ -623,7 +610,7 @@ class ChatHost {
           if (result.changed && event.type === "turn-failed" && event.limit?.accountId && turn) {
             const session = recorded.sessions[sessionId];
             const source = next.messages.findLast((message) => message.session_id === sessionId);
-            const { prompt, ...options } = turn;
+            const { prompt, starter: _starter, ...options } = turn;
             if (source?.context?.kind === "limit")
               recorded = withLimitFields(recorded, sessionId, {
                 limitTurn: {
@@ -802,42 +789,26 @@ class ChatHost {
     const key = JSON.stringify([projectPath, clientMessageId]);
     for (;;) {
       while (this.pendingSends.has(key)) await Promise.allSettled(this.pendingSends.get(key));
-      const message = await this.states.findMessage(projectPath, "clientMessageId", clientMessageId);
-      const state = message ? null : await this.states.get(projectPath);
+      const message = await previousSend(this.states, projectPath, clientMessageId);
       if (this.pendingSends.has(key)) continue;
-      if (message) return { sessionId: message.session_id };
-      const queued = Object.values(state.sessions).find((session) => session.queued?.some((entry) => entry.clientMessageId === clientMessageId));
-      return queued ? { sessionId: queued.id } : null;
+      return message ? { sessionId: message.session_id } : null;
     }
   }
 
-  async send(request) {
-    const key = JSON.stringify([request.projectPath, request.clientMessageId]);
-    const pending = this.pendingSends.get(key) ?? new Set();
-    const turn = this.sendMessage(request);
-    pending.add(turn);
-    this.pendingSends.set(key, pending);
-    try {
-      return await turn;
-    } finally {
-      pending.delete(turn);
-      if (!pending.size) this.pendingSends.delete(key);
-    }
+  send(request) {
+    return this.turnHolds.send(request, () => this.sendMessage(request));
   }
 
   async sendMessage(request) {
     if (request.delivery !== undefined && !["queue", "now"].includes(request.delivery)) throw new Error("Invalid message delivery.");
     await this.beforeSend(request);
-    if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
     const { projectPath, body, images = [], files = [], model } = request;
     const clientMessageId = typeof request.clientMessageId === "string" && request.clientMessageId ? request.clientMessageId : null;
-    if (clientMessageId) {
-      const earlier = await this.states.findMessage(projectPath, "clientMessageId", clientMessageId);
-      if (earlier) return duplicateSend(earlier);
-    }
+    const earlier = await previousSend(this.states, projectPath, clientMessageId, request);
+    if (earlier) return duplicateSend(earlier);
+    if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
     const routine = routineRunOf(request);
-    const babysit = routine?.babysit;
-    const guard = babysit ? { level: babysit.level, resolveThreads: babysit.resolveThreads === true } : request.guard;
+    const guard = routine?.babysit ? babysitGuard(routine.babysit) : request.guard;
     const compaction = request.context?.kind === "compaction";
     let provider = request.provider;
     const execution = this.states.executionContext && request.sessionId != null ? await this.states.executionContext(projectPath, request.sessionId) : null;
@@ -853,13 +824,11 @@ class ChatHost {
     let preparation = null;
     let waitFor = null;
     let newTask = false;
-    let pendingId;
-    let originalSession;
-    let stagedSession;
+    let admitted;
+    let pendingId, originalSession, stagedSession, toolGate;
     let queuedEntry = null;
     let duplicate = null;
-    let recoveryToken;
-    let modeRevision;
+    let recoveryToken, modeRevision;
     const saving = this.states.update(
       projectPath,
       (latest) => {
@@ -868,27 +837,16 @@ class ChatHost {
         if (duplicate) return latest;
         let session = request.sessionId == null ? undefined : latest.sessions[request.sessionId];
         if (request.sessionId != null && !session) throw new Error("That chat is no longer in the project.");
-        if (request.limitResumeId) {
-          const pending = session?.limitResume;
-          if (
-            !pending ||
-            pending.sendId !== request.limitResumeId ||
-            !this.limitTurnIdle(projectPath, session.id) ||
-            !eligibleLimitTurn(latest, session, pending) ||
-            this.now() > pending.expiresAt ||
-            (request.canStart && !request.canStart())
-          )
-            throw Object.assign(new Error("This continuation was cancelled or superseded."), { limitResumeStale: true });
-        }
+        if (request.limitResumeId) assertLimitResume(this, request, session, latest);
         if (session?.formerWorktree) throw new Error(FORMER_WORKTREE);
         const worktree = session?.workspacePath ? { path: session.workspacePath } : latest.worktrees[session?.worktree_id ?? request.worktreeId];
         if (!worktree) throw new Error("That worktree is no longer in the project.");
         if (session?.readOnlyReason) throw new Error(session.readOnlyReason);
-        this.assertWritable(projectPath, latest, session, worktree);
+        this.assertWritable(projectPath, latest, session, worktree, request.expectedTaskId);
         if (worktree.sharedChat) throw new Error("This Worktree belongs to a shared Link Chat. Open its Link instead.");
         const started = session ? { state: latest, session } : starterChat(latest, worktree);
         session = started.session;
-        assertEditSend(this, chatKey(projectPath, session.id), request);
+        assertEditSend(this, chatKey(projectPath, session.id), request, session);
         const firstMessage = !latest.messages.some((message) => message.session_id === session.id);
         brief = firstMessage ? session.handoverDraft : undefined;
         const chatId = chatKey(projectPath, session.id);
@@ -930,9 +888,9 @@ class ChatHost {
           runModel = lastUserModel(withSession, session.id) || model;
         }
         waitFor = this.preparing.get(chatId) ?? null;
-        const beforeQueue = session;
+        originalSession = session;
         if (request.fromQueue !== undefined) {
-          if (!session.queued?.some((item) => item.id === request.fromQueue)) throw new Error("That queued message was already sent or removed.");
+          if (!session.queued?.some((item) => item.id === request.fromQueue)) throw missingQueuedMessage();
           if (
             (this.runs[chatId] || waitFor || this.startingTurns.has(chatId)) &&
             !(request.steerQueued && !compaction && this.canSteerQueued(chatId, session, latest))
@@ -945,15 +903,11 @@ class ChatHost {
         const compacting =
           (this.runs[chatId] || this.startingTurns.has(chatId)) &&
           latest.messages.findLast((item) => item.session_id === session.id && item.role === "user")?.context?.kind === "compaction";
-        if (
-          runningProvider &&
-          request.fromQueue === undefined &&
-          (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
-        ) {
+        if (waitsForTurn(request, session, runningProvider, { compaction, compacting, guard: this.activeTurn(chatId)?.guard })) {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           modeRevision = this.writeMode.revision(chatId);
-          return { ...withSession, sessions: { ...withSession.sessions, [session.id]: { ...session, queued: [...(session.queued ?? []), queuedEntry] } } };
+          return { ...withSession, sessions: { ...withSession.sessions, [session.id]: appendQueued(session, queuedEntry) } };
         }
         const steering = Boolean(this.runs[chatId]) || Boolean(waitFor);
         newTask = !steering;
@@ -965,7 +919,6 @@ class ChatHost {
           runModel = this.runs[chatId]?.model || lastUserModel(withSession, session.id) || model;
         }
         brief = freshChatBrief(withSession, session, { steering, handoff, firstMessage, brief });
-        originalSession = beforeQueue;
         if (handoff) dividerId = withSession.next_id;
         const message = sentMessage({
           id: handoff ? withSession.next_id + 1 : withSession.next_id,
@@ -985,7 +938,7 @@ class ChatHost {
         }
         const choosesMode = PERMISSION_MODES.has(request.permissionMode) && !routine;
         stagedSession = {
-          ...(compaction ? session : withoutDraft(session)),
+          ...sessionForSend(session, request, this.limitResumeFlights.get(chatId), message.id, dividerId),
           provider: runProvider,
           ...(choosesMode ? { permissionMode: request.permissionMode } : {}),
           ...(firstMessage && body?.trim() && !session.title && !session.generatedTitle ? { titlePending: true } : {}),
@@ -1013,12 +966,10 @@ class ChatHost {
           },
         };
         if (handoff) {
-          let settle;
-          const done = new Promise((resolve) => (settle = resolve));
-          preparation = { controller: new AbortController(), done, settle, dividerId, catchUp, from: handoffFrom, to: provider, sessionId: session.id };
+          preparation = prepareSwitch(dividerId, session.id, handoffFrom, provider, catchUp, this.turns.get(chatId));
           this.preparing.set(chatId, preparation);
         }
-        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard });
+        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard, starter: clientMessageId });
         return {
           ...withSession,
           next_id: message.id + 1,
@@ -1034,7 +985,7 @@ class ChatHost {
     });
     if (duplicate) return duplicateSend(duplicate);
     if (queuedEntry) {
-      const saved = await this.queueSaved(projectPath, target, queuedEntry);
+      const saved = await this.queueSaved(projectPath, target, queuedEntry, originalSession);
       if (request.delivery === "now" && !compaction) {
         const { interrupt } = await this.sendQueuedNow(target.chatId, queuedEntry.id, { ifPresent: true });
         if (interrupt) await this.interrupt(target.chatId);
@@ -1043,7 +994,10 @@ class ChatHost {
     }
     try {
       await this.states.flush(projectPath);
-      if (newTask && !compaction) await this.beforeTask({ ...request, ...target, messageId: pendingId });
+      if (newTask && !compaction) toolGate = (await this.beforeTask({ ...request, ...target, messageId: pendingId }))?.toolGate ?? null;
+      if (request.limitResumeId) assertLimitResume(this, request, originalSession);
+      admitted = !request.canStart || request.canStart(preparation);
+      if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId, request);
     } catch (error) {
       this.doneStarting(target.chatId);
       if (preparation) {
@@ -1075,6 +1029,7 @@ class ChatHost {
       model: runModel,
       ...turnOptions(request),
       ...(guard ? { guard } : {}),
+      starter: newTask ? clientMessageId : (this.activeTurn(target.chatId)?.starter ?? null),
       prompt: turnPrompt(brief, request.prompt || body, !newTask),
     };
     let seq;
@@ -1093,6 +1048,7 @@ class ChatHost {
           });
           added = sent.state.messages.slice(withoutPending.messages.length).filter((message) => message.role === "assistant");
           this.runs = sent.runs;
+          this.turnStarts.set(target.chatId, turn);
           this.turns.set(target.chatId, turn);
           this.doneStarting(target.chatId);
           seq = ++this.seq;
@@ -1115,7 +1071,7 @@ class ChatHost {
       seq,
     );
     if (state.sessions[target.sessionId].titlePending) void this.nameChat(projectPath, target.sessionId).catch(() => {});
-    if (routine) this.routineTurns.add(target.chatId);
+    if (routine || guard?.runner) this.routineTurns.add(target.chatId);
     else this.routineTurns.delete(target.chatId);
     const ready = handoff
       ? this.prepareHandoff(projectPath, target, state, preparation)
@@ -1126,13 +1082,13 @@ class ChatHost {
             return null;
           })
         : Promise.resolve("");
+    const guarded = request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken || (routine?.babysit && request.canStart);
     const started = ready
       .then(async (handoffBrief) => {
         if (handoffBrief === null) return null;
-        if (request.canStart && !request.canStart()) {
-          if (request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken)
-            await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry);
-          return null;
+        if (!admitted || (request.canStart && !request.canStart())) {
+          if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
+          return routine?.babysit ? { cancelled: true, turnId: null, steered: false } : null;
         }
         const prompt = withLead(framedBrief(handoffBrief), turn.prompt);
         const launchedTurn = { ...turn, prompt };
@@ -1147,17 +1103,18 @@ class ChatHost {
           resumeId: target.resumeId,
           rewind: request.rewind,
           messageId: pendingId,
-          ...(request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken
-            ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId }
-            : {}),
+          toolGate,
+          ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId, claimStart: request.claimStart } : {}),
         });
-        if ((request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken) && result?.cancelled)
-          await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry);
+        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
         return result;
       })
       .catch((error) => {
         void this.receive(target.chatId, { type: "turn-failed", message: ipcErrorMessage(error) });
         return null;
+      })
+      .finally(() => {
+        if (this.turnStarts.get(target.chatId) === turn) this.turnStarts.delete(target.chatId);
       });
     if (preparation) void started.then((result) => preparation.settle(result));
     await this.captureImages(projectPath, state, added);
@@ -1168,7 +1125,7 @@ class ChatHost {
     this.startingTurns.delete(chatId);
   }
 
-  async queueSaved(projectPath, target, entry) {
+  async queueSaved(projectPath, target, entry, originalSession) {
     try {
       await this.states.flush(projectPath);
     } catch (error) {
@@ -1176,7 +1133,7 @@ class ChatHost {
         projectPath,
         (latest) => {
           const session = latest.sessions[target.sessionId];
-          return session ? { ...latest, sessions: { ...latest.sessions, [target.sessionId]: withoutQueued(session, entry.id) } } : latest;
+          return session ? { ...latest, sessions: { ...latest.sessions, [target.sessionId]: undoQueued(session, entry, originalSession) } } : latest;
         },
         { chats: [] },
       );
@@ -1334,7 +1291,7 @@ class ChatHost {
             projectPath,
             (latest) => {
               let sessions = latest.sessions;
-              for (const [sessionId, { prompt, openQuestions, ...turn }] of chats) {
+              for (const [sessionId, { prompt, openQuestions, starter: _starter, ...turn }] of chats) {
                 const session = sessions[sessionId];
                 if (!session) continue;
                 if (sessions === latest.sessions) sessions = { ...latest.sessions };
@@ -1376,23 +1333,19 @@ class ChatHost {
   async resumeChat(projectPath, sessionId) {
     if (this.runs[chatKey(projectPath, sessionId)]) return false;
     await this.states.executionContext?.(projectPath, sessionId);
-    let turn = null;
-    const { state, changed } = await this.states.update(
-      projectPath,
-      (latest) => {
-        const current = latest.sessions[sessionId];
-        if (!current?.resumeTurn) return latest;
-        const { resumeTurn, ...rest } = current;
-        turn = resumeTurn;
-        return { ...latest, sessions: { ...latest.sessions, [sessionId]: rest } };
-      },
-      { chats: [] },
-    );
+    const turn = (await this.states.get(projectPath)).sessions[sessionId]?.resumeTurn;
     if (!turn) return false;
-    if (changed) this.broadcast(projectPath, state);
-    const { prompt, stoppedAt: _stoppedAt, openQuestions, ...options } = turn;
-    await this.send({ ...options, projectPath, sessionId, body: RESUME_BODY, prompt: prompt ?? resumePrompt(openQuestions), images: [], files: [] });
-    return true;
+    const { prompt, stoppedAt, openQuestions, ...options } = turn;
+    const sent = await this.send({
+      ...options,
+      projectPath,
+      sessionId,
+      body: RESUME_BODY,
+      context: { kind: "chat-resume" },
+      resumeStoppedAt: stoppedAt,
+      prompt: prompt ?? resumePrompt(openQuestions),
+    });
+    return !sent.duplicate;
   }
 
   invalidateLimitResume(projectPath, sessionId, reason = "cancel") {
@@ -1414,6 +1367,7 @@ class ChatHost {
   }
 
   async cancelLimitResume(projectPath, sessionId, expectedSendId, reason = "cancel") {
+    const retiring = reason === "retire";
     if (!expectedSendId) this.invalidateLimitResume(projectPath, sessionId, reason);
     const { state, changed } = await this.states.update(
       projectPath,
@@ -1426,24 +1380,17 @@ class ChatHost {
         )
           return latest;
         if (expectedSendId) this.invalidateLimitResume(projectPath, sessionId);
-        if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return latest;
-        const { limitResume: _pending, ...rest } = session;
-        return withLimitFields(latest, sessionId, {
-          ...rest,
-          limitResume: undefined,
-          ...(session.limitTurn ? { limitTurn: { ...session.limitTurn, automatic: false } } : {}),
-        });
+        if (retiring) this.turns.delete(chatKey(projectPath, sessionId));
+        return cancelledLimitState(latest, sessionId, retiring);
       },
       { chats: [] },
     );
-    if (changed) {
-      await this.states.flush(projectPath);
-      this.broadcast(projectPath, state);
-    }
+    if (changed || retiring) await this.states.flush(projectPath);
+    if (changed) this.broadcast(projectPath, state);
     return changed;
   }
 
-  async scheduleLimitResume(projectPath, sessionId, { mode, accountId, token = this.limitResumeToken(projectPath, sessionId) }) {
+  async scheduleLimitResume(projectPath, sessionId, { mode, accountId, assignmentId, token = this.limitResumeToken(projectPath, sessionId) }) {
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
@@ -1463,12 +1410,7 @@ class ChatHost {
           return latest;
         if (session.limitResume) return latest;
         return withLimitFields(latest, sessionId, {
-          limitResume: {
-            ...stopped,
-            mode,
-            sendId: randomUUID(),
-            expiresAt: at + RESET_ALLOWANCE_MS + DAY_MS,
-          },
+          limitResume: scheduledResume(stopped, mode, assignmentId, at),
         });
       },
       { chats: [sessionId] },
@@ -1480,80 +1422,17 @@ class ChatHost {
     return changed;
   }
 
-  async runLimitResume(projectPath, sessionId, { accountId, token = this.limitResumeToken(projectPath, sessionId), sendId }) {
-    const state = await this.states.load(projectPath, [sessionId]);
-    const session = state.sessions[sessionId];
-    const pending = session?.limitResume;
-    if (!pending || pending.sendId !== sendId || !token.valid()) return false;
-    if (!eligibleLimitTurn(state, session, pending)) {
-      await this.cancelLimitResume(projectPath, sessionId, sendId);
-      return false;
-    }
-    if (!this.limitTurnIdle(projectPath, sessionId)) return false;
-    if (
-      pending.accountId !== accountId ||
-      this.now() > pending.expiresAt ||
-      !Number.isFinite(Date.parse(pending.at)) ||
-      (pending.mode === "automatic" && Date.parse(pending.at) - pending.stoppedAt > DAY_MS)
-    ) {
-      await this.cancelLimitResume(projectPath, sessionId);
-      return false;
-    }
-    if (this.now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) return false;
-    const canStart = () => token.valid();
-    const key = chatKey(projectPath, sessionId);
-    if (this.limitResumeFlights.has(key)) return false;
-    const flight = { sendId };
-    this.limitResumeFlights.set(key, flight);
-    try {
-      const input = session.native_session_id
-        ? null
-        : state.messages.findLast(
-            (message) =>
-              message.session_id === sessionId &&
-              message.role === "user" &&
-              (pending.inputMessageId == null
-                ? message.id < pending.sourceMessageId && message.context?.kind !== "limit-reset"
-                : message.id === pending.inputMessageId),
-          );
-      if (!session.native_session_id && !input) throw new Error("Cannot continue after the usage limit: the original message is unavailable.");
-      const images = await queuedImages(input?.images);
-      if (images.length !== (input?.images?.length ?? 0))
-        throw new Error("Cannot continue after the usage limit: an original image is unavailable. Restore it or send the request again.");
-      const sent = await this.send({
-        ...pending.turn,
-        projectPath,
-        sessionId,
-        body: limitResetText(),
-        context: { kind: "limit-reset" },
-        permissionMode: session.permissionMode ?? pending.turn.permissionMode,
-        prompt: session.native_session_id ? RESET_PROMPT : (pending.turn.prompt ?? RESET_PROMPT),
-        images,
-        files: input?.files ?? [],
-        clientMessageId: pending.sendId,
-        limitResumeId: pending.sendId,
-        expectedAccountId: pending.accountId,
-        canStart,
-      });
-      void sent.started.finally(() => {
-        if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
-      });
-      return !sent.duplicate;
-    } catch (error) {
-      if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
-      if (error.limitResumeStale) await this.cancelLimitResume(projectPath, sessionId, sendId);
-      if (error.limitResumeStale || !token.valid()) return false;
-      throw error;
-    }
+  runLimitResume(projectPath, sessionId, options) {
+    return runLimitResume(this, projectPath, sessionId, options);
   }
 
-  async cancelLimitStart(chatId, turn, messageId, queueEntry) {
+  async cancelLimitStart(chatId, turn, messageId, queueEntry, preparation) {
     const projectPath = projectOfKey(chatId);
     let event;
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
-        if (this.turns.get(chatId) !== turn) return latest;
+        if (this.turnStarts.get(chatId) !== turn) return latest;
         const source = latest.messages.find((message) => message.id === messageId);
         if (!source || latest.messages.some((message) => message.session_id === source.session_id && message.id > source.id && message.role === "user"))
           return latest;
@@ -1568,16 +1447,22 @@ class ChatHost {
                 sessions: { ...latest.sessions, [source.session_id]: { ...session, queueHeld: true, queued: [queueEntry, ...(session.queued ?? [])] } },
               }
             : latest;
-        return { ...restored, messages: latest.messages.filter((message) => message.id !== source.id) };
+        const divider = preparation && latest.messages.find((message) => message.id === preparation.dividerId);
+        const prior = isHandoff(divider) ? failHandoff(restored, divider, source.session_id, preparation.from, preparation.to) : restored;
+        const resumed = this.limitResumeFlights.get(chatId)?.restore(prior, source) ?? prior;
+        return { ...resumed, messages: resumed.messages.filter((message) => message.id !== source.id && message.id !== divider?.id) };
       },
       { chats: [sessionIdFromKey(chatId)] },
     );
     if (changed) {
+      if (preparation && this.turnStarts.get(chatId) === turn) {
+        if (preparation.previousTurn) this.turns.set(chatId, preparation.previousTurn);
+        else this.turns.delete(chatId);
+      }
       this.publish(chatId, event, state, ++this.seq);
-      const queued = state.sessions[sessionIdFromKey(chatId)]?.queued?.[0];
       const session = state.sessions[sessionIdFromKey(chatId)];
-      if (queued && !this.quitting && !session.archived && !session.queueHeld && this.limitResumeReasons.get(chatId) === "send")
-        await this.startQueued(chatId, queued.id, this.limitResumeToken(projectPath, sessionIdFromKey(chatId)));
+      if (session?.queued?.length && !this.quitting && !session.archived && !session.queueHeld && this.limitResumeReasons.get(chatId) === "send")
+        await this.startQueued(chatId, session.queued[0].id, this.limitResumeToken(projectPath, sessionIdFromKey(chatId)));
     }
   }
 
@@ -1585,20 +1470,10 @@ class ChatHost {
     const chatId = chatKey(projectPath, sessionId);
     const session = (await this.states.get(projectPath)).sessions[sessionId];
     const turn = this.turns.get(chatId) ?? session?.limitTurn?.turn;
-    if (!session || !this.limitTurnIdle(projectPath, sessionId) || !turn || (token && !token.valid())) return false;
-    const { prompt, ...options } = turn;
-    const context = { kind: "account-switch", provider, label };
-    await this.send({
-      ...options,
-      projectPath,
-      sessionId,
-      body: accountSwitchText(context),
-      ...(token ? { canStart: token.valid, limitSwitchToken: true } : {}),
-      context,
-      prompt: session.native_session_id ? LIMIT_PROMPT : prompt,
-      images: [],
-      files: [],
-    });
+    if (!session || !this.limitTurnIdle(projectPath, sessionId) || !turn) return false;
+    const request = accountSwitchRequest(this, chatId, session, turn, provider, label, token);
+    if (!request) return false;
+    await this.send(request);
     return true;
   }
 

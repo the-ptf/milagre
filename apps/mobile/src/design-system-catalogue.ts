@@ -247,7 +247,7 @@ export const RADIUS_ROLES = {
   chip: "Checkboxes, square tags",
   control: "Rows, fields, controls",
   card: "Cards and grouped lists",
-  sheet: "Sheets, the user bubble, iPad side panels",
+  sheet: "The user bubble, iPad side panels",
   composer: "The composer; its tray is composer + 4",
   full: "Pills, chips, round buttons, avatars",
 } as const;

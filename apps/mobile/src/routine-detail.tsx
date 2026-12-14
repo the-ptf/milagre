@@ -44,7 +44,6 @@ import { FlowRoutineScreen } from "./flow-routine";
 import { DetailPane } from "./detail-pane";
 import type { IconData } from "./icons";
 import { CircleButton, EmptyState, ErrorNotice, HeaderButton, InlineError, PageScroll, RowCheckbox, SectionLabel, Segmented, Tag, useStyles } from "./ui";
-import { RailToolbar } from "./side-rail";
 
 type Targets = { projects: { path: string; chats: { chatId: string; title: string }[] }[] };
 type Routines = ReturnType<typeof useRoutines>;
@@ -99,12 +98,7 @@ function routineFrame(title: string, width: number | null, onClose: (() => void)
   return (
     <>
       <Stack.Screen options={{ title }} />
-      <RailToolbar
-        buttons={[
-          ...(showRun ? [{ label: "Run now", icon: PlayIcon, onPress: runNow ?? undefined, disabled: !runNow }] : []),
-          ...(showEdit ? [{ label: "Edit", icon: PencilEdit02Icon, onPress: edit ?? undefined, disabled: !edit }] : []),
-        ]}
-      >
+      <>
         <Stack.Toolbar placement="right">
           {showRun ? (
             Platform.OS === "ios" ? (
@@ -123,7 +117,7 @@ function routineFrame(title: string, width: number | null, onClose: (() => void)
             </Stack.Toolbar.View>
           )}
         </Stack.Toolbar>
-      </RailToolbar>
+      </>
       {children}
     </>
   );

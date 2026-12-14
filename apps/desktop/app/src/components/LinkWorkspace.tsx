@@ -41,8 +41,8 @@ import { chatTitle, createPendingChat, withPreview, type PendingChat } from "@mi
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
 import { chatsNeedingAttention } from "@milagre/shared/attention";
 import { useHiddenProjects } from "../lib/hidden-projects";
-import { getSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
+import { getSettings } from "../lib/settings";
+import { useChatPlacement } from "../lib/chat-pins";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -84,7 +84,7 @@ const CANVAS_STATES = {};
 
 type Preferences = Pick<
   ComponentProps<typeof ChatComposer>,
-  "models" | "selectedModel" | "cliStatus" | "onModelPickerOpen" | "onUpdateCli" | "updatingCli" | "capability"
+  "models" | "selectedModel" | "cliStatus" | "onModelPickerOpen" | "onUpdateCli" | "updatingCli" | "capability" | "capabilityOf"
 > & {
   /** A pick, kept by the open chat (its key), or the default for new chats when none is open. */
   onModelChange: (model: ModelOption, chatId: string | null) => void;
@@ -200,9 +200,8 @@ export function LinkWorkspace({
   const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, useHiddenComputers()).join("\n");
   const sidebarRunKeys = runKeys(runStatuses);
   const attentionChats = useMemo(() => (attentionKey ? attentionKey.split("\n") : []), [attentionKey]);
-  const { chatOrder } = useSettings();
   const attentionPaths = useMemo(() => [...new Set(attentionChats.map(projectOfKey))], [attentionChats]);
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const runMarks = useRunMarks(sidebarRunKeys);
   const lean = isLean(state);
   const chatWindow = useChatMessages(lean ? owner : null, sessionId);
@@ -472,7 +471,6 @@ export function LinkWorkspace({
             ultracode,
             fastMode,
             replies: getSettings().claudeReplies,
-            tldrEnabled: getSettings().tldrEnabled,
           },
           attachments: await outboxAttachments(images, files, imageDraft.localFiles),
         });
@@ -528,7 +526,6 @@ export function LinkWorkspace({
         ultracode,
         fastMode,
         replies: getSettings().claudeReplies,
-        tldrEnabled: getSettings().tldrEnabled,
         ...issueSendFields(issue, typed),
       };
       const sent = await retrySend(() => bridge.sendLinkMessage(request), { retryable: (error) => retryKind(error) !== null });
@@ -598,7 +595,6 @@ export function LinkWorkspace({
   }
   const root = session?.workspacePath ?? "";
   const gitSession = gitDialog ? state.sessions[gitDialog.sessionId] : undefined;
-  const gitDialogTitle = gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat";
   return (
     <BridgeContext.Provider value={bridge}>
       <ScopeContext.Provider value={owner}>
@@ -786,6 +782,7 @@ export function LinkWorkspace({
                         backgroundTasks={session?.backgroundTasks}
                         ports={chatId ? ports[chatId] : undefined}
                         agentChatId={chatId ?? undefined}
+                        onOpenAngelo={onOpenOrchestrator}
                         onOpenLinkedChat={linkConversationTarget(owner, pick, onCanvasChat)}
                         onOpenDiff={(path, worktree) => {
                           const member = session?.worktrees.find((item) => item.worktreePath === worktree);
@@ -949,7 +946,7 @@ export function LinkWorkspace({
               cwd={gitDialog.member.worktreePath}
               base={gitDialog.member.base}
               provider={gitSession?.provider}
-              chat={gitChatContext(gitDialogTitle, chatMessagesOf(gitDialog.sessionId))}
+              chat={gitChatContext(gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat", chatMessagesOf(gitDialog.sessionId))}
               turnRunning={Boolean(runStatuses[chatKeyForScope(scope, gitDialog.sessionId)])}
               onClose={() => setGitDialog(null)}
               onSendToAgent={(text) => {

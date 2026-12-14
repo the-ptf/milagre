@@ -32,6 +32,10 @@ export type PullRequestListItem = {
   deletions: number;
   createdAt: string;
   updatedAt: string;
+  /** When it was merged (ISO); null while it isn't. */
+  mergedAt?: string | null;
+  /** The commit its branch pointed at when last read: for a merged PR, the work it took in. */
+  headRefOid?: string;
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   reviewRequested: boolean;
@@ -88,7 +92,6 @@ export type PullRequestFilters = {
   chat: "any" | "chat" | "none";
   project: string | null;
 };
-export type PullRequestGroupId = "review" | "authored" | "other";
 export type PullRequestQuery = {
   words: string[];
   labels: string[];
@@ -102,6 +105,7 @@ export type PullRequestQuery = {
 type Choice<T extends string> = { id: T; label: string };
 
 export const PULL_REQUEST_SORTS: Choice<PullRequestSort>[];
+export const PULL_REQUEST_SORT_DEFAULT: PullRequestSort;
 export const PULL_REQUEST_FILTER_DEFAULTS: Readonly<PullRequestFilters>;
 export const PULL_REQUEST_FILTER_CHOICES: {
   state: Choice<PullRequestFilters["state"]>[];
@@ -111,7 +115,6 @@ export const PULL_REQUEST_FILTER_CHOICES: {
   checks: Choice<PullRequestFilters["checks"]>[];
   chat: Choice<PullRequestFilters["chat"]>[];
 };
-export const PULL_REQUEST_GROUPS: Choice<PullRequestGroupId>[];
 
 type Filterable = Pick<
   PullRequestListItem,
@@ -136,11 +139,9 @@ type Filterable = Pick<
 > & { projects: { path: string; name: string }[]; chats: unknown[] };
 
 export function parsePullRequestQuery(text: unknown): PullRequestQuery;
-export function pullRequestGroup(item: Pick<PullRequestListItem, "reviewRequested" | "authored">): PullRequestGroupId;
 export function filterPullRequests<T extends Filterable>(items: readonly T[], filters?: PullRequestFilters, text?: string): T[];
 export function activePullRequestFilters(filters: PullRequestFilters): number;
 export function sortPullRequests<T extends Filterable>(items: readonly T[], sort?: PullRequestSort): T[];
-export function groupPullRequests<T extends Filterable>(items: readonly T[]): (Choice<PullRequestGroupId> & { items: T[] })[];
 export function pullRequestChecksLabel(checks: PullRequestChecks): string;
 export function pullRequestChecksSummary(checks: PullRequestChecks): string;
 export function pullRequestReviewBadge(item: Pick<PullRequestListItem, "state" | "isDraft" | "reviewDecision">): {
@@ -153,3 +154,29 @@ export function pullRequestFilterValues(items: readonly Filterable[]): {
   projects: { path: string; name: string }[];
 };
 export function mergePullRequestLists(lists: readonly { computerId: string; list: PullRequestList | null | undefined; offline?: boolean }[]): PullRequestRow[];
+
+export type PullRequestFilterValues = ReturnType<typeof pullRequestFilterValues>;
+export type PullRequestChipOption = { value: string | null; label: string; checked: boolean };
+export type PullRequestFilterChip = {
+  id: keyof PullRequestFilters | "sort" | "more";
+  title: string;
+  /** What the chip reads: the choice in use, or the filter's name when it is open (Author, Label) and always for Sort. */
+  value: string;
+  /** Off its default: the chip fills with ink. */
+  changed: boolean;
+  options: PullRequestChipOption[];
+  /** More's filters, each a chip of its own inside the menu. */
+  groups?: PullRequestFilterChip[];
+};
+export function pullRequestFiltersChanged(filters: PullRequestFilters, sort: PullRequestSort): boolean;
+export function pullRequestChips(filters: PullRequestFilters, sort: PullRequestSort, values: PullRequestFilterValues): PullRequestFilterChip[];
+
+export type PullRequestBadge = "conflict" | "failed" | "changes" | "running" | "ready";
+export const PULL_REQUEST_BADGES: Record<PullRequestBadge, string>;
+export function pullRequestBadge(item: Pick<PullRequestListItem, "state" | "mergeable" | "checks" | "reviewDecision">): PullRequestBadge | null;
+export function pullRequestBadgeShows(badge: PullRequestBadge | null): { conflict: boolean; checks: boolean; review: boolean };
+
+type Stackable = Pick<PullRequestListItem, "url" | "repo" | "state" | "headRefName" | "baseRefName" | "updatedAt">;
+export function pullRequestParents<T extends Stackable>(items: readonly T[]): Map<string, T>;
+export function pullRequestStackLinks<T extends Stackable>(items: readonly T[], parents?: Map<string, T>): boolean[];
+export function pullRequestStack<T extends Stackable>(items: readonly T[], url: string): { items: T[]; position: number; base: string } | null;

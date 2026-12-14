@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  asleepAbove,
   bySnoozedUntil,
+  withoutSleepingFamilies,
   nextSnoozePreset,
   normalizeSnoozePresets,
   sameSnoozePresets,
@@ -56,6 +58,55 @@ test("a question, an approval or a failed turn wakes a snoozed Chat; a finished 
   assert.equal(wakesSnoozed({ type: "turn-failed" }), true);
   assert.equal(wakesSnoozed({ type: "turn-completed" }), false);
   assert.equal(wakesSnoozed(null), false);
+});
+
+test("a snoozed Chat takes its subchats with it, at any depth, and brings them back when it wakes", () => {
+  type Row = { id: string; parent?: string; snoozed?: boolean };
+  const keep = (rows: Row[]) =>
+    withoutSleepingFamilies(
+      rows,
+      (row) => row.id,
+      (row) => row.parent,
+      (row) => Boolean(row.snoozed),
+    ).map((row) => row.id);
+  const family: Row[] = [{ id: "main", snoozed: true }, { id: "sub", parent: "main" }, { id: "subsub", parent: "sub" }, { id: "other" }];
+  assert.deepEqual(keep(family), ["main", "other"], "the set-aside Chat stays for its own list; its subchats go with it");
+  const awake = family.map((row) => ({ ...row, snoozed: false }));
+  assert.deepEqual(keep(awake), ["main", "sub", "subsub", "other"], "waking it brings every subchat back");
+  assert.equal(
+    withoutSleepingFamilies(
+      awake,
+      (row) => row.id,
+      (row) => row.parent,
+      (row) => Boolean(row.snoozed),
+    ),
+    awake,
+    "nothing asleep, same rows",
+  );
+  assert.deepEqual(
+    keep([{ id: "main" }, { id: "sub", parent: "main", snoozed: true }, { id: "subsub", parent: "sub" }]),
+    ["main", "sub"],
+    "a snoozed subchat takes only the ones under it",
+  );
+  assert.deepEqual(
+    keep([
+      { id: "sub", parent: "gone" },
+      { id: "x", parent: "y", snoozed: true },
+      { id: "y", parent: "x" },
+    ]),
+    ["sub", "x"],
+    "a parent that isn't listed, or a loop, ends the chain",
+  );
+  const parents: Record<string, string> = { c: "b", b: "a" };
+  assert.deepEqual(
+    asleepAbove(
+      "c",
+      (at) => parents[at],
+      (at) => at !== "c",
+    ),
+    ["b", "a"],
+    "the snoozed Chats above, nearest first",
+  );
 });
 
 test("the wake label reads minutes, hours or days left", () => {

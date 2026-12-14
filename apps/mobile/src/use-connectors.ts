@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
+import { openHomeChat } from "./home-chat";
 import type { ConnectorSummary } from "@milagre/shared/connectors";
 import type { McpAccount } from "@milagre/shared/mcp";
 import { emailSetupPrompt } from "@milagre/shared/email";
@@ -48,11 +49,7 @@ export function useConnectors() {
     if (!client) return;
     setError("");
     try {
-      const home = await client.chatsHome();
-      if (!home) throw new Error("This computer can't start a Chat without a Project. Update Milagre on it.");
-      const projectPath = home.exists ? home.path : (await client.ensureChatsHome()).path;
-      router.dismissAll();
-      router.replace({ pathname: "/chat", params: { projectPath, hostId: client.url, prefill: emailSetupPrompt("") } });
+      await openHomeChat(client, emailSetupPrompt(""));
     } catch (cause) {
       setError(messageOf(cause));
     }

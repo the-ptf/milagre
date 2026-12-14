@@ -65,4 +65,14 @@ function buildLinkedSummary(sides, caps = CAPS) {
   ].join("\n");
 }
 
-module.exports = { CAPS, buildLinkedSummary, clip };
+const LISTED_REMOTE_WORKTREES = 3;
+
+function remoteProjectLines(project) {
+  const worktrees = project.worktrees ?? [];
+  const line = (worktree) => `  - ${project.name} / ${worktree.branch}: worktree ${worktree.path}`;
+  if (worktrees.length <= LISTED_REMOTE_WORKTREES) return worktrees.map(line);
+  const main = worktrees.find((worktree) => worktree.path === project.path) ?? worktrees[0];
+  return [`${line(main)} (and ${worktrees.length - 1} other Worktrees; newWorktree starts a fresh one)`];
+}
+
+module.exports = { CAPS, buildLinkedSummary, clip, remoteProjectLines };

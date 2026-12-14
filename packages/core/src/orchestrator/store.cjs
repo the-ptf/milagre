@@ -10,21 +10,60 @@ const {
   normalizeOrchestratorRunners,
 } = require("@milagre/shared/orchestrator");
 
+const { qualifyKey } = require("@milagre/shared/chat-scopes");
+
+function qualifyReceivedSources(rows, received) {
+  return Array.isArray(rows)
+    ? rows.map((row) => (row?.sourceChatId && received?.[row.taskId ?? row.id] ? { ...row, sourceChatId: qualifyKey("peer", row.sourceChatId) } : row))
+    : rows;
+}
+
+function savedSuggestions(value) {
+  return Array.isArray(value)
+    ? value.filter(
+        (entry) =>
+          entry &&
+          typeof entry.id === "string" &&
+          typeof entry.chatId === "string" &&
+          typeof entry.title === "string" &&
+          typeof entry.brief === "string" &&
+          ["pending", "accepted", "dismissed"].includes(entry.status),
+      )
+    : [];
+}
+
 function fresh() {
-  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null, runners: {} };
+  return {
+    settings: normalizeOrchestratorSettings(null),
+    tasks: [],
+    suggestions: [],
+    memory: normalizeOrchestratorMemory(null),
+    messages: [],
+    assistant: null,
+    runners: {},
+  };
 }
 
 function createOrchestratorStore({ file, emit = () => {} }) {
   let cache = null;
+  let ledger = null;
   function read() {
     if (cache) return cache;
     try {
       const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+      const saved = raw?.suggestionHandoffs;
+      if (typeof saved?.id === "string" && saved.received && typeof saved.received === "object") ledger = saved;
+      for (const task of Array.isArray(raw?.tasks) ? raw.tasks : []) {
+        if (!task?.pendingHandoff?.origin) continue;
+        ledger ??= { id: randomUUID(), received: {} };
+        ledger.outgoing = { ...ledger.outgoing, [task.id]: task.pendingHandoff };
+      }
       cache = {
         settings: normalizeOrchestratorSettings(raw?.settings),
-        tasks: normalizeOrchestratorTasks(raw?.tasks),
+        suggestions: savedSuggestions(raw?.suggestions),
+        tasks: normalizeOrchestratorTasks(qualifyReceivedSources(raw?.tasks, ledger?.received)),
         memory: normalizeOrchestratorMemory(raw?.memory),
-        messages: normalizeOrchestratorMessages(raw?.messages),
+        messages: normalizeOrchestratorMessages(qualifyReceivedSources(raw?.messages, ledger?.received)),
         assistant: normalizeOrchestratorAssistant(raw?.assistant),
         runners: normalizeOrchestratorRunners(raw?.runners),
       };
@@ -46,9 +85,12 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
     }
   }
-  function write(next) {
+  function write(next, { receipt, reservation } = {}) {
     const value = {
       settings: normalizeOrchestratorSettings(next.settings),
+      suggestions: savedSuggestions(next.suggestions).filter(
+        (entry) => next.settings.enabled && next.settings.suggestSeparateWorkInChats && (!entry.automated || next.settings.suggestionScope === "all"),
+      ),
       tasks: normalizeOrchestratorTasks(next.tasks),
       memory: normalizeOrchestratorMemory(next.memory),
       messages: normalizeOrchestratorMessages(next.messages),
@@ -58,19 +100,61 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     keepCorrupt();
     const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(value));
+    const previous = ledger ?? { id: randomUUID(), received: {} };
+    const outgoing = { ...previous.outgoing };
+    if (reservation) outgoing[reservation.id] = reservation.handoff;
+    for (const id of Object.keys(outgoing)) if (!outgoing[id] || !value.tasks.some((task) => task.id === id && task.remoteTaskId)) delete outgoing[id];
+    const suggestionHandoffs = { ...previous, outgoing, received: receipt ? { ...previous.received, [receipt.id]: receipt } : previous.received };
+    fs.writeFileSync(temp, JSON.stringify({ ...value, suggestionHandoffs }), { mode: 0o600 });
     fs.renameSync(temp, file);
+    ledger = suggestionHandoffs;
     cache = value;
     emit("orchestrator:changed", value);
     return value;
   }
   return {
     read,
-    update: (change) => write(change(read())),
+    update: (change, options) => write(change(read()), options),
+    handoffLedgerId() {
+      const state = read();
+      if (!ledger) write(state);
+      return ledger.id;
+    },
+    handoffReceipt(id) {
+      read();
+      const receipt = ledger?.received[id];
+      return typeof receipt === "string" ? { digest: receipt } : receipt;
+    },
+    pendingHandoff(id) {
+      read();
+      return ledger?.outgoing?.[id];
+    },
     task: (taskId) => read().tasks.find((task) => task.id === taskId) ?? null,
-    updateTask: (taskId, change) => write({ ...read(), tasks: read().tasks.map((task) => (task.id === taskId ? { ...task, ...change(task) } : task)) }),
+    updateTask(taskId, change, options) {
+      const current = read();
+      const tasks = current.tasks.map((task) => {
+        if (task.id !== taskId) return task;
+        const next = { ...task, ...change(task) };
+        const receipt = ledger?.received[taskId];
+        if (next.state !== "routing" && receipt?.route) options = { ...options, receipt: { id: taskId, digest: receipt.digest } };
+        return next;
+      });
+      return write({ ...current, tasks }, options);
+    },
     addMessage(message) {
-      const entry = { id: randomUUID(), at: Date.now(), kind: "text", text: "", taskId: null, images: 0, pending: false, brief: null, ...message };
+      const task = message.taskId && read().tasks.find((entry) => entry.id === message.taskId);
+      const entry = {
+        id: randomUUID(),
+        at: Date.now(),
+        kind: "text",
+        text: "",
+        taskId: null,
+        images: 0,
+        pending: false,
+        brief: null,
+        ...message,
+        ...(task ? { sourceChatId: task.sourceChatId ?? null } : {}),
+      };
       write({ ...read(), messages: [...read().messages, entry] });
       return read().messages.find((item) => item.id === entry.id) ?? null;
     },

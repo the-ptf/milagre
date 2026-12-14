@@ -222,6 +222,22 @@ test("switching between a local and a hosted model restarts Pi on the same sessi
   assert.equal(events.slice(before).at(-1).type, "turn-completed");
 });
 
+test("a hosted model loads the plan, phase and secret tools directly and the rest on search; a local one searches for all", async (t) => {
+  const linked = { tools: [], url: async () => "http://127.0.0.1:1/mcp", toolsAvailable() {} };
+  const { session, events, spawned } = pi(t, { linked });
+  const milagre = (index) => JSON.parse(spawned[index].env.MILAGRE_PI_MCP).find((server) => server.name === "milagre").config;
+  await session.startTurn({ prompt: "hi", model: "pi:openrouter/z-ai/glm-4.6" });
+  await waitUntil(() => ended(events));
+  assert.deepEqual(milagre(0), {
+    url: "http://127.0.0.1:1/mcp",
+    toolExposure: { tasks_set: "direct", task_update: "direct", phase_set: "direct", secrets_list: "direct", request_secret: "direct" },
+  });
+  const before = events.length;
+  await session.startTurn({ prompt: "again", model: "pi:ollama/qwen3:8b" });
+  await waitUntil(() => events.slice(before).some(isTerminal));
+  assert.deepEqual(milagre(1), { url: "http://127.0.0.1:1/mcp", exposure: "deferred" });
+});
+
 test("a subscription sign-in's model is refused instead of run through Pi", async (t) => {
   const { session, events, spawned } = pi(t);
   await session.startTurn({ prompt: "hi", model: "pi:openai-codex/gpt-5.6-codex" });

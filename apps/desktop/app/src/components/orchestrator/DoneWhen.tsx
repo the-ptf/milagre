@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons";
 import { BRIEF_CHECKS_MAX, checkProblem, checksSummary, type OrchestratorCheck, type OrchestratorChecksChange } from "@milagre/shared/orchestrator";
 import { changeTaskChecks } from "../../lib/orchestrator-store";
 import { Button } from "../primitives/Button";
@@ -87,32 +87,45 @@ export function DoneWhen({ checks, taskId, editable }: { checks: OrchestratorChe
     );
   };
   return (
-    <div data-done-when className="mt-3">
+    <div data-done-when className="mt-3 overflow-hidden rounded-card border border-line bg-inset">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={`flex w-full items-center gap-2.5 text-left transition-colors ${open ? "py-1" : "rounded-card border border-line bg-inset px-3 py-2 hover:bg-hover"}`}
+        className="group/fold flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-hover focus-visible:outline-offset-[-2px]"
       >
         <Icon icon={CheckListIcon} size={16} className="shrink-0 text-ink-2" />
         <span className="grid min-w-0 flex-1">
           <span className="truncate text-13 font-medium text-ink">{checks.length ? summary.title : "No checks yet"}</span>
           {summary.detail && <span className="truncate text-12 text-ink-3">{summary.detail}</span>}
         </span>
-        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={16} className="shrink-0 text-ink-3" />
+        <Icon
+          icon={ArrowDown01Icon}
+          size={16}
+          className={`shrink-0 text-ink-3 transition-[color,rotate] duration-slow ease-enter group-hover/fold:text-ink ${open ? "rotate-180" : ""}`}
+        />
       </button>
-      {open && (
-        <>
-          <ul className="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-inset">
+      <div
+        data-done-when-body
+        inert={!open}
+        className="grid transition-[grid-template-rows,opacity] duration-slow ease-enter"
+        style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}
+      >
+        <div className="min-w-0 overflow-hidden">
+          <ul className="divide-y divide-line border-t border-line">
             {checks.map((check) => (
               <CheckRow key={check.text} check={check} onRemove={editable ? () => void save({ remove: check.text }) : null} />
             ))}
             {editable && checks.length < BRIEF_CHECKS_MAX && <AddCheck onAdd={(check) => save({ add: check })} />}
           </ul>
-          {editable && <p className="mt-2 text-12 text-ink-3">The agent must show each check passing. You can change them until it starts.</p>}
-          <InlineError size={12}>{error}</InlineError>
-        </>
-      )}
+          {editable && (
+            <p className="border-t border-line px-3 py-2 text-12 text-ink-3">The agent must show each check passing. You can change them until it starts.</p>
+          )}
+          <InlineError size={12} className="px-3 pb-2">
+            {error}
+          </InlineError>
+        </div>
+      </div>
     </div>
   );
 }

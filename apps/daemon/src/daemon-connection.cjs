@@ -1,7 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { validToken, authenticationProof, authenticationNonce, validNonce } = require("./local-auth.cjs");
 const { VERSION, MAX_PENDING, pageSize } = require("./protocol.cjs");
-const { peerPolicy } = require("./peer-policy.cjs");
 const { NO_REPLY } = require("./daemon-methods.cjs");
 
 const PAGES_TTL_MS = 30000;
@@ -120,7 +119,7 @@ function acceptConnectionWith(
   const noticeClaims = new Set();
   const awaitingPages = new Set();
   const resultPages = createResultPages(maxFrameBytes, { ttlMs: pagesTtlMs, budgetChars: pagesBudgetChars });
-  const view = { focused: false, projectPath: null, chatId: null, peer: policy === peerPolicy };
+  const view = { focused: false, projectPath: null, chatId: null, peer: Boolean(policy) };
   const context = Object.freeze({ clientId: randomUUID(), ...(openStream ? { openStream } : {}), ...(peerKey ? { peerKey } : {}) });
   const key = Symbol("connection");
   const connection = { send, policy };
@@ -218,18 +217,23 @@ function acceptConnectionWith(
       });
     }
     try {
-      let result = await methods.handle(request, {
-        key,
-        view,
-        policy,
-        context,
-        connection,
-        isClosed,
-        connectionClosed: () => closed,
-        noticeClaims,
-        capturePages,
-        resultPages,
-      });
+      const invoke = (method, args) =>
+        methods.handle(
+          { ...request, method, args },
+          {
+            key,
+            view,
+            policy,
+            context,
+            connection,
+            isClosed,
+            connectionClosed: () => closed,
+            noticeClaims,
+            capturePages,
+            resultPages,
+          },
+        );
+      let result = policy?.call ? await policy.call(request.method, request.args, invoke) : await invoke(request.method, request.args);
       if (result === NO_REPLY) return;
       if (isClosed() && /^(simulator|browser):/.test(request.method)) await runtime.disconnect?.(context.clientId);
       if (request.method === "link:open" && result?.link) {
@@ -266,6 +270,7 @@ function acceptConnectionWith(
     close() {
       if (closed) return;
       closed = true;
+      policy?.close?.();
       resultPages.clear();
       clearTimeout(authenticationTimeout);
       if (!authenticated) countUnauthenticated(-1);

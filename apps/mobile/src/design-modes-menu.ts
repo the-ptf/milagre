@@ -46,14 +46,13 @@ export const designModeLabel = (artifact: Artifact | undefined, chosen: DesignMo
   return mode === "light" ? "" : DESIGN_MODE_LABELS[mode];
 };
 
-/** The share section: the workspace, this design, and the presentation being picked (`presented`, in order). */
+/** The share section: the workspace or this design, and the presentation being picked (`presented`, in order). */
 function shareSection(presented: readonly string[], shownId: string): MenuSection {
   const at = presented.indexOf(shownId);
   const count = presented.length === 1 ? "1 screen" : `${presented.length} screens`;
   return {
     items: [
       { id: "share", title: "Share", systemImage: "square.and.arrow.up" },
-      { id: "share-design", title: "Share this design" },
       { id: "present-toggle", title: at < 0 ? "Add to presentation" : `Remove from presentation (screen ${at + 1})`, systemImage: "rectangle.on.rectangle" },
       ...(presented.length
         ? [
@@ -65,11 +64,10 @@ function shareSection(presented: readonly string[], shownId: string): MenuSectio
   };
 }
 
-/** A design's actions menu: resolved comments, choose or unchoose, appearance, versions, share, then `extra` (the Project library) and delete. */
+/** A design's actions menu: choose or unchoose, appearance, versions, share, then `extra` (the Project library) and delete. */
 export function designActionsMenu({
   shown,
   latest,
-  showResolved,
   chosen,
   sharing,
   presentation = [],
@@ -78,7 +76,6 @@ export function designActionsMenu({
 }: {
   shown: Artifact | undefined;
   latest: number;
-  showResolved: boolean;
   chosen: boolean;
   sharing: boolean;
   /** The designs picked for a presentation link, in order. */
@@ -88,8 +85,13 @@ export function designActionsMenu({
 }): MenuSection[] {
   if (!shown) return [];
   return [
-    { items: [{ id: "resolved", title: "Show resolved comments", checked: showResolved }] },
-    { items: [chosen ? { id: "unchoose", title: "Unchoose this design" } : { id: "choose", title: "Choose this design" }] },
+    {
+      items: [
+        chosen
+          ? { id: "unchoose", title: "Unchoose this design", systemImage: "xmark.circle" }
+          : { id: "choose", title: "Choose this design", systemImage: "checkmark.circle" },
+      ],
+    },
     ...designModeMenu(shown, mode),
     ...versionSections(latest, shown.version),
     ...(sharing ? [shareSection(presentation, shown.id)] : []),

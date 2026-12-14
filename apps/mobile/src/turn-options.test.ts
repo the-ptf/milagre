@@ -189,3 +189,11 @@ test("a Pi model that isn't listed stays the Chat's model instead of switching t
   assert.equal(gone.id, "pi:ollama/llama3:gone");
   assert.equal(gone.local, true);
 });
+
+test("applying a model keeps permissions changed while the model sheet was open", () => {
+  const current = { ...defaultPreferences, permissionMode: "full" as const, permissionPick: { mode: "full" as const } };
+  const picked = afterSheet({ ...defaultPreferences, effort: "medium" }, undefined, current);
+  assert.equal(picked.permissionMode, "full");
+  assert.deepEqual(picked.permissionPick, current.permissionPick);
+  assert.equal(picked.effort, "medium");
+});

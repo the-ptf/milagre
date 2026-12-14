@@ -1,6 +1,7 @@
 const { extractJson } = require("../agents/antigravity-text.cjs");
 const { keywordRoute, activeRoles, titleFromPrompt, normalizeBriefChecks } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
+const { withoutRoutingMentions } = require("./mentions.cjs");
 const { mentionedProject } = require("@milagre/shared/prompt-mentions");
 
 const QUESTION_SCHEMA = {
@@ -24,7 +25,7 @@ const QUESTION_SCHEMA = {
 const ROUTE_SCHEMA = {
   type: "object",
   properties: {
-    intent: { type: "string", enum: ["task", "chat", "followup", "assist", "run"] },
+    intent: { type: "string", enum: ["task", "review", "chat", "followup", "assist", "run"] },
     reply: { type: "string" },
     tasks: { type: "array", items: { type: "string" } },
     task: { type: ["string", "null"] },
@@ -56,6 +57,7 @@ function system(name) {
     `You are ${name}, the developer's assistant in Milagre: they message you, and you start coding agents on their Projects.`,
     'Decide whether the message asks for work in a Project ("task") or is a question or remark for you ("chat", such as what is running, a status check or thanks).',
     'A message that reports a bug, asks for a change or asks for new work is never "chat": it is "task", or "followup" when it clearly continues one open task. Unsure which Project? Still "task", with project null: the developer is asked to pick one.',
+    'Use "review" for a request to perform or launch a pull request review. Fill the Project and brief as for a task. Questions about an existing review are status questions. Only Milagre can confirm that a new review started.',
     'Task statuses: "working" is running now; "needs you: …" waits on the developer; "finished its turn…" waits for their review; "done" is finished, including every task whose PRs all merged; "status unknown" runs on another computer. After a ";" come its PRs: a task whose PRs all merged is finished and needs nothing; an open PR with failing checks, merge conflicts or changes requested needs fixing; an open PR with passing checks is ready for them to review or merge. Quote a task\'s status only as listed.',
     'For "chat": "reply" answers it in one to three short sentences using only the task list, conversation and earlier answers given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, include every task whose status starts with "needs you", asking or blocked alike, and what each one needs (a blocked task needs them to unblock it, so it always counts), then the open PRs that need fixing, then those ready to review; leave out tasks whose PRs merged and "done" ones, saying only how many finished. "tasks" lists, in that order, the ids (exactly as listed before their titles) of every task the reply is about: the app shows each one under the reply with its status and PR, so when it is about more than two tasks, "reply" is one or two short sentences that sum them up without repeating their titles ("Four PRs are ready to merge and one has failing checks."), never a list. When the message names a Project, answer and list only that Project\'s tasks. Set project null, prompt null, summary null, question null, assumptions [], checks [].',
     'A question whose answer is not in the task list, conversation, earlier answers or notes is "assist", never a "chat" reply that guesses, sends the developer to look somewhere or asks them for more context: your own assistant Chat looks it up in their connected services (calendar, mail, Slack, Linear, docs), the web, or the code and files of their Projects, then answers. Questions about a Project\'s code or a feature (how something works, what is missing or left to do, whether something is supported) are "assist". "reply" is then one short sentence saying what you will look at ("Checking the passkey code in milagre-ade."), never a guessed answer. A request to change code, a bug report and a message with photos are never "assist": they are "task". Set project null, prompt null, summary null, question null, assumptions [], checks [].',
@@ -84,6 +86,7 @@ function system(name) {
 }
 
 function describe({
+  name,
   prompt,
   projects,
   roles,
@@ -120,6 +123,10 @@ function describe({
   }
   if (conversation.length) lines.push("", "<conversation>", ...conversation, "</conversation>");
   lines.push("", `<message>\n${String(prompt).slice(0, 6000)}\n</message>`);
+  if (/\b(?:merged|mergead[oa]s?)\b/i.test(prompt))
+    lines.push(
+      `If the message only asks about merged pull requests, keep it in your conversation. When the scope is unclear, even on a call, use "chat": ask aloud whether they mean PRs from tasks you started or all PRs in their Projects, and return both choices in question.options ("PRs from ${name}'s tasks", "All PRs", in their language). When the message or recent conversation specifies which, use "chat" if the task list answers the whole question, otherwise "assist" to verify PR origins and merge dates. Keep the original time window when they choose a scope. A read-only lookup never starts a task or a run.`,
+    );
   if (spoken)
     lines.push(
       `The developer is talking to you on a voice call and "reply" is read aloud: answer in ${CALL_LANGUAGES.find((language) => language.value === spoken)?.reply ?? "English"}, in one to three short spoken sentences, never a list, markdown, ids or links. Talk like a person on the phone, not a report: start with the answer itself in a short first sentence (it is spoken while you write the rest), no warm-up like "Okay, found it" and no filler sounds like "hmm", "uh" or "ah"; use contractions and everyday words; name at most three tasks and say how many more there are. Answer only what this message adds: never repeat a summary you already gave in the conversation (if nothing changed, say so in a few words), and a follow-up about one Project or task narrows to it. Asking you to do something ("review them", "start on it", "fix that") is a "task" on a call too. On a call the message is speech cut where the developer paused, so it often carries on from what they said just before: check that first. When it continues, adds to, narrows or corrects the work of a task set up from what they just said (newest in the task list, often "about to start" or "needs you … before it starts") or of a task they are talking about, it is "followup" for that task even when it sounds like a new request: its words join that task's instructions before it starts, or reach its Chat once it runs. Speech about something else is answered as "chat" or "assist", or is a new "task" or "run" only when it plainly asks for that other work now. Describing a problem or an idea without asking for it, a sentence that stops midway and a sound written down instead of words ("*clears throat*", "[coughs]") are "chat" unless they carry on a task like that: "reply" is a few words that keep the conversation going and, when it was about new work, asks whether to start it. "yes", "do it" or "start it" right after that asks for the work just discussed: "task", built from the conversation.`,
@@ -172,7 +179,8 @@ const partialReply = (written) => replySoFar(written).text;
 function draftOf(written) {
   const { text, closed } = replySoFar(written);
   const intent = /"intent"\s*:\s*"(\w+)"/.exec(written)?.[1];
-  return { text: withoutLinks(text) ?? "", closed: closed && intent !== undefined && intent !== "followup" };
+  if (!intent || intent === "review") return { text: "", closed: false };
+  return { text: withoutLinks(text) ?? "", closed: closed && intent !== "followup" };
 }
 
 async function callWithTimeout(call, request, timeoutMs) {
@@ -274,9 +282,61 @@ function listedTasks(raw, tasks) {
   return [...new Set(raw.filter((id) => typeof id === "string" && ids.has(id)))].slice(0, 12);
 }
 
+const lookupWords = new Set(
+  "what which how many list show me the pr prs pull request requests was were got have has been merged of in on for from over past last since today yesterday this week weeks day days month months hour hours year years all every your yours my mine our ours i you by tasks task only ones not that project quais quantos quantas o que liste mostra mostre os as de do da dos das foram foi mergeado mergeados mergeada mergeadas nos nas ultimas ultimos horas hoje ontem todos todas suas seus minhas meus eu voce tarefas".split(
+    " ",
+  ),
+);
+
+function requestsPrReview(prompt) {
+  const text = plain(prompt)
+    .trim()
+    .replace(/^(?:angelo[, :]*)?(?:(?:please|por favor)[, ]+)?/, "");
+  if (!/\b(?:prs?|pull requests?)\b|github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/.test(text)) return false;
+  const command = text.replace(/^(?:(?:can|could) you |pode )/, "");
+  const direct = /^(?:review|revise|revisa|revisar)\s+(?:(?:the|this|a|o|essa|esta) )?(?:pr\b|pull request\b|https?:)/;
+  const dispatch =
+    /^(?:start|launch|run|dispare|dispara|disparar|inicie|iniciar|rode|rodar|faca|faz)\s+(?:(?:the|a|as|os|uma|um) )?(?:pr |code )?(?:reviews?|revisao|revisoes)\b/;
+  return direct.test(command) || dispatch.test(command);
+}
+
+function mergedPrLookup(prompt, language, name, projects) {
+  const text = plain(withoutRoutingMentions(prompt)).trim();
+  const known = new Set([...projects.map((project) => project.name), name].flatMap((value) => plain(value).split(/[^\p{L}\p{N}_-]+/u)));
+  const words = text.split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
+  if (words.some((word) => !lookupWords.has(word) && !known.has(word) && word !== "s" && !/^\d+$/.test(word))) return null;
+  const portuguese = /^(?:quais|quant[oa]s|o que|liste|mostr[ae])\b/.test(text);
+  if (!portuguese && !/^(?:what|which|how many|list|show)\b/.test(text)) return null;
+  if (!/\b(?:merged|mergeados?|mergeadas?)\b/.test(text)) return null;
+  if (!/\b(?:prs?|pull requests?)\b|^(?:what (?:was |got )?merged|o que foi mergeado)\b/.test(text)) return null;
+  if (/[^\p{L}\p{N} ',.?!’_-]|\b(?:and|then|depois|e)\b/u.test(text)) return null;
+  const pt = language ? language === "pt" : portuguese;
+  if (text.includes(plain(name) + "'s") || /\b(?:all|every|your|yours|my|mine|our|ours|i|you|by|todos|todas|suas|seus|minhas|meus|eu|voce)\b/.test(text))
+    return { intent: "assist", reply: pt ? "Vou conferir os PRs." : "Checking the pull requests." };
+  return pt
+    ? { intent: "chat", reply: "Quer os PRs das tarefas que iniciei ou todos os PRs?", choices: [`PRs das tarefas de ${name}`, "Todos os PRs"] }
+    : { intent: "chat", reply: "Do you mean PRs from tasks I started, or all PRs?", choices: [`PRs from ${name}'s tasks`, "All PRs"] };
+}
+
+function chatReply(parsed, said, tasks, byKeywords) {
+  const asked = questionOf(parsed?.question);
+  const answer = said || asked?.text;
+  if (answer)
+    return {
+      ...byKeywords(),
+      intent: "chat",
+      reply: answer,
+      tasks: listedTasks(parsed?.tasks, tasks),
+      choices: asked ? asked.options.map((option) => option.label) : [],
+      by: "model",
+    };
+  return null;
+}
+
 function fromModel(parsed, { prompt, projects, tasks, keywords, roleIds, byKeywords }) {
   const said = withoutLinks(clip(parsed?.reply, 2000));
   const intent = parsed?.intent ?? parsed?.type;
+  const review = intent === "review";
   if (intent === "followup" && typeof parsed?.task === "string" && tasks.some((line) => line.startsWith(`${parsed.task} |`)))
     return { ...byKeywords(), intent: "followup", followUp: parsed.task, reply: said, by: "model" };
   if (intent === "assist") return { ...byKeywords(), intent: "assist", reply: said, by: "model" };
@@ -285,14 +345,21 @@ function fromModel(parsed, { prompt, projects, tasks, keywords, roleIds, byKeywo
     if (project) return { ...byKeywords(), intent: "run", projectPath: project.path, title: titleFromPrompt(prompt), reply: said, by: "model" };
     return byKeywords();
   }
-  const chat = intent === "chat" || intent === "reply" || (intent !== "task" && !parsed?.project && !clip(parsed?.prompt, 20000));
-  if (chat && said) return { ...byKeywords(), intent: "chat", reply: said, tasks: listedTasks(parsed?.tasks, tasks), by: "model" };
+  const chat = intent === "chat" || intent === "reply" || (intent !== "task" && !review && !parsed?.project && !clip(parsed?.prompt, 20000));
+  if (chat) {
+    const reply = chatReply(parsed, said, tasks, byKeywords);
+    if (reply) return reply;
+  }
+  return modelTask(parsed, { prompt, projects, roleIds, keywords, byKeywords, said, review });
+}
+
+function modelTask(parsed, { prompt, projects, roleIds, keywords, byKeywords, said, review }) {
   const project = projects.find((entry) => entry.path === parsed?.project || entry.name === parsed?.project) ?? null;
   const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
-  if (!project && keywords && confidence < 0.5) return { ...byKeywords(), reply: said };
+  if (!review && !project && keywords && confidence < 0.5) return { ...byKeywords(), reply: said };
   const title = typeof parsed?.title === "string" && parsed.title.trim() && parsed.title.length <= 80 ? parsed.title.trim() : titleFromPrompt(prompt);
   return {
-    intent: "task",
+    intent: review ? "review" : "task",
     projectPath: project?.path ?? null,
     role: roleIds.has(parsed?.role) ? parsed.role : byKeywords().role,
     title,
@@ -320,7 +387,9 @@ async function routeTask({
   tasks = [],
   cancelled = [],
   photos = 0,
+  videos = 0,
   spoken = null,
+  answeredPrScope = false,
   onReply = null,
   images = [],
   name = "Angelo",
@@ -341,12 +410,35 @@ async function routeTask({
     question: null,
     by: "keywords",
   });
+  const attached = photos > 0 || videos > 0 || images.length > 0;
   const pinned = mentionedProject(prompt, projects);
-  const pin = (route) =>
-    pinned && ["task", "run", "assist"].includes(route.intent)
-      ? { ...route, intent: route.intent === "assist" ? "run" : route.intent, projectPath: pinned.path, reason: "You named it", confidence: 1 }
-      : route;
-  if (!call || projects.length === 0) return pin(byKeywords());
+  const review = requestsPrReview(prompt);
+  if (answeredPrScope && !attached) return { ...byKeywords(), intent: "assist", lookupProject: pinned };
+  const lookup = attached ? null : mergedPrLookup(prompt, spoken, name, projects);
+  const fallback = (failed) => ({ ...byKeywords(), ...lookup, ...(lookup?.intent === "assist" && { lookupProject: pinned }), ...(failed ? { failed } : {}) });
+  const needsScope = lookup?.choices && !conversation.some((line) => /^(?:developer|you):.*\b(?:prs?|pull requests?)\b/i.test(line));
+  const pin = (route) => {
+    if (review || route.intent === "review") {
+      const selected = ["task", "review"].includes(route.intent) ? route : byKeywords();
+      const projectPath = pinned?.path ?? selected.projectPath ?? namedProject(prompt, projects)?.path ?? null;
+      const brief = selected.brief ?? { title: selected.title, summary: prompt, assumptions: [], checks: [], prompt };
+      return { ...selected, intent: "task", projectPath, brief, reply: null, replyOnly: true, review: true };
+    }
+    if (needsScope && !route.choices?.length) return { ...route, ...lookup, tasks: [] };
+    if (
+      lookup?.choices &&
+      route.intent === "chat" &&
+      !route.choices?.length &&
+      /\b(or|ou)\b/i.test(route.reply) &&
+      /\b(all|every|todos|todas)\b/i.test(route.reply)
+    )
+      return { ...route, choices: lookup.choices };
+    if (lookup && ["run", "task", "followup"].includes(route.intent)) return fallback();
+    if (route.intent === "assist" && lookup) return { ...route, lookupProject: pinned };
+    if (!pinned || !["task", "run", "assist"].includes(route.intent)) return route;
+    return { ...route, intent: route.intent === "assist" ? "run" : route.intent, projectPath: pinned.path, reason: "You named it", confidence: 1 };
+  };
+  if (!call || projects.length === 0) return pin(fallback());
   try {
     const seen = images.length > 0 && call.seesImages === true;
     const named = pinned ?? namedProject(prompt, projects);
@@ -354,6 +446,7 @@ async function routeTask({
     const request = {
       system: system(name),
       prompt: describe({
+        name,
         prompt,
         projects,
         roles,
@@ -367,13 +460,13 @@ async function routeTask({
         spoken,
         services,
       }),
-      ...(onReply ? { onText: (written) => onReply(draftOf(written)) } : {}),
+      ...(onReply && !needsScope && !review ? { onText: (written) => onReply(draftOf(written)) } : {}),
     };
     const reply = await callWithTimeout(call, seen ? { ...request, images } : request, timeoutMs);
-    if (!reply) return pin({ ...byKeywords(), failed: "it took too long" });
+    if (!reply) return pin(fallback("it took too long"));
     return pin(fromModel(JSON.parse(extractJson(reply)), { prompt, projects, tasks, keywords, roleIds, byKeywords }));
   } catch (error) {
-    return pin({ ...byKeywords(), failed: failure(error) });
+    return pin(fallback(failure(error)));
   }
 }
 

@@ -68,7 +68,7 @@ function google({
 const read = (home, fake, extra = {}) =>
   readAntigravityUsage({ env: { GEMINI_HOME: home }, fetch: fake.fetch, now: () => NOW, tokens: new Map(), platform: "darwin", arch: "arm64", ...extra });
 
-test("refreshes the token, asks for the Gemini quota and maps it to windows", async () => {
+test("refreshes the token, asks for the quota and maps every group to windows, Gemini first", async () => {
   const { home } = profile();
   const fake = google();
   const result = await read(home, fake);
@@ -79,6 +79,8 @@ test("refreshes the token, asks for the Gemini quota and maps it to windows", as
     windows: [
       { id: "gemini:5h", label: "Gemini 5-hour", shortLabel: "5h", usedPercent: 0, resetsAt: "2026-10-08T17:00:00Z" },
       { id: "gemini:weekly", label: "Gemini weekly", shortLabel: "wk", usedPercent: 25, resetsAt: "2026-10-15T00:00:00Z" },
+      { id: "antigravity:claude-and-gpt:5h", label: "Claude and GPT 5-hour", shortLabel: "5h", usedPercent: 80, resetsAt: "2026-10-08T17:00:00Z" },
+      { id: "antigravity:claude-and-gpt:weekly", label: "Claude and GPT weekly", shortLabel: "wk", usedPercent: 90, resetsAt: "2026-10-15T00:00:00Z" },
     ],
   });
   const [refresh, quota] = fake.calls;
@@ -226,12 +228,18 @@ test("a weekly-only account shows only the weekly window", async () => {
   );
 });
 
-test("groups other than Gemini are ignored", async () => {
+test("an account without a Gemini group still shows its other groups", async () => {
   const { home } = profile();
   const quota = { groups: [QUOTA.groups[1]] };
   const result = await read(home, google({ quota: () => response(200, quota) }));
-  assert.equal(result.status, "error");
-  assert.equal(result.message, "Google returned no Gemini usage windows.");
+  assert.equal(result.status, "ok");
+  assert.deepEqual(
+    result.windows.map((item) => [item.id, item.label, Math.round(item.usedPercent)]),
+    [
+      ["antigravity:claude-and-gpt:5h", "Claude and GPT 5-hour", 80],
+      ["antigravity:claude-and-gpt:weekly", "Claude and GPT weekly", 90],
+    ],
+  );
 });
 
 test("clamps fractions and tolerates a missing or invalid reset time", async () => {
@@ -288,7 +296,7 @@ test("failures become short messages that carry no secrets", async () => {
           },
         }),
       }),
-      "Google returned no Gemini usage windows.",
+      "Google returned no Antigravity usage windows.",
     ],
     [google({ refresh: () => response(503, {}) }), "Antigravity sign-in refresh failed (HTTP 503)."],
     [google({ refresh: () => response(200, { token_type: "Bearer" }) }), "Google returned an unreadable sign-in response."],

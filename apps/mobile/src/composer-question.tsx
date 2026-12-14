@@ -266,17 +266,19 @@ export function QuestionOptions({
   busy,
   onChoose,
   scrolls = true,
+  divided = true,
 }: {
   question: AgentQuestion;
   picked: string[];
   busy: boolean;
   onChoose: (label: string) => void;
   scrolls?: boolean;
+  divided?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
+    <View style={{ borderBottomWidth: divided ? 1 : 0, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
       {question.multiSelect && (
         <Text style={[styles.caption, { paddingHorizontal: space.xs, marginTop: -space.sm, marginBottom: space.md }]}>{COPY.pickAny}</Text>
       )}
@@ -363,7 +365,7 @@ function PhotoPicker({ busy, onPick }: { busy: boolean; onPick: (kind: "photos" 
   return (
     <PullDown
       label="Attach photos to your answer"
-      nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled: busy }}
+      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: busy }}
       sections={[
         {
           items: [

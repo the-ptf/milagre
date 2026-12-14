@@ -8,7 +8,7 @@ const OPEN = { command: () => null, event: (_contentsId, _method, params) => par
 /**
  * @param {{
  *   fromId: (id: number) => Electron.WebContents | undefined;
- *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
+ *   publish: (request: { port?: number; prefix?: string; remotePrefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
  *   guard?: { command(contentsId: number, method: string, params: unknown): string | null | Promise<string | null>; begin?(contentsId: number): unknown; after?(contentsId: number, method: string, params: unknown, started: any): string | null | Promise<string | null>; event(contentsId: number, method: string, params: unknown): unknown };
  * }} options
@@ -112,7 +112,7 @@ function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Mil
     },
   });
 
-  let endpoint = /** @type {Promise<{ port: number; token: string }> | null} */ (null);
+  let endpoint = /** @type {Promise<{ port: number; token: string; remoteToken: string }> | null} */ (null);
   let timer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
   let sent = "";
   function schedule(force = false) {
@@ -136,8 +136,8 @@ function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Mil
       return;
     }
     endpoint ??= proxy.start();
-    const { port, token } = await endpoint;
-    const request = { port, prefix: `/${token}`, pages: list };
+    const { port, token, remoteToken } = await endpoint;
+    const request = { port, prefix: `/${token}`, remotePrefix: `/${remoteToken}`, pages: list };
     const key = JSON.stringify(request);
     if (key === sent) return;
     sent = key;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { takeAngeloSettingsRequest } from "./angelo-settings-request.ts";
+import { findSetting } from "./settings-find.ts";
 import { SETTINGS_INDEX } from "./settings-index.ts";
 import { computerNoun } from "./shortcut-hints.ts";
 
@@ -24,6 +26,7 @@ const PAGES = new Set([
   "browser",
   "worktrees",
   "devices",
+  "fleet",
   "this-mac",
   "experimental",
   "about",
@@ -59,7 +62,6 @@ const pageSources = [
     "canvas.ts",
     "chat-display.ts",
     "context-settings.mjs",
-    "device-notes.mjs",
     "linear.ts",
     "main-sync.ts",
     "secrets.mjs",
@@ -139,6 +141,12 @@ const NOT_INDEXED: Record<string, string> = {
   "Stop babysitting when": "Babysit PRs sub-page group",
   "Your instructions": "Babysit PRs sub-page group",
   "Show the agent's cursor": "Computer use sub-page",
+  Role: "Change access dialog on Settings › Devices",
+  Access: "join request and Change access dropdown, not a setting row",
+  Route: "device popover on the Devices map",
+  "Last seen": "device popover on the Devices map",
+  "Waiting to join": "Devices group shown only while this computer waits for an admin",
+  "Not in the fleet": "Devices group shown only after this computer was denied or removed",
   Permissions: "Computer use sub-page group",
   "Never used by agents": "Computer use sub-page group",
   // Each Snooze option row is a set of dropdowns; the group is indexed as Snooze options.
@@ -176,4 +184,11 @@ test("everything allowed is still declared and not indexed", () => {
     assert.ok(labels.has(label), `"${label}" is no longer a label: drop it from NOT_INDEXED`);
     assert.ok(!indexed.has(label), `"${label}" is indexed: drop it from NOT_INDEXED`);
   }
+});
+
+test("finding a babysitting row opens Angelo inside Church and leaves other Church rows alone", () => {
+  findSetting("experimental", "Babysit PRs from sidebar Chats");
+  assert.equal(takeAngeloSettingsRequest(), true);
+  findSetting("experimental", "Fleet");
+  assert.equal(takeAngeloSettingsRequest(), false);
 });

@@ -44,6 +44,8 @@ const ALLOWED: Record<string, string[]> = {
   // Notifications and milagre://chat links reach this Mac's window; a link's Chat on a paired computer is asked through computers.invoke.
   "lib/open-requests.ts": ["onOpenChat", "computers"],
   // The Orchestrator is this Mac's own: its host places tasks on paired computers itself and reports them back here.
+  // A video for Angelo uploads to this Mac's host, which places its task.
+  "lib/angelo-videos.ts": ["uploadAttachment"],
   "lib/orchestrator-store.ts": [
     "onOrchestrator",
     "readOrchestrator",
@@ -61,6 +63,7 @@ const ALLOWED: Record<string, string[]> = {
     "changeOrchestratorTaskChecks",
     "messageOrchestratorTask",
     "readOrchestratorMessageImages",
+    "stopOrchestratorMessage",
     "showOrchestratorTaskInSidebar",
     "importOrchestratorMemory",
     "saveOrchestratorMemory",
@@ -107,6 +110,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/Settings.tsx": ["listRecentProjects"],
   "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
+  "components/settings/FleetDevicesPage.tsx": ["computers"],
   "components/settings/DevicesSettings.tsx": [
     "onPhoneStatus",
     "getPhoneStatus",
@@ -141,7 +145,7 @@ const ALLOWED: Record<string, string[]> = {
   // Canvas Links are this Mac's own, like the canvas.
   "components/sidebar/SidebarLinks.tsx": ["onLinksChanged"],
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
-  "components/ComputerAllowPrompt.tsx": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
+  "lib/use-pending-devices.ts": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
   // The update pill updates this computer's own app and CLIs.
   "components/UpdateNotice.tsx": [
     "onUpdateState",
@@ -223,8 +227,6 @@ const ALLOWED: Record<string, string[]> = {
   "lib/linked-work.ts": ["getLinkedWork", "onLinkedWork"],
   // This Mac's own switch for its Chats delegating to other computers.
   "lib/remote-delegation.ts": ["readRemoteDelegationEnabled", "saveRemoteDelegationEnabled", "onRemoteDelegationEnabledChanged"],
-  // This Mac's own switch for telling its Chats' agents which device a message came from.
-  "lib/device-notes.ts": ["readDeviceNotesEnabled", "saveDeviceNotesEnabled", "onDeviceNotesEnabledChanged"],
   // This Mac's own Babysit PRs settings, which its daemon's poller follows.
   "lib/babysit-settings.ts": ["readBabysitSettings", "saveBabysitSettings", "onBabysitSettings"],
   "lib/terminal-sessions.ts": ["setTerminalFocused"],

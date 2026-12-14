@@ -1,6 +1,6 @@
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
 
-const DENIED_PREFIXES = Object.freeze(["phone:", "devices:", "push:", "command:", "desktop:", "computers:", "secrets:"]);
+const DENIED_PREFIXES = Object.freeze(["fleet:", "phone:", "devices:", "push:", "command:", "desktop:", "computers:", "secrets:"]);
 const PEER_SECRETS = new Set(["secrets:digest", "secrets:push", "secrets:forget-from"]);
 const DENIED = new Set([
   "daemon:stop",

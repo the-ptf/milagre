@@ -3,6 +3,16 @@ import { hostIdOf, b64url, fromB64url } from "@milagre/shared/relay-crypto";
 
 const MAX_FRAME = 1024 * 1024;
 export const MAX_PHONES = 16;
+export const MAX_PENDING_HOSTS = 8;
+export const PENDING_PER_ADDRESS = 2;
+export const PROOF_MS = 10_000;
+export const UNANSWERED_PER_ADDRESS = 4;
+// Phones and paired desktops give up on a handshake after 15 s, so a device the Mac hasn't answered by then is not waiting.
+export const ANSWER_MS = 15_000;
+export const HELLO_MAX = 16 * 1024;
+export const MAX_PARKED = 1024;
+const SLOW_DOWN = { code: 4503, reason: "slow-down" };
+const TOO_MANY_PENDING = { code: 4429, reason: "too-many-pending" };
 const TOLD_GONE_MAX = 64;
 const OPEN = 1,
   DATA = 2,
@@ -53,9 +63,10 @@ function toBytes(data, max) {
  * tells `mark(socket, state)` about each socket's role whenever it changes, and a fresh room
  * rebuilds itself from those marks with `restore`. A socket the room closes or forgets is marked
  * null, because a closing socket can still be listed for a while and must not come back as live.
- *   { role: 'pending', challenge: '<b64url nonce>' }  a Mac still proving its key
+ *   { role: 'pending', challenge, address, since }      a socket still proving it holds the Mac's key
  *   { role: 'host', next: '<decimal>' }                 the proven Mac and the last conn handed out
- *   { role: 'phone', conn: '<decimal>' }                a phone and its connection number
+ *   { role: 'phone', conn, address?, since?, spoke? }   a phone and its connection number; address, since and
+ *                                                       spoke (its one frame is used) only until the Mac answers it
  *   { role: 'parked', code, reason }                    a socket the room is done with and has not closed
  *
  * Parking: a Durable Object can't hibernate, and is billed, while a close it started waits on a peer that is already
@@ -63,13 +74,13 @@ function toBytes(data, max) {
  * may be one of those. The room sends it a `gone` notice instead, which makes a live client close itself, and closes
  * it only if it speaks again.
  */
-export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8Array(32)), mark = () => {}, onHostReady, onHostFrame }) {
+export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8Array(32)), now = Date.now, mark = () => {}, onHostReady, onHostFrame }) {
   let host = null,
-    pending = null,
-    challenge = null,
     next = 0n;
+  const pendings = new Map();
   const phones = new Map();
   const connOf = new Map();
+  const unanswered = new Map();
   const parked = new Map();
   const toldGone = new Set();
   const note = (socket, state) => {
@@ -92,6 +103,10 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
   const park = (socket, code, reason, tell = true) => {
     parked.set(socket, { code, reason });
     note(socket, { role: "parked", code, reason });
+    if (parked.size > MAX_PARKED) {
+      const [oldest, exit] = parked.entries().next().value;
+      drop(oldest, exit.code, exit.reason);
+    }
     if (!tell) return;
     try {
       socket.send(JSON.stringify({ t: "gone", code, reason }));
@@ -104,29 +119,11 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
     if (exit) drop(socket, exit.code, exit.reason);
     return !!exit;
   };
-  const proves = (data) => {
-    try {
-      if ((typeof data === "string" ? data.length : data.byteLength) > 4096) return false;
-      const proof = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
-      const key = proof?.t === "proof" ? fromB64url(String(proof.key)) : null;
-      return !!key && key.length === 32 && hostIdOf(key) === id && nacl.sign.detached.verify(challenge, fromB64url(String(proof.sig)), key);
-    } catch {
-      return false; /* malformed proof */
-    }
-  };
   const dropPhones = () => {
     for (const phone of phones.values()) park(phone, 4410, "host-gone");
     phones.clear();
     connOf.clear();
-  };
-  // A send throws once a socket is closing. Every send is guarded, and a failed one counts as that socket closing.
-  const sent = (socket, data) => {
-    try {
-      socket.send(data);
-      return true;
-    } catch {
-      return false;
-    }
+    unanswered.clear();
   };
   const hostGone = () => {
     const old = host;
@@ -137,38 +134,73 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
   const toHost = (data) => {
     if (host && !sent(host, data)) hostGone();
   };
-  const phoneRefusal = () => {
-    if (!host) return { code: 4404, reason: "host-offline" };
-    if (phones.size >= MAX_PHONES) return { code: 4429, reason: "too-many-phones" };
-    return null;
+  const roomFull = () => pendings.size >= MAX_PENDING_HOSTS;
+  const addressFull = (address) => countFrom(pendings.values(), address) >= PENDING_PER_ADDRESS;
+  const reclaimPendings = (address) => {
+    const at = now();
+    for (const [socket, waiting] of pendings) {
+      const ownOnly = addressFull(address);
+      if (!ownOnly && !roomFull()) return;
+      if (at - waiting.since < PROOF_MS || (ownOnly && waiting.address !== address)) continue;
+      pendings.delete(socket);
+      park(socket, 4408, "no-proof");
+    }
+  };
+  const hostRefusal = (address = "") => {
+    reclaimPendings(address);
+    return roomFull() || addressFull(address) ? TOO_MANY_PENDING : null;
   };
   const forgetPhone = (conn, socket) => {
     phones.delete(conn);
     connOf.delete(socket);
+    unanswered.delete(conn);
     note(socket, null);
   };
+  const shut = (conn, socket, code, reason, notice = drop) => {
+    forgetPhone(conn, socket);
+    notice(socket, code, reason);
+    toHost(frame(CLOSE, conn));
+  };
+  const expireUnanswered = () => {
+    const at = now();
+    for (const [conn, waiting] of unanswered) {
+      if (at - waiting.since < ANSWER_MS) continue;
+      shut(conn, phones.get(conn), 4408, "no-answer", park);
+    }
+  };
+  const answered = (conn, phone) => {
+    if (unanswered.delete(conn)) note(phone, { role: "phone", conn: conn.toString() });
+  };
+  const phoneRefusal = (address = "") => {
+    expireUnanswered();
+    if (!host) return { code: 4404, reason: "host-offline" };
+    if (phones.size >= MAX_PHONES) return { code: 4429, reason: "too-many-phones" };
+    if (countFrom(unanswered.values(), address) >= UNANSWERED_PER_ADDRESS) return SLOW_DOWN;
+    return null;
+  };
   return {
-    hostOpened(socket) {
-      if (pending) park(pending, 4409, "replaced");
-      pending = socket;
-      challenge = nonce();
-      note(socket, { role: "pending", challenge: b64url(challenge) });
+    hostRefusal,
+    hostOpened(socket, address = "") {
+      const refusal = hostRefusal(address);
+      if (refusal) return drop(socket, refusal.code, refusal.reason);
+      const challenge = nonce();
+      const since = now();
+      pendings.set(socket, { challenge, address, since });
+      note(socket, { role: "pending", challenge: b64url(challenge), address, since });
       if (!sent(socket, JSON.stringify({ t: "challenge", nonce: b64url(challenge) }))) {
-        pending = null;
+        pendings.delete(socket);
         drop(socket, 1011, "send-failed");
       }
     },
     hostMessage(socket, data) {
       if (spokeWhileParked(socket)) return;
-      if (socket === pending) {
-        if (!proves(data)) {
-          pending = null;
-          return drop(socket, 4403, "bad-proof");
-        }
+      const waiting = pendings.get(socket);
+      if (waiting) {
+        pendings.delete(socket);
+        if (!proves(id, data, waiting.challenge)) return drop(socket, 4403, "bad-proof");
         if (host) park(host, 4409, "replaced");
         dropPhones();
         host = socket;
-        pending = null;
         noteHost();
         toHost(JSON.stringify({ t: "ready" }));
         if (host === socket) onHostReady?.();
@@ -190,10 +222,8 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
         return;
       }
       if (type === DATA) {
-        if (sent(phone, payload)) return;
-        forgetPhone(conn, phone);
-        drop(phone, 1011, "send-failed");
-        toHost(frame(CLOSE, conn));
+        if (sent(phone, payload)) return answered(conn, phone);
+        shut(conn, phone, 1011, "send-failed");
       } else if (type === CLOSE) {
         forgetPhone(conn, phone);
         if (payload.byteLength === HOST_OFFLINE.byteLength && payload.every((byte, index) => byte === HOST_OFFLINE[index])) drop(phone, 4404, "host-offline");
@@ -202,8 +232,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
     },
     hostClosed(socket) {
       parked.delete(socket);
-      if (socket === pending) {
-        pending = null;
+      if (pendings.delete(socket)) {
         note(socket, null);
         return;
       }
@@ -218,8 +247,8 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       toHost(bytes);
       return host !== null;
     },
-    phoneOpened(socket) {
-      const refusal = phoneRefusal();
+    phoneOpened(socket, address = "") {
+      const refusal = phoneRefusal(address);
       if (refusal) {
         drop(socket, refusal.code, refusal.reason);
         return null;
@@ -230,9 +259,11 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
         drop(socket, 4404, "host-offline");
         return null;
       }
+      const since = now();
       phones.set(conn, socket);
       connOf.set(socket, conn);
-      note(socket, { role: "phone", conn: conn.toString() });
+      unanswered.set(conn, { address, since, spoke: false });
+      note(socket, { role: "phone", conn: conn.toString(), address, since });
       noteHost();
       return conn;
     },
@@ -241,8 +272,14 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       const conn = connOf.get(socket);
       if (conn === undefined || !host) return;
       const bytes = toBytes(data, MAX_FRAME);
-      if (bytes === TOO_BIG) return drop(socket, 1009, "too-big");
-      if (!bytes) return drop(socket, 1003, "binary-only");
+      if (bytes === TOO_BIG) return shut(conn, socket, 1009, "too-big");
+      if (!bytes) return shut(conn, socket, 1003, "binary-only");
+      const waiting = unanswered.get(conn);
+      if (waiting) {
+        if (waiting.spoke || bytes.byteLength > HELLO_MAX) return shut(conn, socket, 1008, "hello-first");
+        waiting.spoke = true;
+        note(socket, { role: "phone", conn: conn.toString(), address: waiting.address, since: waiting.since, spoke: true });
+      }
       toHost(frame(DATA, conn, bytes));
     },
     phoneClosed(socket) {
@@ -254,35 +291,33 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
     },
     /**
      * Rebuilds a fresh room from the sockets that outlived it and their last marks, in the order
-     * the runtime lists them. The last host and the last pending socket win; the others were
-     * already replaced. A socket the room cannot route is parked, and one already parked stays parked untold.
+     * the runtime lists them. The last host wins and the last MAX_PENDING_HOSTS pending sockets
+     * stay pending; the others were already replaced. A socket the room cannot route is parked,
+     * and one already parked stays parked untold.
      */
     restore(entries) {
       const hosts = [],
-        pendings = [],
+        waiting = [],
         restored = [];
       for (const { socket, state } of entries) {
         const role = state?.role;
         if (role === "host" && decimal(state.next) !== null) hosts.push({ socket, next: decimal(state.next) });
-        else if (role === "pending" && nonceOf(state.challenge)) pendings.push({ socket, challenge: nonceOf(state.challenge) });
-        else if (role === "phone" && decimal(state.conn)) restored.push({ socket, conn: decimal(state.conn) });
+        else if (role === "pending" && nonceOf(state.challenge)) waiting.push({ socket, challenge: nonceOf(state.challenge), ...attempt(state, now) });
+        else if (role === "phone" && decimal(state.conn)) restored.push({ socket, conn: decimal(state.conn), state });
         else if (role === "parked" && exitOf(state)) park(socket, state.code, state.reason, false);
         else park(socket, 1011, "lost-state");
       }
-      const kept = hosts.pop(),
-        waiting = pendings.pop();
-      for (const { socket } of [...hosts, ...pendings]) park(socket, 4409, "replaced");
-      if (waiting) {
-        pending = waiting.socket;
-        challenge = waiting.challenge;
-      }
+      const kept = hosts.pop();
+      const stillPending = waiting.splice(-MAX_PENDING_HOSTS);
+      for (const { socket } of [...hosts, ...waiting]) park(socket, 4409, "replaced");
+      for (const { socket, challenge, address, since } of stillPending) pendings.set(socket, { challenge, address, since });
       if (!kept) {
         for (const { socket } of restored) park(socket, 4410, "host-gone");
         return;
       }
       host = kept.socket;
       next = kept.next;
-      for (const { socket, conn } of restored) {
+      for (const { socket, conn, state } of restored) {
         const twin = phones.get(conn);
         if (twin) {
           connOf.delete(twin);
@@ -290,6 +325,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
         }
         phones.set(conn, socket);
         connOf.set(socket, conn);
+        if (state.since !== undefined) unanswered.set(conn, { ...attempt(state, now), spoke: state.spoke === true });
         if (conn > next) next = conn;
       }
       if (next !== kept.next) noteHost();
@@ -297,6 +333,36 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
   };
 }
 
+// A send throws once a socket is closing. Every send is guarded, and a failed one counts as that socket closing.
+function sent(socket, data) {
+  try {
+    socket.send(data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function proves(id, data, challenge) {
+  try {
+    if ((typeof data === "string" ? data.length : data.byteLength) > 4096) return false;
+    const proof = JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+    const key = proof?.t === "proof" ? fromB64url(String(proof.key)) : null;
+    return !!key && key.length === 32 && hostIdOf(key) === id && nacl.sign.detached.verify(challenge, fromB64url(String(proof.sig)), key);
+  } catch {
+    return false; /* malformed proof */
+  }
+}
+function countFrom(entries, address) {
+  let count = 0;
+  for (const entry of entries) if (entry.address === address) count++;
+  return count;
+}
+function attempt(state, now) {
+  return {
+    address: typeof state.address === "string" && state.address.length <= 64 ? state.address : "",
+    since: Number.isFinite(state.since) ? state.since : now(),
+  };
+}
 function decimal(text) {
   if (typeof text !== "string" || !/^\d{1,20}$/.test(text)) return null;
   const value = BigInt(text);

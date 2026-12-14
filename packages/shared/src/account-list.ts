@@ -1,4 +1,4 @@
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount } from "./model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot, ProviderAccount } from "./model";
 import { providerCapabilities } from "./provider-capabilities.mjs";
 import { providerName } from "./providers.mjs";
 
@@ -18,12 +18,13 @@ export const TERMINAL_SIGN_IN: Partial<Record<ModelProvider, string>> = {
 
 export const isCliLogin = (provider: ModelProvider, id: string) => id === "default" && (provider === "claude" || provider === "codex");
 
-export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
+  if (account.renamed) return account.label;
   if (isCliLogin(provider, account.id)) return "Terminal";
   return account.id === "default" && provider === "antigravity" ? "Main" : account.label;
 }
 
-export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
   return `${providerName(provider)} · ${accountName(provider, account)}`;
 }
 
@@ -80,6 +81,23 @@ export type ProjectChoice = {
   cli: boolean;
 };
 
+export type AccountAssignment = { key: string; provider: ModelProvider; result: ProjectAccountsSnapshot };
+
+export function applyAccountAssignment(scopes: ProjectAccountScope[] | null, { key, provider, result }: AccountAssignment) {
+  const group = result.providers.find((item) => item.provider === provider);
+  return (
+    scopes?.map((scope) =>
+      scope.key === key
+        ? {
+            ...scope,
+            accounts: group ? { ...scope.accounts, [provider]: group.effectiveId } : scope.accounts,
+            cleanupWarnings: result.cleanupWarnings ?? { ...scope.cleanupWarnings, [provider]: result.cleanupWarning },
+          }
+        : scope,
+    ) ?? null
+  );
+}
+
 export function projectChoices(
   scopes: ProjectAccountScope[],
   provider: ModelProvider,
@@ -126,4 +144,17 @@ export function switchOrder(snapshot: AccountsSnapshot | null): { provider: Mode
       names: ready.filter((row) => row.provider === provider).map((row) => accountName(row.provider, row.account)),
     }))
     .filter((entry) => entry.names.length > 1);
+}
+
+export type AccountsRefresh = boolean | "terminal";
+
+/** Opening or returning to Accounts shows the saved list at once, then the default accounts rechecked on the computer that owns
+ * them: a terminal sign-in switches them without Milagre hearing of it. A computer too old to recheck keeps the saved list. */
+export async function openAccounts(
+  read: (refresh: AccountsRefresh) => Promise<AccountsSnapshot>,
+  show: (snapshot: AccountsSnapshot) => void,
+  fail: () => void,
+): Promise<void> {
+  await read(false).then(show, fail);
+  await read("terminal").then(show, () => {});
 }

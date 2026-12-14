@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { fitToolResult } = require("./tool-result-limit.cjs");
 
 function inputSchema(definition) {
   const { $schema: _schema, ...schema } = z.toJSONSchema(z.object(definition.input));
@@ -10,14 +11,14 @@ async function runTool(definition, args) {
     const parsed = (definition.strict ? z.strictObject(definition.input) : z.object(definition.input)).parse(args ?? {});
     const result = await definition.run(parsed);
     if (result && typeof result === "object" && !Array.isArray(result) && "text" in result)
-      return { text: String(result.text ?? ""), images: Array.isArray(result.images) ? result.images : [], isError: false };
-    return { text: String(result), images: [], isError: false };
+      return { text: fitToolResult(definition.name, String(result.text ?? "")), images: Array.isArray(result.images) ? result.images : [], isError: false };
+    return { text: fitToolResult(definition.name, String(result)), images: [], isError: false };
   } catch (error) {
     const text =
       error instanceof z.ZodError
         ? `Invalid arguments: ${error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ")}`
         : error.message;
-    return { text, images: [], isError: true };
+    return { text: fitToolResult(definition.name, text), images: [], isError: true };
   }
 }
 

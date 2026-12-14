@@ -3,7 +3,8 @@ import { searchTrail } from "@milagre/shared/settings-search";
 import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickPatch, type SidebarUsagePick } from "@milagre/shared/usage";
 import type { SettingsSection } from "../components/Settings";
 import type { Command } from "./commands";
-import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "./settings-index.ts";
+import { SETTINGS_INDEX, type DesktopSettingsEntry } from "./settings-index.ts";
+import { SECTION_KEYWORDS, SECTION_TITLES } from "./settings-sections.ts";
 import type { AppSettings } from "./settings";
 import { computerNoun } from "./shortcut-hints.ts";
 
@@ -65,11 +66,11 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
     appearanceChoice("providerIcons", "simplified", "Provider icons: Simplified", "appearance logos monochrome black white"),
     choice("chatOrder", "created", "Chat order: Newest Chat first", "sidebar sort created date"),
     choice("chatOrder", "recent", "Chat order: Latest message first", "sidebar sort recent activity"),
+    choice("chatOrder", "free", "Chat order: Free", "sidebar sort manual drag drop arrange custom"),
     choice("claudeReplies", "concise", "Claude replies: Concise", "short responses"),
     choice("claudeReplies", "normal", "Claude replies: Normal", "responses"),
     ...(
       [
-        ["tldrEnabled", "TLDR writing", "replies responses"],
         ["notifyOnCompletion", "Notify when finished", "notifications completion"],
         ["notifyWhenWaiting", "Notify when waiting", "notifications approval questions"],
         ["showDockBadge", "Dock badge", "unread count"],
@@ -83,12 +84,26 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
   ];
 }
 
-export function settingsPageCommands(open: (section: SettingsSection, row?: string) => void): Command[] {
-  const pages = Object.entries(SECTION_TITLES) as [keyof typeof SECTION_TITLES, string][];
+export type SettingsFleetPages = { enabled: boolean; replaced: boolean };
+
+const FLEET_REPLACES: ReadonlySet<string> = new Set(["devices", "this-mac"]);
+const NOT_ON_DEVICES_PAGE = new Set(["Connect through", "Scan with the Milagre app", "Copy link", "Allow pairing again", "Add computer", "Show computers as"]);
+
+/** The page a search entry opens: rows of the pages the Fleet Devices page replaces move onto it, and pairing rows it doesn't offer drop out. */
+export function settingsEntryPage(entry: DesktopSettingsEntry, fleet?: SettingsFleetPages): SettingsSection | null {
+  if (entry.page === "fleet") return fleet?.enabled ? "fleet" : null;
+  if (!fleet?.replaced || !FLEET_REPLACES.has(entry.page)) return entry.page;
+  return NOT_ON_DEVICES_PAGE.has(entry.title) ? null : "fleet";
+}
+
+export function settingsPageCommands(open: (section: SettingsSection, row?: string) => void, fleet?: SettingsFleetPages): Command[] {
+  const hidden = (page: string) => (page === "fleet" && !fleet?.enabled) || (Boolean(fleet?.replaced) && FLEET_REPLACES.has(page));
+  const titleOf = (page: string) => (page === "fleet" && fleet?.enabled ? "Devices" : (SECTION_TITLES[page as keyof typeof SECTION_TITLES] ?? page));
+  const pages = (Object.keys(SECTION_TITLES) as (keyof typeof SECTION_TITLES)[]).filter((section) => section === "fleet" || !hidden(section));
   return [
-    ...pages.map(([section, title]): Command => ({
+    ...pages.map((section): Command => ({
       id: `settings-page:${section}`,
-      label: title,
+      label: titleOf(section),
       group: "Settings",
       icon: "settings",
       detail: "Settings",
@@ -96,18 +111,22 @@ export function settingsPageCommands(open: (section: SettingsSection, row?: stri
       searchOnly: true,
       run: () => open(section),
     })),
-    ...SETTINGS_INDEX.map((entry): Command => {
-      const page = SECTION_TITLES[entry.page as keyof typeof SECTION_TITLES] ?? entry.page;
-      return {
-        id: `settings-row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
-        label: entry.title,
-        group: "Settings",
-        icon: "settings",
-        detail: searchTrail(entry, page),
-        keywords: [page, entry.description, entry.keywords].filter(Boolean).join(" "),
-        searchOnly: true,
-        run: () => open(entry.page, entry.title),
-      };
+    ...SETTINGS_INDEX.flatMap((entry): Command[] => {
+      const target = settingsEntryPage(entry, fleet);
+      if (!target) return [];
+      const page = titleOf(target);
+      return [
+        {
+          id: `settings-row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
+          label: entry.title,
+          group: "Settings",
+          icon: "settings",
+          detail: searchTrail(entry, page),
+          keywords: [page, entry.description, entry.keywords].filter(Boolean).join(" "),
+          searchOnly: true,
+          run: () => open(target, entry.title),
+        },
+      ];
     }),
   ];
 }

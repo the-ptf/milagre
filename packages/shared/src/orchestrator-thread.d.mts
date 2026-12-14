@@ -14,12 +14,14 @@ export function agentOpening(
   run: { text?: string; steps?: readonly { kind?: string; title?: string; description?: string }[] } | null | undefined,
   session?: { summary?: { lastOutcome?: string | null } | null } | null,
 ): string | null;
+/** Where each question Angelo asks before starting sits in the thread: row key to the tasks whose question follows it. */
+export function askedAfter(rows: readonly ThreadRow[], tasks: readonly Pick<OrchestratorTask, "id" | "state" | "question">[]): Map<string, string[]>;
 export function lastStarted(messages: readonly Pick<OrchestratorMessage, "role" | "kind" | "taskId">[]): string | null;
 export function workingLine(
-  pending: Pick<OrchestratorMessage, "status" | "at" | "call"> | null | undefined,
+  pending: Pick<OrchestratorMessage, "id" | "status" | "at" | "call"> | null | undefined,
   placing: Pick<OrchestratorTask, "state" | "step" | "computer" | "createdAt"> | null | undefined,
   opening?: { task: Pick<OrchestratorTask, "createdAt">; status: string | null } | null,
-): { since: number; status: string } | null;
+): { since: number; status: string; messageId?: string } | null;
 export function leadStatus(line: string | null | undefined): string | null;
 export function stepStatus(step: { kind?: string; title?: string; description?: string } | null | undefined): string | null;
 export function threadTimeLabel(at: number, now?: number, locale?: string): string;
@@ -28,6 +30,7 @@ export type ThreadRow =
   | { type: "message"; key: string; message: OrchestratorMessage }
   | { type: "started"; key: string; messages: OrchestratorMessage[] }
   | { type: "call"; key: string; call: string; messages: OrchestratorMessage[] };
+export function openChoice(messages: readonly OrchestratorMessage[]): string | null;
 export function threadRows(messages: readonly OrchestratorMessage[], now?: number, locale?: string): ThreadRow[];
 export function startCountdown(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number): number | null;
 export function startLabel(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number, verb?: string): string | null;

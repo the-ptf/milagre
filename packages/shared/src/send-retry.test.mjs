@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { retryKind, retrySend } from "./send-retry.mjs";
+import { retryDelivery, retryKind, retrySend, TASK_CHAT_CHANGED } from "./send-retry.mjs";
 
 // A clock the waits move forward, so a test runs the whole budget at once.
 function clock() {
@@ -21,6 +21,8 @@ test("a busy or unreachable computer is told apart from one that answered", () =
   assert.equal(retryKind(Object.assign(new Error("Bridge is closing"), { status: 503 })), "unsent");
   assert.equal(retryKind(Object.assign(new Error("Service unavailable"), { status: 503 })), "unknown");
   assert.equal(retryKind(new Error("Milagre host is disconnected. Your command was not sent.")), "unsent");
+  assert.equal(retryKind(new Error("Error invoking remote method 'computers:invoke': Error: studio is offline. Your command was not sent.")), "unsent");
+  assert.equal(retryKind(Object.assign(new Error("Unreachable"), { name: "RelayTransportError", code: "host-offline", retry: "unsent" })), "unsent");
   assert.equal(retryKind(Object.assign(new Error("Connection lost."), { retry: "unknown" })), "unknown");
   assert.equal(retryKind(Object.assign(new Error("The computer took too long to answer"), { status: 504 })), "unknown");
   assert.equal(retryKind(Object.assign(new Error("Mac unreachable"), { name: "RelayTransportError", code: "host-offline" })), "unknown");
@@ -98,6 +100,120 @@ test("a call that may have run is retried only when the caller allows it", async
       { retryable: (error) => retryKind(error) === "unsent", ...time },
     ),
     lost,
+  );
+  assert.equal(tries, 1);
+});
+
+test("a delivery retries a lost answer too, asking the computer before each resend whether it already has the message", async () => {
+  const time = clock();
+  const calls = [];
+  const lost = Object.assign(new Error("Connection lost."), { retry: "unknown" });
+  const busy = Object.assign(new Error("busy"), { status: 429 });
+  const result = await retryDelivery(
+    async () => {
+      calls.push("send");
+      if (calls.filter((call) => call === "send").length === 1) throw busy;
+      throw lost;
+    },
+    {
+      status: async () => {
+        calls.push("status");
+        return calls.filter((call) => call === "status").length === 2 ? { sessionId: 3 } : null;
+      },
+      ...time,
+    },
+  );
+  assert.deepEqual(result, { sessionId: 3 });
+  assert.deepEqual(calls, ["send", "send", "status", "send", "status"]);
+});
+
+test("a delivery whose status check fails resends, and one past its budget asks once more before failing", async () => {
+  const time = clock();
+  let sends = 0;
+  let checks = 0;
+  const lost = Object.assign(new Error("Connection lost."), { retry: "unknown" });
+  await assert.rejects(
+    retryDelivery(
+      async () => {
+        sends++;
+        throw lost;
+      },
+      {
+        status: async () => {
+          checks++;
+          throw lost;
+        },
+        budget: 10_000,
+        ...time,
+      },
+    ),
+    lost,
+  );
+  assert.equal(sends, 4);
+  assert.equal(checks, 4);
+  let found = 0;
+  const late = await retryDelivery(
+    async () => {
+      throw lost;
+    },
+    { status: async () => (++found === 4 ? { sessionId: 9 } : null), budget: 10_000, ...clock() },
+  );
+  assert.deepEqual(late, { sessionId: 9 });
+});
+
+test("an unsent last attempt cannot make an earlier uncertain send safe to hand off to the outbox", async () => {
+  const lost = Object.assign(new Error("Connection lost"), { retry: "unknown" });
+  for (const [unavailable, reason] of [
+    [false, "Studio is offline. Your command was not sent."],
+    [true, "Studio is offline. Your command was not sent."],
+    [true, TASK_CHAT_CHANGED],
+  ]) {
+    let attempts = 0;
+    await assert.rejects(
+      retryDelivery(
+        async () => {
+          if (++attempts === 1) throw lost;
+          throw new Error(reason);
+        },
+        {
+          status: async () => {
+            if (unavailable) throw new Error("Status unavailable");
+            return null;
+          },
+          budget: 1500,
+          ...clock(),
+        },
+      ),
+      (error) => retryKind(error) === "unknown",
+    );
+    assert.equal(attempts, 2);
+  }
+});
+
+test("a delivery the computer never received is resent without asking, and an answer is not retried", async () => {
+  let checks = 0;
+  const unsent = Object.assign(new Error("busy"), { status: 429 });
+  await assert.rejects(
+    retryDelivery(
+      async () => {
+        throw unsent;
+      },
+      { status: async () => (checks++, null), budget: 5_000, ...clock() },
+    ),
+    unsent,
+  );
+  assert.equal(checks, 0);
+  let tries = 0;
+  const refused = Object.assign(new Error("That chat is no longer in the project."), { status: 409 });
+  await assert.rejects(
+    retryDelivery(
+      async () => {
+        tries++;
+        throw refused;
+      },
+      { status: async () => null, ...clock() },
+    ),
+    refused,
   );
   assert.equal(tries, 1);
 });

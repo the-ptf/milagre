@@ -379,6 +379,7 @@ function CommandRow({
       <div className="flex min-h-8 items-center justify-between gap-4">
         <div className="grid min-w-0 gap-0.5">
           <span className="text-13 font-medium text-ink">{command.title}</span>
+          {command.id === "chat.sendStay" && <span className="text-12 text-ink-2">Shortcuts with Enter also send drafts from a comment field.</span>}
           <span className="truncate font-mono text-11 text-ink-3">{command.id}</span>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

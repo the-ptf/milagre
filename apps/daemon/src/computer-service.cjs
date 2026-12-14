@@ -162,6 +162,22 @@ function createComputerService({ dataDir, emit = () => {}, onRemoteEvent = () =>
       if (method === "computers:list") return { ...result, enabled };
       return result;
     },
+    identity: () => vault.identity(),
+    syncFleet: (members) =>
+      control(async () => {
+        await ready;
+        for (const id of await computers.syncFleet(members)) {
+          await proxies.drop(id);
+          await cache.remove(id);
+          emit("computers:forgotten", { computerId: id });
+          hear(() => onRemoved(id));
+        }
+      }),
+    pauseFleet: () =>
+      control(async () => {
+        await ready;
+        await computers.syncFleet(null);
+      }),
     masterKey: () => vault.masterKey(),
     setFocused: (value) => computers.setFocused(value),
     remote: {

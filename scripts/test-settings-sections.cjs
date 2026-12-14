@@ -19,8 +19,6 @@ HTMLMediaElement.prototype.play = function () { window.played.push(this.src.spli
 window.savedShare = { id: "orphan", url: "https://share.milagre.cloud/s/orphan", title: "Deleted Chat page", createdAt: 1780000000000, designCount: 2 };
 window.shareCalls = [];
 window.reviewSettings = { enabled: false };
-window.deviceNotes = { enabled: false };
-window.deviceNotesSaves = [];
 // Babysit PRs as the host keeps it: saves merge shallowly, like babysit-settings.cjs.
 window.babysit = { enabled: false, intervalMinutes: 1, wake: ["comments", "checks", "conflicts"], level: 3, resolveThreads: true, stopWhenGreen: true, stopAfterDays: { on: true, days: 7 }, stopAfterFailures: { on: false, times: 3 }, ownRule: false, ownRuleText: "", instructions: "" };
 window.babysitSaves = [];
@@ -40,25 +38,21 @@ window.milagre = {
   readPrReviewSettings: async () => window.reviewSettings,
   savePrReviewSettings: async (settings) => (window.reviewSettings = settings),
   onPrReviewSettings: () => () => {},
-  readDeviceNotesEnabled: async () => window.deviceNotes,
-  saveDeviceNotesEnabled: async (enabled) => {
-    window.deviceNotesSaves.push(enabled);
-    if (window.holdDeviceNotesSave) await new Promise(resolve => { window.finishDeviceNotesSave = resolve; });
-    if (window.failDeviceNotesSave) { window.failDeviceNotesSave = false; throw new Error("Device notes save failed"); }
-    return (window.deviceNotes = { enabled });
-  },
-  onDeviceNotesEnabledChanged: (listener) => { window.deviceNotesListener = listener; return () => { window.deviceNotesListener = null; }; },
   readBabysitSettings: async () => window.babysit,
   saveBabysitSettings: async (patch) => {
     // The test sets failBabysitSave to make the next save fail, as when the daemon is down.
     if (window.failBabysitSave) { window.failBabysitSave = false; throw new Error("Daemon is not running"); }
     window.babysitSaves.push(patch); window.babysit = { ...window.babysit, ...patch }; return window.babysit; },
   onBabysitSettings: () => () => {},
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [], setWindowBackground: async () => {},
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   onPhoneStatus: () => () => {},
   readComputerResources: async () => ({ memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, milagre: 1024 ** 3 }, disk: null }),
   listDevices: async () => [],
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   acknowledgeDevices: async () => {},
   listRecentProjects: async () => [],
   listProjects: async () => [],
@@ -244,44 +238,13 @@ async function browserChecks() {
     await delay(300);
     assert.deepEqual(
       [...(await switches())].sort(),
-      ["Chats on the canvas", "Floating inbox", "Review agent", "Workspace tabs"],
+      ["Chats on the canvas", "Fleet", "Floating inbox", "Review agent", "Workspace tabs"],
       "Church lists only the betas still in it",
     );
     await waitFor(`${reviewAgent}?.getAttribute("aria-checked") === "false" && !${reviewAgent}.disabled`);
     await evaluate(`${reviewAgent}.click()`);
     await waitFor(`window.reviewSettings.enabled && ${reviewAgent}.getAttribute("aria-checked") === "true"`);
     await screenshot("experimental");
-    await openSection("Chat");
-    const deviceNotes = `document.querySelector('main [role="checkbox"][aria-label="Device notes"]')`;
-    assert.equal(await evaluate(`${deviceNotes}.getAttribute("aria-checked")`), "false", "the switch shows the host's saved value");
-    assert.ok(
-      await evaluate(
-        `document.querySelector('[data-slot="device-notes-setting"]').textContent.includes("Adds about 100 tokens to each of those messages.") && !document.querySelector('[data-slot="device-notes-setting"] .text-orange-ink')`,
-      ),
-    );
-    await evaluate(`window.holdDeviceNotesSave = true; ${deviceNotes}.click()`);
-    await waitFor(`${deviceNotes}.disabled && typeof window.finishDeviceNotesSave === "function"`);
-    assert.equal(await evaluate(`${deviceNotes}.getAttribute("aria-checked")`), "false", "pending save retains the confirmed value, like mobile");
-    await evaluate(`${deviceNotes}.click()`);
-    assert.deepEqual(await evaluate(`window.deviceNotesSaves`), [true], "pending saves cannot be repeated");
-    await evaluate(`window.holdDeviceNotesSave = false; window.finishDeviceNotesSave()`);
-    await waitFor(`${deviceNotes}.getAttribute("aria-checked") === "true" && !${deviceNotes}.disabled`);
-    await evaluate(`window.failDeviceNotesSave = true; ${deviceNotes}.click()`);
-    await waitFor(`document.querySelector('[data-slot="device-notes-setting"] [role="alert"]')?.textContent === "Device notes save failed"`);
-    assert.equal(await evaluate(`${deviceNotes}.getAttribute("aria-checked")`), "true", "failed save retains the daemon's value");
-    await evaluate(`${deviceNotes}.click()`);
-    await waitFor(`${deviceNotes}.getAttribute("aria-checked") === "false" && !${deviceNotes}.disabled`);
-    await evaluate(`window.deviceNotesListener({ enabled: true })`);
-    await waitFor(`${deviceNotes}.getAttribute("aria-checked") === "true"`);
-    await openSection("Appearance");
-    await evaluate(`window.deviceNotesRead = window.milagre.readDeviceNotesEnabled; delete window.milagre.readDeviceNotesEnabled`);
-    await openSection("Chat");
-    assert.equal(await evaluate(`!!${deviceNotes}`), false, "a bridge without device notes hides the setting");
-    await openSection("Appearance");
-    await evaluate(`window.milagre.readDeviceNotesEnabled = window.deviceNotesRead; void 0`);
-    await openSection("Chat");
-    await waitFor(`${deviceNotes}?.getAttribute("aria-checked") === "false"`);
-    await screenshot("chat-device-notes");
     await openSection("Worktrees");
     const babysitRow = `document.querySelector("main [data-babysit-prs-row]")`;
     await waitFor(`${babysitRow}?.textContent.includes("Off")`);
@@ -560,7 +523,7 @@ async function browserChecks() {
     console.log("PASS: Worktrees cleanup contains idle and busy Escape; Stop prevents the next removal; Settings still closes on its own Escape");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Church lists Floating inbox, Canvas Chats, Review agent and Workspace tabs; Chat holds Device notes; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips, and Delegate to other computers; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
+      "PASS: Church lists Floating inbox, Canvas Chats, Review agent and Workspace tabs; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips, and Delegate to other computers; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
     );
     app.exit(0);
   } catch (error) {

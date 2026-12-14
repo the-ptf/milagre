@@ -163,6 +163,18 @@ function registerTokenUsage({
         else roots.push({ provider, dir: path.join(home, "sessions") }, { provider, dir: path.join(home, "archived_sessions") });
       }
     }
+    const antigravity = (await accounts.list()).providers.find((group) => group.provider === "antigravity")?.accounts ?? [];
+    for (const id of new Set(["default", ...antigravity.map((item) => item.id)])) {
+      let home;
+      try {
+        home = accounts.environment("antigravity", id).GEMINI_HOME;
+      } catch {
+        continue;
+      }
+      if (home) roots.push({ provider: "antigravity", dir: path.join(home, "antigravity-acp", "conversations"), milagre: true });
+    }
+    const gemini = path.join(require("node:os").homedir(), ".gemini");
+    for (const surface of ["antigravity-cli", "antigravity-acp"]) roots.push({ provider: "antigravity", dir: path.join(gemini, surface, "conversations") });
     return roots;
   }
   const tokenUsage =

@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test src/*.test.ts",
     "export:ios": "expo export --platform ios",
-    "update:testflight": "EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD) npx eas-cli@latest update --channel testflight --environment production --platform all --non-interactive"
+    "update:testflight": "node scripts/update-testflight.mjs"
   },
   "dependencies": {
     "@expo/ui": "~58.0.30",

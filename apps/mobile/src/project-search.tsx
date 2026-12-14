@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Download04Icon, Folder01Icon, GitBranchIcon, GitForkIcon, Search01Icon } from "./icon-data";
-import { router } from "expo-router";
 import { IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { useSession } from "./session";
 import { Icon } from "./icons";
@@ -12,6 +11,7 @@ import { createStylesHook, useTheme, type Palette } from "./theme";
 import { treeLayout } from "@milagre/shared/chat-display";
 import { useChatList } from "./chat-display-setting";
 import { folderImportText, folderScanName, offersFolderImport, type FolderScan } from "@milagre/shared/project-list";
+import { openSettingsPage } from "./tab-navigation";
 
 type Found = { path: string; name: string };
 
@@ -112,7 +112,7 @@ export function ProjectSearch({ onOpen }: { onOpen: (path: string) => void }) {
               icon={<Icon icon={Download04Icon} tone="ink3" size={20} />}
               title={IMPORT_TITLE}
               detail="From T3 Code, Paseo or Orca"
-              onPress={() => router.push("/import")}
+              onPress={() => openSettingsPage("/import")}
             />
             {path ? (
               <Row title={`Open ${shortPath(path)}`} detail={checking ? "Checking the folder…" : "Full path"} onPress={() => void openTyped(path)} />

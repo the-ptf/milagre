@@ -301,7 +301,7 @@ test("PR titles must be Conventional Commits", () => {
   assert.ok(!title.test("Update readme"));
 });
 
-test("mobile fingerprint check watches the native inputs, needs the approval label and never builds", () => {
+test("mobile fingerprint check watches the native inputs, needs the approval label into main only and never builds", () => {
   const workflow = read("mobile-fingerprint.yml");
   assert.deepEqual(workflow.on.pull_request.paths, ["apps/mobile/**", "package-lock.json", "packages/shared/**"]);
   const text = fs.readFileSync(path.join(__dirname, "../.github/workflows/mobile-fingerprint.yml"), "utf8");
@@ -310,19 +310,118 @@ test("mobile fingerprint check watches the native inputs, needs the approval lab
   assert.ok(workflow.on.pull_request.types.includes("labeled") && workflow.on.pull_request.types.includes("unlabeled"));
   assert.ok(Number.isInteger(workflow.jobs.fingerprint["timeout-minutes"]));
   const steps = workflow.jobs.fingerprint.steps;
-  assert.ok(steps.find((step) => step.name === "Fingerprint main").run.includes("npx patch-package --patch-dir apps/mobile/patches"));
+  assert.ok(steps.find((step) => step.name === "Fingerprint the base").run.includes("npx patch-package --patch-dir apps/mobile/patches"));
   const cache = steps.find((step) => step.id === "cache");
   assert.equal(cache.with.key, "fingerprint-${{ github.event.pull_request.head.sha }}-${{ github.event.pull_request.base.sha }}");
   const compare = steps.at(-1);
   assert.equal(compare.name, "Compare");
   assert.equal(compare.if, undefined);
   assert.ok(compare.env.APPROVED.includes("github.event.pull_request.labels"));
+  assert.equal(compare.env.NATIVE_RELEASE, "${{ startsWith(github.event.pull_request.base.ref, 'release/native-') }}");
+  assert.ok(
+    compare.run.indexOf('"$NATIVE_RELEASE" = true') < compare.run.indexOf('"$APPROVED" != true'),
+    "a release branch base passes before the label is checked",
+  );
   for (const step of steps.slice(1, -1)) assert.equal(step.if, "steps.cache.outputs.cache-hit != 'true'");
   const save = steps.at(-2);
   assert.ok(save.uses.startsWith("actions/cache/save@"));
   assert.equal(save.with.key, "${{ steps.cache.outputs.cache-primary-key }}");
   assert.equal(save.with.path, cache.with.path);
   assert.ok(steps.find((step) => step.name === "Compare").run.includes("Could not read a fingerprint hash"));
+});
+
+test("phone builds and OTA updates run only from main or a native release branch, and OTA signs when app.json has a certificate", () => {
+  const guard = "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')";
+  for (const [name, job] of [
+    ["mobile-release.yml", "release"],
+    ["mobile-ota.yml", "update"],
+  ]) {
+    const [first] = read(name).jobs[job].steps;
+    assert.equal(first.if, guard, name);
+    assert.match(first.run, /exit 1/, name);
+  }
+  const steps = read("mobile-ota.yml").jobs.update.steps;
+  const check = steps.find((step) => step.name === "Check a build can take the update").run;
+  assert.match(
+    check,
+    /build:list [^\n]*--runtime-version "\$fingerprint"/,
+    "a build with the branch's own runtime takes the update, not just the newest build",
+  );
+  const signing = steps.find((step) => step.name === "Check the signing key");
+  assert.ok(steps.indexOf(signing) < steps.findIndex((step) => step.run?.startsWith("npm ci")), "a missing key fails before installing");
+  assert.match(signing.run, /codeSigningCertificate/);
+  assert.equal(signing.env.EXPO_UPDATES_PRIVATE_KEY, "${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}");
+  const publish = steps.find((step) => step.name === "Publish").run;
+  assert.match(publish, /umask 077/);
+  assert.match(publish, /trap 'rm -f "\$key"' EXIT/);
+  assert.match(publish, /--private-key-path/);
+  assert.ok(
+    publish.startsWith("private_key=$EXPO_UPDATES_PRIVATE_KEY\nunset EXPO_UPDATES_PRIVATE_KEY\n"),
+    "no command in the step sees the key in its environment",
+  );
+  assert.match(publish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
+});
+
+test("the MBP builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
+  const workflow = read("mobile-release-local.yml");
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "it only runs by hand");
+  assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, "it never overlaps another MBP run");
+  const job = workflow.jobs.release;
+  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "mbp"]);
+  assert.equal(job.environment, "mobile-release");
+  const [first] = job.steps;
+  assert.equal(first.if, "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')");
+  assert.match(first.run, /exit 1/);
+  const install = job.steps.findIndex((step) => step.run?.startsWith("npm ci"));
+  const dependency = job.steps.findIndex((step) => step.name === "Check the build takes Hot Updater bundles");
+  assert.ok(dependency > 0 && dependency < install, "a branch without Hot Updater fails before installing");
+  assert.match(job.steps[dependency].run, /@hot-updater\/react-native/);
+  const fingerprint = job.steps.find((step) => step.name === "Check fingerprint.json is current").run;
+  assert.match(fingerprint, /npx hot-updater fingerprint create/);
+  assert.match(fingerprint, /git diff --quiet -- fingerprint\.json/);
+  const all = JSON.stringify(workflow);
+  assert.doesNotMatch(all, /ota-publish|CLOUDFLARE|expo-updates|updates\.milagre\.cloud/, "no step touches the update server");
+  for (const name of ["Build iOS and upload it to TestFlight", "Build Android"])
+    assert.equal(
+      job.steps.find((step) => step.name === name).env.EXPO_PUBLIC_HOT_UPDATER_API_KEY,
+      "${{ secrets.EXPO_PUBLIC_HOT_UPDATER_API_KEY }}",
+      `${name} embeds the client key, or the build never checks for updates`,
+    );
+  assert.match(job.steps.find((step) => step.name === "Number the build").run, /--number-only/);
+  assert.equal(job.env.BUILD_NUMBER, undefined, "the number comes from GITHUB_ENV, which a job-level value would shadow");
+  const floor = job.steps.findIndex((step) => step.name === "Keep Android above the published APK");
+  assert.ok(
+    floor > job.steps.findIndex((step) => step.name === "Number the build") &&
+      floor < job.steps.findIndex((step) => step.name === "Build iOS and upload it to TestFlight"),
+    "both platforms share a number that Android can install over the published APK",
+  );
+  assert.match(job.steps[floor].run, /aapt2" dump badging/);
+  assert.match(
+    job.steps[floor].run,
+    /if ! found=\$\(gh api --paginate "repos\/\$GITHUB_REPOSITORY\/releases/,
+    "a failed lookup stops instead of skipping the floor",
+  );
+  assert.match(job.steps[floor].run, /"\$BUILD_NUMBER" -gt "\$published"/);
+  const attach = job.steps.find((step) => step.name === "Attach the APKs to the newest release").run;
+  assert.match(attach, /for abi in arm64-v8a armeabi-v7a x86_64/);
+  assert.match(
+    attach,
+    /Milagre-\$\{tag#v\}-\$\(\[ "\$abi" = arm64-v8a \] && echo android \|\| echo "\$abi"\)\$beta\.apk/,
+    "the same names Mobile release uses",
+  );
+  assert.doesNotMatch(all, /vars\.ANDROID_KEYSTORE_PATH/, "the keystore comes from a secret, not a file on the runner");
+  const keystore = job.steps.find((step) => step.name === "Write the Android keystore");
+  assert.ok(job.steps.indexOf(keystore) < install, "the keystore is written before any project code runs");
+  assert.equal(keystore.env.ANDROID_KEYSTORE_BASE64, "${{ secrets.ANDROID_KEYSTORE_BASE64 }}");
+  assert.match(keystore.run, /mktemp "\$RUNNER_TEMP\//);
+  assert.match(keystore.run, /chmod 600/);
+  assert.doesNotMatch(keystore.run, /echo "?\$ANDROID_KEYSTORE_BASE64/, "the keystore is never printed");
+  const removeKeystore = job.steps.find((step) => step.name === "Remove the Android keystore");
+  assert.equal(removeKeystore.if, "always()", "the keystore is deleted even after a failure");
+  assert.match(removeKeystore.run, /rm -f "\$\{ANDROID_KEYSTORE_PATH:-\}"/);
+  const cleanup = job.steps.at(-1);
+  assert.equal(cleanup.if, "always()", "it removes its build output even after a failure");
+  assert.match(cleanup.run, /rm -rf/);
 });
 
 test("a native-gate job always reports for branch protection and only fails when native tests failed or were wrongly skipped", () => {

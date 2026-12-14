@@ -180,12 +180,12 @@ function TotalCard({ report, metric, onClear }: { report: TokenUsageReport; metr
       {providers.length > 0 && (
         <div className="min-w-[280px] flex-1">
           <SplitBar values={providers.map((provider) => ({ provider, value: value(provider) }))} whole={whole} height={10} />
-          <div className="mt-3 flex justify-between gap-4">
+          <div className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-2 whitespace-nowrap">
             {providers.map((provider, index) => {
               const entry = report.providers.find((item) => item.provider === provider)!;
               return (
-                <div key={provider} className={index > 0 ? "text-right" : ""}>
-                  <p className={`flex items-center gap-1.5 text-12 text-ink-2 ${index > 0 ? "justify-end" : ""}`}>
+                <div key={provider} className={index > 0 && index === providers.length - 1 ? "text-right" : ""}>
+                  <p className={`flex items-center gap-1.5 text-12 text-ink-2 ${index > 0 && index === providers.length - 1 ? "justify-end" : ""}`}>
                     <span aria-hidden className="size-2 rounded-full" style={{ background: TOKEN_USAGE_PROVIDER_COLORS[provider] }} />
                     {providerName(provider)} · {formatShare(value(provider), whole)}
                   </p>
@@ -666,7 +666,9 @@ export function TokenUsagePage({
               {report?.refreshing && (
                 <p data-token-usage-refreshing className="flex items-center gap-2 text-12 text-ink-3">
                   <SpinnerRing size={12} />
-                  {report.firstScan ? "Reading the Claude Code and Codex transcripts for the first time. This can take a minute…" : "Reading new transcripts…"}
+                  {report.firstScan
+                    ? "Reading the Claude Code, Codex and Antigravity sessions for the first time. This can take a minute…"
+                    : "Reading new transcripts…"}
                 </p>
               )}
               {report && report.pricing.status !== "ok" && (
@@ -691,7 +693,7 @@ export function TokenUsagePage({
                   {empty ? (
                     <section className={`${card} px-4 py-10 text-center`}>
                       <p className="text-13 font-medium text-ink">No usage in this period</p>
-                      <p className="mt-1 text-12 text-ink-3">Claude Code and Codex sessions on {computerName} show here as they run.</p>
+                      <p className="mt-1 text-12 text-ink-3">Claude Code, Codex and Antigravity sessions on {computerName} show here as they run.</p>
                     </section>
                   ) : (
                     <div className="flex flex-wrap items-start gap-4">
@@ -703,9 +705,10 @@ export function TokenUsagePage({
                     </div>
                   )}
                   <p className="text-11 text-ink-3">
-                    Read from the Claude Code and Codex transcripts on {computerName}, including sessions run outside Milagre. Costs are estimates at API prices
-                    from LiteLLM's model list{report.pricing.fetchedAt ? ` (updated ${ago(Date.parse(report.pricing.fetchedAt), report.generatedAt)})` : ""},
-                    not your plan's bill. Kiro and Antigravity aren't counted.
+                    Read from the Claude Code, Codex and Antigravity sessions on {computerName}, including sessions run outside Milagre. Costs are estimates at
+                    API prices from LiteLLM's model list
+                    {report.pricing.fetchedAt ? ` (updated ${ago(Date.parse(report.pricing.fetchedAt), report.generatedAt)})` : ""}, not your plan's bill. Kiro
+                    isn't counted.
                   </p>
                 </>
               )}

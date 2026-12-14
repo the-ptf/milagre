@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import {
   LINEAR_ADD_WORKSPACE,
   LINEAR_ADD_WORKSPACE_HINT,
@@ -24,48 +23,6 @@ import { SECRETS_COPY } from "@milagre/shared/secrets";
 
 export type DesktopSettingsEntry = SettingsSearchEntry<SettingsSection>;
 
-export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "computer">, string> = {
-  general: "General",
-  appearance: "Appearance",
-  chat: "Chat",
-  voice: "Voice",
-  notifications: "Notifications",
-  keybindings: "Keybindings",
-  models: "Models",
-  accounts: "Accounts",
-  usage: "Usage",
-  skills: "Skills",
-  mcp: "Connectors",
-  secrets: SECRETS_COPY.title,
-  browser: "Browser",
-  worktrees: "Worktrees",
-  devices: "Phone & sharing",
-  "this-mac": `This ${computerNoun}`,
-  experimental: "Church",
-  about: "About",
-};
-
-export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
-  general: "editor sidebar chat order chat list done archive snooze snooze options keep awake",
-  worktrees:
-    "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
-  "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
-  usage: "token tokens cost spend dollars analytics estimated",
-  accounts: "sign in login claude codex antigravity kiro grok xai opencode zen go pi ollama openrouter local models profile per project link usage limits",
-  appearance: "theme dark light mode font size colors look plan usage limits",
-  chat: "messages transcript reasoning tool calls follow-up queue steer",
-  voice: "dictation speech whisper microphone language transcribe",
-  models: "default model permission mode compact context replies tldr concise",
-  keybindings: "shortcuts keyboard keys hotkeys",
-  browser: "links web sign-ins cookies",
-  secrets: "secrets keys api keys tokens passwords credentials env environment variables vault milagre-secrets",
-  notifications: "alerts sounds chimes push routines unread runs",
-  mcp: "connectors connections integrations linear issues slack sign in servers tools model context protocol milagre mcp",
-  devices: "phone pairing computers remote qr published pages share simlock baguette iphone simulators reset access",
-  experimental: "church experimental beta labs orchestrator",
-  about: "version update privacy support",
-};
-
 export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "general", title: "Editor" },
   {
@@ -79,8 +36,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "general",
     title: "Chat order",
     group: "Sidebar",
-    description: "Newest Chat first keeps chats in place as replies arrive",
-    keywords: "sort newest latest message recent",
+    description: "Newest Chat first keeps chats in place as replies arrive; Free keeps the order you drag them into",
+    keywords: "sort newest latest message recent free manual drag arrange",
   },
   { page: "general", title: "Chat list", keywords: "sidebar layout" },
   {
@@ -253,10 +210,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "chat",
     title: "While the agent works",
     group: "Messages during a turn",
-    description: "Send now steers the running turn; Queue waits for it to end.",
     keywords: "steer queue follow-up send now later",
   },
-  { page: "chat", title: DEVICE_NOTES_LABEL, description: DEVICE_NOTES_DESCRIPTION, keywords: "sent from phone ipad tokens" },
   { page: "chat", title: "Reasoning", keywords: "thinking" },
   {
     page: "chat",
@@ -454,13 +409,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "compact button context",
   },
   { page: "models", title: "Replies" },
-  {
-    page: "models",
-    title: "TLDR writing",
-    group: "Replies",
-    description: "Shape Claude, Codex and Antigravity updates and replies with /tldr. Applies on the next turn after the current reply finishes.",
-    keywords: "short concise summary",
-  },
   {
     page: "models",
     title: "Claude replies",
@@ -665,6 +613,24 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
 
   {
+    page: "fleet",
+    title: "Shared with your fleet",
+    description: "Every Project on this computer is shared with your fleet, including new ones. Untick one to keep it here.",
+    keywords: "fleet projects share exclude",
+  },
+  {
+    page: "fleet",
+    title: "Review existing pairings",
+    description: "Move phones and computers paired directly onto the access the fleet gives them.",
+    keywords: "fleet migrate pairing devices",
+  },
+  {
+    page: "fleet",
+    title: "Memory and disk",
+    description: "Memory and disk on this computer and on every computer it reaches, Milagre's share marked.",
+    keywords: "resources ram storage usage",
+  },
+  {
     page: "this-mac",
     title: "Show computers as",
     description:
@@ -699,7 +665,18 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "desktop apps control screen",
   },
 
+  { page: "experimental", title: "Stepping into Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Suggest separate work in Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Which Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Babysit PRs from sidebar Chats", group: "Angelo", keywords: "babysit pull request heartbeat tray quiet hand off" },
+  { page: "experimental", title: "Take over", group: "Angelo", keywords: "babysit idle ask right away" },
+  { page: "experimental", title: "Babysitting", group: "Angelo", keywords: "babysit pull requests" },
+  { page: "experimental", title: "Babysit PRs from Angelo's tasks", group: "Angelo", keywords: "babysit task pull requests" },
+  { page: "experimental", title: "Use my memory", group: "Angelo", keywords: "babysit memory preferences" },
+  { page: "experimental", title: "Learn from babysitting", group: "Angelo", keywords: "babysit memory learn review comments answers" },
+  { page: "experimental", title: "Tell me when a PR is ready", group: "Angelo", keywords: "babysit notify merge ready" },
   { page: "experimental", title: "Beta" },
+  { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
   {
     page: "experimental",

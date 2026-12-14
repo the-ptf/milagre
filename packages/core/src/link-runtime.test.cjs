@@ -367,13 +367,12 @@ test("a client's Link send remembers explicit turn defaults and an omitted choic
   const link = await runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
   await runtime.invoke("link:open", [link.id]);
   const request = { linkId: link.id, body: "Read the projects", provider: "claude", model: "test", permissionMode: "auto" };
-  const sent = await runtime.invoke("link:send", [{ ...request, operationId: randomUUID(), replies: "normal", tldrEnabled: false }]);
+  const sent = await runtime.invoke("link:send", [{ ...request, operationId: randomUUID(), replies: "normal" }]);
   await settle(1);
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "profile", "turn-defaults.json"), "utf8")), { replies: "normal", tldrEnabled: false });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "profile", "turn-defaults.json"), "utf8")), { replies: "normal" });
   await runtime.invoke("link:send", [{ ...request, sessionId: sent.sessionId, operationId: randomUUID() }]);
   await settle(2);
   assert.equal(created.length, 1, "the phone's omitted choice keeps the existing session");
-  assert.equal(created[0].tldrEnabled, false);
 });
 
 test("desktop and phone can open a linked Chat Terminal before its first Worktree exists", async (t) => {
@@ -587,7 +586,7 @@ test("a shared Chat manages its Link's Projects through Milagre's tools and dele
   const tool = (name) => tools.find((item) => item.name === name);
   for (const name of ["worktree_list", "worktree_create", "chat_list", "chat_start", "delegate"]) assert.ok(tool(name), `${name} is there`);
   const web = projects.find((project) => path.basename(project.path) === "web");
-  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).some((item) => item.path === web.path));
+  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).worktrees.some((item) => item.path === web.path));
   const outside = path.join(path.dirname(web.path), "elsewhere");
   await assert.rejects(tool("worktree_list").run({ projectPath: outside }), /scope/);
 

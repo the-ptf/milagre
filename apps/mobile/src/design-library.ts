@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { designScope, type DesignLibrary, type DesignLibraryEntry, type DesignLibraryPage } from "@milagre/shared/artifact";
 import type { MenuSection } from "./primitives/menu";
+import { undoHistory, useHistoryToast } from "./undo-history";
 import { promptText } from "./text-prompt";
 
-type Caller = { call: <T>(method: string, args: unknown[]) => Promise<T> };
+type Caller = { url?: string; call: <T>(method: string, args: unknown[]) => Promise<T> };
 type MenuItem = MenuSection["items"][number];
 
 const listeners = new WeakMap<object, Set<() => void>>();
@@ -45,19 +46,22 @@ export function useDesignLibrary(source: Caller | null, chatId: string | undefin
   return source && state.source === source && state.chatId === chatId ? state.library : null;
 }
 
+const toastPlace = (host: string | undefined, scope: string | undefined) => JSON.stringify(["design-library", host, scope]);
+export const useLibraryToast = (host: string | undefined, scope: string | undefined) => useHistoryToast(toastPlace(host, scope));
+
 const ADD = "library-add:";
 
 /** The design or page action that adds it to the library: a submenu of the library's pages, then a new one. */
 function libraryAddItem(pages: DesignLibraryPage[]): MenuItem {
   return {
     id: "library",
-    title: "Add to Project library",
+    title: "Add to library",
     systemImage: "books.vertical",
     submenu: [...pages.map((page) => ({ id: `${ADD}${page.id}`, title: page.name })), { id: ADD, title: "New page…", systemImage: "plus" }],
   };
 }
 
-/** The actions section with Add to Project library; none until the library answers (or on a computer without one). */
+/** The actions section with Add to library; none until the library answers (or on a computer without one). */
 export const libraryAddSections = (library: DesignLibrary | null): MenuSection[] => (library ? [{ items: [libraryAddItem(library.pages)] }] : []);
 
 export const isLibraryAdd = (action: string) => action.startsWith(ADD);
@@ -71,6 +75,7 @@ export async function addToLibrary(
   action: string,
   pages: DesignLibraryPage[],
   request: { chatId: string; designId: string; tab?: string },
+  toastScope = request.chatId,
 ): Promise<DesignLibraryEntry | null> {
   const id = action.slice(ADD.length);
   const page = id
@@ -83,7 +88,9 @@ export async function addToLibrary(
       )?.trim();
   if (!page) return null;
   try {
-    return await source.call<DesignLibraryEntry>("design-library:add", [{ ...request, page }]);
+    const entry = await source.call<DesignLibraryEntry>("design-library:add", [{ ...request, page }]);
+    undoHistory.notify("Added to library", toastPlace(source.url, toastScope), "done");
+    return entry;
   } catch (error) {
     Alert.alert("Could not add it to the Project library", error instanceof Error ? error.message : String(error));
     return null;

@@ -25,7 +25,7 @@ function createOrchestratorRuns() {
     },
     start(routine, run, body) {
       if (!send) throw new Error("Angelo isn't ready on this computer yet.");
-      return send(body, { routineId: routine.id, runId: run.id, name: routine.name, permissionMode: routine.permissionMode });
+      return send(body, { routineId: routine.id, runId: run.id, name: routine.name, permissionMode: routine.permissionMode, createdBy: routine.createdBy });
     },
   };
 }

@@ -1,3 +1,4 @@
+const { NOT_SENT } = require("@milagre/shared/send-retry");
 const { ALIASES, NOT_REMOTE, isLocalOnly, qualifyEvent, qualifyResult, stripComputer } = require("./computer-routing.cjs");
 
 const KEPT_LISTS = { "project:recent": "recent", "project:known": "known", "link:list": "links", "project:registry": "registry" };
@@ -11,6 +12,12 @@ const OPENED = new Set(["project:read", "project:switch", "project:open", "proje
 const MAX_REMEMBERED_CHARS = 32 * 1024 * 1024;
 const nameOf = (projectPath, recent) =>
   recent?.find?.((project) => project.path === projectPath)?.name ?? projectPath.split("/").findLast(Boolean) ?? projectPath;
+
+function isInstallOffer(args) {
+  const [provider, version, requestId] = args;
+  if (!["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version) return false;
+  return args.length === 2 || (args.length === 3 && typeof requestId === "string" && /^[a-f0-9-]{36}$/i.test(requestId));
+}
 
 function readOffline(cache, id, method, args) {
   if (KEPT_LISTS[method]) return cache.get(id, KEPT_LISTS[method], "") ?? [];
@@ -77,8 +84,8 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         link,
         { name: typeof options?.name === "string" ? options.name : undefined },
         {
-          onPending: () => {
-            if (!event.sender.isDestroyed()) event.sender.send("computers:pending");
+          onPending: (code) => {
+            if (!event.sender.isDestroyed()) event.sender.send("computers:pending", { code });
           },
         },
       );
@@ -101,6 +108,10 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
     await computers.remove(String(id));
     onForget(String(id));
     await cache?.remove(String(id)).catch(() => {});
+    return snapshot();
+  });
+  ipcMain.handle("computers:redial", async (_event, id) => {
+    await computers.redial(String(id));
     return snapshot();
   });
   ipcMain.handle("computers:set-enabled", async (_event, on) => {
@@ -130,7 +141,28 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         if (OPENED.has(method)) console.log(`computers: ${computerId} ${method} ${bare[0]} answered from its offline copy (${computer.state})`);
         return qualifyResult(computerId, method, kept);
       }
-      if (!blip) throw new Error(`${computer.name} is offline.`);
+      if (!blip) throw new Error(`${computer.name} is offline. ${NOT_SENT}`);
+    }
+    if (method === "agent:install-offer") {
+      if (!computer || !isInstallOffer(bare)) throw new Error("Select a CLI update offered by this computer.");
+      const [provider, version] = bare;
+      const offers = await computers.invoke(computerId, "agent:provider-updates", []);
+      const current = computers.list().find((item) => item.id === computerId);
+      if (
+        !current ||
+        current.hostId !== computer.hostId ||
+        current.addedAt !== computer.addedAt ||
+        current.relayHost !== computer.relayHost ||
+        !Array.isArray(offers) ||
+        !offers.some(
+          (item) =>
+            item?.provider === provider &&
+            item.version === version &&
+            !item.progress &&
+            (!item.queueState || ["available", "failed"].includes(item.queueState)),
+        )
+      )
+        throw new Error("The selected CLI update is no longer available. Check for updates again.");
     }
     const result = await computers.invoke(computerId, method, bare);
     const scope = cache && OPENED.has(method) && result?.state && typeof result.path === "string" ? `${computerId}\n${result.path}` : null;

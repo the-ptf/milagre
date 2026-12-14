@@ -145,7 +145,8 @@
       "entitlements": "apps/desktop/build/entitlements.mac.plist",
       "entitlementsInherit": "apps/desktop/build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Milagre uses the microphone when you dictate a message. Your voice is turned into text on this computer."
+        "NSMicrophoneUsageDescription": "Milagre uses the microphone when you dictate a message or record a video for Angelo. Dictated speech is turned into text on this computer.",
+        "NSCameraUsageDescription": "Milagre uses the camera when you record a video to send to Angelo."
       },
       "files": [
         "!**/node_modules/node-pty/prebuilds/win32-*/**",

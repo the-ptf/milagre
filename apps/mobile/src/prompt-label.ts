@@ -14,6 +14,7 @@ export function promptAccessibilityLabel(parts: readonly PromptPart[], chatTitle
       if (part.kind === "chat") return `Chat ${chatTitle(part.id)}`;
       if (part.kind === "computer") return `computer ${part.name}`;
       if (part.kind === "project") return `Project ${projectMentionLabel(part.name)}`;
+      if (part.kind === "orchestrator") return "Angelo";
       if (part.kind === "image") return imageLabel(part.index);
       return part.text;
     })

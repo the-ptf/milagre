@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const { deflateRawSync } = require("node:zlib");
 const { setTimeout: delay } = require("node:timers/promises");
-const { boxKeyPair, b64url, hostAccept } = require("@milagre/shared/relay-crypto");
+const { boxKeyPair, b64url, hostAccept, hostPairingCode } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter } = require("@milagre/shared/peer-frames");
 const { connectPeer, PeerError } = require("./peer-client.cjs");
 const { pollUntil } = require("@milagre/core/agents/test-helpers");
@@ -23,7 +23,7 @@ const until = (check, label) => pollUntil(check, { tries: 400, delayMs: 5, messa
  */
 function fakeMac({ hello = "accept", answer = echo, zframe = false } = {}) {
   const host = boxKeyPair(random);
-  const mac = { hostKey: b64url(host.publicKey), sockets: [], hellos: [], accept: () => {} };
+  const mac = { host, hostKey: b64url(host.publicKey), sockets: [], hellos: [], accept: () => {}, silent: false };
   mac.createSocket = (url) => {
     const reader = createFrameReader("rpc");
     const writer = createFrameWriter("evt");
@@ -90,7 +90,7 @@ function fakeMac({ hello = "accept", answer = echo, zframe = false } = {}) {
           return;
         }
         const message = channel.open(bytes);
-        if (message.t === "ping") return socket.deliver(channel.seal({ t: "pong" }));
+        if (message.t === "ping") return mac.silent ? undefined : socket.deliver(channel.seal({ t: "pong" }));
         const read = reader.read(message);
         if (!read) return;
         const reply = answer(read.frame);
@@ -158,13 +158,20 @@ test("a zframe Mac's compressed replies and events decode alongside legacy frame
 
 test("a Mac holding a first pairing says so, and the desktop waits until it is allowed", async (t) => {
   const mac = fakeMac({ hello: "pending" });
+  const identity = boxKeyPair(random);
   let pending = 0;
+  let shown = null;
   let done = false;
-  const connecting = dial(mac, { onPending: () => pending++ }).then((client) => {
+  const onPending = (code) => {
+    pending++;
+    shown = code;
+  };
+  const connecting = dial(mac, { identity, onPending }).then((client) => {
     done = true;
     return client;
   });
   await until(() => pending === 1, "the pending notice");
+  assert.equal(shown, hostPairingCode({ host: mac.host, phone: identity.publicKey }), "the code the Mac shows beside the request");
   await delay(50);
   assert.equal(done, false, "still waiting for Allow");
   mac.accept();
@@ -207,7 +214,13 @@ test("a dropped channel fails its calls and says close once", async () => {
   let closes = 0;
   client.on("close", () => closes++);
   const slow = client.call("slow");
+  const sent = client.call("app-update:install-version", ["1.2.3"]);
+  const install = client.call("agent:install-offer", ["claude", "1.2.3"]);
   mac.sockets[0].closeWith(1006);
+  assert.deepEqual(await sent, { delivery: "unknown" });
+  assert.deepEqual(await install, { ok: false, delivery: "unknown" });
+  await assert.rejects(client.call("agent:install-offer", ["claude", "1.2.3"]), /closed/);
+  await assert.rejects(client.call("app-update:install-version", ["1.2.3"]), /closed/);
   await assert.rejects(slow, /closed/);
   await until(() => closes === 1, "close");
   client.close();
@@ -215,6 +228,17 @@ test("a dropped channel fails its calls and says close once", async () => {
   assert.equal(closes, 1);
   assert.equal(client.closed, true);
   await assert.rejects(client.call("project:recent"), /closed/);
+});
+
+test("ping says whether the computer still answers, without ending a channel that is quiet", async () => {
+  const mac = fakeMac();
+  const client = await dial(mac);
+  assert.equal(await client.ping(1000), true);
+  mac.silent = true;
+  assert.equal(await client.ping(30), false);
+  assert.equal(client.closed, false, "a missed ping alone leaves the channel to its caller");
+  client.close();
+  assert.equal(await client.ping(1000), false);
 });
 
 test("the relay's gone notice, a text frame, ends the channel at once: the desktop hangs up and says close", async () => {

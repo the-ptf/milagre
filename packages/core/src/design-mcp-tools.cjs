@@ -1,6 +1,10 @@
 const { z } = require("zod");
 const { artifactToolDefinitions } = require("./chat-artifacts.cjs");
 
+const isKitReference = (kit) => Boolean(kit) && typeof kit === "object" && !("colors" in kit);
+const sendsKitReference = (args) =>
+  isKitReference(args.document?.kit) || (args.operations ?? []).some((operation) => operation?.op === "document" && isKitReference(operation.patch?.kit));
+
 function createDesignToolGroup({ artifacts }) {
   return {
     id: "designs",
@@ -32,6 +36,7 @@ function createDesignToolGroup({ artifacts }) {
           run: async (input) => {
             const args = z.object(tool.input).strict().parse(input);
             await active(capability);
+            if (ids && sendsKitReference(args)) throw Error("This connection can't use a kit by reference: send the full kit.");
             if (tool.name === "artifact_comments") {
               const comments = await artifacts.comments({ chatId, format: "design" });
               await active(capability);

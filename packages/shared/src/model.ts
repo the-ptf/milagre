@@ -129,29 +129,9 @@ export interface Worktree {
   sharedChat?: { linkId: string; sessionId: number };
 }
 
-export interface ChatSummary {
-  count: number;
-  /** The first and last message in the Project's order: when the Chat started, and its latest activity. */
-  firstId?: number;
-  lastId?: number;
-  /** When the Chat last got a message or a reply ended (ms since epoch); absent until that happens on a host that keeps it. */
-  lastAt?: number;
-  /** When the Chat got its first message (ms since epoch), so Chats of different Projects can be ordered by age; absent on a Chat that began before the host kept it. */
-  firstAt?: number;
-  /** The first line of the first thing the user wrote, which names a Chat that has no title. */
-  titleLine?: string;
-  /** How many images that first message carried, so `[Image #N]` in the title line is known to name them; absent when none or not counted. */
-  titleImages?: number;
-  lastOutcome?: "completed" | "failed" | "cancelled";
-  pullRequests?: string[];
-  lastModel?: string;
-  openHandoff?: number;
-  /** The clientMessageId of the Chat's last few sends, so a window without messages finds the Chat its preview became. */
-  clientMessageIds?: string[];
-  /** The Linear issue the Chat's first message is the card of (key and workspace), so a comment on it finds the Chat. */
-  linearIssue?: string;
-  linearWorkspace?: string;
-}
+import type { ChatSummary } from "./chat-summary.d.mts";
+
+export type { ChatSummary };
 
 export interface AgentSession {
   id: number;
@@ -349,6 +329,7 @@ export interface ChatMessage {
   /** The host's sidecar with the long details of these steps (each marked `hasDetail`); read with the chat:message command. */
   detailFile?: string;
   operationId?: string;
+  /** Present on an answer within the active turn, even when question details were unavailable. */
   answered?: AnsweredQuestion[];
   /** The host's handle on this message in the provider's own session, so editing it can rewind there. */
   native?: { provider: ModelProvider; prompt?: string; turn?: string; steered?: boolean };
@@ -672,7 +653,7 @@ export type RoutineRunContext = {
    * A Babysit PRs Run: the level it went at (1 when the Worktree is on another branch, which `offBranch` says) and whether it
    * may resolve threads (the setting, at a level that replies).
    */
-  babysit?: { level: number; resolveThreads: boolean; offBranch?: boolean };
+  babysit?: { level: number; resolveThreads: boolean; runner?: boolean; offBranch?: boolean };
   quiet?: boolean;
   summary?: string;
 };
@@ -706,8 +687,8 @@ export type ChatContext =
   | GithubIssueContext
   | UsageLimitContext
   | AccountSwitchContext
-  | { kind: "limit-reset" | "git-action" }
-  | { kind: "reload" }
+  | { kind: "limit-reset" | "git-action" | "reload" | "chat-resume" }
+  | { kind: "lookup-cancelled"; queueId: string }
   | { kind: "documents"; change: "attached" | "updated" | "detached"; url: string; title: string }
   | RoutineRunContext
   | BabysitStoppedContext
@@ -1045,6 +1026,7 @@ export interface ChatSendRequest {
   /** While busy: wait for the current turn, or steer it (stop and send when steering isn't supported). Omitted preserves legacy/provider behavior. */
   delivery?: "queue" | "now";
   clientMessageId?: string;
+  expectedTaskId?: string;
   /** The chat to send to, or null for a new chat in the worktree. */
   sessionId: number | null;
   worktreeId: number;
@@ -1064,8 +1046,6 @@ export interface ChatSendRequest {
   fastMode?: boolean;
   /** How long Claude's replies run; Claude only, Codex ignores it. */
   replies?: "concise" | "normal";
-  /** Apply bundled TLDR writing rules to both providers. Defaults to true. */
-  tldrEnabled?: boolean;
   /** A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent. */
   prAction?: { action: PullRequestBlocker; pr: number; url: string; projectId?: string };
   /** The first message of a Chat started from an issue. Milagre reads the issue and writes the body, prompt and context itself. */
@@ -1080,10 +1060,7 @@ export interface ChatSendRequest {
 
 export type SentFrom = "phone" | "tablet" | "computer";
 
-export interface EditorInfo {
-  id: string;
-  name: string;
-}
+export type EditorInfo = { id: string; name: string };
 
 export interface WorktreeRequest {
   projectPath: string;

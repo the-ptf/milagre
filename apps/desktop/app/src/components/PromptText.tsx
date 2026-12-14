@@ -2,6 +2,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { sentPromptParts } from "@milagre/shared/prompt-parts";
 import { useChatMentions } from "./ChatMentions";
 import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
+import { AngeloChip } from "./orchestrator/AngeloChip";
 
 export function PromptText({
   text,
@@ -66,6 +67,8 @@ export function PromptText({
               <ComputerChip name={part.name} />
             ) : part.kind === "project" ? (
               <ProjectChip name={part.name} />
+            ) : part.kind === "orchestrator" ? (
+              <AngeloChip openable />
             ) : (
               <ImageChip index={part.index} name={imageNames?.[part.index - 1]} onOpen={onOpenImage ? () => onOpenImage(part.index) : undefined} />
             ),

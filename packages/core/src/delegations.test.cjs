@@ -235,6 +235,22 @@ test("a new Link writes a line in each Chat it reaches that has messages, withou
   assert.equal((await fixture.messages(fixture.chatOf("web"))).length, 0, "a Chat without messages gets no line");
 });
 
+test("the linked summary goes out again only when it changed", async (t) => {
+  const fixture = await linkedProjects(t);
+  const prompts = [];
+  fixture.scripts.api = async (session, prompt) => {
+    prompts.push(prompt);
+    session.finish("ok");
+  };
+  await fixture.send("api", "First");
+  await waitFor(() => prompts.length === 1);
+  await waitFor(async () => (await fixture.messages(fixture.chatOf("api"))).some((message) => message.body === "ok"));
+  await fixture.send("api", "Second");
+  await waitFor(() => prompts.length === 2);
+  assert.match(prompts[0], /<linked_worktrees>/);
+  assert.doesNotMatch(prompts[1], /<linked_worktrees>/);
+});
+
 test("an idle Chat starts a turn for the Delegation, and the report reaches the requester without a turn", async (t) => {
   const fixture = await linkedProjects(t);
   let result;
@@ -345,11 +361,11 @@ test("a working Chat is steered by the Delegation; a Chat waiting on the user re
   assert.match(web.prompts[3], /Second request/);
 });
 
-test("a Delegation queued behind an Antigravity turn survives a restart, runs after that turn and reports back", async (t) => {
+test("a Delegation queued behind a Kiro turn survives a restart, runs after that turn and reports back", async (t) => {
   const fixture = await linkedProjects(t);
   // web's first turn is still running when Milagre quits.
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Long user task", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Long user task", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   fixture.scripts.api = async (session) => {
     await session.call("delegate", delegation(fixture));
@@ -357,7 +373,7 @@ test("a Delegation queued behind an Antigravity turn survives a restart, runs af
   };
   await fixture.send("api", "Ask web");
   const webChat = async () => (await fixture.state("web")).sessions[fixture.chatOf("web").split("#").at(-1)];
-  // Antigravity can't be steered: the Delegation waits in web's queue instead of reaching the running turn.
+  // Kiro can't be steered: the Delegation waits in web's queue instead of reaching the running turn.
   await waitFor(async () => (await webChat()).queued?.length === 1);
   assert.equal(fixture.sessionOf("web").prompts.length, 1);
   // Only the receiver should resume. Restarting the still-active requester would make its fake script delegate again.
@@ -371,7 +387,7 @@ test("a Delegation queued behind an Antigravity turn survives a restart, runs af
   assert.equal((await webChat()).queued, undefined);
   assert.deepEqual(
     (await fixture.messages(fixture.chatOf("web"))).filter((message) => message.role === "user").map((message) => message.context?.kind ?? "user"),
-    ["user", "user", "delegation"],
+    ["user", "chat-resume", "delegation"],
     "the resumed turn runs first, then the Delegation in a turn of its own",
   );
   assert.equal(
@@ -398,7 +414,7 @@ test("a quit right after a Delegation is queued waits for its waiting flag to sa
     return renamed(...args);
   });
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Long user task", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Long user task", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   fixture.scripts.api = async (session) => {
     await session.call("delegate", delegation(fixture));
@@ -691,10 +707,10 @@ test("a Negotiation pauses while a side waits on the user", async (t) => {
   assert.equal((await findMessage(paused, "web", "negotiation-agreement")).body, "Agreed.");
 });
 
-test("an Antigravity Delegation reports after consuming its queued advisor result", async (t) => {
+test("a Kiro Delegation reports after consuming its queued advisor result", async (t) => {
   const fixture = await linkedProjects(t);
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Use Antigravity", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Use Kiro", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   const parent = fixture.sessionOf("web");
   parent.finish("Ready");

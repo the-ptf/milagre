@@ -4,6 +4,7 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { canEditMessage, messagesAfter, messageEditText } = require("@milagre/shared/message-edit");
 const { editOwner, failedEditMessage, rewindChat, rewindPlan, nativeTurn } = require("../agents/message-edit.cjs");
+const { waitFor } = require("../agents/turn-holds.cjs");
 const { queuedImages } = require("../chat-images.cjs");
 
 const STOP_TIMEOUT_MS = 30_000;
@@ -235,14 +236,6 @@ async function keptAttachments(original, request) {
     prompt:
       original.files?.length && !original.files.every((file) => prompt.includes(file)) ? `${prompt}\n\nAttached files:\n${original.files.join("\n")}` : prompt,
   };
-}
-
-async function waitFor(condition, timeoutMs, message) {
-  const started = Date.now();
-  while (!condition()) {
-    if (Date.now() - started > timeoutMs) throw new Error(message);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
 }
 
 module.exports = { registerChatEdit };

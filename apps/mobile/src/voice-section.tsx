@@ -30,7 +30,6 @@ export function VoiceSection() {
     <View style={{ gap: space.md }}>
       <View style={styles.card}>
         <Toggle title="Enable dictation" selected={enabled} onPress={() => setEnabled(!enabled)} />
-        <Text style={styles.caption}>Show the microphone and enable dictation on this device.</Text>
       </View>
       <Text style={styles.section}>When dictation finishes</Text>
       <ChoiceCards
@@ -47,18 +46,11 @@ export function VoiceSection() {
       />
       <View style={[styles.card, { paddingVertical: 0, marginTop: 8, borderRadius: radius.card }]}>
         <ListRow
-          inlineSubtitle
           title="Dictation language"
-          subtitle={DICTATION_LANGUAGES.find((item) => item.code === dictation)?.name}
+          value={DICTATION_LANGUAGES.find((item) => item.code === dictation)?.name}
           onPress={() => router.push("/dictation-language")}
         />
-        <View style={styles.separator} />
-        <ListRow
-          inlineSubtitle
-          title="Speech model"
-          subtitle={`${speechModel.name} · ${Math.round(speechModel.size / 1e6)} MB`}
-          onPress={() => router.push("/dictation-model")}
-        />
+        <ListRow title="Speech model" value={speechModel.name} onPress={() => router.push("/dictation-model")} />
       </View>
       {Platform.OS === "ios" && Platform.isPad && (
         <View style={styles.card}>
@@ -71,7 +63,6 @@ export function VoiceSection() {
       )}
       <View style={[styles.card, { gap: 4, marginTop: 8 }]}>
         <Toggle title="Spoken symbols" selected={symbols} onPress={() => setSymbols(!symbols)} />
-        <Text style={styles.caption}>{'Say "backtick npm test backtick" for inline code or "insert newline" for a line break.'}</Text>
         <Toggle title="Fix names with AI" selected={fixUp} onPress={() => setFixUp(!fixUp)} />
       </View>
       {fixUp && (
@@ -92,10 +83,6 @@ export function VoiceSection() {
           </View>
         </Findable>
       )}
-      <Text style={[styles.caption, { paddingHorizontal: space.xs }]}>
-        After you stop, your computer corrects misheard file, code and provider names using the Chat. The words show at once and update a few seconds later,
-        unless you edit them first. Automatic uses the smallest model of the Chat&apos;s agent.
-      </Text>
     </View>
   );
 }

@@ -338,7 +338,7 @@ async function browserChecks() {
       for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
         await evaluate(`window.setSuggestOptions({ provider: ${JSON.stringify(provider)}, running: true })`);
         await type("follow up");
-        const label = followUps === "now" && ["claude", "codex"].includes(provider) ? "Send now" : "Queue message";
+        const label = followUps === "now" && ["claude", "codex", "antigravity"].includes(provider) ? "Send now" : "Queue message";
         await waitFor(`!!document.querySelector('[aria-label="${label}"]')`);
         if (followUps === "queue" && provider === "claude") await screenshot("follow-up-queue");
         if (followUps === "now" && provider === "claude") await screenshot("follow-up-steer");

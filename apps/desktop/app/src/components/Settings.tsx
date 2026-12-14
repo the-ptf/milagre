@@ -27,13 +27,16 @@ import {
 import { DOT_COLOR, computerTone, useComputers } from "../lib/computers";
 import type { UpdateState } from "../electron";
 import type { ModelOption } from "../model";
+import type { NewChatScope } from "./settings/ModelsSettings";
 import { GlideGroup } from "./sidebar/GlideGroup";
 import { WorktreeCleanup } from "./settings/WorktreeCleanup";
 import { CLEANUP_INTRO, CLEANUP_TITLE } from "@milagre/shared/storage";
 import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { ImportDialog } from "./settings/ImportDialog";
 import { lazyView } from "../lib/lazy-view";
-import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "../lib/settings-index";
+import { SETTINGS_INDEX } from "../lib/settings-index";
+import { settingsEntryPage } from "../lib/settings-commands";
+import { SECTION_KEYWORDS, SECTION_TITLES } from "../lib/settings-sections";
 import { findSetting } from "../lib/settings-find";
 import { SettingsTitle } from "./settings/SettingsTitle";
 import { SettingsSearchField, SettingsSearchResults, useFoundRow, useSettingsSearch, type SettingsSearchItem } from "./settings/SettingsSearch";
@@ -49,6 +52,9 @@ import { computerNoun } from "../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON } from "./settings/settings-parts";
 import { AboutSettings } from "./settings/AboutSettings";
 import { updatePending, useAppUpdates } from "./UpdateNotice";
+import { useFleetSetting } from "../lib/fleet-setting";
+import { FleetDevicesPage } from "./settings/FleetDevicesPage";
+import { useFleetReplacesPairing, useFleetRequestCount } from "../lib/fleet-store";
 import { PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
 import { ComputerSettings } from "./settings/ComputerSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
@@ -79,6 +85,7 @@ export type SettingsSection =
   | "browser"
   | "worktrees"
   | "devices"
+  | "fleet"
   | "this-mac"
   | "experimental"
   | "about"
@@ -113,13 +120,17 @@ const SECTIONS: Array<{
 ];
 
 // Phone & sharing heads the Computers group, above This Mac's row and one row per paired computer.
+const FLEET_SECTION = { key: "fleet" as const, label: SECTION_TITLES.fleet, icon: <Icon icon={ComputerIcon} /> };
 const DEVICES_SECTION = { key: "devices" as const, label: SECTION_TITLES.devices, icon: <Icon icon={SmartphoneIcon} /> };
+const FLEET_PAGE_TITLE = "Devices";
 // This Mac's page; the nav names it after the computer, the search as This Mac.
 const THIS_MAC_SECTION = { key: "this-mac" as const, label: SECTION_TITLES["this-mac"], icon: <Icon icon={LaptopIcon} /> };
 
-const ALL_SECTIONS = [...SECTIONS, DEVICES_SECTION, THIS_MAC_SECTION];
+const ALL_SECTIONS = [...SECTIONS, FLEET_SECTION, DEVICES_SECTION, THIS_MAC_SECTION];
 const SELF_TITLED = new Set<SettingsSection>(["accounts", "mcp", "worktrees", "devices", "this-mac", "experimental"]);
 const sectionTitle = (page: string) => ALL_SECTIONS.find((item) => item.key === page)?.label ?? page;
+const FLEET_REPLACES = new Set<SettingsSection>(["devices", "this-mac"]);
+const fleetSection = (section: SettingsSection, replaced: boolean) => (replaced && FLEET_REPLACES.has(section) ? "fleet" : section);
 
 export type SettingsProject = { path: string; name: string };
 
@@ -142,6 +153,10 @@ export function SettingsNav({
   onSelect: (section: SettingsSection) => void;
   onSelectProject: (project: SettingsProject) => void;
 }) {
+  const fleetEnabled = useFleetSetting();
+  const replaced = useFleetReplacesPairing();
+  const requestCount = useFleetRequestCount();
+  const shown = fleetSection(section, replaced);
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const { thisMac, computers } = useComputers();
   const updateWaiting = updatePending(useAppUpdates());
@@ -159,22 +174,29 @@ export function SettingsNav({
   // Everything the search can open: the sections, each row in them, then the computers and Projects this nav lists.
   const items = useMemo<SettingsSearchItem[]>(
     () => [
-      ...ALL_SECTIONS.map((item) => ({
+      ...ALL_SECTIONS.filter((item) => (item.key !== "fleet" || fleetEnabled) && !(replaced && FLEET_REPLACES.has(item.key))).map((item) => ({
         key: `section:${item.key}`,
         page: item.key,
-        title: item.label,
+        title: item.key === "fleet" ? FLEET_PAGE_TITLE : item.label,
         keywords: SECTION_KEYWORDS[item.key],
         icon: item.icon,
         open: () => onSelect(item.key),
       })),
-      ...SETTINGS_INDEX.map((entry) => ({
-        ...entry,
-        key: `row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
-        open: () => {
-          onSelect(entry.page);
-          findSetting(entry.page, entry.title);
-        },
-      })),
+      ...SETTINGS_INDEX.flatMap((entry) => {
+        const page = settingsEntryPage(entry, { enabled: fleetEnabled, replaced });
+        if (!page) return [];
+        return [
+          {
+            ...entry,
+            page,
+            key: `row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
+            open: () => {
+              onSelect(page);
+              findSetting(page, entry.title);
+            },
+          },
+        ];
+      }),
       ...computers.map((computer) => ({
         key: `computer:${computer.id}`,
         page: "computer",
@@ -196,9 +218,13 @@ export function SettingsNav({
         open: () => onSelectProject({ path: row.path, name: row.name }),
       })),
     ],
-    [onSelect, onSelectComputer, onSelectProject, computers, rows, showProjectSettings, imageOf],
+    [fleetEnabled, replaced, onSelect, onSelectComputer, onSelectProject, computers, rows, showProjectSettings, imageOf],
   );
-  const pageTitle = useCallback((page: string) => (page === "computer" ? "Computers" : page === "project" ? "Projects" : sectionTitle(page)), []);
+  const pageTitle = useCallback(
+    (page: string) =>
+      page === "computer" ? "Computers" : page === "project" ? "Projects" : page === "fleet" && fleetEnabled ? FLEET_PAGE_TITLE : sectionTitle(page),
+    [fleetEnabled],
+  );
   const search = useSettingsSearch(items, query, pageTitle);
   const searching = query.trim().length > 0;
   return (
@@ -230,14 +256,27 @@ export function SettingsNav({
             <div data-settings-computers>
               <NavHeading>Computers & devices</NavHeading>
               <GlideGroup>
-                <NavRow icon={DEVICES_SECTION.icon} label={DEVICES_SECTION.label} active={section === "devices"} onClick={() => onSelect("devices")} />
-                <NavRow
-                  icon={<ComputerDot tone="online" />}
-                  // "This Mac" names itself; a named computer ("Ana's MacBook") still says which one this is.
-                  label={thisMac.trim().toLowerCase() === `this ${computerNoun}`.toLowerCase() ? thisMac : `${thisMac} (this ${computerNoun})`}
-                  active={section === "this-mac"}
-                  onClick={() => onSelect("this-mac")}
-                />
+                {fleetEnabled && (
+                  <NavRow
+                    icon={FLEET_SECTION.icon}
+                    label={FLEET_PAGE_TITLE}
+                    count={requestCount}
+                    active={shown === "fleet"}
+                    onClick={() => onSelect("fleet")}
+                  />
+                )}
+                {!replaced && (
+                  <>
+                    <NavRow icon={DEVICES_SECTION.icon} label={DEVICES_SECTION.label} active={section === "devices"} onClick={() => onSelect("devices")} />
+                    <NavRow
+                      icon={<ComputerDot tone="online" />}
+                      // "This Mac" names itself; a named computer ("Ana's MacBook") still says which one this is.
+                      label={thisMac.trim().toLowerCase() === `this ${computerNoun}`.toLowerCase() ? thisMac : `${thisMac} (this ${computerNoun})`}
+                      active={section === "this-mac"}
+                      onClick={() => onSelect("this-mac")}
+                    />
+                  </>
+                )}
                 {computers.map((computer) => (
                   <NavRow
                     key={computer.id}
@@ -296,7 +335,21 @@ function NavHeading({ children }: { children: ReactNode }) {
 }
 
 /** A Settings nav row: denser than the sidebar's, so every group fits in the modal without scrolling. */
-function NavRow({ icon, label, badge, active, onClick }: { icon: ReactNode; label: string; badge?: string; active: boolean; onClick: () => void }) {
+function NavRow({
+  icon,
+  label,
+  badge,
+  count = 0,
+  active,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  badge?: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
   const opensHere = useRef(active);
   const reveal = useCallback((row: HTMLButtonElement | null) => {
     if (row && opensHere.current) row.scrollIntoView({ block: "nearest" });
@@ -317,6 +370,16 @@ function NavRow({ icon, label, badge, active, onClick }: { icon: ReactNode; labe
         {label}
       </span>
       {badge && <span role="status" aria-label={badge} className="mr-1 size-1.5 shrink-0 rounded-full bg-accent" />}
+      {count > 0 && (
+        <span
+          data-settings-nav-count
+          role="status"
+          aria-label={`${count} waiting to join`}
+          className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-orange px-1.5 text-11 font-semibold text-on-accent"
+        >
+          {count}
+        </span>
+      )}
     </button>
   );
 }
@@ -377,6 +440,7 @@ export function SettingsPanel({
   section,
   project,
   models,
+  newChat,
   update,
   onSectionChange,
   computerId,
@@ -392,8 +456,13 @@ export function SettingsPanel({
   section: SettingsSection;
   project?: SettingsProject;
   models: ModelOption[];
+  /** The model capabilities and the composer key of a new Chat where Settings opened, for Models' effort label. */
+  newChat: NewChatScope;
   update: UpdateState | null;
 }) {
+  const fleetEnabled = useFleetSetting();
+  const replaced = useFleetReplacesPairing();
+  const page = fleetSection(section, replaced);
   const { computers, thisMac } = useComputers();
   const title =
     section === "project"
@@ -418,14 +487,14 @@ export function SettingsPanel({
       <div ref={content} className={`mx-auto w-full ${section === "accounts" ? "max-w-[1120px]" : "max-w-[680px]"} px-8 pt-8 pb-10`}>
         {/* These pages draw their own title row: MCP with Refresh and Add server beside it, and the ones that open a sub-page
             (Babysit PRs, Computer use) swap it for that page's title. */}
-        {!SELF_TITLED.has(section) && <SettingsTitle title={title} />}
+        {!SELF_TITLED.has(page) && !(page === "fleet" && fleetEnabled) && <SettingsTitle title={title} />}
         {section === "general" && <GeneralSettings />}
         {section === "appearance" && <AppearanceSettings />}
         {section === "chat" && <ChatSettings />}
         {section === "voice" && <VoiceSettings onOpenKeybindings={onSectionChange ? () => onSectionChange("keybindings") : undefined} />}
         {section === "notifications" && <NotificationsSettings />}
         {section === "keybindings" && <KeybindingsSettings />}
-        {section === "models" && <ModelsSettings models={models} />}
+        {section === "models" && <ModelsSettings models={models} newChat={newChat} />}
         {section === "accounts" && <AccountsPage title={title ?? ""} />}
         {section === "skills" &&
           (project ? (
@@ -437,8 +506,9 @@ export function SettingsPanel({
         {section === "secrets" && <SecretsSettings />}
         {section === "browser" && <BrowserSettings />}
         {section === "worktrees" && <WorktreesSettings title={title} />}
-        {section === "devices" && <PhoneSharingPage title={title} />}
-        {section === "this-mac" && <ThisMacPage title={title} onAddComputer={onAddComputer} />}
+        {page === "fleet" && (fleetEnabled ? <FleetDevicesPage /> : <p>Turn on Fleet in Settings › Church on this device.</p>)}
+        {page === "devices" && <PhoneSharingPage title={title} />}
+        {page === "this-mac" && <ThisMacPage title={title} onAddComputer={onAddComputer} />}
         {section === "experimental" && (
           <ExperimentalSettings title={title} models={models} onOpenKeybindings={onSectionChange ? () => onSectionChange("keybindings") : undefined} />
         )}

@@ -16,11 +16,11 @@ export function sidebarModes({ collapsed, chatList, currentKey, scopeCount }: Si
   };
 }
 
-export function splitGroupRows<Row extends { pinned?: boolean; doneAt?: number | null }>(all: Row[], rows: Row[], isSnoozed: (row: Row) => boolean) {
+export function splitGroupRows<Row extends { pinned?: boolean; doneAt?: number | null }>(all: Row[], rows: Row[], snoozedOf: (all: Row[]) => Row[]) {
   return {
     pinned: rows.filter((row) => row.pinned),
     rest: rows.filter((row) => !row.pinned),
     done: all.filter((row) => row.doneAt),
-    snoozed: all.filter(isSnoozed),
+    snoozed: snoozedOf(all),
   };
 }

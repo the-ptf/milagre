@@ -12,6 +12,7 @@ import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorProjects } from "./use-orchestrator-lists";
 import { useRoutines } from "./use-routines";
+import { openSettingsPage } from "./tab-navigation";
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -60,7 +61,7 @@ export function OrchestratorProfile() {
             title="Computer"
             icon={LaptopIcon}
             value={settings.useOtherComputers ? "Uses other computers" : home.hostName || "This computer"}
-            onPress={() => router.push("/orchestrator-settings")}
+            onPress={() => openSettingsPage("/orchestrator-settings")}
           />
         </Group>
         <Group title="Configure" inset={0}>
@@ -68,7 +69,7 @@ export function OrchestratorProfile() {
             title="Projects"
             icon={Folder01Icon}
             value={included === undefined ? undefined : String(included)}
-            onPress={() => router.push("/orchestrator-settings")}
+            onPress={() => openSettingsPage("/orchestrator-settings")}
           />
           <Row
             title="Routines"
@@ -76,7 +77,7 @@ export function OrchestratorProfile() {
             value={`${routines.filter((routine) => routine.enabled).length} on`}
             onPress={() => router.push("/routines")}
           />
-          <Row title="Memory" icon={AiBrain01Icon} value={plural(notes, "note", "notes")} onPress={() => router.push("/orchestrator-memory")} />
+          <Row title="Memory" icon={AiBrain01Icon} value={plural(notes, "note", "notes")} onPress={() => openSettingsPage("/orchestrator-memory")} />
         </Group>
         <Group inset={0} footer={`Get notified when ${settings.name} finishes or is waiting for you`}>
           <Row

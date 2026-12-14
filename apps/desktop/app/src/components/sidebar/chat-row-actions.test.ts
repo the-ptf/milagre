@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { undoHistory } from "../../lib/undo-history.ts";
 import { updateTabSet } from "../../lib/workspace-tabs-store.ts";
-import { chatRowActions, foldTabRows, frontChat, type RowActionsNow } from "./chat-row-actions.ts";
+import { chatRowActions, foldTabRows, frontChat, snoozedRows, withoutSetAside, type RowActionsNow } from "./chat-row-actions.ts";
 import type { ChatRowActions, SidebarRecent } from "./ChatRow";
 
 const row = (id: string, extra: Partial<SidebarRecent> = {}): SidebarRecent => ({ id, label: `Chat ${id}`, mark: "idle", tabSet: "/p#wt:7", ...extra });
@@ -24,6 +24,30 @@ test("with tabs on, a Worktree's rows fold into its main Chat's, which shows the
       ["4", "question", ["9", "5"]],
       ["6", "idle", undefined],
     ],
+  );
+});
+
+test("snoozing a main Chat takes its subchats out of the sidebar with it; waking it brings them back", () => {
+  const ids = (rows: SidebarRecent[]) => rows.map((item) => item.id);
+  const asleep = [row("1", { snoozedUntil: 99 }), row("2", { parent: "1" }), row("3", { parent: "2" }), row("4"), row("5", { parent: "1", snoozedUntil: 50 })];
+  assert.deepEqual(ids(withoutSetAside(asleep)), ["4"], "no subchat stays behind on its own");
+  assert.deepEqual(ids(snoozedRows(asleep)), ["1"], "Snoozed lists the main Chat once, not each of its subchats");
+  const woken = asleep.map(({ snoozedUntil, ...item }) => (item.id === "5" ? { ...item, snoozedUntil } : item));
+  assert.deepEqual(ids(withoutSetAside(woken)), ["1", "2", "3", "4"], "they come back with it");
+  assert.deepEqual(ids(snoozedRows(woken)), ["5"], "a subchat snoozed on its own keeps its own Snooze");
+  assert.deepEqual(ids(withoutSetAside([row("1", { doneAt: 3 }), row("2", { parent: "1" })])), ["2"], "Done is unchanged");
+});
+
+test("with tabs on, a Subchat asleep with its Snoozed Chat doesn't take an awake Chat of its Worktree out of sight", () => {
+  const rows = [row("1", { tabSet: "/p#wt:1", snoozedUntil: 99 }), row("2", { parent: "1" }), row("3", { mark: "question" })];
+  const shown = withoutSetAside(foldTabRows(rows, true));
+  assert.deepEqual(
+    shown.map((item) => [item.id, item.mark, item.tabChats]),
+    [["3", "question", undefined]],
+  );
+  assert.deepEqual(
+    snoozedRows(foldTabRows(rows, true)).map((item) => item.id),
+    ["1"],
   );
 });
 

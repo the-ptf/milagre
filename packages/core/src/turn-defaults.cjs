@@ -5,7 +5,6 @@ const { randomUUID } = require("node:crypto");
 function normalize(value) {
   return {
     replies: value?.replies === "normal" ? "normal" : "concise",
-    tldrEnabled: value?.tldrEnabled !== false,
   };
 }
 
@@ -25,14 +24,13 @@ function createTurnDefaults({ file }) {
     const saved = read();
     return {
       replies: ["concise", "normal"].includes(request.replies) ? request.replies : saved.replies,
-      tldrEnabled: typeof request.tldrEnabled === "boolean" ? request.tldrEnabled : saved.tldrEnabled,
     };
   }
 
   function remember(request) {
     const saved = read();
     const value = resolve(request);
-    if (value.replies === saved.replies && value.tldrEnabled === saved.tldrEnabled) return value;
+    if (value.replies === saved.replies) return value;
     cached = value;
     const temp = `${file}.${randomUUID()}.tmp`;
     try {

@@ -8,11 +8,13 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { columnItems, projectName, relativeAge, type BoardItem } from "./orchestrator-board";
 import { TaskMark, type Projects } from "./orchestrator-cards";
+import { openBoardItem } from "./orchestrator-actions";
 import { askAbout } from "./orchestrator-question-card";
 import { useTicker } from "./orchestrator-thread";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { TaskSwipeRow } from "./orchestrator-task-swipe";
 import { ProjectIcon } from "./project-icon";
+import { useSession, type Session } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, SheetHeader, pressStyle, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
@@ -55,9 +57,9 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
   const { client } = useOrchestratorClient();
   const { task } = item;
   const project = projectName(task.projectPath, projects);
-  const sub = task.projectPath ? project : item.detail;
+  const sub = task.projectPath && !item.away ? project : item.detail;
   const time = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] } as const;
-  const label = `${task.title}. ${item.detail}${item.column === "needs" ? ". Answer" : ""}`;
+  const label = `${task.title}. ${item.detail}${!item.away && item.column === "needs" ? ". Answer" : ""}`;
   const row = {
     flexDirection: "row",
     alignItems: "center",
@@ -78,10 +80,10 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
           {task.projectPath ? <ProjectIcon client={client} path={task.projectPath} name={project} size={16} /> : null}
-          <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+          <Text numberOfLines={item.away ? 2 : 1} style={{ flexShrink: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
             {sub}
           </Text>
-          {task.computer ? (
+          {task.computer && !item.away ? (
             <View
               style={{
                 flexDirection: "row",
@@ -100,7 +102,7 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
           ) : null}
         </View>
       </View>
-      {item.column === "needs" ? (
+      {!item.away && item.column === "needs" ? (
         <Text style={{ color: colors.orangeInk, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Answer</Text>
       ) : item.countdown ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs }}>
@@ -112,7 +114,7 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
       )}
     </>
   );
-  if (store)
+  if (store && !item.away)
     return (
       <TaskSwipeRow item={item} store={store} label={label} onOpen={onPress}>
         <View style={row}>{body}</View>
@@ -126,7 +128,7 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
 }
 
 /** Every task by state in sections that fold: the phone's Tasks sheet and the iPad's side panel. With `store`, rows swipe and hold to delete. */
-export function TasksOverview({
+function TasksOverview({
   items,
   projects,
   now,
@@ -175,20 +177,21 @@ export function TasksOverview({
 }
 
 /** A task picked from the list: a question waiting for the owner focuses its card over the composer, anything else opens the task. */
-export function openListedTask(item: BoardItem) {
-  if (item.column === "needs") askAbout(item.task.id);
-  else router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } });
+function openListedTask(item: BoardItem, session: Session, homeHostId: string | null) {
+  if (!item.away && item.column === "needs") askAbout(item.task.id);
+  else openBoardItem(item, item.task.id, session, homeHostId);
 }
 
 /** From the conversation's capsule on a phone. */
 export function OrchestratorTasksSheet() {
   const home = useOrchestratorClient();
+  const session = useSession();
   const bottom = useSheetBottomInset();
   const now = useTicker(30_000);
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
-  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
       <SheetHeader title="Tasks" trailing={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
@@ -199,7 +202,7 @@ export function OrchestratorTasksSheet() {
         store={store ?? undefined}
         onOpen={(item) => {
           router.back();
-          openListedTask(item);
+          openListedTask(item, session, home.hostId);
         }}
       />
     </ScrollView>

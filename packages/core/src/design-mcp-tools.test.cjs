@@ -216,7 +216,14 @@ test("inspection and preflight never create versions and retain connection scope
   await assert.rejects(tools.design_inspect.run({ id: "outside" }), /outside/);
   await assert.rejects(tools.design_inspect.run({ id: "allowed", nodeId: "missing" }), /missing or hidden/);
   const operations = [{ op: "insert", node: { id: "box", type: "rectangle", width: 10, height: 10 } }];
-  assert.equal(JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations })).valid, true);
+  const preflight = JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations }));
+  assert.equal(preflight.valid, true);
+  assert.equal(preflight.document, undefined, "the resulting document only on request");
+  const full = JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations, includeDocument: true }));
+  assert.deepEqual(
+    full.document.nodes.map((node) => node.id),
+    ["box"],
+  );
   assert.equal(JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 2, operations })).valid, false);
   assert.equal((await artifacts.get({ chatId: scope.chatId, id: "allowed" })).version, 1);
   assert.deepEqual((await artifacts.get({ chatId: scope.chatId, id: "allowed" })).document.nodes, []);
@@ -224,4 +231,13 @@ test("inspection and preflight never create versions and retain connection scope
   const invalid = JSON.parse(await tools.design_validate.run({ document: { ...document, nodes: [{ ...operations[0].node, fill: "banana" }] } }));
   assert.equal(invalid.valid, false);
   assert.deepEqual(invalid.errors[0].path, ["nodes", 0, "fill"]);
+});
+
+test("a connection scoped to some designs can't expand a kit reference it was never granted", async (t) => {
+  const { tools } = await fixture(t);
+  const reference = { ...document, kit: { id: "project", version: 1 } };
+  await assert.rejects(tools.design_validate.run({ document: reference }), /full kit/);
+  await assert.rejects(tools.design_show.run({ id: "allowed", title: "Revised", document: reference, expectedVersion: 1 }), /full kit/);
+  const operations = [{ op: "document", patch: { kit: { id: "project", version: 1 } } }];
+  await assert.rejects(tools.design_apply.run({ id: "allowed", expectedVersion: 1, operations }), /full kit/);
 });

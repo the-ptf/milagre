@@ -304,6 +304,11 @@ export function listenToBrowserPages(onKey: (chatKey: string, tabId: string, key
     else if (key === "w") closeBrowserTab(sender.chatKey, tabId);
     else onKey(sender.chatKey, tabId, key);
   });
+  const offHistory = bridge.onHistory?.(({ step, x, y }) => {
+    const page = shown && pages.get(shown.tabId);
+    if (!page || !shown || !within(shown.slot.closest("[data-slot=browser-dock]") ?? shown.slot, x, y)) return;
+    safe(() => (step < 0 ? page.webview.goBack() : page.webview.goForward()), undefined);
+  });
   const offOpen = bridge.onOpenUrl?.(({ chatKey, url }) => {
     if (typeof chatKey === "string" && /^https?:\/\//i.test(url)) openBrowserTab(chatKey, url, { agent: true });
   });
@@ -326,10 +331,16 @@ export function listenToBrowserPages(onKey: (chatKey: string, tabId: string, key
     offTab();
     offKey();
     offViewed?.();
+    offHistory?.();
     offOpen?.();
     offClose?.();
     offCloseChat?.();
   };
+}
+
+function within(element: Element, x: number, y: number) {
+  const rect = element.getBoundingClientRect();
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 }
 
 export const browserOverlay = (tabId: string): HTMLDivElement | null => pages.get(tabId)?.overlay ?? null;

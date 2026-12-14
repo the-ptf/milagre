@@ -27,24 +27,28 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
-## Shipping: OTA only, builds need approval
+## Shipping: OTA updates, native changes on a release branch
 
-Changes ship as EAS Updates on channel `testflight` to the build people already have. `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native fingerprint matches. `fingerprint.config.cjs` keeps `eas.json` and npm scripts out of it.
+Changes ship as EAS Updates on channel `testflight` to the build people already have. `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native fingerprint matches. `fingerprint.config.cjs` keeps `eas.json` and npm scripts out of it; `apps/mobile/.gitignore` is in it. The whole flow, release branches and update signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
 
 Before you write a change, and again before you publish:
 
 1. Fingerprint your tree: `npx expo-updates fingerprint:generate --platform ios` (the `hash` field).
-2. Compare it with the latest TestFlight build: `npx eas-cli@latest build:list --platform ios --status finished --limit 1 --json --non-interactive` (its `runtime.version`).
-3. If they match, publish once the PR is merged: run the **Mobile OTA** GitHub Action from `main` (`gh workflow run mobile-ota.yml -f platform=ios -f message="<what changed>"`; `platform` is `ios`, `android` or `both`). It repeats this fingerprint check per platform and refuses an update no build can take. `npm run update:testflight -- --message "<what changed>"` from a clean `main` checkout still works as the local fallback.
-4. If they differ, stop. A new build is required, and that needs the user's approval: say what changed the fingerprint and whether a JS-only way exists. Do not merge the PR, start `eas build`, upload to TestFlight or build an APK until they say yes.
+2. Compare it with the builds: `npx eas-cli@latest build:list --platform ios --status finished --channel testflight --runtime-version <hash> --limit 1 --json --non-interactive` lists the build that takes it, if any.
+3. If your change keeps the fingerprint, it targets `main`. Once merged, publish with the **Mobile OTA** GitHub Action from `main` (`gh workflow run mobile-ota.yml --ref main -f platform=ios -f message="<what changed>"`; `platform` is `ios`, `android` or `both`). It repeats this check per platform and refuses an update no finished build can take. While a `release/native-*` branch has a build out, merge `main` into it and publish from it too (`--ref release/native-N`), so the new build gets the change.
+4. If your change alters the fingerprint, stop. It needs the user's approval: say what changed the fingerprint and whether a JS-only way exists. Once they say yes, the PR targets the open `release/native-N` branch (cut it from `main` if none is open), never `main`. Do not start `eas build`, upload to TestFlight or build an APK yourself.
 
-A new native build ships through the **Mobile release** GitHub Action (iOS to TestFlight, Android as the APK on the newest GitHub release). Every run waits for a maintainer's approval on the `mobile-release` environment; never dispatch it without the user's go-ahead.
+A new native build ships through the **Mobile release** GitHub Action from `main` or a `release/native-*` branch (iOS to TestFlight, Android as the APK on the newest GitHub release). Every run waits for a maintainer's approval on the `mobile-release` environment; never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
+
+`npm run update:testflight -- --message "<what changed>"` from a clean checkout still works as the local fallback. Like the action, it signs the update with `~/.private_keys/milagre-ota-signing/private-key.pem` when `app.json` sets `updates.codeSigningCertificate`. In CI the key is the `EXPO_UPDATES_PRIVATE_KEY` secret on the `mobile-ota` environment. Never read, print or commit it.
 
 Google Play takes an app bundle, not the APK: the `play` build profile makes one (`npx eas-cli@latest build --platform android --profile play`), and the `play` submit profile sends it to the internal testing track as a draft (`npx eas-cli@latest submit --platform android --profile play`), using the Google service account key stored in the project's EAS credentials. It is a new native build like any other, so it needs the same approval. Its channel is `testflight`, so the Play app takes the same OTA updates as the APK and the TestFlight build.
 
-CI runs the same comparison as the `Mobile fingerprint` check and fails the PR when the hash changes without the `native-build-approved` label.
+CI runs the same comparison as the `Mobile fingerprint` check: a PR into `main` fails when the hash changes without the `native-build-approved` label; a PR into `release/native-*` passes.
 
 Run EAS CLI as `npx eas-cli@latest <command>` and substitute that for bare `eas` in docs examples. Docs: https://docs.expo.dev/eas/index.md
+
+**Mobile release (local)** (`mobile-release-local.yml`) makes the same native build on the maintainer's MacBook Pro runner and runs alongside Mobile release until the first local build ships. It builds only a branch on Hot Updater whose `fingerprint.json` is current, so it refuses `main` until `release/native-1` merges back; OTA updates through Hot Updater land with that merge-back. The same approval rule applies: never dispatch it or run `scripts/mobile-build-local.mjs` yourself. See [docs/agents/release.md](../../docs/agents/release.md#local-native-builds).
 
 ## Rules
 

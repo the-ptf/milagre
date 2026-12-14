@@ -55,11 +55,9 @@ export function simulatorTyping(host) {
     pasteButton = element("paste"),
     copyButton = element("copy"),
     typingNote = element("typing-note"),
-    keysHint = element("keys-hint"),
     toast = element("toast");
   const heldKeys = new Map();
-  let sawKey = false,
-    texting = false,
+  let texting = false,
     clipboardRead = null,
     toastTimer = null;
   typing.hidden = toast.hidden = true;
@@ -154,10 +152,6 @@ export function simulatorTyping(host) {
     if (!usage) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!sawKey) {
-      sawKey = true;
-      host.render();
-    }
     if (event.repeat || heldKeys.has(event.code)) return;
     heldKeys.set(event.code, usage);
     host.input({ kind: "key", phase: "down", usage, ...(event.key.length === 1 ? { key: event.key, shifted: event.shiftKey } : {}) });
@@ -230,17 +224,12 @@ export function simulatorTyping(host) {
       typeSend.disabled = pasteButton.disabled = copyButton.disabled = !canType || texting;
       copyButton.hidden = !status?.copy;
       if (!typing.hidden && !texting && ready && !status.controlling) typingNote.textContent = "Take control to type into the simulator.";
-      const keys = canType && document.activeElement === stage && (document.documentElement.dataset.touchControls !== "true" || sawKey);
-      stage.dataset.keys = String(keys);
-      keysHint.hidden = !keys || !toast.hidden;
     },
   };
 }
 
 export const SIMULATOR_TYPING_CSS = `#stage:focus{outline:none}
-#stage[data-keys=true] #device{outline:2px solid var(--accent);outline-offset:3px}
-#keys-hint,#toast{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:2px 10px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-#toast{background:var(--ink);color:var(--surface)}
+#toast{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:2px 10px;border-radius:999px;background:var(--ink);color:var(--surface);font-size:11px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #keyboard[aria-expanded=true]{background:var(--hover);color:var(--accent)}
 #typing{display:flex;flex-direction:column;gap:8px;flex-shrink:0;padding:8px 16px 12px;border-top:1px solid var(--line)}
 #type-row{display:flex;gap:8px;align-items:flex-end}
@@ -254,6 +243,6 @@ html[data-touch-controls=true] #type-text{font-size:16px}
 
 export const SIMULATOR_TYPING_HTML = {
   button: `<button id="keyboard" type="button" aria-label="Type and paste" title="Type and paste" aria-expanded="false" aria-controls="typing" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M7 16h10"/></svg></button>`,
-  stage: `<span id="keys-hint" title="Click outside the screen to type in Milagre again" hidden>Typing goes to the simulator</span><span id="toast" hidden></span>`,
+  stage: `<span id="toast" hidden></span>`,
   section: `<section id="typing" aria-label="Type into the simulator" hidden><div id="type-row"><textarea id="type-text" rows="1" maxlength="2000" enterkeyhint="send" placeholder="Type text to send" aria-label="Text to type into the simulator"></textarea><button id="type-send" type="button" aria-label="Send text" title="Send text"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div><div class="extra-actions"><button id="paste" type="button">Paste clipboard</button><button id="copy" type="button" hidden>Copy from simulator</button></div><p id="typing-note" role="status" aria-live="polite"></p></section>`,
 };

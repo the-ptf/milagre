@@ -28,7 +28,7 @@ function useAutoSwitch(client: Client | null) {
 
 export function AccountsSection({ client, current, hostId, computerName }: { client: Client | null; current: boolean; hostId?: string; computerName: string }) {
   const styles = useStyles();
-  const { snapshot, error } = useAccounts(client, current);
+  const { snapshot, error } = useAccounts(client, current, { terminal: true });
   const autoSwitch = useAutoSwitch(client);
   if (!client) return <Text style={styles.muted}>Connect to a computer to manage its accounts.</Text>;
   const rows = accountRows(snapshot);

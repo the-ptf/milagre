@@ -63,6 +63,22 @@ test("denied permission never registers or enables notifications", async () => {
   assert.deepEqual(calls, []);
 });
 
+test("a trip to system Settings leaves notifications off without an error", async () => {
+  const { controller, calls, store } = fixture({
+    native: {
+      available: () => "",
+      permission: async () => false,
+      requestPermission: async () => "settings" as const,
+      token: async () => {
+        throw new Error("should not be called");
+      },
+    },
+  });
+  await controller.enable();
+  assert.equal((await store.read()).enabled, false);
+  assert.deepEqual(calls, []);
+});
+
 test("offline forget remains durable and retries before re-registration", async () => {
   let online = true;
   const methods: string[] = [];
@@ -148,8 +164,8 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
   assert.deepEqual(viewedChat("/chat", chat, null, host.id), chat);
   assert.deepEqual(viewedChat("/permission-sheet", null, chat, host.id), chat);
   assert.deepEqual(viewedChat("/viewer", null, chat, host.id), chat);
-  assert.deepEqual(viewedChat("/settings", null, chat, host.id), chat);
-  assert.deepEqual(viewedChat("/worktrees", null, chat, host.id), chat);
+  assert.equal(viewedChat("/settings", null, chat, host.id), null);
+  assert.equal(viewedChat("/worktrees", null, chat, host.id), null);
   assert.equal(viewedChat("/permission-sheet", null, chat, "https://other.example"), null);
   assert.equal(viewedChat("/terminal-sheet", null, chat, host.id), null);
   assert.equal(viewedChat("/changes", null, chat, host.id), null);
@@ -157,6 +173,9 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
 });
 
 const SHEETS_OVER_PAGES = new Set([
+  "computer-updates",
+  "fleet-computer",
+  "fleet-invite",
   "design-share-sheet",
   "flow-step",
   "flow-add-step",
@@ -171,13 +190,15 @@ test("the sheets that keep a Chat viewed are the layout's sheets and transparent
   const layout = readFileSync(new URL("./app/_layout.tsx", import.meta.url), "utf8");
   const overlays = [
     ...layout.matchAll(
-      /name="([\w-]+)"\s*options=\{(?:\s*popover\s*\?\s*popoverPresentation\s*:\s*)?(?:\{\s*(?:\.\.\.(?:sheet|fullSheet)|presentation: "transparentModal")|fullSheet\})/g,
+      /name="([\w-]+)"\s*options=\{(?:\s*popover\s*\?\s*popoverPresentation\s*:\s*)?(?:\(\{\s*route\s*\}\)\s*=>\s*\()?(?:\{\s*(?:\.\.\.(?:sheet|fullSheet)|presentation: "transparentModal")|fullSheet\})/g,
     ),
   ].map((match) => match[1]);
   assert.ok(overlays.includes("permission-sheet"));
   // Every sheet either opens over the Chat, keeping it viewed, or over a full-screen page that already hides it.
   assert.deepEqual([...SHEETS_OVER_CHAT, ...SHEETS_OVER_PAGES].sort(), overlays.sort());
-  assert.equal(viewedChat("/design-share-sheet", null, { hostId: host.id, chatId: "/p#1" }, host.id), null);
+  for (const sheet of SHEETS_OVER_PAGES) {
+    assert.equal(viewedChat(`/${sheet}`, null, { hostId: host.id, chatId: "/p#1" }, host.id), null, sheet);
+  }
 });
 
 test("Forget persists removal without waiting for a suspended unregister", async () => {

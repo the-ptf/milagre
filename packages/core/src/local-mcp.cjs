@@ -121,6 +121,10 @@ function createLocalMcp({
   const credential = async (made) => ({ ...made, url: await listen() });
   return {
     grantedProjects,
+    executionScopeForChat(chatId, savedMode) {
+      const scope = connection(`agent:${chatId}`).grants.projects;
+      return scope?.capabilities.includes("create") ? { projectPaths: scope.projectPaths, permissionMode: host.callerModeWith(chatId, savedMode) } : null;
+    },
     grantChatProject,
     forgetProjectGrants,
     agentTools(chatId) {
@@ -134,6 +138,9 @@ function createLocalMcp({
       return {
         reachProject: (projectPath) => this.reachProject(chatId, projectPath),
         linkProjects: async () => agentScope(chatId).projects?.projectPaths ?? [],
+        callerMode: () => host.callerMode(chatId),
+        chatMode: (target) => host.callerMode(target),
+        confirm: (request, options) => host.confirm(chatId, request, options),
       };
     },
     async secretsUrl(token) {

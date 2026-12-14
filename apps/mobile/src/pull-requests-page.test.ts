@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PULL_REQUEST_FILTER_DEFAULTS, type PullRequestList, type PullRequestListItem, type PullRequestRow } from "@milagre/shared/pull-request-list";
+import { type PullRequestList, type PullRequestListItem, type PullRequestRow } from "@milagre/shared/pull-request-list";
 import { createPullRequestsStore, type PullRequestsDisk, type PullRequestsHost } from "./pull-requests-store.ts";
 import {
   PULL_REQUESTS_DEFAULTS,
   RESET_FILTERS,
-  activeFilterCount,
   applyFilterChoice,
+  filtersChanged,
   mentionsUrl,
-  pullRequestFilterGroups,
+  pullRequestChipMenus,
   reviewPrompt,
   reviewingUrls,
 } from "./pull-requests-page.ts";
@@ -156,42 +156,59 @@ const rows = [
   { ...item(1, { labels: [{ name: "bug", color: "f00" }], author: { login: "jo", avatarUrl: null } }), computerId: "a", computerIds: ["a"], offline: false },
 ] as unknown as PullRequestRow[];
 
-test("filter groups check what is in use and offer the loaded values", () => {
-  const groups = pullRequestFilterGroups(PULL_REQUESTS_DEFAULTS, rows);
+test("each chip opens its own choices, checked where it stands, and More a submenu per filter", () => {
+  const chips = pullRequestChipMenus(PULL_REQUESTS_DEFAULTS, rows);
   assert.deepEqual(
-    groups.map((group) => group.title),
-    ["State", "Involvement", "Author", "Labels", "Draft", "Review", "Checks", "Chat", "Project", "Sort"],
+    chips.map((chip) => [chip.id, chip.value, chip.changed]),
+    [
+      ["sort", "Sort", false],
+      ["state", "Open", false],
+      ["involvement", "All PRs", false],
+      ["author", "Author", false],
+      ["label", "Label", false],
+      ["more", "More", false],
+    ],
   );
-  const state = groups[0]!;
-  assert.equal(state.value, "Open");
   assert.deepEqual(
-    state.choices.filter((choice) => choice.checked).map((choice) => choice.id),
+    chips[1]!.sections[0]!.items.filter((choice) => choice.checked).map((choice) => choice.id),
     ["state:open"],
   );
   assert.deepEqual(
-    groups[2]!.choices.map((choice) => [choice.id, choice.checked]),
+    chips[3]!.sections[0]!.items.map((choice) => [choice.id, choice.checked]),
     [
       ["any:author", true],
       ["author:jo", false],
     ],
   );
-  assert.equal(groups.at(-1)!.value, "Recently updated");
+  const more = chips[5]!.sections[0]!.items;
+  assert.deepEqual(
+    more.map((entry) => [entry.id, entry.subtitle]),
+    [
+      ["review", "All"],
+      ["checks", "All"],
+      ["draft", "All"],
+      ["chat", "Any"],
+      ["project", "All Projects"],
+    ],
+  );
+  assert.equal(more[1]!.submenu![2]!.id, "checks:failing");
 });
 
-test("choices change one filter, Any clears it, reset keeps the state", () => {
+test("choices change one filter, Any clears it, reset goes back to every default", () => {
   let settings = applyFilterChoice(PULL_REQUESTS_DEFAULTS, "label:area:mobile");
   assert.equal(settings.filters.label, "area:mobile");
   settings = applyFilterChoice(settings, "checks:failing");
   settings = applyFilterChoice(settings, "state:merged");
   settings = applyFilterChoice(settings, "sort:largest");
-  assert.equal(activeFilterCount(settings), 2);
+  assert.equal(filtersChanged(settings), true);
   assert.equal(settings.sort, "largest");
   assert.equal(applyFilterChoice(settings, "any:label").filters.label, null);
   assert.equal(applyFilterChoice(settings, "checks:sideways"), settings);
   assert.equal(applyFilterChoice(settings, "sort:sideways"), settings);
   const reset = applyFilterChoice(settings, RESET_FILTERS);
-  assert.deepEqual(reset.filters, { ...PULL_REQUEST_FILTER_DEFAULTS, state: "merged" });
-  assert.equal(reset.sort, "largest");
+  assert.deepEqual(reset, PULL_REQUESTS_DEFAULTS);
+  assert.equal(filtersChanged(reset), false);
+  assert.equal(filtersChanged(applyFilterChoice(PULL_REQUESTS_DEFAULTS, "state:all")), true);
 });
 
 test("the review prompt names the PR and forbids writing to GitHub", () => {

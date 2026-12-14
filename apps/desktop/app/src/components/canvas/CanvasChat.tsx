@@ -2,8 +2,7 @@ import { Component, createContext, useContext, useMemo, useRef, useState, type K
 import { ArrowExpand01Icon, ArrowUp01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { canvasLive, canvasStatus, type CanvasChat as CanvasChatRow } from "@milagre/shared/canvas";
 import { projectOfKey, sessionIdFromKey, type AgentRuns } from "@milagre/shared/agent-runs";
-import { followUpDelivery, type MessageDelivery } from "@milagre/shared/queued-messages";
-import { providerCapabilities } from "@milagre/shared/provider-capabilities";
+import { alwaysSteers, followUpSend, type MessageDelivery } from "@milagre/shared/queued-messages";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type {
   ChatMessage,
@@ -212,6 +211,7 @@ function CanvasChatBody({ chatKey, row, branch, context }: { chatKey: string; ro
             chatKey={chatKey}
             running={Boolean(run)}
             provider={session.provider}
+            steers={alwaysSteers(session)}
             onSend={(body, delivery) =>
               actions.send({
                 key: chatKey,
@@ -234,16 +234,17 @@ function CanvasComposer({
   chatKey,
   running,
   provider,
+  steers,
   onSend,
 }: {
   chatKey: string;
   running: boolean;
   provider?: ModelProvider;
+  steers: boolean;
   onSend: (body: string, delivery?: MessageDelivery) => Promise<unknown>;
 }) {
   const { settings } = useContextSettings();
-  const delivery = followUpDelivery(settings.followUps);
-  const queues = delivery === "queue" || !providerCapabilities(provider).steer;
+  const { delivery, queuesFollowUp: queues } = followUpSend(settings.followUps, { steers, provider });
   const [draft, setDraft] = useState(() => drafts.get(chatKey) ?? "");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);

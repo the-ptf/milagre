@@ -1,29 +1,18 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { router } from "expo-router";
-import { Platform, Text, View } from "react-native";
-import {
-  Cancel01Icon,
-  File01Icon,
-  FileDiffIcon,
-  Folder01Icon,
-  GitPullRequestIcon,
-  Globe02Icon,
-  LaptopIcon,
-  Link01Icon,
-  MoreHorizontalIcon,
-  PaintBoardIcon,
-  Pulse01Icon,
-  RepeatIcon,
-  Undo02Icon,
-  UserMultipleIcon,
-} from "./icon-data";
+import { Platform, Text, View, type ImageSourcePropType } from "react-native";
+import PR_ICON from "../assets/header-icons/pr.png";
+import DESIGNS_ICON from "../assets/header-icons/designs.png";
+import ARTIFACT_ICON from "../assets/header-icons/artifact.png";
+import BROWSER_ICON from "../assets/header-icons/browser.png";
+import { Cancel01Icon, File01Icon, Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, PaintBoardIcon } from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
-import { OPEN_BROWSER, OPEN_TABS, phoneMenu, railMenuItems, type Slot, type Slots } from "./chat-header-slots";
+import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./chat-header-slots";
 
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
+import { HEADER_MORE_ICON, HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useTheme } from "./theme";
 import { PullDown, type MenuSection } from "./ui";
 import { TabCountAction, type Where } from "./workspace-tabs-panel";
@@ -40,18 +29,46 @@ const SLOT_ICONS: Record<Exclude<Slot, typeof OPEN_TABS>, IconData> = {
   [OPEN_BROWSER]: Globe02Icon,
 };
 
-const RAIL_ITEM_ICONS: Record<string, IconData> = {
-  changes: FileDiffIcon,
-  agents: UserMultipleIcon,
-  routine: RepeatIcon,
-  heartbeat: Pulse01Icon,
-  linear: Link01Icon,
-  undo: Undo02Icon,
-  checkpoints: Undo02Icon,
+const SLOT_IMAGES: Record<Exclude<Slot, typeof OPEN_TABS>, ImageSourcePropType> = {
+  pr: PR_ICON,
+  [OPEN_PARADISE]: DESIGNS_ICON,
+  [OPEN_ARTIFACT]: ARTIFACT_ICON,
+  [OPEN_BROWSER]: BROWSER_ICON,
 };
 
-const railItemIcon = (item: MenuSection["items"][number]) =>
-  (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? MoreHorizontalIcon;
+const slotLabel = (slot: Slot, pr: { number: number } | null | undefined, pages: MenuSection["items"], browser: { accessibilityLabel: string } | null) =>
+  slot === "pr"
+    ? `Pull request #${pr?.number}`
+    : slot === OPEN_BROWSER
+      ? (browser?.accessibilityLabel ?? "Browser")
+      : (pages.find((page) => page.id === slot)?.title ?? slot);
+
+/** The header's buttons, ⋯ menu and Close as data, for the native toolbar to rebuild only when one of them changes. */
+export type ChatToolbarModel = {
+  buttons: ({ id: Slot; label: string } & ({ icon: ImageSourcePropType } | { count: number }))[];
+  more: MenuSection[];
+  close: boolean;
+};
+
+export function chatToolbarModel({
+  slots,
+  pr,
+  pages,
+  browser,
+  tabCount,
+  menu,
+  closeToAngelo,
+}: Omit<Parameters<typeof chatHeaderActions>[0], "tabs" | "onSelect">): ChatToolbarModel {
+  return {
+    buttons: slots.shown.map((slot) =>
+      slot === OPEN_TABS
+        ? { id: slot, label: `Tabs, ${tabCount} open`, count: tabCount }
+        : { id: slot, label: slotLabel(slot, pr, pages, browser), icon: SLOT_IMAGES[slot] },
+    ),
+    more: phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }),
+    close: !!closeToAngelo,
+  };
+}
 
 /** The header's action capsule, drawn in the Chat's own render so its buttons and ⋯ menu are part of the Chat tree. */
 export function chatHeaderActions({
@@ -75,13 +92,9 @@ export function chatHeaderActions({
   onSelect: (id: string) => void;
   closeToAngelo?: boolean;
 }) {
-  const buttons = railMenuItems(menu, slots);
-  const label = (slot: Slot) =>
-    slot === "pr"
-      ? `Pull request #${pr?.number}`
-      : slot === OPEN_BROWSER
-        ? (browser?.accessibilityLabel ?? "Browser")
-        : (pages.find((page) => page.id === slot)?.title ?? slot);
+  const label = (slot: Slot) => slotLabel(slot, pr, pages, browser);
+  const more = phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount });
+  if (!slots.shown.length && !more.length && !closeToAngelo) return null;
   return (
     <HeaderActionGroup>
       {slots.shown.map((slot) =>
@@ -91,27 +104,30 @@ export function chatHeaderActions({
           <HeaderAction key={slot} label={label(slot)} icon={SLOT_ICONS[slot]} iconSize={slot === "pr" ? 24 : 20} onPress={() => onSelect(slot)} />
         ),
       )}
-      {buttons.map((item) => (
-        <HeaderAction
-          key={item.id}
-          label={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
-          icon={railItemIcon(item)}
-          disabled={item.disabled}
-          onPress={() => onSelect(item.id)}
-        />
-      ))}
-      <PullDown label={UI_COPY.chatActions} sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
-        <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
-      </PullDown>
+      {more.length > 0 && (
+        <PullDown label={UI_COPY.chatActions} sections={more} onSelect={onSelect}>
+          <HeaderAction label={UI_COPY.chatActions} icon={HEADER_MORE_ICON} />
+        </PullDown>
+      )}
       {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}
     </HeaderActionGroup>
   );
 }
 
 /** The phone title's second line: the Project and the computer it runs on. */
-export function ChatHeaderPlace({ project, computer }: { project: string; computer: string | undefined }) {
+export function ChatHeaderPlace({ project, computer, offline }: { project: string; computer: string | undefined; offline?: boolean }) {
   const { colors } = useTheme();
-  const text = { color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1, flexShrink: 1 } as const;
+  const text = { color: colors.ink, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "500", flexShrink: 1 } as const;
+  if (offline)
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+        <Icon icon={LaptopIcon} tone="ink3" size={12} />
+        <Text numberOfLines={1} style={text}>
+          {computer || "This computer"}
+        </Text>
+        <Text style={[text, { flexShrink: 0 }]}>offline</Text>
+      </View>
+    );
   return (
     <View
       accessible

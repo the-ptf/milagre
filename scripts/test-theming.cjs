@@ -11,7 +11,7 @@ import { SettingsNav, SettingsPanel } from '/src/components/Settings';
 import { useApplyTheme, updateSettings } from '/src/lib/settings';
 import { attachTerminal } from '/src/lib/terminal-sessions';
 import '/src/styles.css';
-window.milagre = { listEditors: async () => [], listRecentProjects: async () => [], listProjects: async () => [], setWindowBackground: async (color) => { window.__windowBackground = color; }, setTerminalFocused: () => {},
+window.milagre = { fleetSetting: async () => false, onFleetSetting: () => () => {}, listEditors: async () => [], listRecentProjects: async () => [], listProjects: async () => [], setWindowBackground: async (color) => { window.__windowBackground = color; }, setTerminalFocused: () => {},
   terminals: { read: () => new Promise(() => {}), input: async () => {}, resize: async () => {} } };
 window.__updateSettings = updateSettings;
 window.__mountTerminal = () => {

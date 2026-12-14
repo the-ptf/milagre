@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-// Antigravity plan usage (docs/providers.md). Google's Cloud Code backend reports the Gemini
+// Antigravity plan usage (docs/providers.md): the quota groups Google's Cloud Code backend reports for the account.
 
 const TOKEN_FILE = path.join("antigravity-acp", "acp_token.json");
 const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
@@ -11,8 +11,6 @@ const LOAD_CODE_ASSIST_URL = "https://cloudcode-pa.googleapis.com/v1internal:loa
 const USER_AGENT_PRODUCT = "antigravity/hub/2.9.1";
 const TIMEOUT_MS = 10_000;
 const REFRESH_MARGIN_MS = 5 * 60_000;
-const FIVE_HOUR = { id: "gemini:5h", label: "Gemini 5-hour", shortLabel: "5h" };
-const WEEKLY = { id: "gemini:weekly", label: "Gemini weekly", shortLabel: "wk" };
 
 const SIGNED_OUT = "Not signed in to Antigravity.";
 const EXPIRED = "Antigravity sign-in expired. Sign in again from Settings.";
@@ -135,37 +133,62 @@ async function discoverProject(session, { fetchImpl, agent, timeoutMs }) {
   return { projectId: id };
 }
 
-function windowOf(bucket) {
+const LENGTHS = {
+  "5h": { label: "5-hour", shortLabel: "5h", order: 0 },
+  daily: { label: "daily", shortLabel: "day", order: 1 },
+  weekly: { label: "weekly", shortLabel: "wk", order: 2 },
+  monthly: { label: "monthly", shortLabel: "mo", order: 3 },
+};
+
+function lengthOf(bucket) {
   const id = typeof bucket?.bucketId === "string" ? bucket.bucketId.toLowerCase() : "";
-  const length = typeof bucket?.window === "string" ? bucket.window.toLowerCase() : id.split("-").at(-1);
-  if (length === "5h") return { meta: FIVE_HOUR, order: 0 };
-  if (length === "weekly") return { meta: WEEKLY, order: 1 };
-  return null;
+  const length = typeof bucket?.window === "string" && bucket.window ? bucket.window.toLowerCase() : id.split("-").at(-1);
+  return length ? (LENGTHS[length] ?? { label: length, shortLabel: length, order: 4 }) : null;
 }
 
-function geminiWindows(body) {
+function groupOf(group) {
+  const name = `${group?.displayName ?? group?.name ?? ""}`.trim().replace(/\s+models?$/i, "");
+  const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
+  const gemini = /gemini/i.test(name) || (buckets.length > 0 && buckets.every((bucket) => /^gemini/i.test(`${bucket?.bucketId ?? ""}`)));
+  if (gemini) return { key: "gemini", name: "Gemini", buckets };
+  const fallback = `${buckets[0]?.bucketId ?? ""}`.split("-")[0];
+  const label = name || fallback || "Antigravity";
+  const key =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "group";
+  return { key: `antigravity:${key}`, name: label, buckets };
+}
+
+/** Every quota group Google reports, Gemini first: an account on a tier without Gemini limits still has its partner models' limits. */
+function quotaWindows(body) {
   const groups = body?.groups ?? body?.quotaSummary?.groups ?? body?.summary?.groups;
   if (!Array.isArray(groups)) return [];
-  const isGemini = (group) =>
-    /gemini/i.test(`${group?.displayName ?? group?.name ?? ""}`) ||
-    (Array.isArray(group?.buckets) && group.buckets.length > 0 && group.buckets.every((bucket) => /^gemini/i.test(`${bucket?.bucketId ?? ""}`)));
   const windows = [];
-  for (const group of groups.filter(isGemini)) {
-    for (const bucket of Array.isArray(group.buckets) ? group.buckets : []) {
-      if (bucket?.disabled === true) continue;
-      const found = windowOf(bucket);
-      const fraction = bucket?.remainingFraction;
-      if (!found || typeof fraction !== "number" || !Number.isFinite(fraction)) continue;
-      const usedPercent = Math.min(100, Math.max(0, (1 - fraction) * 100));
-      const reset = typeof bucket.resetTime === "string" && !Number.isNaN(Date.parse(bucket.resetTime)) ? bucket.resetTime : null;
-      windows.push({ ...found, window: { ...found.meta, usedPercent, resetsAt: reset } });
-    }
-  }
+  groups
+    .map(groupOf)
+    .sort((a, b) => Number(b.key === "gemini") - Number(a.key === "gemini"))
+    .forEach(({ key, name, buckets }, groupIndex) => {
+      for (const bucket of buckets) {
+        if (bucket?.disabled === true) continue;
+        const length = lengthOf(bucket);
+        const fraction = bucket?.remainingFraction;
+        if (!length || typeof fraction !== "number" || !Number.isFinite(fraction)) continue;
+        const usedPercent = Math.min(100, Math.max(0, (1 - fraction) * 100));
+        const reset = typeof bucket.resetTime === "string" && !Number.isNaN(Date.parse(bucket.resetTime)) ? bucket.resetTime : null;
+        const id = `${key}:${length === LENGTHS.weekly ? "weekly" : length.shortLabel}`;
+        windows.push({
+          order: groupIndex * 10 + length.order,
+          window: { id, label: `${name} ${length.label}`, shortLabel: length.shortLabel, usedPercent, resetsAt: reset },
+        });
+      }
+    });
   return windows.sort((a, b) => a.order - b.order).map((item) => item.window);
 }
 
 /**
- * Reads the Gemini quota windows ("Gemini 5-hour", "Gemini weekly") for the Antigravity profile in `env.GEMINI_HOME`.
+ * Reads every quota window ("Gemini 5-hour", "Claude and GPT weekly") for the Antigravity profile in `env.GEMINI_HOME`.
  * Resolves to the same shape as the Claude and Codex readers and never throws.
  */
 async function readAntigravityUsage(deps = {}) {
@@ -226,11 +249,15 @@ async function readAntigravityUsage(deps = {}) {
       tokens.delete(file);
       return done("error", [], EXPIRED);
     }
-    const windows = geminiWindows(result.body);
-    return windows.length ? done("ok", windows) : done("error", [], "Google returned no Gemini usage windows.");
+    const windows = quotaWindows(result.body);
+    return windows.length ? done("ok", windows) : done("error", [], "Google returned no Antigravity usage windows.");
   } catch (error) {
     return error instanceof UsageProblem ? done(error.status, [], error.message) : done("error", [], "Couldn't read Antigravity usage.");
   }
 }
 
-module.exports = { readAntigravityUsage, geminiWindows, TOKEN_FILE };
+/** Gemini models draw on the Gemini group; Antigravity's Claude and GPT models on the other groups. */
+const antigravityModelQuota = (model) => (/^(antigravity:)?(claude|gpt)(-|$)/.test(`${model ?? ""}`) ? "partner" : "gemini");
+const antigravityWindowQuota = (window) => (`${window?.id ?? ""}`.startsWith("gemini:") ? "gemini" : "partner");
+
+module.exports = { readAntigravityUsage, quotaWindows, antigravityModelQuota, antigravityWindowQuota, TOKEN_FILE };

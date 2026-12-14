@@ -80,6 +80,11 @@ export function chatMenu(
   return sections;
 }
 
+export async function promptRename(current: string, save: (title: string) => unknown) {
+  const title = await promptText(UI_COPY.renameChat, { value: current });
+  if (title?.trim()) await save(title.trim());
+}
+
 export async function runChatAction({
   action,
   chat,
@@ -176,10 +181,6 @@ export async function runChatAction({
   const worktree = state.worktrees[chat.worktree_id];
   if (action === "copy-path" && worktree) await Clipboard.setStringAsync(worktree.path);
   if (action === "copy-branch" && worktree) await Clipboard.setStringAsync(worktree.name);
-  if (action === "rename") {
-    const title = await promptText(UI_COPY.renameChat, { value: chat.title || chat.generatedTitle || "" });
-    if (!title?.trim()) return;
-    await client.call("chat:patch", [projectPath, chat.id, { title: title.trim() }]);
-  }
+  if (action === "rename") await promptRename(chat.title || chat.generatedTitle || "", (title) => client.call("chat:patch", [projectPath, chat.id, { title }]));
   await refresh();
 }

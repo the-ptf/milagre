@@ -708,7 +708,10 @@ a {
   background-color: oklch(from var(--label) 0.33 min(c, 0.06) h);
 }
 
-[data-composer-wrap]:has([data-prompt-menu]) [data-update-notice] {
+[data-composer-wrap]:has([data-prompt-menu], [data-work-suggestion]) [data-update-notice] {
+  display: none;
+}
+[data-tray-slot]:has([data-prompt-menu]) [data-work-suggestion] {
   display: none;
 }
 .prompt-menu-frame > [data-tray-slot] {
@@ -2495,4 +2498,92 @@ dialog [data-slot="appearance-preview-strip"],
 dialog [data-slot="appearance-preview-fade"] {
   background-color: var(--surface) !important;
   background-image: none !important;
+}
+
+/* Fleet: a join request slides in at the top right, its orange dot rings while it waits, and a device in use breathes. */
+.fleet-request-in {
+  animation: fleet-request-in calc(340ms * var(--motion-scale)) var(--ease-slide) both;
+}
+.fleet-request-out {
+  animation: fleet-request-out calc(240ms * var(--motion-scale)) var(--ease-enter) forwards;
+}
+.fleet-ring {
+  animation: fleet-ring 1.6s ease-out infinite;
+}
+.fleet-breathe::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: fleet-breathe 2.4s ease-out infinite;
+}
+.fleet-waiting {
+  animation: fleet-waiting 1.8s ease-in-out infinite;
+}
+.fleet-flow {
+  animation: fleet-flow 1s linear infinite;
+}
+@keyframes fleet-request-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes fleet-request-out {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes fleet-ring {
+  from {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 2px color-mix(in srgb, var(--orange) 50%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 9px color-mix(in srgb, var(--orange) 0%, transparent);
+  }
+}
+@keyframes fleet-breathe {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  70%,
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+@keyframes fleet-waiting {
+  50% {
+    box-shadow:
+      0 0 0 1.5px var(--orange),
+      0 0 0 6px color-mix(in srgb, var(--orange) 12%, transparent);
+  }
+}
+@keyframes fleet-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fleet-request-in,
+  .fleet-request-out {
+    animation-duration: 1ms;
+  }
+  .fleet-ring,
+  .fleet-waiting {
+    animation: none;
+  }
+  .fleet-breathe::after {
+    display: none;
+  }
+  .fleet-flow {
+    animation: flow-line-fade 1.6s steps(2, jump-none) infinite;
+  }
 }

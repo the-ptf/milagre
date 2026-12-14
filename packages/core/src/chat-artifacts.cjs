@@ -5,7 +5,6 @@ const { z } = require("zod");
 const { designDocumentInputSchema, designOperationInputSchema, designEditIntentSchema, DESIGN_MIN_SCREEN } = require("@milagre/shared/design-schemas");
 const { withDesignHost } = require("./design-host-fonts.cjs");
 const designImplementation = () => withDesignHost(require("@milagre/shared/design"));
-const { checkDesignCode } = require("@milagre/shared/artifact-document");
 const { MAX_HTML, checkDesignHtml, editDesignHtml } = require("./design-html.cjs");
 const { ASSET_NAME, ASSET_HASH, MAX_ASSET_BYTES, MAX_PAGE_ASSETS, MAX_PAGE_ASSET_BYTES, assetType, mentionsAsset } = require("@milagre/shared/artifact-assets");
 const { openAttachment } = require("./attachment-preview.cjs");
@@ -17,6 +16,7 @@ const { MAX_TABS, checkTabs } = require("./artifact-tabs.cjs");
 const { designFeedback, interactiveFeedback, inspectLayerDesign, INTERACTIVE_GUIDE, DESIGN_MODE_INPUT } = require("./design-feedback.cjs");
 const { skillRef } = require("./bundled-skills.cjs");
 const { createCommentStore, artifactCommentToolDefinitions, COMMENTS } = require("./artifact-comments.cjs");
+const { validateDesign } = require("./design-validate.cjs");
 
 const MAX_VERSIONS = 50;
 const VIEWPORT = { width: 1280, height: 800 };
@@ -98,6 +98,14 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
   }
   const designFolder = (folder, id) => path.join(folder, checkId(id));
   const liveDesigns = createLiveDesigns({ readKit, kitOwner, implementation: designImplementation });
+  const layerEntry = (document, fields) => ({
+    ...fields,
+    ...kitFields(document, liveDesigns.fingerprint),
+    width: document.width,
+    height: document.height,
+    format: "design",
+    createdAt: Date.now(),
+  });
   const commentStore = createCommentStore({ chat, serial, load, formatOf, checkFormat });
   const htmlFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.html`);
   const documentFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.design.json`);
@@ -392,6 +400,7 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           throw Error("This file is no longer on the page.");
         return assetFile(folder, current.id, request.hash);
       }),
+    pinKits: ({ chatId, ...request }) => chat(chatId).then(() => liveDesigns.pinKits(chatId, request)),
     validateDesign: async ({ chatId, document }) => {
       await chat(chatId);
       await liveDesigns.verify(chatId, document);
@@ -442,6 +451,7 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           return summary(artifact, entry);
         }
         if (request.edits !== undefined) throw Error("This design is made of layers: change the copy with operations. edits are for interactive designs.");
+        request = { ...request, ...(await liveDesigns.pinKits(request.chatId, request)) };
         const prior = existing ? (await readVersion(folder, existing)).document : undefined;
         const document = source
           ? request.operations?.length
@@ -453,16 +463,11 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
             });
         await liveDesigns.verify(request.chatId, document, source, prior);
         designImplementation().validateDesignConsistency(document);
-        const entry = {
+        const entry = layerEntry(document, {
           version: (previous.at(-1)?.version ?? 0) + 1,
           title: request.title.trim().slice(0, 120),
           ...(group ? { group } : {}),
-          ...kitFields(document, liveDesigns.fingerprint),
-          width: document.width,
-          height: document.height,
-          format: "design",
-          createdAt: Date.now(),
-        };
+        });
         await designImplementation().loadDesignFonts(document);
         const artifact = await writeVersion(folder, id, previous, entry, designImplementation().designHtml(document), document, assertActive);
         return summary(artifact, entry);
@@ -494,19 +499,11 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           return { ...summary(artifact, entry), latest: entry.version, html };
         }
         if (request.edits !== undefined) throw Error("This design is made of layers: change it with operations. edits are for interactive designs.");
-        const document = designImplementation().applyDesignOperations(current.document, request.operations, request.intent);
+        const { operations } = await liveDesigns.pinKits(request.chatId, request);
+        const document = designImplementation().applyDesignOperations(current.document, operations, request.intent);
         await liveDesigns.verify(request.chatId, document, current);
         designImplementation().validateDesignConsistency(document);
-        const entry = {
-          version: current.version + 1,
-          title: current.title,
-          ...(current.group ? { group: current.group } : {}),
-          ...kitFields(document, liveDesigns.fingerprint),
-          width: document.width,
-          height: document.height,
-          format: "design",
-          createdAt: Date.now(),
-        };
+        const entry = layerEntry(document, { version: current.version + 1, title: current.title, ...(current.group ? { group: current.group } : {}) });
         await designImplementation().loadDesignFonts(document);
         const html = designImplementation().designHtml(document);
         const artifact = await writeVersion(folder, existing.id, existing.versions, entry, html, document, assertActive);
@@ -629,7 +626,7 @@ function artifactToolDefinitions(
   return [
     {
       name: "design_show",
-      description: `For any UI, screen, mockup or visual design in this Chat, subagents included: use this, not HTML or image files, so it lands on the Chat's Paradise, where the user watches, reviews, comments and chooses on desktop and phone, and asks for changes through Chat. Only agents change designs. A static design is a document of named layers, with frames, text, shapes, vector paths and rings, icons, images, layout and color tokens; the document sets the screen size (390 by 844 for a phone). ${INTERACTIVE_GUIDE} Read ${skillRef("design")} (milagre:design in your Skill tool, or skill_read) for both formats. A new id creates a design; revising an existing id requires expectedVersion from design_read. Prefer design_apply for small revisions. Use a different id for each variant, in the same group; to revise a design, keep its id. For a variant of a saved design, send from (its id and version) and only the operations (layers) or edits (interactive) that differ, instead of the whole design: Milagre copies it and applies them. A design in the Project library is library:<id> (design_library_list): revise it here with its library id and expectedVersion like any design; every Chat of the Project sees the new version. New designs land in this Chat; design_library_add puts one in the library. When the user names another design tool, use that tool instead. The result includes the rendered design as an image, with layout warnings or console messages; check them before replying.`,
+      description: `For any UI, screen, mockup or visual design in this Chat, subagents included: use this, not HTML or image files, so it lands on the Chat's Paradise, where the user watches, reviews, comments and chooses on desktop and phone, and asks for changes through Chat. Only agents change designs. A static design is a document of named layers, with frames, text, shapes, vector paths and rings, icons, images, layout and color tokens; the document sets the screen size (390 by 844 for a phone). ${INTERACTIVE_GUIDE} Read ${skillRef("design")} (milagre:design in your Skill tool, or skill_read) for both formats. A new id creates a design; revising an existing id requires expectedVersion from design_read. Prefer design_apply for small revisions. Use a different id for each variant, in the same group; to revise a design, keep its id. For a variant of a saved design, send from (its id and version) and only the operations (layers) or edits (interactive) that differ, instead of the whole design: Milagre copies it and applies them. A design in the Project library is library:<id> (design_library_list): revise it here with its library id and expectedVersion like any design; every Chat of the Project sees the new version. New designs land in this Chat; design_library_add puts one in the library. When the user names another design tool, use that tool instead. The result includes the rendered design as an image, with layout warnings or console messages; check them before replying. Read the user's comments with artifact_comments; once you address one, resolve it with artifact_resolve_comment and a short note.`,
       input: {
         title: z.string().min(1).max(120),
         group: z
@@ -672,7 +669,7 @@ function artifactToolDefinitions(
             screenshot,
           });
         const document =
-          args.from || (!args.document.consistency && design.consistency)
+          args.from || args.document.kit || (!args.document.consistency && design.consistency)
             ? (await api.get({ chatId, id: design.id, version: design.version, format: "design" })).document
             : designImplementation().validateDesignDocument(args.document);
         return designFeedback(design, document, { ...feedback, mode });
@@ -712,9 +709,9 @@ function artifactToolDefinitions(
     {
       name: "design_validate",
       description:
-        "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying) and the resulting document. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
+        "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying), and the resulting document only with includeDocument: true. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
       input: {
-        document: designDocumentInputSchema.optional(),
+        document: z.looseObject({}).optional().describe("A layer design document, shaped as design_show's document."),
         html: z.string().min(1).max(MAX_HTML).optional(),
         width: z.number().int().min(DESIGN_MIN_SCREEN).max(3840).optional(),
         height: z.number().int().min(DESIGN_MIN_SCREEN).max(3840).optional(),
@@ -722,40 +719,10 @@ function artifactToolDefinitions(
         expectedVersion: z.number().int().positive().optional(),
         operations: z.array(designOperationInputSchema).min(1).max(1000).optional(),
         intent: designEditIntentSchema.optional(),
+        includeDocument: z.boolean().optional(),
       },
       readOnly: true,
-      run: async (args) => {
-        if (args.html !== undefined) {
-          if (args.document || args.id || args.operations || !args.width || !args.height) throw Error("Send html with width and height, and nothing else.");
-          const problems = checkDesignCode(args.html);
-          if (problems.length) return JSON.stringify({ valid: false, errors: problems });
-          return interactiveFeedback({ valid: true, width: args.width, height: args.height }, args.html, { screenshot });
-        }
-        let document;
-        try {
-          if (args.document !== undefined) {
-            if (args.id || args.operations || args.expectedVersion || args.intent) throw Error("Send document OR id, expectedVersion and operations.");
-            document = designImplementation().validateDesignDocument(args.document);
-          } else {
-            if (!args.id || !args.expectedVersion || !args.operations) throw Error("Send document OR id, expectedVersion and operations.");
-            const current = await api.get({ chatId, id: args.id, format: "design" });
-            if (current.version !== args.expectedVersion)
-              throw Error(`Design version conflict: expected ${args.expectedVersion}, latest ${current.version}. Read again.`);
-            document = designImplementation().applyDesignOperations(current.document, args.operations, args.intent);
-          }
-          await api.validateDesign?.({ chatId, document });
-          await designImplementation().loadDesignFonts(document);
-          return JSON.stringify({ valid: true, document, diagnostics: designImplementation().designDiagnostics(document) });
-        } catch (error) {
-          return JSON.stringify({
-            valid: false,
-            errors: designImplementation().designErrorIssues(error),
-            ...(error.code ? { code: error.code } : {}),
-            ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
-            ...(error.code === "DESIGN_KIT_DRIFT" && document ? { diagnostics: designImplementation().designDiagnostics(document) } : {}),
-          });
-        }
-      },
+      run: (args) => validateDesign({ args, api, chatId, screenshot }),
     },
     {
       name: "design_apply",
@@ -810,7 +777,7 @@ function htmlArtifactToolDefinitions(chatId, api, authorization, { roots = async
     {
       name: "artifact_show",
       description:
-        "Create or replace this Chat's one live HTML artifact page explaining a topic, report or interactive page. Edits update that same page in place; there are no variants or browsable versions. Use design_show for UI screens, mockups and visual design work. HTML artifacts stay available when Designs is off. For a diagram, put Mermaid text in <pre class=\"mermaid\">: Milagre draws it, no script needed. Send html for one page, or tabs to split it into tabs Milagre draws above it; a tab sent without html keeps the HTML it has, so you can change one tab and resend only that one. For photos, videos or any other file, save it in the Chat's Worktree, attach it in assets by name and absolute path, and use it in the HTML as assets/<name>; Milagre copies it, and the page keeps it while its HTML mentions it.",
+        "Create or replace this Chat's one live HTML artifact page explaining a topic, report or interactive page. Edits update that same page in place; there are no variants or browsable versions. Use design_show for UI screens, mockups and visual design work. HTML artifacts stay available when Designs is off. For a diagram, put Mermaid text in <pre class=\"mermaid\">: Milagre draws it, no script needed. Send html for one page, or tabs to split it into tabs Milagre draws above it; a tab sent without html keeps the HTML it has, so you can change one tab and resend only that one. For photos, videos or any other file, save it in the Chat's Worktree, attach it in assets by name and absolute path, and use it in the HTML as assets/<name>; Milagre copies it, and the page keeps it while its HTML mentions it. Before creating one, read Milagre's artifacts skill. Read the user's comments with artifact_comments; once you address one, resolve it with artifact_resolve_comment.",
       input: {
         title: z.string().min(1).max(120),
         html: z.string().min(1).max(MAX_HTML).optional().describe("The page, one self-contained HTML document. Leave it out when you send tabs."),

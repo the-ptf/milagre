@@ -197,6 +197,7 @@ import { useSidePanelRoom } from "/src/components/agents/dock-area";
 import { ChangesToggle } from "/src/components/changes/ChangesChrome";
 import { designHtml } from "@milagre/shared/design";
 import { designFeedbackMessage } from "@milagre/shared/artifact";
+import { defaultKeybindings, withCommandRules } from "@milagre/shared/keybindings";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
 import { createDraftStore } from "/src/lib/draft-store";
@@ -208,6 +209,14 @@ window.calls = [];
 window.shareCalls = [];
 window.shares = [];
 window.milagre = {
+  onKeybindings: (apply) => {
+    window.setSendKey = (key, override) => {
+      const rules = withCommandRules(defaultKeybindings(), "chat.sendStay", key ? [{ key }] : []);
+      if (override) rules.unshift({ key: override, command: "chat.find" });
+      apply({ path: "", issues: [], rules });
+    };
+    return noop;
+  },
   listEditors: async () => [],
   artifacts: {
     sharingStatus: async () => {
@@ -643,9 +652,32 @@ async function browserChecks() {
     await waitFor(`!${shareDialog} && !!${dock}`);
 
     // One design shares on its own link, from its frame's menu.
-    await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
-    await waitFor('!!document.querySelector("[role=menu] [data-slot=artifact-share-design]")');
-    await evaluate('document.querySelector("[data-slot=artifact-share-design]").click()');
+    const frameMenu = `document.querySelector("[role=menu][aria-label='Home actions']")`;
+    const firstFrameAction = `${frameMenu}.querySelector("[data-menu-row]")`;
+    const openFrameMenu = async () => {
+      await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
+      await waitFor(`!!${frameMenu}`);
+    };
+    const scopeDialog = 'document.querySelector("[data-slot=design-share-scope]")';
+    const scopeButton = (title) => `[...${scopeDialog}.querySelectorAll("button")].find((button) => button.textContent === ${JSON.stringify(title)})`;
+    const openShareChooser = async () => {
+      await openFrameMenu();
+      assert.equal(await evaluate(`${firstFrameAction}.textContent`), "Choose this design");
+      assert.equal(await evaluate(`!!${firstFrameAction}.querySelector("svg")`), true);
+      assert.doesNotMatch(await evaluate(`${frameMenu}.textContent`), /Show resolved comments|Share this design/);
+      const shareRow = `${frameMenu}.querySelector("[data-slot=artifact-frame-share]")`;
+      assert.equal(await evaluate(`${shareRow}.textContent`), "Share");
+      await evaluate(`${shareRow}.click()`);
+      await waitFor(`${scopeDialog}?.open`);
+    };
+    await openShareChooser();
+    await evaluate(`${scopeButton("Share everything")}.click()`);
+    await waitFor(`${shareDialog}?.open && !!${shareDialog}.querySelector("a")`);
+    assert.equal(await evaluate(`${shareDialog}.querySelector("a").href`), "https://share.milagre.cloud/s/link-2");
+    await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
+    await waitFor(`!${shareDialog}`);
+    await openShareChooser();
+    await evaluate(`${scopeButton("Share this design")}.click()`);
     await waitFor(`${shareDialog}?.textContent.startsWith("Share this design") && !${publish}?.disabled`);
     assert.match(await evaluate(shareText), /Anyone with the link can see this design\./);
     await evaluate(`${publish}.click()`);
@@ -719,6 +751,7 @@ async function browserChecks() {
     const libraryFrame = `${dock}.querySelector('[data-slot=artifact-frame][data-artifact="library:home"]')`;
     await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
     await waitFor('!!document.querySelector("[role=menu] [data-slot=artifact-add-library]")');
+    assert.equal(await evaluate('document.querySelector("[data-slot=artifact-add-library]").textContent'), "Add to library");
     await evaluate('document.querySelector("[data-slot=artifact-add-library]").click()');
     await waitFor('!!document.querySelector("[data-slot=add-to-library] [data-slot=library-page-name]")');
     assert.equal(await evaluate('document.querySelector("[data-slot=library-add]").disabled'), true, "a page needs a name");
@@ -729,6 +762,7 @@ async function browserChecks() {
     await screenshot("library-add");
     await evaluate('document.querySelector("[data-slot=library-add]").click()');
     await waitFor(`!document.querySelector("[data-slot=add-to-library]") && ${dock}.dataset.page === "library:iphone" && !!${libraryFrame}`);
+    await waitFor(`${toastText}.includes("Added to library")`);
     assert.deepEqual(await evaluate('window.libraryCalls.find(([kind]) => kind === "add")[1]'), {
       chatId: "milagre-link:fixture#1",
       designId: "home",
@@ -1035,10 +1069,16 @@ async function browserChecks() {
     await screenshot("earlier-version");
 
     // Choosing a design tells the agent at once.
-    await evaluate(`${frame("home")}.querySelector("[aria-label='Choose Home, version 1']").click()`);
+    await openFrameMenu();
+    await evaluate(`${firstFrameAction}.click()`);
     await waitFor("window.sent.length === 1");
     assert.match(await evaluate("window.sent[0]"), /^I chose the design "Home" \(home, version 1\)\. Continue from this one\.$/);
     await waitFor(`!!${frame("home")}.querySelector("[data-slot=artifact-chosen], [aria-label=Chosen]")`);
+    await openFrameMenu();
+    assert.equal(await evaluate(`${firstFrameAction}.textContent`), "Unchoose this design");
+    assert.equal(await evaluate(`!!${firstFrameAction}.querySelector("svg")`), true);
+    await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
+    await waitFor(`!${frameMenu}`);
     assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-send]")`), false, "no Send button waits in the header");
 
     // In comment mode a click on a design drops a numbered pin with its bubble open, Figma-like; the comment is written
@@ -1135,6 +1175,24 @@ async function browserChecks() {
     await screenshot("comment-long");
     await typeComment("Make the button bigger");
     await waitFor(`${commentBox}.clientHeight === ${oneLine.height}`);
+    const hintKey = process.platform === "darwin" ? "Meta" : "Control";
+    const arrow = `${frame("login")}.querySelector("[data-slot=artifact-comment-keep] svg")`;
+    const rotation = `getComputedStyle(${arrow}).rotate`;
+    assert.equal(await evaluate(rotation), "none");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: hintKey, modifiers: [hintKey.toLowerCase()] });
+    await waitFor(`${rotation} === "90deg"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
+    await waitFor(`${rotation} === "none"`);
+    const alternate = hintKey === "Meta" ? "Control" : "Meta";
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: alternate, modifiers: [alternate.toLowerCase()] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate(`window.setSendKey("mod+enter", "${alternate === "Control" ? "ctrl" : "cmd"}+enter")`);
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("mod+enter")');
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate('window.setSendKey("alt+enter")');
+    await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: alternate });
     // An image pasted into the comment rides with it.
     await evaluate(`(() => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
@@ -1147,8 +1205,32 @@ async function browserChecks() {
     await screenshot("comment-image");
     assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
+    await evaluate('window.setSendKey("alt+backspace")');
+    assert.equal(
+      await evaluate(`${commentBox}.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", altKey: true, bubbles: true, cancelable: true }))`),
+      true,
+      "comment fields leave editing shortcuts to the text area",
+    );
+    await evaluate('window.setSendKey("alt+enter")');
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Alt", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Shift", modifiers: ["alt", "shift"] });
+    await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Shift", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate('window.setSendKey("alt+backspace")');
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("alt+enter")');
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate("window.setSendKey(null)");
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("alt+enter")');
+    await waitFor(`${rotation} === "90deg"`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: ["alt"] });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter", modifiers: ["alt"] });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Alt" });
     await waitFor("window.sent.length === 2");
+    await evaluate('window.setSendKey("mod+enter")');
     // The comment goes with the id the app named it by, and is recorded under it once the message went.
     const commentId = /\(comment ([a-f0-9]{8})\)/.exec(await evaluate("window.sent[1]"))?.[1];
     await waitFor(`window.kept?.[0]?.id === "${commentId}"`);
@@ -1198,6 +1280,16 @@ async function browserChecks() {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "And a bit warmer");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
+    await evaluate('window.setSendKey("mod+shift+enter")');
+    assert.equal(
+      await evaluate(
+        'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))',
+      ),
+      true,
+      "Shift+Enter still edits a reply when the draft shortcut includes Shift",
+    );
+    assert.equal(await evaluate("window.sent.length"), 2);
+    await evaluate('window.setSendKey("mod+enter")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
     await waitFor("window.sent.length === 3");
     assert.match(
@@ -1293,7 +1385,7 @@ async function browserChecks() {
     })()`);
     await screenshot("comment-area");
     await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-keep]").click()`);
-    assert.equal(await evaluate("window.sent.length"), 3, "the check keeps it as a draft");
+    assert.equal(await evaluate("window.sent.length"), 3, "the arrow keeps it as a draft");
     await evaluate(`${dock}.querySelector("[data-slot=artifact-send-comments]").click()`);
     await waitFor("window.sent.length === 4");
     assert.match(await evaluate("window.sent[3]"), /25% across and 50% down, 25% wide and 20% tall: Tighter spacing in this block/);
@@ -1317,7 +1409,6 @@ async function browserChecks() {
     await waitFor(`!${dock} && ${toggle}.getAttribute("aria-pressed") === "false"`);
     // Holding ⌘ (Control off the Mac) shows each corner button's shortcut under it, short enough not to run into its
     // neighbour's.
-    const hintKey = process.platform === "darwin" ? "Meta" : "Control";
     window.webContents.sendInputEvent({
       type: "keyDown",
       keyCode: hintKey,

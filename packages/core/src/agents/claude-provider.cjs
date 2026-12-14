@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { killTree } = require("./process-tree.cjs");
-const { bundledAgents, CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
+const { CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
 const {
   sessionInstructions,
   SUBAGENT_DESIGN_INSTRUCTIONS,
@@ -32,18 +32,21 @@ const { babysitDenial } = require("../babysit-guard.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { ONLY_READS, claudeCall, turnGuards } = require("../escalation-guard.cjs");
 const { toClaudeConfig } = require("../mcp/definitions.cjs");
+const { loading, toolSearchEnv } = require("./tool-loading.cjs");
 const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
-
-const QA_AGENTS = bundledAgents();
 
 // Milagre permission mode -> Claude Code permission mode. In Ask (`default`) Claude Code checks with
 const CLAUDE_MODES = { ask: "default", auto: "acceptEdits", full: "bypassPermissions" };
 
 // Claude Code's built-in terse output style. Unlike text appended to the system prompt, which the SDK
 const CONCISE_STYLE = "Concise";
+const TOOL_GATE_TIMEOUT_SECONDS = 600;
 
 // Claude Code prints this when --resume names a session it no longer has.
 const MISSING_CONVERSATION = /No conversation found/i;
+
+// Headless Claude Code hides TaskCreate / TaskUpdate / TaskList, and subagents keep their to-do lists in them.
+const claudeEnv = (env) => ({ ...env, ...toolSearchEnv(env), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
 
 function promptSuggestionsEnabled(directory, env) {
   if (env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION === "false") return false;
@@ -93,7 +96,7 @@ function userMessage(prompt, images = []) {
   return { type: "user", uuid: randomUUID(), message: { role: "user", content }, parent_tool_use_id: null };
 }
 
-function sdkTool(sdk, definition, name) {
+function sdkTool(sdk, definition, name, extras = {}) {
   return sdk.tool(
     name,
     definition.description,
@@ -102,16 +105,20 @@ function sdkTool(sdk, definition, name) {
       const result = await runTool(definition, args);
       return { content: mcpContent(result), isError: result.isError };
     },
-    { annotations: { readOnlyHint: definition.readOnly } },
+    { annotations: { readOnlyHint: definition.readOnly }, ...extras },
   );
 }
 
 // permission mode, as on Codex and Antigravity (isUngatedMilagreTool).
-function linkedOptions(tools, sdk) {
+function linkedOptions(tools, sdk, { withoutToolSearch = false } = {}) {
   const own = tools.filter((definition) => !definition.connector);
   const connectors = tools.filter((definition) => definition.connector);
   const mcpServers = {
-    milagre: sdk.createSdkMcpServer({ name: "milagre", alwaysLoad: true, tools: own.map((definition) => sdkTool(sdk, definition, definition.name)) }),
+    milagre: sdk.createSdkMcpServer({
+      name: "milagre",
+      ...(withoutToolSearch ? { alwaysLoad: true } : {}),
+      tools: own.map((definition) => sdkTool(sdk, definition, definition.name, loading(definition.name))),
+    }),
   };
   for (const [id, group] of Map.groupBy(connectors, (definition) => definition.connector))
     mcpServers[id] = sdk.createSdkMcpServer({ name: id, tools: group.map((definition) => sdkTool(sdk, definition, definition.serverToolName)) });
@@ -136,7 +143,6 @@ class ClaudeSession {
     readOnlyRoots,
     access = new WorkspaceAccess({ cwd, workspaceRoots, readOnlyRoots }),
     workspaceInstructions,
-    tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
     sideChat = false,
@@ -159,7 +165,6 @@ class ClaudeSession {
       emit,
       access,
       workspaceInstructions,
-      tldrEnabled,
       sharedLink,
       analysisOnly,
       sideChat,
@@ -209,6 +214,7 @@ class ClaudeSession {
       return { turnId: null, steered: false };
     }
     this.turnActive = true;
+    if (request.toolGate) this.toolGate = request.toolGate;
     Object.assign(
       this,
       turnGuards(request.guard, () => void this.interrupt()),
@@ -342,6 +348,7 @@ class ClaudeSession {
 
   // A message for the running turn goes straight into Claude Code's input. Claude Code picks it up at
   async steer(request) {
+    if (request.toolGate) this.toolGate = request.toolGate;
     await this.turnReady;
     const ended = this.turnEnded;
     if (this.cancelRequested) {
@@ -393,7 +400,7 @@ class ClaudeSession {
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
     if (this.closed) return;
     this.mcpOff = extras?.off ?? [];
-    const linked = this.linked?.tools.length ? linkedOptions(this.linked.tools, sdk) : {};
+    const linked = this.linked?.tools.length ? linkedOptions(this.linked.tools, sdk, { withoutToolSearch: this.analysisOnly }) : {};
     const extraServers = Object.fromEntries((extras?.servers ?? []).map((def) => [def.name, toClaudeConfig(def)]));
     const hooks = {};
     if (!this.analysisOnly && !this.executionAdvisor)
@@ -414,12 +421,11 @@ class ClaudeSession {
           ],
         },
       ];
-    if (!this.analysisOnly) hooks.PreToolUse = [{ hooks: [(input) => this.guardHook(input) ?? {}] }];
+    if (!this.analysisOnly) hooks.PreToolUse = [{ timeout: TOOL_GATE_TIMEOUT_SECONDS, hooks: [(input) => this.gatedToolHook(input)] }];
     this.query = sdk.query({
       prompt: this.inbox,
       options: {
-        // Headless Claude Code hides TaskCreate / TaskUpdate / TaskList. Subagents keep their to-do lists in them (the
-        env: { ...(this.env ?? process.env), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" },
+        env: claudeEnv(this.env ?? process.env),
         cwd: this.cwd,
         ...(this.access.roots ? { additionalDirectories: this.access.roots.filter((root) => root !== this.cwd) } : {}),
         model,
@@ -441,7 +447,6 @@ class ClaudeSession {
         ...linked,
         ...(Object.keys(extraServers).length ? { mcpServers: { ...extraServers, ...linked.mcpServers } } : {}),
         ...(Object.keys(hooks).length ? { hooks } : {}),
-        ...(!this.analysisOnly && !this.executionAdvisor ? { agents: QA_AGENTS } : {}),
         canUseTool: (toolName, input, options) =>
           toolName === "AskUserQuestion" ? this.askQuestion(input, options) : this.askPermission(toolName, input, options),
         ...(this.ephemeral ? { persistSession: false } : {}),
@@ -497,6 +502,11 @@ class ClaudeSession {
     if (!at) throw Object.assign(new Error("Claude Code's session doesn't reach the edited message."), { rewindFailed: true });
     this.state.sessionId = null;
     return at;
+  }
+
+  async gatedToolHook(input) {
+    if (this.toolGate) await this.toolGate;
+    return this.guardHook(input) ?? {};
   }
 
   // A babysit Run: Claude Code runs PreToolUse hooks before its permission rules, and a hook's "deny" holds even in

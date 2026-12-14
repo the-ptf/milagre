@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSession, ChatMessage } from "../model";
-import { chatMark, dropIntent, folderName, formatLineCount, isChatListed, orderChats } from "./chat-list.ts";
+import { chatMark, dropIntent, folderName, formatLineCount, freeDrop, freeRank, FREE_STEP, isChatListed, orderChats } from "./chat-list.ts";
 import { createPendingChat, withPendingChat } from "@milagre/shared/chats";
 import type { CoordinatorState } from "../model";
 
@@ -113,6 +113,49 @@ test("dropIntent: between rows pins, unpins or reorders; on a row links other Wo
   assert.equal(dropIntent(recent, pinned, "on"), "link");
   assert.deepEqual(dropIntent(recent, pinned, "on", true), { invalid: "linked" });
   assert.deepEqual(dropIntent(recent, { worktree: "/b" }, "on"), { invalid: "same-worktree" });
+});
+
+test("dropIntent in Free order: between unpinned rows moves the Chat there, from the pins too; pins keep their own rules", () => {
+  const pinned = { pinned: true, worktree: "/a" };
+  const recent = { worktree: "/b" };
+  assert.equal(dropIntent(recent, { worktree: "/c" }, "after", false, true), "move");
+  assert.equal(dropIntent(pinned, recent, "before", false, true), "move");
+  assert.equal(dropIntent(recent, pinned, "before", false, true), "pin");
+  assert.equal(dropIntent(pinned, { pinned: true }, "after", false, true), "reorder");
+  assert.equal(dropIntent(recent, pinned, "on", false, true), "link");
+});
+
+test("Free order starts as Newest Chat first, so a Chat never moved ranks by when it began and a new one arrives on top", () => {
+  const chat = (id: number, firstAt?: number) => ({ id, session: { id, summary: { count: 1, firstId: id, firstAt } }, sessionMessages: [] });
+  const chats = [chat(1, 100), chat(2, 300), chat(3, 200), chat(4)];
+  const ids = (saved: Record<string, number>) => orderChats(chats, saved, "/p", 1000).map((c) => c.id);
+  assert.deepEqual(ids({}), [4, 2, 3, 1]);
+  assert.deepEqual(ids({ "/p#1": 250 }), [4, 2, 1, 3]);
+  assert.deepEqual(ids({ "/other#1": 250 }), [4, 2, 3, 1], "a rank belongs to its own scope's Chat");
+  assert.deepEqual(
+    orderChats(chats, "free", "/p", 1000).map((c) => c.id),
+    ids({}),
+    "Free with nothing saved ranks by start",
+  );
+  assert.equal(freeRank({}, "/p#9", { lastAt: 40 }), 40);
+  assert.equal(freeRank({}, "/p#9", undefined, 77), 77);
+});
+
+test("freeDrop ranks a dropped Chat between its new neighbours, past either end, or spreads a list that has no room", () => {
+  const list = [
+    { key: "a", rank: 300 },
+    { key: "b", rank: 200 },
+    { key: "c", rank: 100 },
+  ];
+  assert.deepEqual(freeDrop(list, 0, "x"), { x: 300 + FREE_STEP });
+  assert.deepEqual(freeDrop(list, 1, "x"), { x: 250 });
+  assert.deepEqual(freeDrop(list, 3, "x"), { x: 100 - FREE_STEP });
+  assert.deepEqual(freeDrop([], 0, "x"), { x: 0 });
+  const tied = [
+    { key: "a", rank: 50 },
+    { key: "b", rank: 50 },
+  ];
+  assert.deepEqual(freeDrop(tied, 1, "x"), { a: 50, x: 50 - FREE_STEP, b: 50 - 2 * FREE_STEP });
 });
 
 test("isChatListed: a Chat needs a message, and a hidden Run Chat is listed only while it waits on the user", () => {

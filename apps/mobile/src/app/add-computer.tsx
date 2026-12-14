@@ -1,58 +1,87 @@
-import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
-import { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useFleetSetting } from "../fleet-setting";
+import { useEffect, useState } from "react";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft01Icon, Cancel01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
+import { ArrowLeft01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
 import { parsePairing, type Pairing } from "../pairing";
+import { parseFleetInvite } from "@milagre/shared/fleet";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
-import { useSession } from "../session";
+import { usePairingCode } from "../pairing-approval";
+import { PairingStepView, usePairingSteps } from "../pairing-steps";
 import { Icon } from "../icons";
 import { CircleButton, ErrorNotice, Field, Group, ListRow, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { lineHeight, radius, type } from "../design-tokens";
 import { useTheme } from "../theme";
+import { confirmSheet } from "../confirm-store";
+import { useFleetState } from "../fleet-native";
+import { fleetSelf } from "../fleet-choices";
+import { thisDevice } from "../fleet-copy";
 
 export default function AddComputer() {
+  const [fleet] = useFleetSetting();
   const { colors } = useTheme();
   const styles = useStyles();
-  const session = useSession();
   const [permission, requestPermission] = useCameraPermissions();
-  const params = useLocalSearchParams<{ manual?: string }>();
+  const params = useLocalSearchParams<{ manual?: string; fleet?: string; paste?: string }>();
+  const fleetState = useFleetState().state;
+  const inviteOnly = params.fleet === "1";
   const [manual, setManual] = useState(params.manual === "1");
   const [address, setAddress] = useState("https://");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [privateOnly, setPrivateOnly] = useState(false);
-  async function pair(pairing: Pairing) {
+  const steps = usePairingSteps(() => {
+    router.dismissAll();
+    router.replace("/projects");
+  });
+  const { step } = steps;
+  const busy = step.kind === "connecting";
+  const waitingCode = usePairingCode(step.kind === "connecting" ? step.pairing.relay?.hostId : null);
+  const showSteps = step.kind === "confirm" || step.kind === "failed" || (busy && waitingCode !== null);
+  function pair(pairing: Pairing) {
     if (busy) return;
-    setBusy(true);
     setError("");
-    try {
-      if (await session.connect(pairing)) {
-        router.dismissAll();
-        router.replace("/projects");
-      }
-    } catch (e) {
-      setError((e as Error).message);
-      setScanned(false);
-    } finally {
-      setBusy(false);
-    }
+    steps.start(pairing, false);
   }
   function fromLink(text: string) {
     try {
-      void pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
+      if (inviteOnly || text.trim().startsWith("milagre://fleet?")) {
+        if (!fleet) throw new Error("Turn on Fleet in Settings › Church on this device.");
+        if (inviteOnly && !text.trim().startsWith("milagre://fleet?"))
+          throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
+        if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
+        const { fleet: id, invite } = parseFleetInvite(text);
+        if (fleetSelf(fleetState))
+          throw new Error(
+            fleetState.fleet === id
+              ? `This ${thisDevice()} is already in this fleet.`
+              : `This ${thisDevice()} is already in a fleet. Leave it before joining another.`,
+          );
+        confirmSheet("Join this fleet?", "An admin will check a code before you're in.", [
+          { text: "Join", onPress: () => router.replace({ pathname: "/fleet-join", params: { id, invite } }) },
+          { text: "Cancel", style: "cancel", onPress: () => setScanned(false) },
+        ]);
+        return;
+      }
+      pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
     } catch (e) {
       setError((e as Error).message);
       setScanned(false);
     }
   }
+  const paste = () =>
+    void Clipboard.getStringAsync()
+      .then(fromLink)
+      .catch(() => setError("Could not read the clipboard. Copy the link again."));
+  useEffect(() => {
+    if (params.paste === "1") paste();
+  }, [params.paste]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the clipboard once, when opened to paste
   const header = (
     <SheetHeader
-      title={manual ? "Enter manually" : "Add computer"}
+      title={manual ? "Enter manually" : inviteOnly ? "Join fleet" : "Add computer"}
       leading={
         manual ? (
           <CircleButton
@@ -63,9 +92,7 @@ export default function AddComputer() {
               setError("");
             }}
           />
-        ) : (
-          <CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />
-        )
+        ) : null
       }
       trailing={
         manual ? (
@@ -75,7 +102,7 @@ export default function AddComputer() {
             filled
             onPress={() => {
               try {
-                void pair({ address: address.trim(), token: token.trim(), name: "" });
+                pair({ address: address.trim(), token: token.trim(), name: "" });
               } catch (e) {
                 setError((e as Error).message);
               }
@@ -86,10 +113,12 @@ export default function AddComputer() {
     />
   );
   return (
-    <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
+    <PageScroll style={[styles.screen, { flex: 0, flexShrink: 1 }]} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
-        {manual ? (
+        {showSteps ? (
+          <PairingStepView steps={steps} onLeave={() => setScanned(false)} />
+        ) : manual ? (
           <>
             <Field label="Computer address" value={address} onChangeText={setAddress} keyboardType="url" autoFocus />
             <Field
@@ -149,7 +178,7 @@ export default function AddComputer() {
               </View>
               {permission?.granted ? (
                 <Text style={{ color: colors.onMedia2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-                  Point at the QR code on your computer
+                  {inviteOnly ? "Scan the fleet invite" : "Point at the QR code on your computer"}
                 </Text>
               ) : (
                 <PillButton
@@ -159,58 +188,46 @@ export default function AddComputer() {
                 />
               )}
             </View>
-            <View style={{ gap: 6 }}>
-              <Text style={styles.label}>On your computer</Text>
-              <Text style={styles.text}>Open Milagre, go to Settings → Phone & sharing, turn on Allow devices to connect and scan the QR code it shows.</Text>
-            </View>
-            <Group footer="Automatic tries LAN and Tailscale before the remote connection. Private pairing needs both devices on the same network or tailnet.">
-              <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
-            </Group>
-            <Group>
-              {[
-                {
-                  icon: ClipboardPasteIcon,
-                  title: "Paste pairing link",
-                  onPress: () =>
-                    void Clipboard.getStringAsync()
-                      .then(fromLink)
-                      .catch(() => setError("Could not read the clipboard. Copy the pairing link again.")),
-                },
-                {
-                  icon: KeyboardIcon,
-                  title: "Enter address and token",
-                  onPress: () => {
-                    if (privateOnly) {
-                      setError("For private pairing, scan or paste the computer's LAN or Tailscale pairing link.");
-                      return;
-                    }
-                    setManual(true);
-                    setError("");
+            {inviteOnly && <Text style={styles.caption}>A fleet admin shows it in Settings › Fleet on their computer.</Text>}
+            {inviteOnly && <PillButton title="Paste a link instead" icon={ClipboardPasteIcon} variant="plain" muted disabled={busy} onPress={paste} />}
+            {fleet && !inviteOnly && (
+              <Group>
+                <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
+              </Group>
+            )}
+            {!inviteOnly && (
+              <Group>
+                <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
+              </Group>
+            )}
+            {!inviteOnly && (
+              <Group>
+                {[
+                  {
+                    icon: ClipboardPasteIcon,
+                    title: "Paste pairing link",
+                    onPress: paste,
                   },
-                },
-              ].map((row) => (
-                <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
-              ))}
-            </Group>
+                  {
+                    icon: KeyboardIcon,
+                    title: "Enter address and token",
+                    onPress: () => {
+                      if (privateOnly) {
+                        setError("For private pairing, scan or paste the computer's LAN or Tailscale pairing link.");
+                        return;
+                      }
+                      setManual(true);
+                      setError("");
+                    },
+                  },
+                ].map((row) => (
+                  <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
+                ))}
+              </Group>
+            )}
           </>
         )}
-        <Text style={styles.caption}>Pairing gives this device access to your computer&apos;s Projects and Chats. Keep pairing links private.</Text>
-        <View style={{ flexDirection: "row", gap: 24 }}>
-          {[
-            { title: "Privacy policy", url: PRIVACY_URL },
-            { title: "Support", url: SUPPORT_URL },
-          ].map(({ title, url }) => (
-            <Pressable
-              key={url}
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(url).catch(() => setError(`Could not open this page. Visit ${url} in your browser.`))}
-              style={{ paddingVertical: 12 }}
-            >
-              <Text style={[styles.text, { textDecorationLine: "underline" }]}>{title}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {busy && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
+        {busy && !showSteps && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
         {error ? <ErrorNotice message={error} /> : null}
       </View>
     </PageScroll>

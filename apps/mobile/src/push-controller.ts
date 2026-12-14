@@ -36,7 +36,6 @@ export const SHEETS_OVER_CHAT = new Set([
   "permission-sheet",
   "model-sheet",
   "agents",
-  "inbox",
   "ports-sheet",
   "documents-sheet",
   "browser-sheet",
@@ -46,41 +45,16 @@ export const SHEETS_OVER_CHAT = new Set([
   "routine-form",
   "viewer",
 ]);
-const SETTINGS_SHEET_PAGES = new Set([
-  "settings",
-  "computers",
-  "computer",
-  "accounts",
-  "appearance",
-  "chat-display",
-  "voice",
-  "models",
-  "worktrees",
-  "phone-sharing",
-  "this-mac",
-  "notifications",
-  "usage",
-  "skills",
-  "skill",
-  "mcp",
-  "mcp-server",
-  "secrets",
-  "secret",
-  "secret-form",
-  "experimental",
-  "project-settings",
-  "published-pages",
-]);
 export function viewedChat(path: string, chat: PushView, previous: PushView, connected: string | undefined): PushView {
   if (path === "/chat") return chat;
-  return previous && previous.hostId === connected && (SHEETS_OVER_CHAT.has(path.slice(1)) || SETTINGS_SHEET_PAGES.has(path.slice(1))) ? previous : null;
+  return previous && previous.hostId === connected && SHEETS_OVER_CHAT.has(path.slice(1)) ? previous : null;
 }
 export function shouldPresentNotification(value: unknown, view: PushView) {
   const data = value as Record<string, unknown> | null;
   return !(view && data?.kind === "milagre-chat" && data.hostId === view.hostId && `${data.projectPath}#${data.sessionId}` === view.chatId);
 }
 
-type Native = { available(): string; permission(): Promise<boolean>; requestPermission(): Promise<boolean>; token(): Promise<string> };
+type Native = { available(): string; permission(): Promise<boolean>; requestPermission(): Promise<boolean | "settings">; token(): Promise<string> };
 type Dependencies = {
   store: PushStore;
   hosts(): Promise<SavedHost[]>;
@@ -154,7 +128,9 @@ export function createPushController({ store, hosts, forgetHost = async () => {}
       const current = ++version;
       const unavailable = native.available();
       if (unavailable) throw new Error(unavailable);
-      if (!(await native.requestPermission())) throw new Error("Notifications are off in system Settings. Allow notifications for Milagre, then try again.");
+      const permission = await native.requestPermission();
+      if (permission === "settings") return;
+      if (!permission) throw new Error("Notifications are off in system Settings. Allow notifications for Milagre, then try again.");
       const token = await native.token();
       await ordered(async () => {
         if (current !== version) return;

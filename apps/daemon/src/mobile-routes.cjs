@@ -1,9 +1,13 @@
-const { isSealed } = require("./sealed-channel.cjs");
+const { isSealed, sealedPhone } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
+const { contractFor } = require("@milagre/core/command-input");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
+const { ATTACHMENT_PART_TYPE, readAttachmentPart } = require("@milagre/shared/attachment-upload");
 const { chatsNeedingAttention } = require("@milagre/shared/attention");
 const { secretAnswerFlag } = require("@milagre/shared/agent-runs");
 const { METHODS } = require("./mobile-methods.cjs");
+const { createAttachmentCheck } = require("./remote-reach.cjs");
 const {
   failure,
   forPhone,
@@ -20,13 +24,15 @@ const {
 const MAX_BODY = 1024 * 1024;
 const MAX_CHAT_LISTS = 20;
 const CHAT_LIST_READS = 4;
+const BABYSIT_ACTIONS = contractFor("babysit:act").inputSchema.properties.action.enum;
 
-async function readJsonBody(req, limit) {
-  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") throw failure(415, "Use application/json");
+const contentType = (req) => req.headers["content-type"]?.split(";")[0].trim();
+
+function readBody(req, limit) {
   if (Number(req.headers["content-length"]) > limit) throw failure(413, "Request exceeds the upload limit");
   let size = 0;
   const chunks = [];
-  const body = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > limit) {
@@ -35,15 +41,31 @@ async function readJsonBody(req, limit) {
       }
       chunks.push(chunk);
     });
-    req.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.once("end", () => resolve(Buffer.concat(chunks)));
     req.once("error", reject);
     req.once("aborted", () => reject(failure(400, "Request was interrupted")));
   });
+}
+
+async function readJsonBody(req, limit) {
+  if (contentType(req) !== "application/json") throw failure(415, "Use application/json");
+  const body = await readBody(req, limit);
   try {
-    return JSON.parse(body);
+    return JSON.parse(body.toString("utf8"));
   } catch {
     throw failure(400, "Invalid JSON");
   }
+}
+
+async function readRawPart(req, limit) {
+  const body = await readBody(req, limit);
+  let part;
+  try {
+    part = readAttachmentPart(new Uint8Array(body.buffer, body.byteOffset, body.length));
+  } catch {
+    throw failure(400, "Invalid attachment");
+  }
+  return { ...part.meta, base64: Buffer.from(part.bytes.buffer, part.bytes.byteOffset, part.bytes.length).toString("base64") };
 }
 
 function withoutHiddenArgs(request) {
@@ -107,10 +129,12 @@ const withoutSecretQuestion = (item) => {
   return rest;
 };
 
-/** The same rule for every reply that carries questions: `chat:runs` and the Inbox, by route or by RPC. */
+/** Omit masked questions from phone replies on unsealed connections. */
 function forChannel(req, method, value) {
   if (plainSecretsAllowed(req) || !value || typeof value !== "object") return value;
   if (method === "chat:runs") return runsFor(req, value);
+  if ((method === "babysit:status" || method === "babysit:act") && value.attention?.kind === "question" && masked(value.attention))
+    return { ...value, state: value.state === "needs-you" ? "waiting" : value.state, attention: null };
   if (method === "chat:inbox")
     return { ...value, agents: (value.agents ?? []).map(withoutSecretQuestion), items: (value.items ?? []).map(withoutSecretQuestion) };
   return value;
@@ -124,13 +148,14 @@ const masksAnswer = (runs, chatId, requestId) =>
  * out. A masked question is known by the question this computer holds, whatever the phone says about it.
  */
 async function carriesSecret(request, hostRuns) {
-  if (request.method === "secrets:set") return true;
+  if (request.method === "secrets:set" || (request.method === "babysit:act" && request.args[1] === "answer")) return true;
   if (request.method !== "agent:answer-question") return false;
   const { chatId, requestId, secretAnswer } = request.args[0] ?? {};
   return isSecretRequest(requestId) || secretAnswer === true || masksAnswer((await hostRuns.read()).runs, chatId, requestId);
 }
 
 function createMobileRoutes({
+  fleetPolicy,
   readScope,
   hostRuns,
   withMessages,
@@ -143,7 +168,9 @@ function createMobileRoutes({
   attachmentQuota,
   phoneRoutes,
   serveMedia,
+  dataDir,
 }) {
+  const attachments = createAttachmentCheck({ dataDir, call: (method, args) => client.call(method, args) });
   const newest = (a, b) => b.score - a.score || (b.chat.lastAt ?? 0) - (a.chat.lastAt ?? 0) || b.message.id - a.message.id;
   const confinedSearch = async (query, options) => {
     const [recent, known] = await Promise.all([client.call("project:recent", []), client.call("project:known", [])]);
@@ -168,20 +195,37 @@ function createMobileRoutes({
   };
   async function dispatch(req, method, args) {
     if (!METHODS.has(method)) throw failure(403, "Command is not available from mobile");
+    if (method === "babysit:act" && !BABYSIT_ACTIONS.includes(args[1])) throw failure(400, "Invalid PR watch action");
     const request = { method, args };
     if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
-    const visibleArgs = withoutHiddenArgs(request);
+    const fleet = fleetPolicy?.(req);
+    const caller = sealedPhone(req) ?? "";
+    if (!fleet && !confine) {
+      const settled = await attachments.settled(method, args, caller);
+      if (settled) return forChannel(req, method, phoneReply(method, settled));
+    }
+    const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request), caller);
     let result;
+    const call = fleet ? (given) => fleet.call(method, given, (name, values) => client.call(name, values)) : (given) => client.call(method, given);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
-      result = "result" in decided ? decided.result : await confine.filterResult(method, await client.call(method, decided.args));
-    } else result = await client.call(method, visibleArgs);
+      result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
+    } else {
+      result = await call(visibleArgs);
+      if (!fleet) attachments.accepted(method, visibleArgs, caller);
+    }
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {
-    "/media": async ({ target, res }) => {
+    "/media": async ({ target, req, res }) => {
+      const fleet = fleetPolicy?.(req);
+      if (fleet)
+        target.searchParams.set(
+          "path",
+          await fleet.media(target.searchParams.get("projectPath"), target.searchParams.get("path"), (method, args) => client.call(method, args)),
+        );
       await serveMedia(target, res);
       return;
     },
@@ -309,15 +353,34 @@ function createMobileRoutes({
   };
   async function post({ target, req }) {
     let result;
-    const request = await readJsonBody(req, target.pathname === "/attachments" ? 7 * MAX_BODY : MAX_BODY);
-    if (target.pathname === "/attachments") {
+    const attachment = target.pathname === "/attachments";
+    const request =
+      attachment && contentType(req) === ATTACHMENT_PART_TYPE
+        ? await readRawPart(req, 7 * MAX_BODY)
+        : await readJsonBody(req, attachment ? 7 * MAX_BODY : MAX_BODY);
+    if (attachment) {
       const { projectPath, name, base64, reuse, transferId, offset, totalBytes } = request || {};
       if (typeof projectPath !== "string") throw failure(400, "Invalid attachment");
-      await confine?.check(projectPath);
-      await scopeRoots(projectPath);
-      const outcome = await client.call("attachment:upload", [
-        { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) },
-      ]);
+      if (projectPath === ANGELO_UPLOAD_SCOPE) {
+        if (confine) throw failure(403, "Angelo is not available on this computer.");
+      } else {
+        await confine?.check(projectPath);
+        await scopeRoots(projectPath);
+      }
+      const phone = sealedPhone(req);
+      const upload = {
+        projectPath,
+        name,
+        base64,
+        reuse,
+        transferId,
+        offset,
+        totalBytes,
+        ...(confine ? { quota: attachmentQuota } : {}),
+        ...(phone ? { device: phone } : {}),
+      };
+      const fleet = fleetPolicy?.(req);
+      const outcome = fleet ? await fleet.upload(upload, (method, args) => client.call(method, args)) : await client.call("attachment:upload", [upload]);
       if (outcome.error) throw failure(outcome.error.status, outcome.error.message);
       result = outcome.file;
     } else {

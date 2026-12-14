@@ -33,6 +33,7 @@ import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
 import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
 import { StartDelayField } from "./StartDelayField";
+import { BabysitSidebarRows, BabysittingGroup } from "./OrchestratorBabysitSettings";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
@@ -382,6 +383,33 @@ function OrchestratorForm({
       {!settings.enabled && <p className="px-1 pt-3 text-12 text-ink-3">Turn Angelo on to change the settings below.</p>}
       <div data-orchestrator-options inert={!settings.enabled} className={`transition-opacity duration-base ${settings.enabled ? "" : "opacity-40"}`}>
         <StartingTasksGroup settings={settings} save={save} />
+        <Group title="Stepping into Chats">
+          <Row
+            label="Suggest separate work in Chats"
+            description="When an agent finds work outside its Chat, Angelo offers to take it as a separate task. You approve each suggestion."
+          >
+            <SettingCheckbox
+              label="Suggest separate work in Chats"
+              checked={!!settings.suggestSeparateWorkInChats}
+              onChange={(suggestSeparateWorkInChats) => save({ suggestSeparateWorkInChats })}
+            />
+          </Row>
+          <Row label="Which Chats">
+            <Select<Settings["suggestionScope"]>
+              label="Which Chats"
+              width={180}
+              disabled={!settings.suggestSeparateWorkInChats}
+              value={settings.suggestionScope ?? "personal"}
+              options={[
+                { value: "personal", label: "Chats I work in" },
+                { value: "all", label: "Every Chat" },
+              ]}
+              onChange={(suggestionScope) => save({ suggestionScope })}
+            />
+          </Row>
+          <BabysitSidebarRows settings={settings} save={save} />
+        </Group>
+        <BabysittingGroup settings={settings} save={save} />
         <RoutingGroup settings={settings} models={models} save={save} />
         <AutopilotGroup settings={settings} save={save} />
         <SidebarGroup settings={settings} save={save} />

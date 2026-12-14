@@ -1,6 +1,7 @@
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
 const { stepStatus } = require("@milagre/shared/orchestrator-thread");
+const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { CARD_KINDS, normalizeReplyCards, replySources } = require("@milagre/shared/orchestrator-cards");
 const { z } = require("zod");
 const { recall } = require("./recall.cjs");
@@ -10,6 +11,21 @@ const SHOW_TOOL = "orchestrator_show";
 const RECALL_TOOL = "orchestrator_recall";
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
+const MAX_REASKS = 2;
+const HELD_STATUS = "Coming back to this after your newer message…";
+
+/** What the agent is told when a message steers its turn while it still owes an earlier message an answer. */
+function steeringNote(open) {
+  const asked = open.map((entry) => `"${String(entry.text).replace(/\s+/g, " ").slice(0, 300)}"`).join(", ");
+  return `This message arrived while you were still working on ${open.length === 1 ? "an earlier one" : "earlier ones"} (${asked}). Answer this one now. If you already have everything the earlier one needs, answer it too in the same reply; otherwise keep what you found for it: you'll be asked it again right after this answer.`;
+}
+
+const ANSWERED_ABOVE = "ANSWERED_ABOVE";
+
+/** What the agent is told when Angelo asks again a message a later one steered past before it was answered. */
+const REASKED = `A later message interrupted you before you answered this one, and you have answered that later message. Answer this one now, using what you already found; don't redo work you already did. If your previous reply already answered this one in full, reply with only ${ANSWERED_ABOVE}.`;
+
+const answeredAbove = (entry, text) => Boolean(entry.reasks) && new RegExp(`^\\W*${ANSWERED_ABOVE}\\W*$`).test(text.trim());
 
 /** The conversation shows plain text: a Markdown link and inline code keep their words, and a bare address goes. */
 function plainAnswer(text) {
@@ -52,18 +68,23 @@ function runPrompt({ name, text, conversation = [], spoken = null, project }) {
   return lines.join("\n");
 }
 
-function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
+function assistantPrompt({ name, text, conversation, spoken, projects = [], lookupProject }) {
   const lines = [
     `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
     "Don't change code in this assistant Chat.",
+    "For pull requests (merged, open, waiting for review), read them with milagre's pull_requests_list (state merged for what merged) or gh in their Projects' folders. Keep the time window from the original question, verify merge dates and filter by the Chats of your tasks when that scope was chosen.",
     FINDINGS_HANDOFF,
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
     `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
   if (spoken) lines.push(callLine(spoken));
-  if (projects.length)
+  if (lookupProject)
+    lines.push(
+      `Look up pull requests only in ${lookupProject.name} (${lookupProject.path}). Read its AGENTS.md, CLAUDE.md and applicable Project rules before the lookup, and follow their permission and approval requirements.`,
+    );
+  else if (projects.length)
     lines.push(
       "",
       "Their Projects on this computer, for questions about their code (read them, don't change them):",
@@ -73,19 +94,59 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
 }
 
 /**
+ * Stopping a lookup: its reply never lands, and the turn it runs in is interrupted when nothing else needs it, so the
+ * next question starts at once. `stopping` holds the Chats whose next turn end is the stopped one, which answers nobody.
+ */
+function lookupStops({ waiting, ports, settle }) {
+  const stopping = new Set();
+  const asked = (entry) => entry.chatMessageId ?? entry.messageId;
+  /**
+   * Out of the Chat's queue when it hasn't started, else its turn interrupted, unless another lookup the Chat took
+   * joined that turn. `interruptTurn` checks that the running turn is still this lookup's at the moment it interrupts,
+   * so no turn at all, or one the owner started or steered in a Project's Chat, is never cut short. One still queued
+   * behind it, or still waiting for it to end, goes next once it is interrupted.
+   */
+  async function halt(entry) {
+    if (await ports.removeQueued(entry.chat, asked(entry))) return;
+    for (const other of waiting.filter((item) => item.chat === entry.chat && item.accepted)) {
+      if (!(await ports.queued(other.chat, asked(other)))) return;
+    }
+    stopping.add(entry.chat);
+    if (!(await ports.interruptTurn(entry.chat, asked(entry)))) stopping.delete(entry.chat);
+  }
+  /** False when no lookup answers `messageId`. */
+  async function stop(messageId) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    entry.cancelled = true;
+    waiting.splice(waiting.indexOf(entry), 1);
+    settle(messageId);
+    entry.completion?.resolve();
+    if (entry.accepted) await halt(entry);
+    return true;
+  }
+  return { stopping, halt, stop };
+}
+
+/** A message's answer is in, or it won't come: its spoken turn's timing is logged either way, once. */
+function settleMessage(store, callTimings, messageId) {
+  callTimings?.answered(messageId);
+  if (store.read().messages.some((message) => message.id === messageId && message.pending))
+    store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
+}
+
+/**
  * The Orchestrator's own Chats: one hidden Chat in the No project home, on the assistant model, that answers what the
  * router can't from its task list (connected services, the web, files), and one Chat per Project, in its sidebar, that
  * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
  * conversation as the reply to the owner's message.
  */
-function createAssistant({ store, settings, ports, now = Date.now }) {
+function createAssistant({ store, settings, ports, callTimings = null, now = Date.now }) {
   const waiting = [];
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
   const say = (message) => store.addMessage({ at: now(), ...message });
-  const settle = (messageId) => {
-    if (store.read().messages.some((message) => message.id === messageId && message.pending))
-      store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
-  };
+  const settle = (messageId) => settleMessage(store, callTimings, messageId);
+  const { stopping, halt, stop } = lookupStops({ waiting, ports, settle });
   const opening = new Map();
   const saved = (projectPath) => (projectPath ? (store.read().runners?.[projectPath] ?? null) : store.read().assistant);
   const keep = (projectPath, chat) =>
@@ -117,45 +178,115 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   function finish(entry, text, extra = {}) {
     const index = waiting.indexOf(entry);
     if (index === -1) return;
-    waiting.splice(index, 1);
     settle(entry.messageId);
-    entry.rest?.(text);
-    say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    if (
+      text !== null &&
+      (!entry.duplicate || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text))
+    ) {
+      entry.rest?.(text);
+      say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    }
+    waiting.splice(index, 1);
+    entry.completion?.resolve();
+    const held = entry.reasking && waiting.find((item) => item.chat === entry.chat && item.held);
+    if (held) void settleReply(held).catch((error) => finish(held, `${held.failed} (${error?.message ?? error}).`));
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where }) {
-    const entry = { messageId, rest, chat: null, status, failed, where };
+  /** The earlier messages this one steers past in the same Chat: their answers come once the Chat answered this one. */
+  function holdEarlier(entry, provider) {
+    if (!providerCapabilities(provider).steer) return [];
+    const open = waiting.filter((item) => item !== entry && item.chat === entry.chat && item.sent && !item.duplicate);
+    for (const item of open) {
+      item.held = true;
+      store.updateMessage(item.messageId, (message) => (message.pending ? { status: HELD_STATUS } : {}));
+    }
+    return open;
+  }
+
+  /** Asks again, in the same Chat, a message a later one steered past before it was answered. */
+  async function reask(entry) {
+    entry.reasks = (entry.reasks ?? 0) + 1;
+    entry.held = false;
+    entry.chatMessageId = `${entry.messageId}:again-${entry.reasks}`;
+    entry.status = null;
+    store.updateMessage(entry.messageId, (message) => (message.pending ? { status: "Back to this question…" } : {}));
+    const { provider, model } = settings().assistant;
+    const worktreeId = await ports.projectWorktree(entry.at.projectPath);
+    await ports.send({
+      projectPath: entry.at.projectPath,
+      sessionId: entry.at.sessionId,
+      worktreeId: String(worktreeId),
+      provider,
+      model,
+      permissionMode: entry.permissionMode,
+      body: entry.text,
+      prompt: `${REASKED}\n\n${entry.prompt}`,
+      clientMessageId: entry.chatMessageId,
+      delivery: "now",
+      images: [],
+      files: [],
+    });
+  }
+
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted, existingOnly }) {
+    const completion = retryable ? Promise.withResolvers() : null;
+    const entry = { messageId, text, permissionMode, prompt, rest, chat: null, status, failed, where, completion };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
-      const chat = await open(projectPath);
+      const chat = existingOnly ? saved(projectPath) : await open(projectPath);
+      const accepted = existingOnly && chat && (await ports.sendStatus?.(chat.projectPath, messageId));
+      if (existingOnly && !accepted) throw new Error("The selected Project is unavailable. Ask again and choose the Project to search.");
       entry.chat = chatKeyOf(chat);
       entry.at = chat;
       const { provider, model } = settings().assistant;
-      const worktreeId = await ports.projectWorktree(chat.projectPath);
-      await ports.send({
-        projectPath: chat.projectPath,
-        sessionId: chat.sessionId,
-        worktreeId: String(worktreeId),
-        provider,
-        model,
-        permissionMode,
-        body: text,
-        prompt,
-        clientMessageId: messageId,
-        delivery: "queue",
-        images: [],
-        files: [],
-      });
+      const worktreeId = accepted ? null : await ports.projectWorktree(chat.projectPath);
+      if (entry.cancelled) return;
+      const earlier = accepted ? [] : holdEarlier(entry, provider);
+      entry.sent = true;
+      const sent = accepted
+        ? { sessionId: accepted.sessionId, duplicate: true }
+        : await ports.send({
+            projectPath: chat.projectPath,
+            sessionId: chat.sessionId,
+            worktreeId: String(worktreeId),
+            provider,
+            model,
+            permissionMode,
+            body: text,
+            prompt: earlier.length ? `${prompt}\n\n${steeringNote(earlier)}` : prompt,
+            clientMessageId: messageId,
+            delivery: "now",
+            canStart: () => !entry.cancelled,
+            images: [],
+            files: [],
+          });
+      entry.accepted = true;
+      if (entry.cancelled) return void halt(entry).catch(() => {});
+      onAccepted?.();
+      if (sent?.duplicate && waiting.includes(entry)) {
+        entry.duplicate = true;
+        entry.at = { projectPath: chat.projectPath, sessionId: sent.sessionId };
+        entry.chat = chatKeyOf(entry.at);
+        await settleReply(entry);
+      }
+      const failure = await completion?.promise;
+      if (failure) throw failure;
     } catch (error) {
+      if (retryable) {
+        const index = waiting.indexOf(entry);
+        if (index === -1) return;
+        waiting.splice(index, 1);
+        throw error;
+      }
       finish(entry, `${failed} (${error?.message ?? error}).`);
     }
   }
 
   /** Sends the owner's question to the assistant Chat; its answer arrives through `observe`. */
-  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
-    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects });
-    return deliver({ messageId, text, permissionMode, status, rest, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
+  function ask(request) {
+    const prompt = assistantPrompt({ conversation: [], ...request, name: settings().name });
+    return deliver({ ...request, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
   }
 
   /** Runs what the owner asked in the Project's own Chat, under that Project's rules; the result arrives through `observe`. */
@@ -166,13 +297,29 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return deliver({ messageId, text, permissionMode, status, rest, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
   }
 
-  async function settleTurn(chatKey, event) {
-    const entry = waiting.find((item) => item.chat === chatKey);
-    if (!entry) return;
-    const answer = await ports.replyAfter(entry.at, entry.messageId).catch(() => null);
-    if (answer === null) return;
-    if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer), { sources: replySources(answer) });
-    const reason = event.type === "turn-cancelled" ? "it was stopped" : (event.message ?? "it didn't answer");
+  /** One message asked again at a time per Chat, oldest first, so the asks don't steer past each other. */
+  function steered(entry, result) {
+    if (result.ended === "cancelled") return finish(entry, `${entry.failed}: it was stopped. Open ${entry.where} to see what happened.`);
+    if (waiting.some((item) => item !== entry && item.chat === entry.chat && item.reasking)) {
+      entry.held = true;
+      return;
+    }
+    if ((entry.reasks ?? 0) >= MAX_REASKS) return finish(entry, `${entry.failed}: newer messages kept interrupting it. Ask me again when you're ready.`);
+    entry.reasking = true;
+    return reask(entry).catch((error) => finish(entry, `${entry.failed} (${error?.message ?? error}).`));
+  }
+
+  async function settleReply(entry, event = null) {
+    const asked = entry.chatMessageId ?? entry.messageId;
+    const result = await ports.replyAfter(entry.at, asked, entry.duplicate === true);
+    if ((entry.chatMessageId ?? entry.messageId) !== asked) return;
+    const outcome = result?.outcome ?? (entry.duplicate ? null : event?.type.slice("turn-".length));
+    if (!result || !outcome) return;
+    if (result.removedQueueId) return finish(entry, result.text);
+    if (outcome === "steered") return steered(entry, result);
+    if (outcome === "completed" && result.text && answeredAbove(entry, result.text)) return finish(entry, null);
+    if (outcome === "completed" && result.text) return finish(entry, plainAnswer(result.text), { sources: replySources(result.text) });
+    const reason = outcome === "cancelled" ? "it was stopped" : (result.outcome && result.text) || event?.message || "it didn't answer";
     finish(entry, `${entry.failed}: ${reason}. Open ${entry.where} to see what happened.`);
   }
 
@@ -191,17 +338,23 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
 
   /** What the waiting message's working line says: the Chat's latest step, then that it is writing the answer. */
   function report(chatKey, status) {
-    const entry = waiting.find((item) => item.chat === chatKey);
+    const entry = waiting.find((item) => item.chat === chatKey && !item.held);
     if (!entry || !status || entry.status === status) return;
     entry.status = status;
     store.updateMessage(entry.messageId, (message) => (message.pending ? { status } : {}));
   }
 
   function observe(chatKey, event) {
-    if (TURN_ENDS.has(event?.type)) void settleTurn(chatKey, event);
-    else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
+    if (TURN_ENDS.has(event?.type)) {
+      const stopped = stopping.delete(chatKey);
+      const entries = waiting.filter((entry) => entry.chat === chatKey);
+      for (const [index, entry] of entries.entries()) {
+        if (event.quit && entry.completion) continue;
+        void settleReply(entry, index === 0 && !stopped ? event : null).catch((error) => entry.completion?.resolve(error));
+      }
+    } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
-    else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
+    else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && !item.held && item.status)) report(chatKey, "Writing the answer…");
   }
 
   /** The tools only the Orchestrator's own Chats get: items under the answer as cards, and the conversation's recall. */
@@ -228,7 +381,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         },
         readOnly: true,
         run: async ({ items }) => {
-          const entry = waiting.find((item) => item.chat === chatId);
+          const entry = waiting.find((item) => item.chat === chatId && !item.held) ?? waiting.find((item) => item.chat === chatId);
           if (!entry) return "Nothing is waiting for an answer right now, so there is nowhere to show them.";
           entry.cards = normalizeReplyCards([...(entry.cards ?? []), ...items]);
           return "They show under your answer. Keep the answer short and don't list them again.";
@@ -249,7 +402,16 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     ];
   }
 
-  return { ask, run, observe, open, tools };
+  function cancelQueued(chatId, messageId, text) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    if (entry.chat ? entry.chat !== chatId : !ownChats().some((chat) => chatKeyOf(chat) === chatId)) return false;
+    entry.cancelled = true;
+    finish(entry, text);
+    return true;
+  }
+
+  return { ask, run, observe, open, tools, cancelQueued, stop };
 }
 
 module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

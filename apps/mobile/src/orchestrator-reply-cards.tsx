@@ -7,6 +7,7 @@ import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
 import type { BoardItem } from "./orchestrator-board";
+import { ANGELO_COLUMN } from "./orchestrator-reply";
 import { writePr } from "./pr-store";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -112,7 +113,7 @@ export function ReplyCards({ cards }: { cards: readonly ReplyCard[] }) {
     <View
       style={{
         alignSelf: "flex-start",
-        width: "84%",
+        width: ANGELO_COLUMN,
         overflow: "hidden",
         backgroundColor: colors.surface,
         borderRadius: CARD_RADIUS,
@@ -182,7 +183,7 @@ export function ReplyCards({ cards }: { cards: readonly ReplyCard[] }) {
 export function SourceChips({ sources }: { sources: readonly ReplySource[] }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: "84%" }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: ANGELO_COLUMN }}>
       {sources.map((source) => (
         <Pressable
           key={source.url}

@@ -46,20 +46,33 @@ export const outbox = createOutbox({
       });
     },
   },
+  isTaskChat: (item, sessionId, taskId) => bridgeForKey(item.owner).isTaskChat(item.owner, sessionId, taskId),
   available: (item) =>
     item.computerId === LOCAL_COMPUTER || computersSnapshot().computers.some((computer) => computer.id === item.computerId && computer.state === "online"),
-  deliver: (item, update) => {
+  deliver: (item, update, checkTask) => {
     const bridge = bridgeForKey(item.owner);
-    return deliverOutbox(item, update, {
-      open: async () => (item.link ? await bridge.openNamedLink(item.link.linkId) : await bridge.readProject(item.owner)).state,
-      receipt: (id) => bridge.sendStatus(item.owner, id),
-      create: (request) => bridge.createWorktree(request),
-      upload: (name, base64) => uploadFile(item.owner, name, base64),
-      send: (request) => bridge.sendMessage(request),
-      sendLink: (request) => bridge.sendLinkMessage(request),
-    });
+    const read = async () => (item.link ? await bridge.openNamedLink(item.link.linkId) : await bridge.readProject(item.owner)).state;
+    let opened: ReturnType<typeof read> | undefined;
+    return deliverOutbox(
+      item,
+      update,
+      {
+        open: async () => {
+          await (opened = read());
+        },
+        chats: () => (opened ??= read()),
+        receipt: (id) => sendReceipt(item.owner, id),
+        create: (request) => bridge.createWorktree(request),
+        upload: (name, base64) => uploadFile(item.owner, name, base64),
+        send: (request) => bridge.sendMessage(request),
+        sendLink: (request) => bridge.sendLinkMessage(request),
+      },
+      checkTask,
+    );
   },
 });
+export { unsentOutboxItem } from "@milagre/shared/outbox";
+export const sendReceipt = (owner: string, id: string) => bridgeForKey(owner).sendStatus(owner, id);
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
 export const queueForComputer = (owner: string) =>
   computerOfKey(owner) !== LOCAL_COMPUTER && computersSnapshot().computers.find((computer) => computer.id === computerOfKey(owner))?.state !== "online";

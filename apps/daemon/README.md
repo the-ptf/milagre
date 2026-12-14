@@ -29,11 +29,11 @@ milagre --version
    ```
 
 2. Pair a device. On a phone, scan the QR from Milagre's pairing screen. On another desktop, open Settings › Phone & sharing › Add computer and paste the link.
-3. Approve a desktop from a second terminal on the server:
+3. Approve a desktop from a second terminal on the server. Check that the code `pending` lists is the one the desktop shows:
 
    ```sh
    milagre devices pending
-   milagre devices allow KEY
+   milagre devices allow CODE
    ```
 
 4. Check on it, and stop it when you're done. Stopping saves running work.

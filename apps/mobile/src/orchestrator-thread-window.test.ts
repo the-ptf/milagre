@@ -52,3 +52,20 @@ test("rows read again from the same data are the same, and a row whose task chan
   assert.equal(sameEntry(before[at("m4")]!, moved[at("m4")]!), false);
   assert.ok(sameEntry(before[at("m3")]!, moved[at("m3")]!));
 });
+
+test("a reply's choices stay open until the owner sends something after it", () => {
+  const asking = message(3, { role: "bot", text: "Which PRs?", choices: ["Tasks you started", "All PRs"] });
+  const open = entries([message(1), message(2, { role: "user" }), asking]);
+  const row = (rows: ReturnType<typeof entries>) => rows.find((entry) => entry.row.key === "m3")!;
+  assert.equal(row(open).open, true);
+  const answered = entries([message(1), message(2, { role: "user" }), asking, message(4, { role: "user", text: "All PRs" })]);
+  assert.equal(row(answered).open, false);
+  assert.equal(row(entries([asking, message(4, { role: "user", call: "call-1", text: "All PRs" })])).open, false);
+  assert.equal(sameEntry(row(open), { ...row(open), open: false }), false);
+  const call = [message(2, { role: "user", call: "c1" }), asking];
+  assert.equal(row(entries(call)).open, true);
+  assert.equal(
+    entries([...call, message(4, { role: "user", call: "c1" })]).some((entry) => entry.row.key === asking.id),
+    false,
+  );
+});

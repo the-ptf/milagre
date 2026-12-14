@@ -14,7 +14,6 @@ function createDelegationDelivery({ chats, agents, project, messages, models = a
       provider: session?.provider ?? (lastUsed ? state.sessions[lastUsed.session_id].provider : (fallback.provider ?? "claude")),
       model: lastUserModel(state, session.id) || lastUsed?.model || fallback.model,
       permissionMode: session?.permissionMode ?? callerMode(mode ?? agents.permissionMode(requester)),
-      tldrEnabled: fallback.tldrEnabled,
       replies: fallback.replies,
     };
   }

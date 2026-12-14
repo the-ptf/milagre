@@ -1,22 +1,9 @@
 import React, { useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import * as Linking from "expo-linking";
-import {
-  BubbleChatIcon,
-  CancelCircleIcon,
-  CheckmarkCircle02Icon,
-  CircleIcon,
-  Loading03Icon,
-  MinusSignCircleIcon,
-  SparklesIcon,
-  Tick02Icon,
-  UserGroupIcon,
-} from "./icon-data";
+import { SparklesIcon, Tick02Icon, UserGroupIcon } from "./icon-data";
 import type {
-  PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
-  PullRequestFile,
   PullRequestReviewer,
   PullRequestThread,
   RepoLabelsResult,
@@ -31,7 +18,7 @@ import { ErrorNotice, Field, InlineError, PageScroll, PillButton, pressStyle, Se
 import { fonts, useTheme } from "./theme";
 import { useRpc } from "./use-rpc";
 import { usePrDetail, writePr, patchDetail } from "./pr-store";
-import { agoLabel, commentItems, fileName, filesByFolder, openThreadsOf, withLabels, withResolved, withReviewers } from "./pr-review";
+import { agoLabel, commentItems, withLabels, withResolved, withReviewers } from "./pr-review";
 
 type Base = { client: Client; cwd: string; number: number };
 
@@ -99,61 +86,9 @@ export function Avatar({ login, size = 18, ring, team = false }: { login: string
   );
 }
 
-export function Separator({ inset = 16 }: { inset?: number }) {
+function Separator({ inset = 16 }: { inset?: number }) {
   const styles = useStyles();
   return <View style={[styles.separator, { marginLeft: inset }]} />;
-}
-
-const OUTCOME = {
-  fail: { icon: CancelCircleIcon, tone: "red", label: "Failed" },
-  running: { icon: Loading03Icon, tone: "orange", label: "Running" },
-  pass: { icon: CheckmarkCircle02Icon, tone: "green", label: "Passed" },
-  skipped: { icon: MinusSignCircleIcon, tone: "ink3", label: "Skipped" },
-  neutral: { icon: CircleIcon, tone: "ink3", label: "Neutral" },
-} as const;
-
-export function CheckList({ checks }: { checks: PullRequestCheck[] }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  if (!checks.length) return <Text style={[styles.muted, { paddingHorizontal: 4 }]}>No checks on this PR.</Text>;
-  return (
-    <View style={[styles.card, { padding: 0, gap: 0 }]}>
-      {checks.map((check, index) => {
-        const outcome = OUTCOME[check.outcome];
-        return (
-          <View key={`${check.workflow ?? ""}/${check.name}/${check.url ?? index}`}>
-            {index > 0 && <Separator inset={48} />}
-            <Pressable
-              accessibilityRole={check.url ? "link" : undefined}
-              accessibilityLabel={`${check.name}, ${outcome.label}`}
-              disabled={!check.url}
-              onPress={() => check.url && void Linking.openURL(check.url).catch(() => {})}
-              style={({ pressed }) => [
-                {
-                  minHeight: check.workflow ? 56 : 52,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: space.lg,
-                  paddingHorizontal: space.xl,
-                  paddingVertical: space.md,
-                },
-                pressStyle({ pressed, kind: "row" }),
-              ]}
-            >
-              <Icon icon={outcome.icon} tone={outcome.tone} size={20} />
-              <View style={{ flex: 1, gap: space.xxs }}>
-                <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout }}>
-                  {check.name}
-                </Text>
-                {!!check.workflow && <Text style={styles.caption}>{check.workflow}</Text>}
-              </View>
-              <Text style={styles.caption}>{outcome.label}</Text>
-            </Pressable>
-          </View>
-        );
-      })}
-    </View>
-  );
 }
 
 function CommentHeader({ comment, trailing, muted = false }: { comment: PullRequestComment; trailing?: React.ReactNode; muted?: boolean }) {
@@ -188,7 +123,7 @@ function cardStyle(colors: ReturnType<typeof useTheme>["colors"], accent = false
   } as const;
 }
 
-function CommentCard({ comment, client, cwd }: { comment: PullRequestComment; client: Client; cwd: string }) {
+export function CommentCard({ comment, client, cwd }: { comment: PullRequestComment; client: Client; cwd: string }) {
   const { colors } = useTheme();
   return (
     <View style={cardStyle(colors)}>
@@ -332,7 +267,7 @@ export function ThreadCard({
   );
 }
 
-export function PrComments({
+function PrComments({
   pr,
   client,
   cwd,
@@ -376,69 +311,6 @@ export function PrThreads({ onOpenFile, ...base }: Base & { onOpenFile: (path: s
     <PageScroll>
       <PrComments client={base.client} cwd={base.cwd} pr={pr} newestFirst onOpenFile={onOpenFile} />
     </PageScroll>
-  );
-}
-
-export function FileList({ pr, onOpenFile }: { pr: PullRequestDetail; onOpenFile: (file: PullRequestFile) => void }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const threads = new Map<string, number>();
-  for (const thread of openThreadsOf(pr)) threads.set(thread.path, (threads.get(thread.path) ?? 0) + 1);
-  return (
-    <View style={{ gap: 12 }}>
-      {filesByFolder(pr.files).map(({ folder, files }) => (
-        <View key={folder} style={{ gap: space.sm }}>
-          {!!folder && (
-            <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.caption, { paddingHorizontal: 4, fontFamily: fonts.mono }]}>
-              {folder}
-            </Text>
-          )}
-          <View style={[styles.card, { padding: 0, gap: 0 }]}>
-            {files.map((file, index) => (
-              <View key={file.path}>
-                {index > 0 && <Separator />}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${fileName(file.path)}, ${file.additions} added, ${file.deletions} removed`}
-                  onPress={() => {
-                    tap();
-                    onOpenFile(file);
-                  }}
-                  style={({ pressed }) => [
-                    {
-                      minHeight: 48,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: space.md,
-                      paddingHorizontal: space.xl,
-                      paddingVertical: space.lg,
-                    },
-                    pressStyle({ pressed, kind: "row" }),
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}
-                  >
-                    {fileName(file.path)}
-                  </Text>
-                  {threads.has(file.path) && (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-                      <Icon icon={BubbleChatIcon} tone="orange" size={12} />
-                      <Text style={{ color: colors.orangeInk, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{threads.get(file.path)}</Text>
-                    </View>
-                  )}
-                  <Text style={{ fontFamily: fonts.mono, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-                    <Text style={{ color: colors.add }}>+{file.additions}</Text> <Text style={{ color: colors.remove }}>−{file.deletions}</Text>
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        </View>
-      ))}
-    </View>
   );
 }
 

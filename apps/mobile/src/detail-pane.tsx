@@ -3,8 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Cancel01Icon } from "./icon-data";
 import { usePanelWidth } from "./panel-width";
-import { useSplit } from "./split-context";
-import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth, widthClass } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
 import { chrome, radius } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -15,10 +14,9 @@ const MIN_LIST = 360;
 /** How wide the item picked beside a page's list is on an iPad (the docked panel's width); null where the list has the window (a phone, a narrow window). */
 export function useDetailPaneWidth(): number | null {
   const frame = useFrame();
-  const { pinned } = useSplit();
   const saved = usePanelWidth();
   if (widthClass(frame.width) === "compact") return null;
-  const area = chatAreaWidth(frame.width, pinned);
+  const area = frame.width;
   const width = clampPanelWidth(area, saved);
   return area - width - DOCK_GUTTER - CARD_MARGIN >= MIN_LIST ? width : null;
 }

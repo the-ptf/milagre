@@ -1,6 +1,5 @@
 import { DoneRetention } from "./mac-settings-sections";
 import { SnoozeSection } from "./snooze-settings-section";
-import { DeviceNotesSetting } from "./device-notes-setting";
 import { useContextSettings } from "./context-settings";
 import { FOLLOW_UP_OPTIONS, type FollowUps } from "@milagre/shared/queued-messages";
 import { Text, View } from "react-native";
@@ -34,7 +33,6 @@ export function ChatDisplaySection() {
   return (
     <View style={{ gap: space.md }}>
       <FollowUpSetting />
-      <DeviceNotesSetting />
       <Text style={styles.section}>{CHAT_LIST_TITLE}</Text>
       <ChoiceCards<ChatList>
         label={CHAT_LIST_TITLE}
@@ -114,7 +112,6 @@ function FollowUpSetting() {
           </PullDown>
         </View>
       </Findable>
-      <Text style={styles.muted}>{current.description}</Text>
       {host.error ? (
         <Text accessibilityRole="alert" style={styles.muted}>
           {host.error}

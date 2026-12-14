@@ -582,3 +582,11 @@ test("a Routine flow notice reaches devices that want waiting notices, never one
   await push.settled();
   assert.equal(messages.length, 1);
 });
+
+test("ready pushes respect hidden Projects", async (t) => {
+  const { push, messages } = await fixture(t, { context: async () => null });
+  await push.register(registration());
+  push.notice(chatId, { requestId: "babysit-ready:r1", title: "Ready" });
+  await push.settled();
+  assert.deepEqual(messages, []);
+});

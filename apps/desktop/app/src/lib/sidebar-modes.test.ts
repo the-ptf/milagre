@@ -49,7 +49,7 @@ test("without an open scope the list setting falls back to Project sections", ()
 test("pinned and the rest come from the shown rows, Done and Snoozed from all of them", () => {
   const all = [{ id: "1", pinned: true }, { id: "2" }, { id: "3", doneAt: 5 }, { id: "4", snoozed: true }];
   const shown = all.filter((row) => !row.doneAt && !row.snoozed);
-  const split = splitGroupRows(all, shown, (row) => Boolean(row.snoozed));
+  const split = splitGroupRows(all, shown, (rows) => rows.filter((row) => row.snoozed));
   assert.deepEqual(Object.fromEntries(Object.entries(split).map(([key, rows]) => [key, rows.map((row) => row.id)])), {
     pinned: ["1"],
     rest: ["2"],

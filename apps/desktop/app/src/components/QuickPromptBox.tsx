@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ArrowUp02Icon, Attachment01Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
 import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { shortcutCommand } from "../lib/keybindings";
@@ -7,6 +7,7 @@ import { Attachments } from "./Attachments";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { AngeloPromptField } from "./orchestrator/AngeloPromptField";
 import { useImageChips } from "./orchestrator/use-image-chips";
+import { useComposerVideos, type QuickVideo } from "./orchestrator/ComposerVideos";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
@@ -33,14 +34,21 @@ function selectionPoint(): ScreenPoint | null {
   return rect && (rect.width || rect.height) ? { x: rect.left, y: rect.top + rect.height / 2 } : null;
 }
 
-function PillAttach({ onFiles }: { onFiles: (files: File[]) => void }) {
+function dropFiles(event: DragEvent<HTMLElement>, take: (files: File[]) => void) {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  take(Array.from(event.dataTransfer.files));
+}
+
+function PillAttach({ videos, disabled, onFiles }: { videos: boolean; disabled: boolean; onFiles: (files: File[]) => void }) {
   const files = useRef<HTMLInputElement>(null);
+  const label = videos ? "Attach photos or videos" : "Attach photos";
   return (
     <>
       <input
         ref={files}
         type="file"
-        accept="image/*"
+        accept={videos ? "image/*,video/*" : "image/*"}
         multiple
         hidden
         onChange={(event) => {
@@ -48,12 +56,13 @@ function PillAttach({ onFiles }: { onFiles: (files: File[]) => void }) {
           event.target.value = "";
         }}
       />
-      <Tooltip label="Attach photos">
+      <Tooltip label={label}>
         <button
           type="button"
-          aria-label="Attach photos"
+          aria-label={label}
+          disabled={disabled}
           onClick={() => files.current?.click()}
-          className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
+          className={`${PILL_BUTTON} text-ink-3 transition-colors enabled:hover:bg-hover enabled:hover:text-ink disabled:opacity-40`}
         >
           <Icon icon={Attachment01Icon} size={16} />
         </button>
@@ -108,7 +117,12 @@ function PillSend({
   );
 }
 
-export type QuickSubmit<Result> = (text: string, images: QuickImage[], withMod: boolean) => Promise<Result>;
+function fieldClassFor(shape: "box" | "pill", wrapped: boolean, large: boolean) {
+  if (shape === "pill") return `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`;
+  return large ? "min-h-8 text-15" : "min-h-5 text-13";
+}
+
+export type QuickSubmit<Result> = (text: string, images: QuickImage[], withMod: boolean, videos: QuickVideo[]) => Promise<Result>;
 
 export function QuickPromptBox<Result>({
   submit,
@@ -127,6 +141,7 @@ export function QuickPromptBox<Result>({
   shape = "box",
   voice,
   angelo,
+  video = false,
   draftKey,
   ref,
 }: {
@@ -149,6 +164,8 @@ export function QuickPromptBox<Result>({
   voice?: { label: string; color: string; onTalk?: () => void };
   /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent; `onType` hears each change. */
   angelo?: { history: readonly string[]; onType?: (text: string) => void };
+  /** The paperclip and drops also take videos, saved on this computer's host to send with the text. */
+  video?: boolean;
   /** Keeps the unsent text across unmounts under this key. */
   draftKey?: string;
   ref?: Ref<HTMLDivElement>;
@@ -163,11 +180,14 @@ export function QuickPromptBox<Result>({
   const editor = useRef<PromptEditorHandle>(null);
   const fieldNode = () => (angelo ? editor.current?.root : field.current) ?? null;
   const attached = useQuickImages(maxImages);
+  const videos = useComposerVideos(video, sending);
   const large = size === "large";
-  const empty = !text.trim() && !attached.images.length;
+  const held = attached.images.length + videos.list.length + Number(videos.uploading);
+  const empty = !text.trim() && !held;
   const [wrapped, setWrapped] = useState(false);
   const pill = usePillDictation(label, text, setText);
   const chips = useImageChips(Boolean(angelo), attached, text, setText, editor);
+  const take = (files: File[]) => void chips.attach(attached.add(videos.take(files)));
 
   const wrapAt = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -209,15 +229,16 @@ export function QuickPromptBox<Result>({
 
   async function send(withMod: boolean) {
     const node = fieldNode();
-    if (empty || sending || !node) return;
+    if (empty || sending || videos.uploading || !node) return;
     const from = node.getBoundingClientRect();
     setSending(true);
     setError(null);
     if (draftKey) drafts.delete(draftKey);
     try {
-      const result = await submit(text.trim(), attached.images, withMod);
+      const result = await submit(text.trim(), attached.images, withMod, videos.list);
       setText("");
       chips.clear();
+      videos.clear();
       onCaret?.(null);
       if (!withMod) node.blur();
       onSent?.(result, from, withMod);
@@ -245,12 +266,7 @@ export function QuickPromptBox<Result>({
     }
   }
 
-  const fieldClass =
-    shape === "pill"
-      ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`
-      : large
-        ? "min-h-8 text-15"
-        : "min-h-5 text-13";
+  const fieldClass = fieldClassFor(shape, wrapped, large);
   const textarea = angelo ? (
     <AngeloPromptField
       ref={editor}
@@ -299,9 +315,9 @@ export function QuickPromptBox<Result>({
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <Frame
-          className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
+          className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || held ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
-          onDrop={(event) => void chips.attach(attached.onDrop(event))}
+          onDrop={(event) => dropFiles(event, take)}
         >
           {header && <div className="flex flex-col gap-2 px-3.5 pt-3">{header}</div>}
           {attached.images.length > 0 && (
@@ -314,21 +330,22 @@ export function QuickPromptBox<Result>({
               />
             </div>
           )}
+          {videos.strip}
           <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
-            <PillAttach onFiles={(files) => void chips.attach(attached.add(files))} />
+            <PillAttach videos={videos.enabled} disabled={sending} onFiles={take} />
             {textarea}
             <PillSend
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
               talk={voice?.onTalk ?? pill.start}
               mic={<PillMic pill={pill} />}
-              disabled={empty || sending}
+              disabled={empty || sending || videos.uploading}
               wrapped={wrapped}
               onSend={(withMod) => void send(withMod)}
             />
           </div>
         </Frame>
         <InlineError size={12} className="px-1">
-          {error || attached.error || null}
+          {error || attached.error || videos.error || null}
         </InlineError>
       </div>
     );

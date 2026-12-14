@@ -7,6 +7,7 @@ import { useEvent } from "./stable";
 export function useBtw(chatId: string | null) {
   const [state, setState] = useState<BtwState | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const pending = useRef<string | null>(null);
   const active = useRef(chatId);
   useEffect(() => {
     active.current = chatId;
@@ -36,6 +37,7 @@ export function useBtw(chatId: string | null) {
     setDismissed(null);
     if (!request.prompt.trim()) return;
     const pendingId = crypto.randomUUID();
+    pending.current = pendingId;
     setState({
       requestId: pendingId,
       chatId,
@@ -55,15 +57,16 @@ export function useBtw(chatId: string | null) {
         setState((held) => (held?.requestId === pendingId ? { ...held, status: "failed", error: ipcErrorMessage(error), endedAt: Date.now() } : held));
     }
   });
-  const stop = useEvent(() => {
+  const stop = useEvent((options?: { clear: true; requestId?: string }) => {
     if (chatId)
       void bridgeForKey(chatId)
-        .stopBtw(chatId)
+        .stopBtw(chatId, options)
         .catch(() => {});
   });
   const dismiss = useEvent(() => {
-    if (state) setDismissed(state.requestId);
-    stop();
+    if (!state) return stop();
+    setDismissed(state.requestId);
+    stop(state.requestId === pending.current ? { clear: true } : { clear: true, requestId: state.requestId });
   });
-  return { state: state?.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop, dismiss };
+  return { state: state?.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop: () => stop(), dismiss };
 }

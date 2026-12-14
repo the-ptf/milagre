@@ -55,8 +55,9 @@ function wiring(t) {
     fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(tempRoot, { recursive: true, force: true });
   });
-  const send = (body, sessionId = null) =>
+  const send = (body, sessionId = null, delivery) =>
     host.send({
+      delivery,
       projectPath: project,
       sessionId,
       worktreeId: 1,
@@ -80,7 +81,7 @@ test("over ACP, Stop keeps the queued message; Send now starts it, and the agent
   const chatId = `${project}#${chat.sessionId}`;
   await waitUntil(() => host.runs[chatId]?.text === "Working", { timeoutMs: 10_000 });
 
-  const queued = await send("then add tests", chat.sessionId);
+  const queued = await send("then add tests", chat.sessionId, "queue");
   assert.equal(queued.queued, true);
   await waitUntil(() => session(chat.sessionId)?.queued?.length === 1);
   assert.deepEqual(await prompts(), ["build it"]);
@@ -102,7 +103,7 @@ test("over ACP, a queued message starts the next turn when the running one compl
   const chat = await send("build it");
   const chatId = `${project}#${chat.sessionId}`;
   await waitUntil(() => host.runs[chatId]?.text === "Working", { timeoutMs: 10_000 });
-  await send("then add tests", chat.sessionId);
+  await send("then add tests", chat.sessionId, "queue");
   await waitUntil(() => session(chat.sessionId)?.queued?.length === 1);
 
   await manager.sessions.get(chatId).session.rpc.request("fake/finish");
@@ -119,5 +120,31 @@ test("over ACP, a queued message starts the next turn when the running one compl
       ["assistant", "Working"],
       ["user", "then add tests"],
     ],
+  );
+});
+
+test("over ACP, a message sent while Antigravity works steers the running turn", async (t) => {
+  const { project, host, manager, send, prompts, session, saved } = wiring(t);
+  const chat = await send("build it");
+  const chatId = `${project}#${chat.sessionId}`;
+  await waitUntil(() => host.runs[chatId]?.text === "Working", { timeoutMs: 10_000 });
+
+  const steered = await send("use the blue button", chat.sessionId);
+  assert.notEqual(steered.queued, true);
+  assert.equal((await steered.started).steered, true);
+  const [first, second] = await prompts();
+  assert.equal(first, "build it");
+  assert.match(second, /^use the blue button\n\n<milagre_note>This message arrived while you were working/);
+  assert.equal(session(chat.sessionId)?.queued, undefined);
+  assert.ok(host.runs[chatId]);
+
+  await manager.sessions.get(chatId).session.rpc.request("fake/finish");
+  await waitUntil(() => !host.runs[chatId], { timeoutMs: 10_000 });
+  assert.deepEqual(
+    saved
+      .get(project)
+      .messages.filter((item) => item.session_id === chat.sessionId && item.role === "user")
+      .map((item) => item.body),
+    ["build it", "use the blue button"],
   );
 });

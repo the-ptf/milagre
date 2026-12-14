@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nestChatRows } from "./subchat-rows.ts";
+import { hideSubchatRows, nestChatRows } from "./subchat-rows.ts";
 
 const chat = (id: number, extra: { parent?: number; pinned?: boolean } = {}, path = "/p") => ({
   kind: "chat" as const,
@@ -47,6 +47,31 @@ test("a grandchild sits one level deeper than its parent, and no row goes past t
       ["mac|/p#2", 1],
       ["mac|/p#4", 2],
       ["mac|/p#5", 2],
+    ],
+  );
+});
+
+test("one list leaves Subchats inside their parent, with no family badge; a Subchat whose parent isn't listed stays", () => {
+  const rows = [project("/p"), chat(3, { parent: 1 }), chat(2), chat(1), chat(4, { parent: 3 }), chat(7, { parent: 6 })];
+  assert.deepEqual(
+    hideSubchatRows(rows).map((row) => [row.key, "family" in row]),
+    [
+      ["mac|/p", false],
+      ["mac|/p#2", false],
+      ["mac|/p#1", false],
+      ["mac|/p#7", false],
+    ],
+  );
+});
+
+test("one list carries a hidden Subchat's question or approval onto the parent it sits inside", () => {
+  const asking = { ...chat(3, { parent: 2 }), mark: "waiting" };
+  const rows = [chat(2, { parent: 1 }), { ...chat(1), mark: "idle" }, asking, chat(5)];
+  assert.deepEqual(
+    hideSubchatRows(rows).map((row) => [row.key, "mark" in row ? row.mark : undefined]),
+    [
+      ["mac|/p#1", "waiting"],
+      ["mac|/p#5", undefined],
     ],
   );
 });

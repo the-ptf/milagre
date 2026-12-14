@@ -5,8 +5,6 @@ import { ScrollArea } from "../primitives/ScrollArea";
 import { Select } from "../primitives/Select";
 import { AnswerCard, COLUMNS, ChatCard, DecidingCard, FailedCard, PickProjectCard, TASK_DRAG_TYPE, type CardEnv } from "./TaskCards";
 
-export { COLUMNS };
-
 const ALL = "all";
 
 function useSettling(cards: readonly TaskCard[]) {

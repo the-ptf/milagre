@@ -169,6 +169,7 @@ test("the Milagre tools every provider runs without its own card: reads, plan, o
     "browser_resolve_comment",
     "conclude_negotiation",
     "task_blocked",
+    "orchestrator_suggest_work",
   ];
   for (const name of [...PLAN_TOOL_NAMES, ...own, "project_add", "worktree_link", "worktree_remove", "chat_set_mode", "chat_respond", "delegate"]) {
     assert.equal(ungated(name), true, name);
@@ -268,6 +269,24 @@ test("switching to Auto answers what Auto allows (worktree edits, safe commands)
     events.filter((event) => event.type === "permission-resolved").map((event) => event.requestId),
     ["edit", "safe", "outside", "command"],
   );
+});
+
+test("a request Milagre asks in every mode shows its card in Full and stays open when the Chat switches to Full", () => {
+  const { permissions, events, answers } = pending();
+  const add = (requestId) =>
+    permissions.add({ requestId, kind: "other", tool: "Milagre", title: "Upload?", allowForChat: false }, (decision) => answers.push({ requestId, decision }), {
+      everyMode: true,
+    });
+  add("open");
+  permissions.setMode("full");
+  add("in-full");
+  assert.deepEqual(answers, []);
+  assert.deepEqual(
+    events.filter((event) => event.type === "permission-request").map((event) => event.requestId),
+    ["open", "in-full"],
+  );
+  permissions.resolve("in-full", "deny");
+  assert.deepEqual(answers, [{ requestId: "in-full", decision: "deny" }]);
 });
 
 test("in Full a request is answered without a card; in Auto the agent's own rules still ask", () => {

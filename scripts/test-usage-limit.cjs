@@ -44,6 +44,8 @@ window.resumeSaves = [];
 window.resumeCalls = [];
 window.failResume = false;
 window.milagre = Object.freeze({
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [],
   listAccounts: async () => ({ providers: [{ provider: "claude", selectedId: "default", accounts: [account("default")] }] }),
   accountAction: async () => ({ providers: [] }),
@@ -285,7 +287,7 @@ async function browserChecks(base) {
     await open("reset");
     assert.equal(await evaluate('document.querySelector("[data-limit-reset-divider]").textContent'), "Continued after the usage limit reset");
 
-    // Accounts > Usage limits: the Mac-owned checkbox reads off and turns on only after the ban risk is accepted.
+    // Accounts > Usage limits: the Mac-owned checkbox reads off and turns on only from the ban-risk dialog's red button.
     await window.loadURL(`${base}?scenario=settings`);
     await waitFor("!!document.querySelector('[data-limits-row]')");
     await evaluate("document.querySelector('[data-limits-row]').click()");
@@ -296,10 +298,8 @@ async function browserChecks(base) {
     await evaluate(`${toggle}.click()`);
     await waitFor("!!document.querySelector('[data-ban-risk]')");
     const turnOn = "[...document.querySelectorAll('[data-ban-risk] button')].find((b) => b.textContent === 'Turn on anyway')";
-    assert.equal(await evaluate(`${turnOn}.disabled`), true, "Turn on anyway waits for the risk to be accepted");
-    assert.deepEqual(await evaluate("window.autoSaves"), []);
-    await evaluate("document.querySelector('[data-ban-risk] input[type=checkbox]').click()");
-    await waitFor(`!${turnOn}.disabled`);
+    assert.deepEqual(await evaluate("window.autoSaves"), [], "opening the warning saves nothing");
+    assert.equal(await evaluate(`${turnOn}.disabled`), false, "the red button alone confirms");
     await evaluate(`${turnOn}.click()`);
     await waitFor("JSON.stringify(window.autoSaves) === '[true]'");
     await waitFor(`${toggle}.getAttribute("aria-checked") === "true"`);

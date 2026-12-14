@@ -1,7 +1,7 @@
 import { latestReviewSources, type ReviewCounts, type ReviewCountMap } from "@milagre/shared/pr-review";
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useFocusEffect } from "expo-router";
-import type { PullRequestListState } from "@milagre/shared/pull-request-list";
+import type { PullRequestListState, PullRequestRow } from "@milagre/shared/pull-request-list";
 import { allComputers, useComputerViews } from "./all-computers";
 import { onPullRequestListChanged } from "./pr-status";
 import { pullRequestListDisk } from "./pull-request-disk";
@@ -10,6 +10,24 @@ import { useSession } from "./session";
 
 const store = createPullRequestsStore(pullRequestListDisk);
 const FALLBACK_EVERY = 5 * 60 * 1000;
+
+let listedRows: readonly PullRequestRow[] = [];
+const listedListeners = new Set<() => void>();
+const subscribeListed = (listener: () => void) => {
+  listedListeners.add(listener);
+  return () => void listedListeners.delete(listener);
+};
+
+/** Keeps the rows the Pull requests page shows, so a PR's page can find its stack and the Chats on it. */
+export function showListedPullRequests(rows: readonly PullRequestRow[]) {
+  if (rows === listedRows) return;
+  listedRows = rows;
+  for (const listener of listedListeners) listener();
+}
+
+export function useListedPullRequests() {
+  return useSyncExternalStore(subscribeListed, () => listedRows);
+}
 
 /**
  * Every computer's open (or merged, closed, all) PRs as one list, the connected computer's copy first. Read when the

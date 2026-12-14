@@ -36,9 +36,6 @@ export function NotificationScheduleSetting() {
   return (
     <View style={[styles.card, { gap: 16 }]}>
       <Toggle title="Notification schedule" selected={!!schedule} disabled={disabled} onPress={() => save(schedule ? null : workHoursSchedule())} />
-      <Text style={styles.muted}>
-        {schedule ? "Quiet outside these hours. Unread Chats stay in your inbox." : "Anytime. Receive Chat alerts whenever they arrive."}
-      </Text>
       {schedule && (
         <>
           <PillButton title="Weekdays, 9 AM to 5 PM" secondary disabled={disabled} onPress={() => save(workHoursSchedule(schedule.timeZone))} />

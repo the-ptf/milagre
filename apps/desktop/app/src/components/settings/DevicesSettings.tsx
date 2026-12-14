@@ -16,6 +16,7 @@ import { ThisMacMap, useComputersView, type ComputersView } from "./ThisMacMap";
 import { Group, Row } from "./SettingsGroup";
 import { ComputerResourceList, type ResourceComputer } from "./ComputerResources";
 import { SimlockSettings } from "./SimlockSettings";
+import { PendingDevicesGroup } from "./PendingDevicesGroup";
 import { BaguetteSettings } from "./BaguetteSettings";
 import { ComputerUseRow, ComputerUseSettings } from "./ComputerUseSettings";
 import { RemoteDelegationSetting } from "./RemoteDelegationSetting";
@@ -23,7 +24,7 @@ import { thisComputer } from "../../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
 
 /** Every public link to a design or artifact this computer published, revocable even after its Chat is deleted. */
-function PublishedPagesSettings() {
+export function PublishedPagesSettings() {
   const [publishedPages, setPublishedPages] = useState(false);
   return (
     <div data-slot="published-pages-setting">
@@ -85,10 +86,8 @@ export function resourceComputer(computer: ComputerView, now: number): ResourceC
   };
 }
 
-/** Settings › This Mac: this Mac and every computer and phone around it, as a map or as memory and disk rows. */
-function DeviceResources() {
+function useResourceRows(): ResourceComputer[] {
   const { otherComputers } = useSettings();
-  const [view, setView] = useComputersView();
   const { thisMac, computers } = useComputers();
   // "Seen 2h ago" keeps counting while the page stays open.
   const [now, setNow] = useState(() => Date.now());
@@ -96,7 +95,7 @@ function DeviceResources() {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const rows: ResourceComputer[] = [
+  return [
     {
       id: "this-mac",
       name: thisMac,
@@ -106,6 +105,21 @@ function DeviceResources() {
     },
     ...(otherComputers ? computers.map((computer) => resourceComputer(computer, now)) : []),
   ];
+}
+
+/** Settings › Devices with Fleet: memory and disk on this computer and every computer it drives. */
+export function ResourcesGroup() {
+  return (
+    <Group title="Memory and disk">
+      <ComputerResourceList computers={useResourceRows()} />
+    </Group>
+  );
+}
+
+/** Settings › This Mac: this Mac and every computer and phone around it, as a map or as memory and disk rows. */
+function DeviceResources() {
+  const [view, setView] = useComputersView();
+  const rows = useResourceRows();
   return (
     <Group
       title="Computers"
@@ -127,7 +141,7 @@ function DeviceResources() {
   );
 }
 
-function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
+export function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
   const { otherComputers } = useSettings();
   return (
     <Group>
@@ -334,7 +348,8 @@ function DeviceGroup({
   );
 }
 
-function DevicesSettings() {
+/** With `fleet`, pairing moves to the Fleet: only device access, the local network and Reset access stay. */
+export function DevicesSettings({ fleet = false }: { fleet?: boolean }) {
   const { status, setStatus, loadError } = usePhoneStatus();
   const paired = usePairedDevices();
   const [error, setError] = useState<string | null>(null);
@@ -381,7 +396,7 @@ function DevicesSettings() {
 
   const on = status?.state === "on" && status.qrSvg && status.pairingLink;
   // Showing the QR is what invites a new device to pair, so it opens the window; a status that arrives later keeps the countdown honest.
-  const showingQr = Boolean(on) && status?.pairingUntil !== undefined;
+  const showingQr = !fleet && Boolean(on) && status?.pairingUntil !== undefined;
   useEffect(() => {
     if (!showingQr) return;
     let live = true;
@@ -407,8 +422,8 @@ function DevicesSettings() {
   const { computers, phones } = devicesByKind(paired.list ?? []);
   return (
     <>
-      <p className="mt-1 text-13 text-ink-2">Phones and other computers that can see and drive {thisComputer}'s chats, and what you share.</p>
-      <Group>
+      {!fleet && <p className="mt-1 text-13 text-ink-2">Phones and other computers that can see and drive {thisComputer}'s chats, and what you share.</p>}
+      <Group title={fleet ? "Device access" : undefined}>
         <Row label="Allow devices to connect" description={loadError ?? phoneStatusLine(status)}>
           <SettingCheckbox
             label="Allow devices to connect"
@@ -446,7 +461,7 @@ function DevicesSettings() {
           </p>
         )}
       </Group>
-      {on && (
+      {on && !fleet && (
         <PhonePairingGroup
           status={status}
           pairingOption={pairingOption}
@@ -458,17 +473,22 @@ function DevicesSettings() {
           onAllowPairing={() => run(() => window.milagre.openPhonePairing())}
         />
       )}
-      {computers.length > 0 && <DeviceGroup devices={computers} fresh={paired.fresh} now={paired.now} busy={busy} onRemove={removeDevice} />}
-      <DeviceGroup
-        devices={phones}
-        fresh={paired.fresh}
-        now={paired.now}
-        busy={busy}
-        empty={paired.list === null ? undefined : "No phones yet"}
-        error={paired.error}
-        footer={cloudflarePhonesNote(status)}
-        onRemove={removeDevice}
-      />
+      <PendingDevicesGroup />
+      {!fleet && (
+        <>
+          {computers.length > 0 && <DeviceGroup devices={computers} fresh={paired.fresh} now={paired.now} busy={busy} onRemove={removeDevice} />}
+          <DeviceGroup
+            devices={phones}
+            fresh={paired.fresh}
+            now={paired.now}
+            busy={busy}
+            empty={paired.list === null ? undefined : "No phones yet"}
+            error={paired.error}
+            footer={cloudflarePhonesNote(status)}
+            onRemove={removeDevice}
+          />
+        </>
+      )}
       {status?.enabled && (
         <ResetAccessGroup
           status={status}

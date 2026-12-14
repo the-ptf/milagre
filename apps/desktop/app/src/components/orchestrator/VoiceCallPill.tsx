@@ -63,7 +63,7 @@ export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof u
     >
       <button
         type="button"
-        aria-label={phase === "speaking" ? `Stop ${name} talking` : phase === "thinking" ? `${name} is thinking` : name}
+        aria-label={phase === "speaking" ? `Stop ${name} talking` : phase === "thinking" ? `Stop ${name} thinking` : name}
         onClick={call.interrupt}
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
       >
@@ -76,6 +76,10 @@ export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof u
             <span className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${progress ?? 15}%` }} />
           </span>
         </span>
+      ) : call.error?.checkChat ? (
+        <span role="status" title={call.error.text} className="w-[136px] px-1 text-center text-12 text-orange-ink">
+          Check the chat
+        </span>
       ) : (
         <div ref={wave} aria-hidden className="flex h-5 w-[136px] items-center justify-between px-1">
           {Array.from({ length: BARS }, (_, index) => (
@@ -83,18 +87,18 @@ export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof u
           ))}
         </div>
       )}
-      <Tooltip label={phase === "muted" ? "Unmute" : "Mute"}>
+      <Tooltip label={call.muted ? "Unmute" : "Mute"}>
         <button
           type="button"
-          aria-label={phase === "muted" ? "Unmute" : "Mute"}
-          aria-pressed={phase === "muted"}
-          disabled={phase !== "listening" && phase !== "muted"}
+          aria-label={call.muted ? "Unmute" : "Mute"}
+          aria-pressed={call.muted}
+          disabled={phase === "setup" || leaving}
           onClick={call.toggleMute}
           className={`flex size-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
-            phase === "muted" ? "bg-ink text-on-ink" : "bg-field text-ink-2 enabled:hover:text-ink"
+            call.muted ? "bg-ink text-on-ink" : "bg-field text-ink-2 enabled:hover:text-ink"
           }`}
         >
-          <Icon icon={phase === "muted" ? MicOff01Icon : Mic01Icon} size={16} />
+          <Icon icon={call.muted ? MicOff01Icon : Mic01Icon} size={16} />
         </button>
       </Tooltip>
       <Tooltip label="End call">

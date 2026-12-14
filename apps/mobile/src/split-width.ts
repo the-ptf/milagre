@@ -1,3 +1,5 @@
+import { chrome } from "./design-tokens.ts";
+
 export type WidthClass = "compact" | "regular" | "wide";
 
 /** Below this (an iPhone, iPad Split View or Slide Over, a narrow Stage Manager window) the app is the phone stack. */
@@ -6,7 +8,7 @@ const REGULAR_WIDTH = 700;
 const WIDE_WIDTH = 1080;
 /** A landscape frame this tall (an unfolded iPhone Duo, not a phone on its side) pins the sidebar once the Chat keeps MIN_CHAT_BETWEEN beside it. */
 const PINNED_MIN_HEIGHT = 600;
-export const SIDEBAR_WIDTH = 320;
+const SIDEBAR_WIDTH = 320;
 export const CARD_MARGIN = 12;
 /** The toolbar row at the top of a resizable iPad window, which holds its window controls. */
 const CONTROLS_ROW = 44;
@@ -26,21 +28,40 @@ export function widthClass(width: number, height = 0): WidthClass {
   return width >= REGULAR_WIDTH ? "regular" : "compact";
 }
 
-export function rightDocks(width: number) {
-  return widthClass(width) !== "compact" && width - dockSlot(CHANGES_WIDTH) >= MIN_DOCKED_CHAT;
+/**
+ * A window with a safe area at one side only, the iPhone Duo's sensor column, where iOS stands the navigation bar's
+ * buttons and leaves the bar's top row to the title. A landscape iPhone keeps its bar at the top and has insets at both sides.
+ */
+export function barsInSideColumn({ left, right }: { left: number; right: number }) {
+  return left > 0 !== right > 0;
 }
 
-export function sidebarFits(width: number, docked: boolean, panelWidth = CHANGES_WIDTH) {
-  return !docked || width - SIDEBAR_WIDTH - CARD_MARGIN - dockSlot(panelWidth) >= MIN_CHAT_BETWEEN;
+/**
+ * A navigation bar that fits inside the window's top safe area: the strip along the top of the iPhone Duo's upright
+ * inner panel, where iOS stands the bar beside the clock. Elsewhere the bar sits below that area. A hidden header measures 0.
+ */
+export function barInTopStrip(top: number, headerHeight: number) {
+  return headerHeight > 0 && headerHeight <= top;
+}
+
+/**
+ * Where the Chat's bar ends, for the content, fade and toasts under it: the bottom of the top strip where the bar stands
+ * in it; where its buttons stand in the side column, the bar iOS lays across the top for the title, which is taller than
+ * a phone's; a bar's height below the status bar elsewhere.
+ */
+export function chatBarBottom({ top, header, column, strip }: { top: number; header: number; column: boolean; strip: boolean }) {
+  if (strip) return top;
+  if (column) return Math.max(header, top + chrome.header);
+  return top + chrome.header;
+}
+
+export function rightDocks(width: number) {
+  return widthClass(width) !== "compact" && width - dockSlot(CHANGES_WIDTH) >= MIN_DOCKED_CHAT;
 }
 
 export function clampPanelWidth(width: number, panelWidth: number) {
   const max = Math.max(PANEL_MIN_WIDTH, width - MIN_DOCKED_CHAT - DOCK_GUTTER - CARD_MARGIN);
   return Math.round(Math.min(max, Math.max(PANEL_MIN_WIDTH, panelWidth)));
-}
-
-export function chatAreaWidth(width: number, pinned: boolean) {
-  return pinned ? width - SIDEBAR_WIDTH - CARD_MARGIN : width;
 }
 
 export function cardTop(safeTop: number, windowed: boolean) {

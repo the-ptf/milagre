@@ -2,12 +2,13 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowMoveUpRightIcon, ShuffleIcon, SidebarLeftIcon } from "./icon-data";
-import { activeRoles, type OrchestratorSettings, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { activeRoles, taskRoomFacts, type OrchestratorSettings, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { allComputers } from "./all-computers";
-import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames } from "./orchestrator-actions";
-import { BOARD_TABS, modelAndEffort, projectName, type BoardItem } from "./orchestrator-board";
+import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames, useSavedTaskChat } from "./orchestrator-actions";
+import { BOARD_TABS, opensChat, modelAndEffort, projectName, type BoardItem, type TaskAway } from "./orchestrator-board";
+import { TaskAwayNotice } from "./orchestrator-task-away";
 import { TaskMark } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { DELETE_MESSAGE } from "./orchestrator-task-actions";
@@ -22,21 +23,26 @@ import { useOrchestratorProjects } from "./use-orchestrator-lists";
 
 type Projects = readonly { path: string; name?: string }[];
 
-function Routed({ task, projects, settings }: { task: OrchestratorTask; projects: Projects; settings: OrchestratorSettings }) {
+function Routed({ task, projects, settings, away }: { task: OrchestratorTask; projects: Projects; settings: OrchestratorSettings; away: TaskAway | null }) {
   const session = useSession();
   const home = useOrchestratorClient();
   const accounts = useAccountNames(home.client);
-  const role = settings.roles.find((entry) => entry.id === task.role)?.name ?? task.role;
-  const row = (title: string, value: string, why?: string | null) => (
-    <ListRow key={title} title={title} value={value} subtitle={why ?? undefined} subtitleLines={2} chevron={false} />
+  const role = settings.roles.find((entry) => entry.id === task.role);
+  const account = accountName(accounts, task) ?? "Project's account";
+  const row = (title: string, value: string, why?: string | null, lines = 2) => (
+    <ListRow key={title} title={title} value={value} subtitle={why || undefined} subtitleLines={lines} chevron={false} />
   );
   return (
     <Group title="How I routed it" inset={0}>
       {row("Project", projectName(task.projectPath, projects), task.reason.project)}
-      {row("Role", role, task.reason.role)}
-      {row("Model", modelAndEffort(task.provider, task.model, task.effort, session.models))}
-      {row("Account", accountName(accounts, task) ?? "Project's account", task.reason.account)}
-      {row("Computer", task.computer ?? (home.hostName || "This computer"), task.reason.computer)}
+      {row("Role", role?.name ?? task.role, [role?.description, task.reason.role].filter(Boolean).join(" "), 3)}
+      {row("Model", modelAndEffort(task.provider, task.model, task.effort, session.models), [account, task.reason.account].filter(Boolean).join(" · "))}
+      {row(
+        "Computer",
+        task.computer ?? (home.hostName || "This computer"),
+        [away ? null : taskRoomFacts(task.room).join(" · "), task.reason.computer].filter(Boolean).join(". "),
+        3,
+      )}
     </Group>
   );
 }
@@ -119,10 +125,22 @@ function MoveMenu({ item, onPick }: { item: BoardItem; onPick: (column: string) 
   );
 }
 
-function Actions({ item, store, settings, projects }: { item: BoardItem; store: OrchestratorStore; settings: OrchestratorSettings; projects: Projects }) {
+function Actions({
+  item,
+  store,
+  settings,
+  projects,
+  initialError,
+}: {
+  item: BoardItem;
+  store: OrchestratorStore;
+  settings: OrchestratorSettings;
+  projects: Projects;
+  initialError: string;
+}) {
   const session = useSession();
   const home = useOrchestratorClient();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const { task } = item;
   const act = (method: string, args: unknown[], close = false) => {
     setError("");
@@ -140,20 +158,13 @@ function Actions({ item, store, settings, projects }: { item: BoardItem; store: 
     <View style={{ gap: space.md }}>
       {error ? <ErrorNotice message={error} /> : null}
       {item.kind === "chat" || item.kind === "loading" || item.kind === "remote" ? (
-        <>
-          <PillButton
-            title="Open Subchat"
-            size="large"
-            onPress={() => openTaskChat(task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
-          />
-          <PillButton
-            title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
-            icon={SidebarLeftIcon}
-            size="large"
-            variant="tinted"
-            onPress={() => act("orchestrator:task:sidebar", [task.id, !item.inSidebar])}
-          />
-        </>
+        <PillButton
+          title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
+          icon={SidebarLeftIcon}
+          size="large"
+          variant="tinted"
+          onPress={() => act("orchestrator:task:sidebar", [task.id, !item.inSidebar])}
+        />
       ) : null}
       {item.kind === "chat" || item.kind === "remote" ? <MoveMenu item={item} onPick={(column) => act("orchestrator:task:move", [task.id, column])} /> : null}
       {item.kind !== "deciding" && item.column !== "done" ? <RerouteMenu task={task} projects={projects} settings={settings} onPick={reroute} /> : null}
@@ -240,19 +251,28 @@ function ProjectPicker({
   );
 }
 
-export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
+/** `inChat`: opened from the task's own Chat, so it doesn't offer to open it; `error`: why opening the Chat just failed. */
+export function OrchestratorTaskSheet({ taskId, owner, inChat = false, error = "" }: { taskId: string; owner?: string; inChat?: boolean; error?: string }) {
   const { colors } = useTheme();
   const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId);
-  const item = items.find((entry) => entry.task.id === taskId);
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId, confirmed);
+  const session = useSession();
+  const [openError, setOpenError] = useState("");
+  const changedHome = owner && owner !== home.hostId;
+  const item = changedHome ? undefined : items.find((entry) => entry.task.id === taskId || entry.task.remoteTaskId === taskId);
+  const saved = useSavedTaskChat(item, session, home.hostId);
   if (!item || !snapshot || !store)
     return (
       <View style={{ padding: space.gutter, paddingBottom: bottom }}>
         <Text style={{ color: colors.ink3, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center" }}>
-          {snapshot ? "This task is no longer on the board." : "Loading…"}
+          {changedHome || (snapshot && inChat)
+            ? "Can’t find this task on the current Angelo board. Reconnect to the computer that owns the original board."
+            : snapshot
+              ? "This task is no longer on the board."
+              : "Loading…"}
         </Text>
       </View>
     );
@@ -268,12 +288,25 @@ export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
           {task.title}
         </Text>
       </View>
-      <View style={{ backgroundColor: colors.canvas, borderRadius: radius.control, borderCurve: "continuous", padding: space.lg }}>
-        <Text selectable style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-          {task.prompt}
-        </Text>
-      </View>
-      {item.detail && item.kind !== "deciding" ? (
+      {item.away ? (
+        <TaskAwayNotice
+          away={item.away}
+          saved={saved}
+          inChat={inChat}
+          retry={() => {
+            const hostId = taskHost(task, home.hostId, allComputers.views());
+            if (hostId) void allComputers.refreshHosts([hostId]);
+          }}
+        />
+      ) : null}
+      {!inChat && (
+        <View style={{ backgroundColor: colors.canvas, borderRadius: radius.control, borderCurve: "continuous", padding: space.lg }}>
+          <Text selectable style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+            {task.prompt}
+          </Text>
+        </View>
+      )}
+      {!item.away && item.detail && item.kind !== "deciding" ? (
         <View style={{ gap: space.sm }}>
           <SectionLabel>{item.kind === "failed" ? "What went wrong" : "Now"}</SectionLabel>
           <Text
@@ -288,9 +321,25 @@ export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
           </Text>
         </View>
       ) : null}
-      {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} /> : null}
+      {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} away={item.away ?? null} /> : null}
       {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} /> : null}
-      <Actions item={item} store={store} settings={snapshot.settings} projects={projects} />
+      {openError ? <ErrorNotice message={openError} /> : null}
+      {!inChat && opensChat(item, "chat") && (!item.away || saved) && (
+        <PillButton
+          title="Open Chat"
+          size="large"
+          onPress={async () => {
+            setOpenError("");
+            try {
+              if ((await openTaskChat(task, session, home.hostId, { fromSheet: true })) === false)
+                setOpenError("The saved Chat is unavailable. Try reconnecting.");
+            } catch (failure) {
+              setOpenError(failure instanceof Error ? failure.message : String(failure));
+            }
+          }}
+        />
+      )}
+      {!item.away && <Actions item={item} store={store} settings={snapshot.settings} projects={projects} initialError={error} />}
     </PageScroll>
   );
 }

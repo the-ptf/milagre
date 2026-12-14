@@ -8,6 +8,37 @@ const { createRuntime } = require("./runtime.cjs");
 
 const HOUR = 60 * 60 * 1000;
 
+test("runner attention reaches the origin and its snoozed family, even during a pending snooze", async () => {
+  const { createAttention, createSnoozeWake } = require("./runtime/snooze-wake.cjs");
+  for (const type of ["question-request", "permission-request", "turn-failed"]) {
+    let state = { sessions: { 1: { id: 1, snoozed_until: 100 }, 2: { id: 2, parent: 1, snoozed_until: 100 }, 3: { id: 3 } } };
+    const work = [];
+    const attention = createAttention((project, id) => {
+      const wake = wakeSnoozedChat(project, id);
+      work.push(wake);
+      return wake;
+    });
+    const { wakeSnoozedChat, familyAskedSince } = createSnoozeWake({
+      scopeStates: new Set(["/project"]),
+      heldState: () => state,
+      needsUserAt: attention.needsUserAt,
+      editProject: async (_, update) => {
+        state = update(state);
+      },
+    });
+    attention.observe("/project#3", { type: "turn-completed" }, "/project#2");
+    assert.equal(attention.count(), 0);
+    const received = attention.count();
+    attention.observe("/project#3", { type }, "/project#2");
+    await Promise.all(work);
+    assert.equal(state.sessions[2].snoozed_until, undefined);
+    assert.equal(state.sessions[1].snoozed_until, undefined);
+    assert.equal(state.sessions[2].unread, true);
+    assert.equal(familyAskedSince("/project", 2, received), true);
+    assert.equal(familyAskedSince("/project", 1, received), true);
+  }
+});
+
 test("a snoozed Chat wakes when its time comes, unread; Done takes it out of the Snoozed list", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-snooze-")));
   const folder = path.join(dir, "app");
@@ -143,4 +174,73 @@ test("a question or failure that comes while a Snooze is being saved wakes the C
   await runtime.invoke("chat:patch", [project, chat.id, { snoozed_until: until }]);
   await settle();
   assert.equal(await snoozedUntil(), until, "a clock set back wakes nothing");
+});
+
+// A snoozed main Chat takes its subchats out of the sidebar with it, so a subchat that needs the user would ask unseen:
+// its question wakes the whole family instead.
+test("a subchat that asks or fails while its main Chat is snoozed wakes the main Chat; its other events don't", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-snooze-family-")));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-qb", "main", project]);
+  const sessions = [];
+  const runtime = createRuntime({
+    cwd: project,
+    dataDir: path.join(dir, "profile"),
+    chatsHome: path.join(dir, "chats"),
+    environmentReady: Promise.resolve(),
+    emit: () => {},
+    titleModels: {},
+    agentCli: async () => ({ command: "/fake" }),
+    createSession(provider, options) {
+      const session = {
+        options,
+        startTurn: async () => {
+          options.emit({ type: "turn-started", turnId: "t" });
+          options.emit({ type: "turn-completed" });
+          return { turnId: "t" };
+        },
+        interrupt: async () => {},
+        close: async () => {},
+      };
+      sessions.push(session);
+      return session;
+    },
+  });
+  t.after(async () => {
+    await runtime.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+  });
+  const opened = await runtime.openProject(project);
+  const main = Object.values(opened.state.sessions)[0];
+  await runtime.invoke("chat:send", [{ projectPath: project, sessionId: main.id, body: "Work", provider: "claude", model: "claude-opus-5-5" }]);
+  for (let i = 0; i < 200 && sessions.length < 1; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  const { chatKey } = await runtime.invoke("subchat:create", [`${project}#${main.id}`, { body: "Check the tests" }]);
+  for (let i = 0; i < 200 && sessions.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  const sub = Number(chatKey.slice(chatKey.lastIndexOf("#") + 1));
+  const emit = sessions[1].options.emit;
+  const read = async () => (await runtime.invoke("project:snapshot", [project])).state.sessions;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal((await read())[sub].parent, main.id);
+
+  const until = Date.now() + HOUR;
+  await runtime.invoke("chat:patch", [project, main.id, { snoozed_until: until }]);
+  await runtime.invoke("chat:patch", [project, main.id, { unread: false }]);
+  emit({ type: "turn-started", turnId: "s2" });
+  emit({ type: "turn-completed" });
+  await settle();
+  assert.equal((await read())[main.id].snoozed_until, until, "a subchat finishing a turn leaves its main Chat asleep");
+
+  for (const event of [
+    { type: "question-request", requestId: "q1", questions: [{ id: "0", question: "Which one?", options: [] }] },
+    { type: "turn-failed", message: "boom" },
+  ]) {
+    await runtime.invoke("chat:patch", [project, main.id, { snoozed_until: Date.now() + HOUR }]);
+    emit({ type: "turn-started", turnId: "s3" });
+    emit(event);
+    await settle();
+    const woken = await read();
+    assert.equal(woken[main.id].snoozed_until, undefined, `a subchat's ${event.type} wakes its main Chat`);
+    assert.equal(woken[main.id].unread, true, "it comes back unread, like a Chat that woke on its own");
+  }
 });

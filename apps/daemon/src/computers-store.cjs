@@ -22,6 +22,7 @@ function readComputer(value, allowLoopback) {
   return {
     id: value.id,
     hostId: String(value.hostId),
+    ...(value.fleet === true ? { fleet: true } : {}),
     name: helloName(value.name) ?? "Computer",
     relay: value.relay,
     lanRoutes: lanRoutesOf(value.lanRoutes, allowLoopback),
@@ -79,8 +80,8 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
       const computer = find(id);
       return computer ? copy(computer) : null;
     },
-    async add({ id, hostId, name, relay, lanRoutes = /** @type {string[]} */ ([]) }) {
-      const computer = readComputer({ id, hostId, name, relay, lanRoutes, addedAt: now(), lastSeen: now() }, allowLocalRelay);
+    async add({ id, hostId, name, relay, fleet = false, lanRoutes = /** @type {string[]} */ ([]) }) {
+      const computer = readComputer({ id, hostId, name, relay, fleet, lanRoutes, addedAt: now(), lastSeen: now() }, allowLocalRelay);
       if (!computer) throw new Error("That computer's link is damaged.");
       const before = computers;
       const after = [...computers.filter((item) => item.id !== id), computer];

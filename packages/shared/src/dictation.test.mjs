@@ -105,7 +105,7 @@ test("a clip is silent until some 100 ms of it is louder than a quiet room", asy
 
 test("the initial bilingual experiment migrates to automatic detection without a duplicate choice", () => {
   assert.equal(dictationLanguage("pt-en"), "auto");
-  assert.equal(DICTATION_LANGUAGES[0].name, "Detect automatically (experimental)");
+  assert.equal(DICTATION_LANGUAGES[0].name, "Automatic");
   assert.equal(
     DICTATION_LANGUAGES.some((language) => language.code === "pt-en"),
     false,

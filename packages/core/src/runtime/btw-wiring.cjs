@@ -8,7 +8,7 @@ const { createBtw } = require("../btw.cjs");
 const { createAdvisorReads } = require("../advisor-reads.cjs");
 const { createLinkedMcpServer } = require("../linked-mcp-server.cjs");
 
-function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit }) {
+function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, emit }) {
   const transports = new Map();
   const server = createLinkedMcpServer({ toolsFor: (id) => transports.get(id) ?? [] });
   const btw = createBtw({
@@ -54,7 +54,6 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
         transcript,
         cli,
         accountId,
-        tldrEnabled: settings.tldrEnabled ?? turnDefaults.read().tldrEnabled,
       };
     },
     launch: async ({ chatId, requestId, context, resumeId, forkSession, emit: send }) => {
@@ -73,7 +72,6 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
           readOnlyRoots: context.readOnlyRoots,
           workspaceInstructions: context.workspaceInstructions,
           sharedLink: context.sharedLink,
-          tldrEnabled: context.tldrEnabled,
           accountId: context.accountId,
           analysisOnly: true,
           sideChat: true,
