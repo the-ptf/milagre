@@ -95,6 +95,25 @@ const NO_LINKS: LinkedEnd[] = [];
 
 const HOVER_CARD_DELAY = 500;
 const PREFETCH_DELAY = 90;
+
+type CardSpot = { top: number; left: number; flip: boolean };
+
+function usePrefetch(item: SidebarRecent, onHover: ((item: SidebarRecent) => void) | undefined) {
+  const prefetchTimer = useRef<number | null>(null);
+  const clearPrefetch = () => {
+    if (prefetchTimer.current !== null) window.clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = null;
+  };
+  const prefetchSoon = () => {
+    clearPrefetch();
+    if (!onHover) return;
+    prefetchTimer.current = window.setTimeout(() => {
+      prefetchTimer.current = null;
+      onHover(item);
+    }, PREFETCH_DELAY);
+  };
+  return { prefetchSoon, clearPrefetch };
+}
 const HOVER_CARD_GRACE = 250;
 
 function recentInitials(label: string) {
@@ -126,6 +145,7 @@ export const ChatRow = memo(function ChatRow({
   active,
   collapsed,
   onPick,
+  subchats,
   onHover,
   actions,
   shortcutHint,
@@ -163,6 +183,7 @@ export const ChatRow = memo(function ChatRow({
   linkProjects?: number;
   chatKey?: string;
   subchat?: boolean;
+  subchats?: SidebarRecent[];
   depth?: number;
   family?: {
     count: number;
@@ -241,11 +262,7 @@ export const ChatRow = memo(function ChatRow({
   const rowRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const hoverTimer = useRef<number | null>(null);
-  const [card, setCard] = useState<{
-    top: number;
-    left: number;
-    flip: boolean;
-  } | null>(null);
+  const [card, setCard] = useState<CardSpot | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const doneable = Boolean(actions.onDone) && !item.pending && !collapsed && !item.doneAt;
@@ -279,19 +296,7 @@ export const ChatRow = memo(function ChatRow({
     clearHover();
     setCard(null);
   };
-  const prefetchTimer = useRef<number | null>(null);
-  const clearPrefetch = () => {
-    if (prefetchTimer.current !== null) window.clearTimeout(prefetchTimer.current);
-    prefetchTimer.current = null;
-  };
-  const prefetchSoon = () => {
-    clearPrefetch();
-    if (!onHover) return;
-    prefetchTimer.current = window.setTimeout(() => {
-      prefetchTimer.current = null;
-      onHover(item);
-    }, PREFETCH_DELAY);
-  };
+  const { prefetchSoon, clearPrefetch } = usePrefetch(item, onHover);
   const showCardSoon = () => {
     clearHover();
     prefetchSoon();
@@ -635,7 +640,19 @@ export const ChatRow = memo(function ChatRow({
       {card &&
         !menu &&
         createPortal(
-          <ChatHoverCard item={item} linked={linked} position={card} onPointerEnter={clearHover} onPointerLeave={hideCardSoon} onOpenLink={hideCard} />,
+          <ChatHoverCard
+            item={item}
+            linked={linked}
+            position={card}
+            onPointerEnter={clearHover}
+            onPointerLeave={hideCardSoon}
+            onOpenLink={hideCard}
+            subchats={subchats}
+            onOpenSubchat={(sub) => {
+              hideCard();
+              onPick(sub);
+            }}
+          />,
           document.body,
         )}
     </>
