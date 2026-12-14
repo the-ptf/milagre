@@ -578,7 +578,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // (header-autohide.ts) are plain logic.
       if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
-      if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
+      if (base === "split-context" && !(id in modules))
+        return { useSplitLayout: () => phoneSplit, useWidthClass: () => phoneSplit.widthClass, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {

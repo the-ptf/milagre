@@ -15,11 +15,16 @@ type SplitLayout = {
 
 const LayoutContext = createContext<SplitLayout | null>(null);
 
-export function SplitProvider({ children }: { children: React.ReactNode }) {
+/** The window's width class, the iPhone Duo's inner screen counted as an iPad's, for code above SplitProvider too (the root layout, the side panels). */
+export function useWidthClass() {
   const { width, height } = useFrame();
+  return widthClass(width, height, useFoldable());
+}
+
+export function SplitProvider({ children }: { children: React.ReactNode }) {
   const session = useSession();
   const pathname = usePathname();
-  const kind = widthClass(width, height, useFoldable());
+  const kind = useWidthClass();
   const available = !!session.client && pathname !== "/" && pathname !== "/pair";
   const dockable = kind === "wide" && available;
   const layout = useMemo(() => ({ widthClass: kind, available, dockable }), [kind, available, dockable]);

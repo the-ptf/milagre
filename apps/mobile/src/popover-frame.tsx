@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CARD_MARGIN } from "./split-width";
-import { useSplitLayout } from "./split-context";
+import { useWidthClass } from "./split-context";
 import { useFrame } from "./safe-frame";
 import { chrome, radius } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -18,7 +18,7 @@ export const popoverPresentation = {
   contentStyle: { backgroundColor: "transparent" },
 } as const;
 
-export const usePopover = () => useSplitLayout().widthClass !== "compact";
+export const usePopover = () => useWidthClass() !== "compact";
 
 /**
  * On an iPad, a card closed by a tap outside it: floating above the Chat's composer, or centred over the Chat as the

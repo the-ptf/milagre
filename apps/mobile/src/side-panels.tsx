@@ -23,7 +23,7 @@ import { prChoiceKey, type PrChoice } from "./pr-chat";
 import { springTo, useMotionScale } from "./motion";
 import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
-import { useCardMargins, useSplitLayout } from "./split-context";
+import { useCardMargins, useWidthClass } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, rightDocks } from "./split-width";
 import { useFrame, type Frame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
@@ -358,7 +358,7 @@ export function useSidePanels({
     }, [passive, attach]),
   );
   useEffect(() => () => detach(token), [detach, token]);
-  const travel = panelTravel(useFrame(), useSplitLayout().widthClass !== "compact");
+  const travel = panelTravel(useFrame(), useWidthClass() !== "compact");
   // Android: a screen another one covers draws its panels under that screen, not over it: Android sheets live in the
   // app's own view tree, below the panels.
   const { setCovered } = panels;
@@ -471,7 +471,7 @@ export function SidePanelsHost() {
   const between = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets]);
   const cardTop = useCardMargins();
   const scale = useMotionScale();
-  const card = useSplitLayout().widthClass !== "compact";
+  const card = useWidthClass() !== "compact";
   const travel = panelTravel(room, card);
   const right = useAnimatedStyle(() => ({ transform: [{ translateX: (1 + Math.min(progress.get(), 0)) * travel }] }));
   const shade = useAnimatedStyle(() => ({ opacity: Math.abs(progress.get()) }));

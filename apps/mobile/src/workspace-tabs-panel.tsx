@@ -46,7 +46,7 @@ import { useHeaderStripWidth } from "./chat-header";
 import type { ChatTab, DesignsTab } from "./panel-tabs";
 import { panelWorktree } from "./project-surfaces";
 import { rightDocks } from "./split-width";
-import { useSplitLayout } from "./split-context";
+import { useWidthClass } from "./split-context";
 import { useFrame } from "./safe-frame";
 import { confirm } from "./confirm-store";
 import { chrome, lineHeight, radius, space, type } from "./design-tokens";
@@ -630,7 +630,7 @@ const LAUNCH_HINTS: Record<string, string> = {
  * one row each. A pick closes the New tab and opens there.
  */
 export function NewTabPage({ where, ...props }: NewTabProps & { where: Where | null }) {
-  const compact = useSplitLayout().widthClass === "compact";
+  const compact = useWidthClass() === "compact";
   return where && !compact ? <NewTabFront where={where} {...props} /> : null;
 }
 
