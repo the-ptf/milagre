@@ -75,7 +75,7 @@ const FIELD_SYMBOLS: Record<string, string> = {
 type FilterHost = { id: string; name: string; hidden?: boolean };
 
 /** The list's Filters menu, as on desktop: which computers and Projects it lists, and what its rows show. */
-function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: ReturnType<typeof useChatRowShow>): MenuSection[] {
+function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: ReturnType<typeof useChatRowShow>, pairing: boolean): MenuSection[] {
   const hiddenHosts = hosts.filter((host) => host.hidden).length;
   return [
     {
@@ -87,7 +87,7 @@ function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: Return
           subtitle: hiddenHosts ? `${hiddenHosts} hidden` : undefined,
           submenu: [
             ...hosts.map((host) => ({ id: `computer:${host.id}`, title: host.name, checked: !host.hidden })),
-            { id: "add-computer", title: "Add computer" },
+            ...(pairing ? [{ id: "add-computer", title: "Add computer" }] : []),
           ],
         },
         { id: "choose-projects", title: "Projects", systemImage: "folder", subtitle: hiddenProjects ? `${hiddenProjects} hidden` : undefined },
@@ -179,7 +179,7 @@ function withPreviewHandoff(session: ReturnType<typeof useSession>) {
 const noComputers = (fleet: FleetMembership) =>
   fleet === "none"
     ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
-    : "Open Settings → Fleet to connect to a computer your Fleet shares with this phone.";
+    : "Open Settings → Computers to see the computers your Fleet shares with this phone.";
 const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats, readComposer }: BodyProps) {
   const query = search?.query ?? "";
   const visible = true;
@@ -439,7 +439,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     rowShow,
   });
   const hiddenProjects = views.flatMap((view) => (view.hostId === currentHostId ? session.recent : view.projects)).filter((project) => project.hidden).length;
-  const filterSections = filterMenu(session.hosts, hiddenProjects, rowShow);
+  const filterSections = filterMenu(session.hosts, hiddenProjects, rowShow, !(fleet && session.fleet !== "none"));
   const doneHours = useDoneRetention(
     views.map((view) => view.hostId),
     clientOf,

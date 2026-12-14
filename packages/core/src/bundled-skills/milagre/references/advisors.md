@@ -11,7 +11,7 @@ Names below are provider-neutral; use the exposed Milagre namespace. Ownership i
 | `advisor_providers` | `{}` | Provider availability and reported models, efforts and defaults for this scope. |
 | `create_advisor` | `{title, prompt, provider?, model?, effort?, mode?}` | Advisor ID, mode and resolved provider/model; starts asynchronously. |
 | `advisor_followup` | `{advisorId, prompt}` | Queues a turn after current work; preserves history. |
-| `advisor_read` | `{advisorId}` | Status, transcript and latest completed output. Read after a completion notice or for requested inspection. |
+| `advisor_read` | `{advisorId, transcript?}` | Status and latest completed output. `transcript: true` adds the last 100 steps, the original question and request. Read after a completion notice or for requested inspection. |
 | `advisor_stop` | `{advisorId}` | Stops current/queued work for this Chat's advisor. Safe to repeat. |
 
 Title is 1 to 120 characters. Prompt is 1 to 40,000 characters. Provider is any of `claude`, `codex`, `antigravity`, `kiro`, `grok`, `opencode` or `pi` for execution; analysis runs only on providers `advisor_providers` marks `analysis: true` (Claude, Codex and OpenCode), and asking another provider for analysis fails. Use models and efforts returned by `advisor_providers`; an unsupported choice fails before launch. Omitted provider selects Codex, or Claude when the main Chat runs on Codex. Omitted model uses the provider's recommended reported model, else its first model. Omitted effort uses its reported default when present. An unavailable provider fails without substitution.

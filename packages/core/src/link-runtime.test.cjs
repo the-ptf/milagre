@@ -586,7 +586,7 @@ test("a shared Chat manages its Link's Projects through Milagre's tools and dele
   const tool = (name) => tools.find((item) => item.name === name);
   for (const name of ["worktree_list", "worktree_create", "chat_list", "chat_start", "delegate"]) assert.ok(tool(name), `${name} is there`);
   const web = projects.find((project) => path.basename(project.path) === "web");
-  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).some((item) => item.path === web.path));
+  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).worktrees.some((item) => item.path === web.path));
   const outside = path.join(path.dirname(web.path), "elsewhere");
   await assert.rejects(tool("worktree_list").run({ projectPath: outside }), /scope/);
 

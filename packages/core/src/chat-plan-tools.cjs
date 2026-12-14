@@ -30,6 +30,20 @@ function formatPlan(plan) {
   return lines.join("\n");
 }
 
+function taskPath(tasks, id) {
+  for (const item of tasks) {
+    if (item.id === id) return [item];
+    const below = item.children ? taskPath(item.children, id) : null;
+    if (below) return [item, ...below];
+  }
+  return null;
+}
+
+function formatTask(plan, id) {
+  const items = taskPath(plan?.tasks ?? [], id);
+  return items ? items.map((item, depth) => `${"  ".repeat(depth)}${MARKS[item.status]} ${item.id} ${item.title}`).join("\n") : formatPlan(plan);
+}
+
 function createChatPlanTools({ read, update, now = Date.now }) {
   const change = (chatId, apply) => update(chatId, (plan) => apply(plan, now()));
   function definitions(chatId) {
@@ -45,7 +59,7 @@ function createChatPlanTools({ read, update, now = Date.now }) {
       {
         name: TASK_UPDATE,
         description:
-          "Change one task in this Chat's task list: mark a subtask in_progress when you start it and completed when it is done, or rename it. A parent's status follows its subtasks.",
+          "Change one task in this Chat's task list: mark a subtask in_progress when you start it and completed when it is done, or rename it. A parent's status follows its subtasks. Returns the task and its parents as they now stand.",
         input: {
           id: z.string().min(1).max(20),
           status: status.optional(),
@@ -53,7 +67,7 @@ function createChatPlanTools({ read, update, now = Date.now }) {
           activeForm: z.string().max(200).optional(),
         },
         readOnly: false,
-        run: async (input) => formatPlan(await change(chatId, (plan, at) => updateTask(plan, input, at))),
+        run: async (input) => formatTask(await change(chatId, (plan, at) => updateTask(plan, input, at)), input.id),
       },
       {
         name: TASKS_READ,
@@ -67,7 +81,7 @@ function createChatPlanTools({ read, update, now = Date.now }) {
         description: `Move this Chat to a work phase, shown on its phase graph: ${PHASES.join(", ")}. Call it when the work moves on, not for every step.`,
         input: { phase: z.enum(PHASES) },
         readOnly: false,
-        run: async ({ phase }) => formatPlan(await change(chatId, (plan, at) => setPhase(plan, phase, at))),
+        run: async ({ phase }) => `Phase: ${currentPhase(await change(chatId, (plan, at) => setPhase(plan, phase, at)))}`,
       },
     ];
   }
