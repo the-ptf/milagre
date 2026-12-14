@@ -13,7 +13,6 @@ export async function setGlassesAudioMode() {
 }
 
 export async function openGlassesMic(onFrame: (frame: Float32Array) => void) {
-  await setGlassesAudioMode();
   let rest = new Float32Array(0);
   const recorder = createPcmRecorder(
     (pcm) => {
