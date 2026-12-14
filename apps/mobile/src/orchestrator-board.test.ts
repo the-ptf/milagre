@@ -8,6 +8,7 @@ import {
   hasSavedTaskMessages,
   opensChat,
   withAway,
+  withoutAsks,
   boardCounts,
   boardItem,
   columnItems,
@@ -168,6 +169,16 @@ test("a waiting card carries what its Chat asks, so the phone can answer it outs
   assert.equal(ask({ approvals: [approval] as never, questions: [question] as never })?.kind, "approval");
   assert.equal(ask({ approvals: [approval] as never, answered: { a: "allow" } })?.kind, undefined);
   assert.equal(boardItem(task({ state: "needs-project" }), undefined, null, 0).ask, null);
+});
+
+test("until Angelo's snapshot is confirmed, a card doesn't show what its Chat waits on as current", () => {
+  const question = { requestId: "q", questions: [{ id: "0", header: "", question: "Red or Blue?", options: [], multiSelect: false }] };
+  const asking = { chat: chat(), run: run({ questions: [question] as never }) };
+  assert.equal(boardItem(task({ outcome: "reply" }), asking, null, 0).column, "needs");
+  const unconfirmed = boardItem(task({ outcome: "reply" }), withoutAsks(asking), null, 0);
+  assert.deepEqual([unconfirmed.column, unconfirmed.ask], ["running", null]);
+  const idle = { chat: chat(), run: run() };
+  assert.equal(withoutAsks(idle), idle, "a Chat that waits on nothing is passed through");
 });
 
 test("a done or in-review card leads with its PR mark; a running one keeps its own", () => {

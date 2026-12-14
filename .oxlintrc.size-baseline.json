@@ -543,7 +543,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 453]
+        "complexity": ["error", 452]
       }
     },
     {
@@ -724,7 +724,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 555,
+            "max": 551,
             "skipBlankLines": true,
             "skipComments": true
           }
