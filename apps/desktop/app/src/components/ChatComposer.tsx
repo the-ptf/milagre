@@ -345,7 +345,7 @@ export function ChatComposer({
         <div
           ref={root}
           onClickCapture={(event) => openPullRequestOnClick(event, pullRequestLink)}
-          className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "isolate justify-center" : ""}`}
+          className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "group/new-chat isolate justify-center" : ""}`}
           {...fileDrop}
         >
           {!isNewChat && (
@@ -363,7 +363,7 @@ export function ChatComposer({
           {setup.newChatScreen && (
             <div
               className={[
-                "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6",
+                "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6 group-has-[[data-update-notice]]/new-chat:pb-10",
                 headingLayer(setup.headingOpen),
               ]
                 .filter(Boolean)
