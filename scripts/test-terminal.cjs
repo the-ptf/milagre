@@ -142,8 +142,16 @@ async function electronChecks() {
     onChange: (chatId) => !window.isDestroyed() && window.webContents.send("terminal:changed", { chatId }),
   });
   let resizes = [];
+  const initialList = Promise.withResolvers();
+  const releaseList = Promise.withResolvers();
+  let firstList = true;
   for (const method of ["profiles", "setShell", "list", "open", "read", "input", "resize", "close"])
     ipcMain.handle(`terminal:${method}`, (_event, request) => {
+      if (method === "list" && firstList) {
+        firstList = false;
+        initialList.resolve(terminals.list(request));
+        return releaseList.promise;
+      }
       if (method === "resize") resizes.push(`${request.cols}x${request.rows}`);
       return terminals[method](request);
     });
@@ -196,6 +204,7 @@ async function electronChecks() {
     await waitFor('!!document.querySelector("[data-panel-toggle=terminal]")', "the Terminals corner button");
     assert.equal(await evaluate('!!document.querySelector("[data-terminal-panel]")'), false, "The panel starts hidden");
     window.webContents.focus();
+    const emptyList = await initialList.promise;
 
     // ⌘J with no Terminal opens the first one, focused, in the Chat's Worktree.
     press("J", ["meta"]);
@@ -203,6 +212,7 @@ async function electronChecks() {
     await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")', "focus in the Terminal");
     // The panel rises as it opens; once it has, the Chat has made room: its prompt sits above the panel, not under it.
     await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding])")', "the panel to finish opening");
+    releaseList.resolve(emptyList);
     const layout = await evaluate(
       '(() => { const prompt = document.querySelector("[data-prompt-editor]").getBoundingClientRect(); const panel = document.querySelector("[data-terminal-panel]").getBoundingClientRect(); return { promptBottom: prompt.bottom, panelTop: panel.top, panelBottom: panel.bottom, height: innerHeight }; })()',
     );

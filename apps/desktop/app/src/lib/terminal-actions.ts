@@ -38,9 +38,10 @@ function follow() {
 async function refreshTerminals(chatId: string) {
   const change = changes.get(chatId) ?? 0;
   const { terminals } = await bridgeForKey(chatId).terminals.list({ chatId });
+  if ((changes.get(chatId) ?? 0) !== change) return;
   pruneTerminals(chatId, new Set(terminals.map((terminal) => terminal.id)));
   applyTerminalList(chatId, terminals);
-  if ((changes.get(chatId) ?? 0) === change) listed.add(chatId);
+  listed.add(chatId);
 }
 
 export async function openTerminal(chatId: string, cwd?: string, command?: string): Promise<TerminalInfo> {

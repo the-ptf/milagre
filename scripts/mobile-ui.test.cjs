@@ -26559,6 +26559,17 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(render(2).terminalShown, true);
   sessions[1].archived = false;
   assert.equal(render(1).terminalShown, false);
+  const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
+  const linked = (id) => {
+    react.begin();
+    return useChatTerminal(link, project, `/p#${id}`, false);
+  };
+  linked(1).showTerminal();
+  const { run, terminalChatId } = linked(3);
+  assert.equal(terminalChatId, "/p#1");
+  assert.equal(run.chatId, "/p#3");
+  run.dock(run.chatId);
+  assert.equal(linked(1).terminalChatId, "/p#3");
 });
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {

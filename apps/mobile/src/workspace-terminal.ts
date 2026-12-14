@@ -55,20 +55,20 @@ export function useChatTerminal(where: Where | null, project: OpenProject | unde
   const chat = shared ?? (selected === undefined ? undefined : project?.state.sessions[selected]);
   const terminalShown = where ? !!shared && !!drawer?.open : wide && !!chat && !chat.archived && local === chatId;
   if (terminalShown && mounted !== terminalChatId) setMounted(terminalChatId);
-  const showTerminal = () => {
-    if (key && terminalChatId) update(key, { owner: sessionIdFromKey(terminalChatId), open: true });
-    else setLocal(chatId);
+  const dock = (target: string) => {
+    if (key) update(key, { owner: sessionIdFromKey(target), open: true });
+    else setLocal(target);
   };
   const hideTerminal = () => {
     if (key && drawer) update(key, { ...drawer, open: false });
     else setLocal(undefined);
   };
   return {
-    run: { chatId: terminalChatId ?? "", docked: terminalDocks, dock: showTerminal },
+    run: { chatId: chatId ?? "", docked: terminalDocks, dock },
     terminalChatId,
     terminalDocks,
     terminalShown,
-    showTerminal,
+    showTerminal: () => terminalChatId && dock(terminalChatId),
     hideTerminal,
     mounted: mounted === terminalChatId,
     onClosed: () => setMounted(undefined),
