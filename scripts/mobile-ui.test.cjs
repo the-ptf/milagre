@@ -2059,7 +2059,7 @@ test("a host resolution clears only that Chat's pending choice, including while 
   const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
   const request = { requestId: "remote", questions };
   const pending = { questions: [request] };
-  let runs = { seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
   const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
   await render().connect({ address: "address", token: "token" });
   await render().open("/fixture");
@@ -2077,6 +2077,7 @@ test("a host resolution clears only that Chat's pending choice, including while 
   runsStore.confirm(snapshot("/other"), "host");
   assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
   runsStore.update("host|/fixture", shown, {
+    epoch: "first",
     seq: 2,
     detailChats: [1],
     runs: { "/fixture#1": { questions: [] } },
@@ -2086,12 +2087,12 @@ test("a host resolution clears only that Chat's pending choice, including while 
   assert.equal(header(reopened.render()), "Timing");
   assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
   reopened.unmount();
-  runs = { seq: 1, runs: {} };
+  runs = { epoch: "first", seq: 1, runs: {} };
   await render().refresh();
   const other = composerQuestionHost(request, 2);
   assert.equal(header(other.render()), "OTA host");
   other.unmount();
-  runs = { seq: 3, runs: {} };
+  runs = { epoch: "restarted", seq: 0, runs: {} };
   await render().refresh();
   const ended = composerQuestionHost(request, 2);
   assert.equal(header(ended.render()), "Timing");

@@ -51,12 +51,15 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     }),
   );
   const taken = useRef(new Map<string, number>());
+  const latest = useRef(new Map<string, number>());
   const generation = useRef(new Map<string, number>());
   const take = useCallback(
-    (computerId: string, snapshot: { runs: AgentRuns; seq: number }) => {
+    (computerId: string, snapshot: { runs: AgentRuns; seq: number }, source: "read" | "recovery") => {
+      if (source === "read" && snapshot.seq < (latest.current.get(computerId) ?? 0)) return;
       events.flush();
       generation.current.set(computerId, (generation.current.get(computerId) ?? 0) + 1);
       taken.current.set(computerId, snapshot.seq);
+      latest.current.set(computerId, snapshot.seq);
       clearResolvedQuestionSelections(computerId, snapshot.runs);
       store.set(replaceComputerEntries(store.latest(), computerId, snapshot.runs));
     },
@@ -68,6 +71,10 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     const unsubscribe = stateEvents.onAgentEvent(({ chatId, event, state, seq }) => {
       if (state) hold();
       if (eventIsNew(taken.current, chatId, seq)) {
+        if (seq !== undefined) {
+          const id = computerOfKey(chatId);
+          latest.current.set(id, Math.max(seq, latest.current.get(id) ?? 0));
+        }
         if (event.type === "question-resolved") saveQuestionSelection(questionSelectionKey(chatId, event.requestId), null);
         events.push({ chatId, event, model: event.type === "turn-started" ? modelForRef.current(chatId) : "" }, Boolean(state) || isUrgentRunEvent(event));
       } else if (state) events.flush();
@@ -75,15 +82,15 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     });
     const recover = window.milagre.onRuntimeSnapshot?.((snapshot) => {
       recovered = true;
-      take(LOCAL_COMPUTER, snapshot.runs);
+      take(LOCAL_COMPUTER, snapshot.runs, "recovery");
     });
     const recoverRemote = window.milagre.onComputerEvent?.((event) => {
-      if (event.channel === "runtime:snapshot" && event.payload?.runs) take(event.computerId, event.payload.runs);
+      if (event.channel === "runtime:snapshot" && event.payload?.runs) take(event.computerId, event.payload.runs, "recovery");
     });
     void window.milagre
       .getRuns()
       .then((snapshot) => {
-        if (!recovered) take(LOCAL_COMPUTER, snapshot);
+        if (!recovered) take(LOCAL_COMPUTER, snapshot, "read");
       })
       .catch(() => {});
     return () => {
@@ -111,7 +118,7 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
       void bridgeFor(id)
         .getRuns()
         .then((snapshot) => {
-          if ((generation.current.get(id) ?? 0) === asked) take(id, snapshot);
+          if ((generation.current.get(id) ?? 0) === asked) take(id, snapshot, "read");
         })
         .catch(() => {});
     }
@@ -124,6 +131,7 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
       if (!Object.keys(next).some((key) => computerOfKey(key) === id)) continue;
       next = dropComputerRuns(next, id);
       taken.current.delete(id);
+      latest.current.delete(id);
       generation.current.set(id, (generation.current.get(id) ?? 0) + 1);
     }
     if (next !== store.latest()) store.set(next);
@@ -137,6 +145,7 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
       if (id !== LOCAL_COMPUTER && !ids.has(id)) {
         next = dropComputerRuns(next, id);
         taken.current.delete(id);
+        latest.current.delete(id);
         generation.current.set(id, (generation.current.get(id) ?? 0) + 1);
       }
     }

@@ -22,7 +22,7 @@ export type OpenProject = {
   link?: OpenLink;
   pullRequestRefs?: Record<number, string[]>;
 };
-export type Runs = { runs: AgentRuns; seq?: number };
+export type Runs = { runs: AgentRuns; seq?: number; epoch?: string };
 export type RunsReply = Runs & { summaries?: Record<string, Omit<AgentRun, "text" | "steps">>; detailChats?: number[] };
 export type ChatPage = { messages: ChatMessage[]; hasMore: boolean; total: number };
 export type ChatSearchMatch = { message: { id: number; session_id: number }; score: number; snippet: string; highlight: [number, number]; term: string };
@@ -253,7 +253,9 @@ function rpcDeadline(method: string, timeoutMs: number) {
 }
 
 const NUMBERED_SNAPSHOTS = 16;
-const numberedSnapshots = new Map<string, { epoch: string; version: number; value: SnapshotAnswer }>();
+type NumberedSnapshot = { epoch: string; version: number; value: SnapshotAnswer; readId: number };
+const numberedSnapshots = new Map<string, NumberedSnapshot>();
+let nextReadId = 0;
 const numberedKey = (host: string, owner: string) => JSON.stringify([host, owner]);
 
 function heldNumbered(key: string) {
@@ -265,13 +267,14 @@ function heldNumbered(key: string) {
   return held;
 }
 
-function saveNumbered(key: string, value: { epoch: string; version: number; value: SnapshotAnswer }) {
+function saveNumbered(key: string, value: NumberedSnapshot) {
   numberedSnapshots.delete(key);
   numberedSnapshots.set(key, value);
   while (numberedSnapshots.size > NUMBERED_SNAPSHOTS) numberedSnapshots.delete(numberedSnapshots.keys().next().value!);
 }
 
 async function readSnapshot(host: string, owner: string, timeoutMs: number, request: SnapshotRequest, opening?: SnapshotOpening): Promise<SnapshotAnswer> {
+  const readId = ++nextReadId;
   let key = numberedKey(host, owner);
   const held = heldNumbered(key);
   const since = held ? `${held.epoch}:${held.version}` : "none";
@@ -292,6 +295,8 @@ async function readSnapshot(host: string, owner: string, timeoutMs: number, requ
     owner = openedPath;
     key = numberedKey(host, owner);
   }
+  const current = numberedSnapshots.get(key);
+  if (current && current.readId > readId && (!("epoch" in answer) || answer.epoch !== current.epoch)) return current.value;
   if (!("epoch" in answer) || typeof answer.version !== "number") {
     numberedSnapshots.delete(key);
     return answer as SnapshotAnswer;
@@ -303,7 +308,8 @@ async function readSnapshot(host: string, owner: string, timeoutMs: number, requ
     numberedSnapshots.delete(key);
     return readSnapshot(host, owner, timeoutMs, request);
   }
-  saveNumbered(key, { epoch: answer.epoch, version: answer.version, value });
+  if (value.runs.seq !== undefined && value.runs.epoch !== answer.epoch) value = { ...value, runs: { ...value.runs, epoch: answer.epoch } };
+  saveNumbered(key, { epoch: answer.epoch, version: answer.version, value, readId });
   return value;
 }
 
@@ -621,12 +627,15 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     preview: (projectPath: string) => request<ProjectPreview | Snapshot>("/snapshot?projectPath=" + encodeURIComponent(projectPath) + "&view=chats"),
     chatLists: (paths: string[]) =>
       request<Record<string, ProjectPreview | { error: string }>>("/chat-lists?paths=" + encodeURIComponent(JSON.stringify(paths))).catch(unsupportedOn404),
-    runs: (projectPath: string, chats?: readonly number[]) =>
-      request<RunsReply>(
+    runs: async (projectPath: string, chats?: readonly number[]) => {
+      const epoch = numberedSnapshots.get(numberedKey(url, projectPath))?.epoch;
+      const reply = await request<RunsReply>(
         "/runs?projectPath=" +
           encodeURIComponent(projectPath) +
           (chats === undefined ? "" : "&chats=" + encodeURIComponent(JSON.stringify([...new Set(chats)].sort((a, b) => a - b)))),
-      ),
+      );
+      return epoch ? { ...reply, epoch } : reply;
+    },
     attention: () => request<string[]>("/attention"),
     inbox: () => request<import("@milagre/shared/attention").InboxSnapshot>("/inbox"),
     live: (projectPath: string, options: LiveOptions): Live => {

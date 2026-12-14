@@ -29,7 +29,8 @@ const handlers = new Set();
 const snapshots = new Set();
 let seq = 0;
 window.recoverRuns = () => {
-  const snapshot = { projects: [], ports: {}, runs: { seq: ++seq, runs: {} }, eventSeq: seq };
+  seq = 0;
+  const snapshot = { projects: [], ports: {}, runs: { seq, runs: {} }, eventSeq: seq };
   for (const handler of snapshots) handler(snapshot);
 };
 window.agentEvent = (chatId, event) => {
@@ -44,7 +45,7 @@ window.ask = (chatId) => {
   window.agentEvent(chatId, { type: "question-request", requestId: "batch", questions });
 };
 window.milagre = new Proxy({
-  getRuns: async () => ({ seq: 0, runs: {} }),
+  getRuns: () => new Promise(resolve => { window.finishInitialRead = () => resolve({ seq: 0, runs: {} }); }),
   onRuntimeSnapshot: handler => { snapshots.add(handler); return () => snapshots.delete(handler); },
   onAgentEvent: handler => { handlers.add(handler); return () => handlers.delete(handler); },
   answerQuestion: async (chatId, requestId, answers) => {
@@ -231,12 +232,14 @@ async function browserChecks() {
     await waitFor(`${active} === "OTA host"`);
     await openChat("Alpha chat");
     await promptIs("Draft for alpha");
+    await evaluate("window.finishInitialRead()");
     await evaluate('window.ask("/fixture#3")');
     await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
     await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
     await waitFor(`${active} === "Keystore"`);
     await openChat("Beta chat");
-    await waitFor(`${active} === "OTA host"`);
+    await waitFor(`!!${first} || ${prompt}?.value === "Draft for beta"`);
+    assert.equal(await evaluate(active), "OTA host");
     await evaluate(`document.querySelector('[data-composer-question] [role=tab]').click()`);
     await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "true"`);
     await press("Escape");
