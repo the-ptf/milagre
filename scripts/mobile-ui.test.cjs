@@ -1517,18 +1517,29 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     selectedShell: null,
   };
   const terminal = { id: "one", chatId: "/p#1", title: "zsh", cwd: "/p", busy: false };
+  const releaseClose = deferred();
+  let live = [terminal];
   const client = {
     url: "computer",
     call: async (method, args) => {
       calls.push({ method, args });
-      if (method === "terminal:list") return { terminals: [terminal] };
+      if (method === "terminal:list") return { terminals: live };
+      if (method === "terminal:close") {
+        await releaseClose.promise;
+        live = live.filter((item) => item.id !== args[0].terminalId);
+        return {};
+      }
       if (method === "terminal:profiles") return profiles;
       if (method === "terminal:setShell") {
         if (rejectSave) throw new Error("Disk full");
         profiles = { ...profiles, selectedShell: args[0].shell };
         return profiles;
       }
-      if (method === "terminal:open") return { ...terminal, id: "two", title: "bash" };
+      if (method === "terminal:open") {
+        const next = { ...terminal, id: String(live.length + 1), title: args[0].command ?? "bash" };
+        live = [...live, next];
+        return next;
+      }
       throw new Error(`Unexpected method: ${method}`);
     },
   };
@@ -1577,9 +1588,9 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = () => {
+  const render = (onClose) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1" });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", onClose });
     react.flush();
     return tree;
   };
@@ -1640,6 +1651,17 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
   runner("computer", false, true)("ls");
   assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
+  let hides = 0;
+  const docked = () => render(() => hides++);
+  find(docked(), (node) => node.props?.accessibilityLabel === "Close npm test").props.onPress();
+  runner("computer")("echo replacement");
+  await settle();
+  releaseClose.resolve();
+  await settle();
+  const afterClose = docked();
+  assert.ok(find(afterClose, (node) => node.props?.accessibilityLabel === "Close echo replacement"));
+  assert.ok(!find(afterClose, (node) => node.props?.accessibilityLabel === "Close npm test"));
+  assert.equal(hides, 0);
 });
 
 function planPanelHost(initial) {
@@ -26547,9 +26569,9 @@ function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
   });
 }
 
-test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", () => {
+test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
   const react = hookHost();
-  const { useChatTerminal } = load("workspace-terminal.ts", { react });
+  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", { react });
   const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
   const project = { path: "/p", state: { sessions } };
   const render = (id, hostId = "mac") => {
@@ -26579,9 +26601,17 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   sessions[1].archived = false;
   assert.equal(render(1).terminalShown, false);
   const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
+  let available = true;
+  const client = {
+    url: "mac",
+    call: async (method, [{ chatId }]) => {
+      assert.equal(method, "terminal:list");
+      return { terminals: available ? [{ id: chatId }] : [] };
+    },
+  };
   const linked = (id) => {
     react.begin();
-    return useChatTerminal(link, project, `/p#${id}`, false);
+    return useChatTerminal(link, project, `/p#${id}`, false, client);
   };
   linked(1).showTerminal();
   const { run, terminalChatId, hideTerminal: finishEarlierClose } = linked(3);
@@ -26591,6 +26621,20 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   finishEarlierClose();
   assert.equal(linked(1).terminalShown, true);
   assert.equal(linked(1).terminalChatId, "/p#3");
+  linked(1).hideTerminal();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(3).terminalChatId, "/p#1");
+  await showWorkspaceTerminal(link, project, 3, client);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  const pending = linked(1).showTerminal();
+  linked(3).hideTerminal();
+  await pending;
+  assert.equal(linked(3).terminalShown, false);
+  available = false;
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  assert.equal(linked(1).terminalShown, true);
 });
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {

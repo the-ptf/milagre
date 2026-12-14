@@ -191,7 +191,7 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     } else if ((id === "terminal" || id === "browser") && activeChatId !== undefined) {
       onDone?.();
       if (id === "browser") browser(activeChatId);
-      else showWorkspaceTerminal(where, session.snapshot?.project, activeChatId);
+      else void showWorkspaceTerminal(where, session.snapshot?.project, activeChatId, session.client);
     } else if (id === "changes" || id === "pr") onPanel?.(id);
   };
   const shut = (id: string) => {

@@ -2764,7 +2764,7 @@ function App() {
                   <GridDropOverlay />
                 </div>
               </div>
-              <TerminalPanel chatId={terminalChatId} notify={setNotice} />
+              <TerminalPanel chatId={terminalChatId} selectedChatId={focusedChatKey} notify={setNotice} />
             </main>
             <ProjectChangesPanel
               changes={changes}

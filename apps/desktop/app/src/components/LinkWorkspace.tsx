@@ -854,7 +854,7 @@ export function LinkWorkspace({
                       />
                     </EditorLinks>
                   </div>
-                  <TerminalPanel chatId={terminalChatId} places={terminalPlaces} notify={setError} />
+                  <TerminalPanel chatId={terminalChatId} selectedChatId={chatId} places={terminalPlaces} notify={setError} />
                 </>
               )}
             </main>

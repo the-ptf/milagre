@@ -282,13 +282,11 @@ export function TerminalSheet({
   }, [terminals, add]);
 
   function close(terminal: TerminalInfo) {
-    const last = docked && terminals?.length === 1;
     const end = async () => {
       try {
         await source?.call("terminal:close", [{ terminalId: terminal.id }]);
       } finally {
         await refresh();
-        if (last) onClose?.();
       }
     };
     if (!terminal.busy) {

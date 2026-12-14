@@ -1,6 +1,7 @@
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
+import type { TerminalList } from "@milagre/shared/terminal";
 import { useCallback, useState, useSyncExternalStore } from "react";
-import type { OpenProject } from "./client";
+import type { Client, OpenProject } from "./client";
 import { inScope, phoneWorkspace } from "./workspace-tabs-kinds";
 import type { Where } from "./workspace-tabs-panel";
 
@@ -38,12 +39,25 @@ function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawe
   return inScope(owner, where.worktreeId) ? owner : undefined;
 }
 
-export function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number) {
+export async function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number, client: Client | null) {
   const key = phoneWorkspace(where);
-  update(key, { owner: liveOwner(where, project, drawers.get(key), chatId)?.id ?? chatId, open: true });
+  const drawer = drawers.get(key);
+  let owner = liveOwner(where, project, drawer, chatId)?.id ?? chatId;
+  if (owner !== chatId && client?.url === where.hostId) {
+    const list = await client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${chatId}` }]).catch(() => null);
+    if (drawers.get(key) !== drawer) return;
+    if (list?.terminals.length) owner = chatId;
+  }
+  update(key, { owner, open: true });
 }
 
-export function useChatTerminal(where: Where | null, project: OpenProject | undefined, chatId: string | undefined, wide: boolean) {
+export function useChatTerminal(
+  where: Where | null,
+  project: OpenProject | undefined,
+  chatId: string | undefined,
+  wide: boolean,
+  client: Client | null = null,
+) {
   const [local, setLocal] = useState<string>();
   const [mounted, setMounted] = useState<string>();
   const key = where && phoneWorkspace(where);
@@ -68,7 +82,10 @@ export function useChatTerminal(where: Where | null, project: OpenProject | unde
     terminalChatId,
     terminalDocks,
     terminalShown,
-    showTerminal: () => terminalChatId && dock(terminalChatId),
+    showTerminal: () => {
+      if (where && selected !== undefined) return showWorkspaceTerminal(where, project, selected, client);
+      if (terminalChatId) dock(terminalChatId);
+    },
     hideTerminal,
     mounted: mounted === terminalChatId,
     onClosed: () => setMounted(undefined),

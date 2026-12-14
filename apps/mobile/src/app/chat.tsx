@@ -610,7 +610,7 @@ function ChatPane({
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
   const tabsProject = targetMatches && !secondary ? session.snapshot?.project : undefined;
   const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, tabsProject, params, phone);
-  const drawer = useChatTerminal(tabsWhere, tabsProject, savedChatKey, !secondary && split.widthClass !== "compact");
+  const drawer = useChatTerminal(tabsWhere, tabsProject, savedChatKey, !secondary && split.widthClass !== "compact", session.client);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     chatKey: savedChatKey,

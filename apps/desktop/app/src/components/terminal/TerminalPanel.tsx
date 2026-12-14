@@ -10,7 +10,15 @@ import { Button, IconButton } from "../primitives/Button";
 import { radioKeys } from "../primitives/Segmented";
 import { PickerPanel, PickerRow } from "../primitives/Picker";
 import { useDismiss } from "../../lib/use-dismiss";
-import { closeTerminal, newTerminal, openTerminal, takeFocusRequest, toggleTerminalPanel, type TerminalPlace } from "../../lib/terminal-actions";
+import {
+  closeTerminal,
+  newTerminal,
+  openTerminal,
+  takeFocusRequest,
+  toggleTerminalPanel,
+  useTerminalSync,
+  type TerminalPlace,
+} from "../../lib/terminal-actions";
 import { useSidePanel } from "../agents/PanelToggles";
 import {
   copyTerminalSelection,
@@ -28,7 +36,19 @@ import { AnimatePresence } from "motion/react";
 import { TerminalMenu } from "./TerminalMenu";
 import { startTerminalResize, TerminalSlide } from "./TerminalSlide";
 
-export function TerminalPanel({ chatId, places, notify }: { chatId: string | null; places?: TerminalPlace[]; notify: (message: string) => void }) {
+type TerminalPanelProps = {
+  chatId: string | null;
+  selectedChatId?: string | null;
+  places?: TerminalPlace[];
+  notify: (message: string) => void;
+};
+
+function useTerminalToggle({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps, open: boolean) {
+  useTerminalSync(chatId && selectedChatId !== chatId ? selectedChatId : null);
+  useSidePanel("terminal", chatId ? { open, toggle: () => toggleTerminalPanel(chatId, selectedChatId, places, notify) } : null);
+}
+
+export function TerminalPanel({ chatId, selectedChatId, places, notify }: TerminalPanelProps) {
   const { rules } = useKeybindings();
   const { terminals, active, open, picking } = useChatTerminals(chatId);
   const height = useTerminalHeight();
@@ -78,7 +98,7 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
       if (revision === profileRevision.current) setSavingShell(false);
     }
   }
-  useSidePanel("terminal", chatId ? { open, toggle: () => toggleTerminalPanel(chatId, places, notify) } : null);
+  useTerminalToggle({ chatId, selectedChatId, places, notify }, open);
 
   // Only the shown Terminal's id matters here: a new title or busy state must not move or refit its xterm.
   const latestShown = useRef(shown);

@@ -23,11 +23,13 @@ import { updateSettings } from "/src/lib/settings";
 import { hostTabs, setStage } from "/src/lib/workspace-stage";
 import { applyTerminalList, chatTerminals, useTerminalOwner } from "/src/lib/terminal-store";
 import { openTerminal, useTerminalSync } from "/src/lib/terminal-actions";
+import { terminalHasFocus } from "/src/lib/terminal-registry";
 import "/src/styles.css";
 import { Terminal } from "@xterm/xterm";
 import { createDraftStore } from "/src/lib/draft-store";
 const draftStore = createDraftStore();
 window.notices = [];
+window.terminalHasFocus = terminalHasFocus;
 // The shown Terminal draws on a WebGL canvas, so its text is read from xterm's buffer, not the DOM.
 const opened = [];
 const open = Terminal.prototype.open;
@@ -36,7 +38,7 @@ Terminal.prototype.open = function (element) {
   return open.call(this, element);
 };
 window.terminalText = () => {
-  const term = opened.find((candidate) => candidate.element?.closest("[data-terminal-body]"));
+  const term = opened.find((candidate) => candidate.element?.isConnected && candidate.element.closest("[data-terminal-body]"));
   if (!term) return "";
   const lines = [];
   for (let row = 0; row < term.buffer.active.length; row++) lines.push(term.buffer.active.getLine(row)?.translateToString(true) ?? "");
@@ -56,6 +58,7 @@ function Fixture() {
   const chat = sessions[selected];
   const { terminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
   useTerminalSync(terminalChatId);
+  window.runFromSecond = () => openTerminal("/fixture#2", undefined, "echo second-$((7+8))");
   window.runFromDone = async () => {
     const first = chatTerminals("/fixture#1").terminals;
     await openTerminal("/fixture#4", undefined, "echo done-$((2+3))");
@@ -80,7 +83,7 @@ function Fixture() {
       fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
       onRecommendationSelect={noop} worktrees={[]} onWorktreeChange={noop}
       isolation="local" onIsolationChange={noop} branches={[]} baseBranch="main" onBaseBranchChange={noop} newChatError={null} />
-    <TerminalPanel chatId={terminalChatId} places={places} notify={(message) => window.notices.push(message)} />
+    <TerminalPanel chatId={terminalChatId} selectedChatId={"/fixture#" + selected} places={places} notify={(message) => window.notices.push(message)} />
     <PanelToggles right={12} />
   </div>;
 }
@@ -130,7 +133,7 @@ async function electronChecks() {
   fs.writeFileSync(path.join(scratch, ".zshrc"), "# Terminal fixture\n");
   const terminals = createTerminals({
     resolveChat: async (chatId) => {
-      if (chatId !== CHAT && chatId !== "/fixture#4") throw new Error("Unknown Chat");
+      if (![CHAT, "/fixture#2", "/fixture#4"].includes(chatId)) throw new Error("Unknown Chat");
       return [
         { path: worktree, label: "dev-server" },
         { path: scratch, label: "website" },
@@ -251,6 +254,18 @@ async function electronChecks() {
     await waitFor(`${shown}.includes("done-5")`, "a late list refresh leaves the selected Done Chat's new shell visible");
     await evaluate("window.selectChat(2)");
     await waitFor(`${shown}.includes("milagre-42")`, "a live Chat keeps its shell separate from the Done Chat");
+    await evaluate("window.runFromSecond()");
+    await waitFor(`${shown}.includes("second-15")`, "a command opens in the second Chat's shell");
+    await evaluate("window.selectChat(1)");
+    await waitFor(`!!document.querySelector('[data-selected-chat="1"]')`, "the first Chat with the shared shell still visible");
+    assert.ok(await evaluate(`${shown}.includes("second-15")`));
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the shared drawer");
+    press("J", ["meta"]);
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "reopen from the first Chat");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`));
+    assert.equal((await terminals.list({ chatId: "/fixture#2" })).terminals.length, 1);
     await evaluate("window.selectChat(3)");
     await waitFor('!document.querySelector("[data-terminal-panel]")', "another Worktree has its own drawer");
     await evaluate("window.selectChat(1); window.tabsOff()");
@@ -327,7 +342,10 @@ async function electronChecks() {
     // + adds a second tab; a running command makes it busy, and ⌘W asks before ending it.
     await evaluate("document.querySelector(\"[aria-label='New Terminal']\").click()");
     await waitFor(`${tabs}.length === 2`, "a second tab");
-    await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")');
+    await waitFor(
+      `window.terminalHasFocus(document.querySelectorAll("[data-terminal-tab]")[1].dataset.terminalTab) && ${shown}.trim().length > 0`,
+      "the second shell to have focus and a prompt",
+    );
     if (bash) {
       await type("echo shell-name:$0\r");
       await waitFor(`/shell-name:[^\\s]*bash/.test(${shown})`, "the selected bash shell runs in the new Terminal");
@@ -381,10 +399,12 @@ async function electronChecks() {
     console.log(
       "PASS: Terminal commands, sizing, tabs and closing; linked Worktree picker survives opening, supports keyboard and click choices, and dismisses with Escape",
     );
+    window.destroy();
     await terminals.dispose();
     app.exit(0);
   } catch (error) {
     console.error(error);
+    window.destroy();
     await terminals.dispose();
     app.exit(1);
   }
