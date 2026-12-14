@@ -841,6 +841,7 @@ const bridge = {
     cancelAdd: () => ipcRenderer.invoke("computers:cancel-add"),
     rename: (id, name) => ipcRenderer.invoke("computers:rename", id, name),
     remove: (id) => ipcRenderer.invoke("computers:remove", id),
+    redial: (id) => ipcRenderer.invoke("computers:redial", id),
     setEnabled: (on) => ipcRenderer.invoke("computers:set-enabled", on),
     invoke: (id, method, args) => ipcRenderer.invoke("computers:invoke", id, method, args),
     remember: (id, entry) => ipcRenderer.invoke("computers:remember", id, entry),

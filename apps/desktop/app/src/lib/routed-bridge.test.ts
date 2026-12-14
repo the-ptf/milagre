@@ -110,7 +110,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/Settings.tsx": ["listRecentProjects"],
   "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
-  "components/settings/FleetSettings.tsx": ["fleetCommand", "fleetConnect", "listProjects", "listDevices"],
+  "components/settings/FleetDevicesPage.tsx": ["computers"],
   "components/settings/DevicesSettings.tsx": [
     "onPhoneStatus",
     "getPhoneStatus",

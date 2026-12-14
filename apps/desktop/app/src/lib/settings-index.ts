@@ -613,6 +613,24 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
 
   {
+    page: "fleet",
+    title: "Shared with your fleet",
+    description: "Every Project on this computer is shared with your fleet, including new ones. Untick one to keep it here.",
+    keywords: "fleet projects share exclude",
+  },
+  {
+    page: "fleet",
+    title: "Review existing pairings",
+    description: "Move phones and computers paired directly onto the access the fleet gives them.",
+    keywords: "fleet migrate pairing devices",
+  },
+  {
+    page: "fleet",
+    title: "Memory and disk",
+    description: "Memory and disk on this computer and on every computer it reaches, Milagre's share marked.",
+    keywords: "resources ram storage usage",
+  },
+  {
     page: "this-mac",
     title: "Show computers as",
     description:

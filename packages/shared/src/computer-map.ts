@@ -1,14 +1,16 @@
 /** How a line on the computer map is drawn: green in use, gray standby, dashed offline, red refused. */
 export type MapLineState = "active" | "standby" | "offline" | "degraded";
+/** The Fleet map's states on top of a line's: a join request waiting for an admin, and a computer dialing again. */
+export type MapState = MapLineState | "waiting" | "connecting";
 export type MapMachineKind = "laptop" | "desktop" | "phone" | "tablet";
 /** Who drives whom: `out` the hub drives the machine, `in` the machine drives the hub, `both` each drives the other. */
 export type MapDirection = "out" | "in" | "both";
 
-export type MapMachine = {
+export type MapMachine<S extends string = MapLineState> = {
   id: string;
   name: string;
   kind: MapMachineKind;
-  state: MapLineState;
+  state: S;
   /** The pill on the machine's line: the route in use, or the one it would use. */
   route: string;
   detail: string;
@@ -17,17 +19,23 @@ export type MapMachine = {
 
 export type MapPoint = { x: number; y: number };
 export type MapRect = MapPoint & { width: number; height: number };
-export type PlacedMachine = MapMachine & { rect: MapRect; side: "left" | "right" };
-export type MapEdge = {
+export type PlacedMachine<M extends MapMachine<string> = MapMachine> = M & { rect: MapRect; side: "left" | "right" };
+export type MapEdge<S extends string = MapLineState> = {
   id: string;
-  state: MapLineState;
+  state: S;
   label: string;
   /** SVG path data, drawn in the direction the hub is driven or drives. */
   path: string;
   mid: MapPoint;
   arrowStart: boolean;
 };
-export type MachineMapLayout = { width: number; height: number; hub: MapRect; machines: PlacedMachine[]; edges: MapEdge[] };
+export type MachineMapLayout<M extends MapMachine<string> = MapMachine> = {
+  width: number;
+  height: number;
+  hub: MapRect;
+  machines: PlacedMachine<M>[];
+  edges: MapEdge<M["state"]>[];
+};
 export type MachineMapSizes = {
   hub: { width: number; height: number };
   card: { width: number; height: number };
@@ -68,7 +76,7 @@ export function matchesMachine(machine: Pick<MapMachine, "name" | "route" | "det
  * Folds a computer that drives the hub into the computer the hub drives under the same name, as one two-way machine.
  * Paired devices and driven computers have no shared id, so the name each one gives is the only join.
  */
-export function mergeTwoWay(driven: MapMachine[], drivers: MapMachine[]): MapMachine[] {
+export function mergeTwoWay<M extends MapMachine<string>>(driven: M[], drivers: M[]): M[] {
   const byName = new Map(driven.map((machine) => [machine.name.trim().toLowerCase(), machine]));
   const joined = new Set<string>();
   const left = drivers.filter((driver) => {
@@ -80,8 +88,9 @@ export function mergeTwoWay(driven: MapMachine[], drivers: MapMachine[]): MapMac
   return [...driven.map((machine) => (joined.has(machine.id) ? { ...machine, direction: "both" as const } : machine)), ...left];
 }
 
-const ORDER: Record<MapLineState, number> = { active: 0, degraded: 1, standby: 2, offline: 3 };
-const byState = (a: MapMachine, b: MapMachine) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name);
+const ORDER: Record<MapState, number> = { waiting: 0, connecting: 1, active: 2, degraded: 3, standby: 4, offline: 5 };
+const rank = (state: string) => ORDER[state as MapState] ?? Object.keys(ORDER).length;
+const byState = (a: MapMachine<string>, b: MapMachine<string>) => rank(a.state) - rank(b.state) || a.name.localeCompare(b.name);
 
 function curve(from: MapPoint, to: MapPoint): string {
   const bend = (to.x - from.x) / 2;
@@ -103,7 +112,7 @@ export const PILL_AT = 0.62;
  * Places the hub between the machines that drive it (left) and the ones it drives (right), each column centred on the
  * hub, and joins them with curves whose midpoint carries the route pill. Without drivers the hub sits on the left.
  */
-export function layoutMachineMap(machines: MapMachine[], sizes: MachineMapSizes = MAP_SIZES): MachineMapLayout {
+export function layoutMachineMap<M extends MapMachine<string> = MapMachine>(machines: M[], sizes: MachineMapSizes = MAP_SIZES): MachineMapLayout<M> {
   const { hub: hubSize, card, columnGap, rowGap, padding } = sizes;
   const leftColumn = machines.filter((machine) => machine.direction === "in").sort(byState);
   const rightColumn = machines.filter((machine) => machine.direction !== "in").sort(byState);
@@ -115,12 +124,12 @@ export function layoutMachineMap(machines: MapMachine[], sizes: MachineMapSizes 
   const width = (rightColumn.length ? rightX + card.width : hubX + hubSize.width) + padding;
   const hub = { x: hubX, y: padding + (inner - hubSize.height) / 2, width: hubSize.width, height: hubSize.height };
   const hubMid = hub.y + hub.height / 2;
-  const place = (column: MapMachine[], x: number, side: "left" | "right"): PlacedMachine[] => {
+  const place = (column: M[], x: number, side: "left" | "right"): PlacedMachine<M>[] => {
     const top = padding + (inner - columnHeight(column.length)) / 2;
     return column.map((machine, index) => ({ ...machine, side, rect: { x, y: top + index * (card.height + rowGap), width: card.width, height: card.height } }));
   };
   const placed = [...place(leftColumn, padding, "left"), ...place(rightColumn, rightX, "right")];
-  const edges = placed.map((machine): MapEdge => {
+  const edges = placed.map((machine): MapEdge<M["state"]> => {
     const cardMid = machine.rect.y + machine.rect.height / 2;
     const [from, to] =
       machine.side === "left"
@@ -160,19 +169,23 @@ export const ROW_SIZES: MachineRowsSizes = { hubHeight: 56, cardHeight: 56, gutt
  * the hub and turning into its card, with the route pill on the turn's straight part. Fits any width without zooming;
  * the upper rows' lines are listed last so they draw over the trunk they share.
  */
-export function layoutMachineRows(machines: MapMachine[], width: number, sizes: MachineRowsSizes = ROW_SIZES): MachineMapLayout {
+export function layoutMachineRows<M extends MapMachine<string> = MapMachine>(
+  machines: M[],
+  width: number,
+  sizes: MachineRowsSizes = ROW_SIZES,
+): MachineMapLayout<M> {
   const { hubHeight, cardHeight, gutter, rowGap, padding, trunkInset, corner } = sizes;
   const hub = { x: padding, y: padding, width: width - padding * 2, height: hubHeight };
   const trunkX = hub.x + trunkInset;
   const cardX = hub.x + gutter;
   const top = hub.y + hub.height + rowGap * 2;
-  const placed = [...machines].sort(byState).map((machine, index): PlacedMachine => ({
+  const placed = [...machines].sort(byState).map((machine, index): PlacedMachine<M> => ({
     ...machine,
     side: "right",
     rect: { x: cardX, y: top + index * (cardHeight + rowGap), width: Math.max(cardHeight, width - padding - cardX), height: cardHeight },
   }));
   const edges = placed
-    .map((machine): MapEdge => {
+    .map((machine): MapEdge<M["state"]> => {
       const y = machine.rect.y + cardHeight / 2;
       return {
         id: machine.id,
