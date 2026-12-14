@@ -11,8 +11,8 @@ import {
   spokenGlassesConfirmPrompt,
   spokenGlassesListening,
   spokenGlassesPromptSummary,
+  spokenGlassesProblem,
   spokenGlassesStatusSummary,
-  spokenGlassesTaskSent,
 } from "./glasses-mode.ts";
 
 test("normalizeGlassesSpeech strips accents and punctuation", () => {
@@ -46,7 +46,7 @@ test("spoken summaries in Portuguese when the call language is Portuguese", () =
     "2 tarefas estão rodando. Precisa de você: Escolha o modelo",
   );
   assert.equal(spokenGlassesListening("pt"), "Pode falar.");
-  assert.equal(spokenGlassesTaskSent("pt"), "Enviei para o Milagre.");
+  assert.equal(spokenGlassesProblem("not-heard", "pt"), "Não ouvi nada.");
 });
 
 test("spoken summaries in English when the call language is English", () => {
@@ -58,6 +58,7 @@ test("spoken summaries in English when the call language is English", () => {
   assert.equal(spokenGlassesStatusSummary({ running: 1, waiting: 3, runningDetail: "Review PR" }, "en"), "One task running: Review PR. 3 things need you");
   assert.equal(spokenGlassesListening("en"), "Go ahead.");
   assert.equal(spokenGlassesConfirmPrompt("en"), "Confirm? Say yes to send or no to cancel.");
+  assert.equal(spokenGlassesProblem("no-answer", "en"), "No answer yet. It will be in the chat.");
 });
 
 test("long spoken summaries are cut to fit", () => {

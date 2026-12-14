@@ -119,8 +119,13 @@ const SPOKEN = {
     nothingWaiting: "Nothing is waiting on you",
     confirm: "Confirm? Say yes to send or no to cancel.",
     repeat: "I didn't catch that. Say allow or deny.",
-    sent: "Sent to Milagre.",
     listening: "Go ahead.",
+    problems: {
+      "not-heard": "I didn't hear anything.",
+      "not-understood": "I couldn't make that out.",
+      "not-sent": "That didn't reach your computer.",
+      "no-answer": "No answer yet. It will be in the chat.",
+    },
   },
   pt: {
     asks: "pergunta",
@@ -135,8 +140,13 @@ const SPOKEN = {
     nothingWaiting: "Nada esperando sua resposta",
     confirm: "Confirma? Diga sim para enviar ou não para cancelar.",
     repeat: "Não entendi. Diga permitir ou negar.",
-    sent: "Enviei para o Milagre.",
     listening: "Pode falar.",
+    problems: {
+      "not-heard": "Não ouvi nada.",
+      "not-understood": "Não consegui entender.",
+      "not-sent": "Isso não chegou ao seu computador.",
+      "no-answer": "Ainda sem resposta. Vai aparecer na conversa.",
+    },
   },
 } as const;
 
@@ -180,12 +190,14 @@ export function spokenGlassesRepeatPrompt(language: GlassesLanguage): string {
   return SPOKEN[language].repeat;
 }
 
-export function spokenGlassesTaskSent(language: GlassesLanguage): string {
-  return SPOKEN[language].sent;
-}
-
 export function spokenGlassesListening(language: GlassesLanguage): string {
   return SPOKEN[language].listening;
+}
+
+export type GlassesProblem = "not-heard" | "not-understood" | "not-sent" | "no-answer";
+
+export function spokenGlassesProblem(problem: GlassesProblem, language: GlassesLanguage): string {
+  return SPOKEN[language].problems[problem];
 }
 
 function shortLabel(value: string, max: number): string {

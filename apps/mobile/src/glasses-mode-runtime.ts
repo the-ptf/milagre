@@ -6,6 +6,7 @@ import { sentAnswers, waitingKeys, withAnswers } from "./orchestrator-answers";
 import { glassesPromptItems } from "./glasses-board-prompts";
 import { useGlassesDialogVoice } from "./glasses-mode-dialog-voice";
 import { createGlassesEngine, type GlassesVoices } from "./glasses-mode-engine";
+import { createGlassesReplies } from "./glasses-reply";
 import { useGlassesMode } from "./glasses-mode-setting";
 import type { GlassesPttPhase } from "./glasses-ptt";
 import { glassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
@@ -23,6 +24,7 @@ function glassesHint(input: { enabled: boolean; orchestratorOn: boolean; session
   if (input.session.phase === "starting") return "Starting glasses mode…";
   if (input.session.phase !== "ready") return "";
   if (input.ptt === "listening") return "Listening… tap again to stop.";
+  if (input.ptt === "working") return "Getting the answer…";
   return "Glasses mode is on. Tap the temple to talk.";
 }
 
@@ -51,6 +53,8 @@ export function useGlassesModeRuntime() {
   const [ptt, setPtt] = useState<GlassesPttPhase>("idle");
   const [pttError, setPttError] = useState("");
   const storeRef = useRef<OrchestratorStore | null>(null);
+  const [replies] = useState(createGlassesReplies);
+  const [call] = useState(() => `glasses-${Date.now().toString(36)}`);
   const [engine] = useState(() =>
     createGlassesEngine({
       onSession: setSessionState,
@@ -70,8 +74,16 @@ export function useGlassesModeRuntime() {
     needs,
     shown,
     speak: engine.speak,
+    chime: engine.chime,
+    replies,
+    call,
     language: language ?? "en",
   });
+
+  const messages = snapshot?.messages;
+  useEffect(() => {
+    replies.update(messages ?? []);
+  }, [messages, replies]);
 
   useEffect(() => {
     storeRef.current = store;

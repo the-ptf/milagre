@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
-import { spokenGlassesListening, type GlassesLanguage } from "@milagre/shared/glasses-mode";
+import { spokenGlassesListening, spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
 import { createPhoneSpeaker, playCallChime, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
@@ -14,7 +14,7 @@ import { readDictationModel } from "./hosts-native";
 import type { Client } from "./client";
 
 const KEEP_AWAKE = "glasses-mode";
-const TURN_SILENCE_MS = 650;
+const TURN_SILENCE_MS = 900;
 const NO_SPEECH_MS = 8000;
 const TITLE = "Milagre";
 const IDLE_LABEL = "Glasses mode";
@@ -51,8 +51,23 @@ export function createGlassesEngine(input: {
   let language: GlassesLanguage = "en";
   let prompt: { key: string; line: Promise<Line> } | null = null;
   let quiet: ReturnType<typeof setTimeout> | null = null;
+  let ownAudioAt = Number.NEGATIVE_INFINITY;
+  const touch = () => {
+    ownAudioAt = Date.now();
+  };
+  const ownAudio = async (play: () => Promise<void>) => {
+    touch();
+    try {
+      await play();
+    } finally {
+      touch();
+    }
+  };
 
-  const nowPlaying = (label: string, rate: number) => void glassesRemote?.updateNowPlayingAsync(TITLE, label, rate).catch(() => {});
+  const nowPlaying = (label: string, rate: number) => {
+    touch();
+    void glassesRemote?.updateNowPlayingAsync(TITLE, label, rate).catch(() => {});
+  };
 
   const voiceKey = (line: string, voices: GlassesVoices) => `${voices.language}|${voices.en}|${voices.pt}|${voices.speed}|${line}`;
 
@@ -82,12 +97,17 @@ export function createGlassesEngine(input: {
     quiet = null;
   };
 
+  const armQuiet = () => {
+    clearQuiet();
+    quiet = setTimeout(() => void ptt.end(new Float32Array(0)), NO_SPEECH_MS);
+  };
+
   const stopMic = async () => {
     clearQuiet();
     const current = mic;
     mic = null;
     if (!current) return;
-    await current.close().catch(() => {});
+    await ownAudio(() => current.close().catch(() => {}));
     nowPlaying(IDLE_LABEL, 0);
   };
 
@@ -95,6 +115,7 @@ export function createGlassesEngine(input: {
     const current = speaker;
     speaker = null;
     if (!current) return;
+    touch();
     current.playback.stop();
     current.done();
   };
@@ -103,49 +124,56 @@ export function createGlassesEngine(input: {
     const { client, voices } = context();
     if (!ready || !client || !voices || !line.trim()) return;
     stopSpeaker();
+    touch();
     await new Promise<void>((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;
         settled = true;
+        touch();
         if (speaker?.done === done) speaker = null;
         resolve();
       };
-      const playback = createPhoneSpeaker({ synthesize, onStart: () => {}, onDone: done, onSkipped: done, level });
+      const playback = createPhoneSpeaker({ synthesize, onStart: touch, onDone: done, onSkipped: done, level });
       speaker = { playback, done };
       playback.add(line);
       playback.finish();
     });
   };
 
-  const finish = async (audio: Float32Array) => {
+  const transcribe = async (audio: Float32Array) => {
     tracker.reset();
-    const { voices, terms, heard } = context();
-    if (!audio.length || !voices) return;
-    const said = (
-      (await getTranscriber()?.transcribe(pcm16(audio), { language: whisperLanguage(language), terms: [...terms], model: speechModel })) ?? ""
-    ).trim();
-    if (!said || onlyFiller(said)) return;
-    await heard(said);
+    const transcriber = getTranscriber();
+    if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
+    const options = { language: whisperLanguage(language), terms: [...context().terms], model: speechModel };
+    const said = (await transcriber.transcribe(pcm16(audio), options)).trim();
+    return onlyFiller(said) ? "" : said;
   };
+
+  const chime = (kind: "start" | "end") => ownAudio(() => playCallChime(kind));
 
   const ptt = createGlassesPtt({
     now: () => Date.now(),
     ready: () => ready,
+    ownAudioAt: () => ownAudioAt,
     speaking: () => !!speaker,
-    chime: (kind) => playCallChime(kind),
+    stopSpeaking: stopSpeaker,
+    chime,
     prompt: () => speak(spokenGlassesListening(language)),
     openMic: async () => {
       if (!(await askForMicrophone()).granted) throw new Error(MICROPHONE_BLOCKED);
       tracker.reset();
+      touch();
       mic = await openGlassesMic(onFrame);
+      touch();
       nowPlaying(LISTENING_LABEL, 1);
-      clearQuiet();
-      quiet = setTimeout(() => void ptt.end(new Float32Array(0)), NO_SPEECH_MS);
+      armQuiet();
     },
     closeMic: stopMic,
     heardSoFar: () => tracker.heard(),
-    finish,
+    transcribe,
+    respond: (text) => context().heard(text),
+    apologize: (problem) => speak(spokenGlassesProblem(problem, language)),
     onPhase: input.onPtt,
     onError: input.onError,
   });
@@ -156,7 +184,8 @@ export function createGlassesEngine(input: {
     const chance = vad ? vad.feed(frame) : loud.chance;
     const event = tracker.feed(frame, chance);
     if (event?.type === "start") clearQuiet();
-    if (event?.type === "timeout" || event?.type === "pause") void ptt.end(event.audio);
+    if (event?.type === "misfire") armQuiet();
+    if (event?.type === "timeout") void ptt.end(event.audio);
   }
 
   const lifecycle = createGlassesSession<PhoneSilero>({
@@ -176,13 +205,14 @@ export function createGlassesEngine(input: {
       await client.call("voice:prepare", []);
     },
     startRemote: async () => {
-      if (!glassesRemote) throw new Error("This build of Milagre can't use glasses mode.");
-      await glassesRemote.startSessionAsync(TITLE, IDLE_LABEL);
+      const remote = glassesRemote;
+      if (!remote) throw new Error("This build of Milagre can't use glasses mode.");
+      await ownAudio(() => remote.startSessionAsync(TITLE, IDLE_LABEL));
     },
     stopRemote: async () => {
       await glassesRemote?.stopSessionAsync();
     },
-    setAudioMode: setGlassesAudioMode,
+    setAudioMode: () => ownAudio(setGlassesAudioMode),
     keepAwake: (on) => {
       if (on) void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
       else void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
@@ -211,8 +241,8 @@ export function createGlassesEngine(input: {
     setContext: (next: GlassesContext) => {
       shared = next;
     },
-    press: () => ptt.press(),
     speak,
+    chime,
     canAnnounce: () => ready && ptt.phase === "idle" && !speaker,
     dispose: () => {
       subscription?.remove();
