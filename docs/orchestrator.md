@@ -264,6 +264,21 @@ fade. The loop also stops when the call ends.
 
 ## What a call says
 
+Each call turn first goes to a fast model on the host (`call-triage.cjs`): Haiku 4.5 when the router runs on Claude,
+GPT-6-Luna when it runs on Codex, none on other providers. It reads the board as it stands: the Projects, the task
+list with each Chat's status and PRs (the router's own lines), this computer's other Chats that are working or waiting
+on an approval or question (`call-board.cjs`), the Pull requests page's open PRs from its cache, and the last few lines
+of the conversation. The call's warm-up starts its process and reads the board while the caller is still talking. It
+returns `answer` only when the board answers the message (counts, statuses, what needs the owner, small talk) and it is
+sure (confidence 0.7); the answer is the reply to the message and the router never runs. Anything else is `handoff`:
+one sentence that names the task, PR, Project or service and says Angelo will tell them in the chat, spoken at once as
+the message's draft and saved as its reply once the call's hold passes, so the call stops waiting and its thinking
+music stops. The message stays `pending`, and the router then routes it as before, told what the call promised, with
+no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading.
+A typed message, a reply to a message, photos, videos, a Routine Run, an execution handoff or an analysis skip it, and
+a fast model that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
+Both apps wait for the first bot message that `answers` the caller's message, so neither changed for it.
+
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
 over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece
 while the app is still waiting for it. The apps read the same `replyDraft` and speak what it added (`speakReply` in

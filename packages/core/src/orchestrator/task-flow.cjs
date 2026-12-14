@@ -9,9 +9,11 @@ const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
+const { createFirstReply, prepareTriage, quickEligible } = require("./call-triage.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
+const BOARD_MS = 1500;
 
 /** A task that hasn't started, in the words the router reads statuses in. */
 function beforeStart(task) {
@@ -133,12 +135,12 @@ function joinVideos(store, target, videos = []) {
   return videos.map((video) => video.path);
 }
 
-async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects, decided }, store) {
+async function deliverAnswer(assistant, project, route, { task, messageId, config, history, drafting, projects, decided }, store) {
   const request = {
     messageId,
     text: task.request ?? task.prompt,
     permissionMode: task.permissionMode,
-    spoken: said?.call ? config.callLanguage : null,
+    spoken: drafting ? config.callLanguage : null,
     conversation: conversationLines(history),
     status: leadStatus(route.reply),
     rest: drafting?.rest ?? null,
@@ -187,6 +189,30 @@ function restoreTasks(store, schedule, settle) {
       store.updateTask(task.id, () => ({ state: "failed", error: "Milagre restarted during the lookup. Retry to continue." }));
     }
   }
+}
+
+/** What the router model reads for a message: the request, the conversation around it, the tasks and Projects. */
+function routerRequest({ store, ports, config, task, taskId, said, asked, history, projects, tasks, services, first, voiced }) {
+  return {
+    prompt: task.scopeQuestion ?? replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
+    spoken: said?.call ? config.callLanguage : null,
+    answeredPrScope: Boolean(task.scopeQuestion),
+    videos: task.videos?.length ?? 0,
+    onReply: voiced,
+    promised: first?.handoff ?? null,
+    projects,
+    roles: config.roles,
+    notes: routingNotes(store, asked, projects),
+    call: ports.routerCall(config.router),
+    conversation: conversationLines(history),
+    earlier: earlierLines(history, asked),
+    tasks,
+    cancelled: cancelledLines(history),
+    photos: task.images ?? 0,
+    images: task.images ? (ports.images.load(taskId) ?? []) : [],
+    name: config.name,
+    services,
+  };
 }
 
 function routeForTask(task, routed, projects, computer) {
@@ -275,6 +301,42 @@ function createEffectHolds(now) {
   };
 }
 
+/** What a message is routed with, read ahead while a caller is still talking: Projects, task statuses and the board. */
+function createRouteContext({ store, ports, settings, now, projectList, statuses, assistant, useVoices }) {
+  /** The running Chats and open pull requests a call's first reply reads, or null without a fast model or when they don't come in time. */
+  const readBoard = () =>
+    ports.board && ports.triageCall?.(settings().router) ? ports.withTimeout(ports.board(), BOARD_MS).catch(() => null) : Promise.resolve(null);
+  let warm = null;
+  function warmCall(options = {}) {
+    if (options.voices) useVoices(options.voices);
+    const config = settings();
+    prepareRoute(ports.routerCall?.(config.router), config.name);
+    if (options.routerOnly) return;
+    prepareTriage(ports.triageCall?.(config.router), config.name);
+    if (warm && now() - warm.at < 3000) return;
+    const recent = store.read().tasks.slice(-ROUTED_TASKS);
+    warm = {
+      at: now(),
+      ids: recent.map((task) => task.id).join(),
+      projects: projectList(),
+      known: statuses ? statuses(recent) : Promise.resolve(new Map()),
+      board: readBoard(),
+    };
+    warm.projects.catch(() => {});
+    warm.known.catch(() => {});
+  }
+  /** The Projects and the statuses of the tasks the router sees, from warmCall when it read the same tasks moments ago; the board only for a call turn. */
+  function routingContext(others, withBoard) {
+    const recent = others.slice(-ROUTED_TASKS);
+    const ready = warm && now() - warm.at < WARM_MS && warm.ids === recent.map((task) => task.id).join() ? warm : null;
+    warm = null;
+    const services = assistant && ports.serviceNames ? ports.serviceNames().catch(() => []) : [];
+    const board = withBoard ? (ready?.board ?? readBoard()) : null;
+    return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services, board]);
+  }
+  return { warmCall, routingContext };
+}
+
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
@@ -286,6 +348,16 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
 
   const { draftReply, useVoices } = createReplyDrafts({ store, ports, calls: timings.calls });
   const stops = createStops({ store, ports, settle, say, assistant, now });
+  const { warmCall, routingContext } = createRouteContext({ store, ports, settings, now, projectList, statuses, assistant, useVoices });
+  const firstReply = createFirstReply({
+    store,
+    ports,
+    settings,
+    calls: timings.calls,
+    stops,
+    settle,
+    drop: (taskId, messageId) => dropRouted({ store, ports }, taskId, messageId, null),
+  });
 
   function announce(task, answers = null) {
     const event = startEvent(task, answers ?? (task?.review ? lookupMessage(store, task.id)?.id : null));
@@ -332,27 +404,6 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     store.updateTask(taskId, () => ({ state: "waiting", startAt }));
     if (startAt !== null) schedule(taskId, startAt);
     return store.task(taskId);
-  }
-
-  /** What a call's next message is routed with, read while the developer is still talking: Projects and task statuses. */
-  let warm = null;
-  function warmCall(options = {}) {
-    if (options.voices) useVoices(options.voices);
-    const config = settings();
-    prepareRoute(ports.routerCall?.(config.router), config.name);
-    if (options.routerOnly || (warm && now() - warm.at < 3000)) return;
-    const recent = store.read().tasks.slice(-ROUTED_TASKS);
-    warm = { at: now(), ids: recent.map((task) => task.id).join(), projects: projectList(), known: statuses ? statuses(recent) : Promise.resolve(new Map()) };
-    warm.projects.catch(() => {});
-    warm.known.catch(() => {});
-  }
-  /** The Projects and the statuses of the tasks the router sees, from warmCall when it read the same tasks moments ago. */
-  function routingContext(others) {
-    const recent = others.slice(-ROUTED_TASKS);
-    const ready = warm && now() - warm.at < WARM_MS && warm.ids === recent.map((task) => task.id).join() ? warm : null;
-    warm = null;
-    const services = assistant && ports.serviceNames ? ports.serviceNames().catch(() => []) : [];
-    return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services]);
   }
 
   /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, a run in a Project's own Chat, or a message passed to an open task. */
@@ -402,42 +453,28 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
-      const [projects, known, services] = await routingContext(others);
+      const said = store.read().messages.find((message) => message.id === messageId);
+      const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      const [projects, known, services, board] = await routingContext(others, Boolean(drafting) && quickEligible(task, said));
       timings.enter(taskId, "router");
       timings.calls?.stamp(messageId, "context");
       const asked = task.request ?? task.prompt;
       const history = store.read().messages.filter((message) => message.id !== messageId);
-      const said = store.read().messages.find((message) => message.id === messageId);
-      const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
-      const routed = await routeTask({
-        prompt: task.scopeQuestion ?? replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
-        spoken: said?.call ? config.callLanguage : null,
-        answeredPrScope: Boolean(task.scopeQuestion),
-        videos: task.videos?.length ?? 0,
-        onReply: drafting,
-        projects,
-        roles: config.roles,
-        notes: routingNotes(store, asked, projects),
-        call: ports.routerCall(config.router),
-        conversation: conversationLines(history),
-        earlier: earlierLines(history, asked),
-        tasks: taskLines(others, projects, known),
-        cancelled: cancelledLines(history),
-        photos: task.images ?? 0,
-        images: task.images ? (ports.images.load(taskId) ?? []) : [],
-        name: config.name,
-        services,
-      });
+      const tasks = taskLines(others, projects, known);
+      const first = await firstReply({ task, said, taskId, messageId, drafting, reply, projects, tasks, board, history });
+      if (first?.answer || !store.task(taskId) || stops.dropped(taskId, messageId)) return null;
+      const voiced = first ? null : drafting;
+      const routed = await routeTask(routerRequest({ store, ports, config, task, taskId, said, asked, history, projects, tasks, services, first, voiced }));
       timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId) || stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
       const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
-      if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
+      if (await answered(route, { taskId, messageId, task, said, drafting: voiced, history, reply, config, projects, decided })) return null;
       if (!store.task(taskId)) return null;
       settle(messageId);
       const { brief } = route;
-      const told = { reply, drafting, route, router: config.router };
+      const told = { reply, drafting: voiced, route, router: config.router };
       const base = {
         title: route.title,
         ...(route.review && { review: true }),
