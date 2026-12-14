@@ -492,6 +492,52 @@ test("while commenting, a drag on a design's slider, list or draggable stays wit
   frame.html.clientHeight = 844;
   assert.equal(press(plain, 7), false, "a design whose page scrolls keeps the swipe to scroll it");
   frame.fire("pointerup", { target: plain, pointerId: 7 });
+  frame.sent.length = 0;
+  press(plain, 9);
+  frame.fire("pointermove", { target: plain, pointerId: 9, clientX: 7, clientY: 8, screenX: 70, screenY: 80 });
+  assert.equal(press(plain, 10), true, "a second finger on a page that scrolls pinches the canvas");
+  assert.equal(
+    frame.fire("pointermove", { target: plain, pointerId: 9, clientX: 1, clientY: 1, screenX: 10, screenY: 10 }),
+    true,
+    "and takes the first finger with it",
+  );
+  assert.deepEqual(
+    frame.sent.map(({ t, id, live, sx }) => ({ t, id, live, sx })),
+    [
+      { t: "down", id: 9, live: true, sx: 50 },
+      { t: "move", id: 9, live: true, sx: 70 },
+      { t: "cancel", id: 9, live: true, sx: 70 },
+      { t: "down", id: 9, live: false, sx: 70 },
+      { t: "down", id: 10, live: false, sx: 50 },
+      { t: "move", id: 9, live: false, sx: 10 },
+    ],
+  );
+  frame.fire("pointerup", { target: plain, pointerId: 9 });
+  frame.fire("pointerup", { target: plain, pointerId: 10 });
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 11, target: plain }], touches: [{ identifier: 11, target: plain }] }), false);
+  assert.equal(
+    frame.fire("touchstart", {
+      changedTouches: [{ identifier: 12, target: plain }],
+      touches: [
+        { identifier: 11, target: plain },
+        { identifier: 12, target: plain },
+      ],
+    }),
+    true,
+    "two fingers on the page never scroll or zoom the design",
+  );
+  assert.equal(frame.fire("touchmove", { changedTouches: [{ identifier: 11, target: plain }] }), true);
+  assert.equal(
+    frame.fire("touchstart", {
+      changedTouches: [{ identifier: 13, target: row }],
+      touches: [
+        { identifier: 13, target: row },
+        { identifier: 14, target: plain },
+      ],
+    }),
+    false,
+    "a finger on the list keeps both with the design",
+  );
   frame.html.style.overflowY = "hidden";
   assert.equal(press(plain, 8), true, "unless the page can't scroll");
   frame.fire("pointerup", { target: plain, pointerId: 8 });

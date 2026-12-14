@@ -215,26 +215,30 @@ export function artifactShell(html, { diagrams = "", assets = "" } = {}) {
 /**
  * Runs inside an interactive design's frame on the phone. While the person comments, a touch that starts on content
  * that takes drags itself (a slider, a scrolling area, a draggable or an element that claims touches with touch-action)
- * stays with the design; every other touch is kept from the design and handed to the canvas as page coordinates, to pan,
- * pinch, pin or mark. Taps never click the design while commenting.
+ * stays with the design, as does a swipe on a page that scrolls until a second finger lands; every other touch is kept
+ * from the design and handed to the canvas as page coordinates, to pan, pinch, pin or mark. Taps never click the design
+ * while commenting.
  */
 export const DESIGN_FRAME_ROUTER = `(function(){
-var on=false,ours=new Set(),theirs=new Set(),touches=new Set(),css=document.createElement("style");
+var on=false,ours=new Set(),theirs=new Set(),paged=new Map(),touches=new Set(),css=document.createElement("style");
 css.textContent="html.milagre-commenting,html.milagre-commenting *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}";
 function grabs(el){for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement||el.getRootNode().host){
 if(el.tagName==="INPUT"&&el.type==="range"||el.getAttribute("draggable")==="true"||el.getAttribute("role")==="slider")return true;
 var c=getComputedStyle(el);if(c.touchAction&&c.touchAction!=="auto"&&c.touchAction!=="manipulation")return true;
-if(/auto|scroll/.test(c.overflowY)&&el.scrollHeight>el.clientHeight+1||/auto|scroll/.test(c.overflowX)&&el.scrollWidth>el.clientWidth+1)return true}return scrolls()}
+if(/auto|scroll/.test(c.overflowY)&&el.scrollHeight>el.clientHeight+1||/auto|scroll/.test(c.overflowX)&&el.scrollWidth>el.clientWidth+1)return true}return scrolls()&&"page"}
 function scrolls(){var d=document.scrollingElement||document.documentElement,b=document.body;function free(a){return [document.documentElement,b].every(function(el){return !el||!/hidden|clip/.test(getComputedStyle(el)["overflow"+a])})}
 return !!d&&(d.scrollHeight>d.clientHeight+1&&free("Y")||d.scrollWidth>d.clientWidth+1&&free("X"))}
 function halt(e){e.preventDefault();e.stopImmediatePropagation()}
 function say(e,t,live){parent.postMessage({milagreCanvas:1,t:t,id:e.pointerId,x:e.clientX,y:e.clientY,sx:e.screenX,sy:e.screenY,at:performance.timeOrigin+e.timeStamp,live:live},"*")}
-function end(e){var t=e.type==="pointerup"?"up":"cancel";if(ours.delete(e.pointerId)){halt(e);say(e,t,false)}else if(theirs.delete(e.pointerId))say(e,t,true)}
+function end(e){var t=e.type==="pointerup"?"up":"cancel";paged.delete(e.pointerId);if(ours.delete(e.pointerId)){halt(e);say(e,t,false)}else if(theirs.delete(e.pointerId))say(e,t,true)}
 var capture={capture:true,passive:false};
-addEventListener("pointerdown",function(e){if(!on)return;if(grabs(e.target)){theirs.add(e.pointerId);say(e,"down",true)}else{ours.add(e.pointerId);halt(e);say(e,"down",false)}},true);
-addEventListener("pointermove",function(e){if(ours.has(e.pointerId)){halt(e);say(e,"move",false)}else if(theirs.has(e.pointerId))say(e,"move",true)},true);
+function pinch(){paged.forEach(function(last,id){say(last,"cancel",true);say(last,"down",false);theirs.delete(id);ours.add(id)});paged.clear()}
+addEventListener("pointerdown",function(e){if(!on)return;var g=grabs(e.target);if(g==="page"&&paged.size){pinch();g=false}if(g){theirs.add(e.pointerId);if(g==="page")paged.set(e.pointerId,e);say(e,"down",true)}else{ours.add(e.pointerId);halt(e);say(e,"down",false)}},true);
+addEventListener("pointermove",function(e){if(ours.has(e.pointerId)){halt(e);say(e,"move",false)}else if(theirs.has(e.pointerId)){if(paged.has(e.pointerId))paged.set(e.pointerId,e);say(e,"move",true)}},true);
 addEventListener("pointerup",end,true);addEventListener("pointercancel",end,true);
-addEventListener("touchstart",function(e){if(!on)return;var t=e.changedTouches[0];if(!t||grabs(t.target))return;for(var i=0;i<e.changedTouches.length;i++)touches.add(e.changedTouches[i].identifier);halt(e)},capture);
+addEventListener("touchstart",function(e){if(!on)return;var t=e.changedTouches[0],all=e.touches||e.changedTouches,i;if(!t)return;var g=grabs(t.target);
+if(g==="page"&&all.length>1){for(i=0;i<all.length;i++)if(grabs(all[i].target)!=="page")return;for(i=0;i<all.length;i++)touches.add(all[i].identifier);halt(e);return}
+if(g)return;for(i=0;i<e.changedTouches.length;i++)touches.add(e.changedTouches[i].identifier);halt(e)},capture);
 ["touchmove","touchend","touchcancel"].forEach(function(n){addEventListener(n,function(e){var mine=false;for(var i=0;i<e.changedTouches.length;i++){var id=e.changedTouches[i].identifier;if(touches.has(id)){mine=true;if(n!=="touchmove")touches.delete(id)}}if(mine)halt(e)},capture)});
 ["click","dblclick","contextmenu","gesturestart","gesturechange"].forEach(function(n){addEventListener(n,function(e){if(on)halt(e)},capture)});
 addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.milagreCanvas!==1||d.t!=="comment")return;e.stopImmediatePropagation();on=d.on===true;
