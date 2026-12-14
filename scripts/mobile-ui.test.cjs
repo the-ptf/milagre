@@ -158,6 +158,7 @@ function undoHistoryModule() {
   }));
 }
 
+const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRetry: () => () => {} };
 function load(file, modules, extra = "", cache = new Map(), reactCompiler = false) {
   if (cache.has(file)) return cache.get(file);
   // These helpers stay private in production; the source harness exposes them only to tests.
@@ -345,6 +346,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
+      // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
+      if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
+        return require(`../apps/mobile/src/${base.replace(/\.ts$/, "")}.ts`);
+      if (base === "session" && id in modules && !("chatConnection" in modules[id]))
+        return { ...require("../apps/mobile/src/chat-connection.ts"), ...modules[id] };
+      if (base === "use-reconnects" && !(id in modules))
+        return modules["react-native"]?.AppState ? load("use-reconnects.ts", modules, "", cache) : { useReconnects: () => idleReconnects };
+      if (base === "webview-revival" && !(id in modules))
+        return modules.react?.useState ? load("webview-revival.ts", modules, "", cache) : { useWebViewRevival: () => ({ key: 0, failed: false, gone() {} }) };
       if (base === "fleet-setting" && !(id in modules))
         return load(
           "fleet-setting.ts",
@@ -24291,8 +24302,10 @@ test("artifact feedback opens its tab and reveals after ready, including a repea
 test("artifact route forwards a feedback target to the native viewer", () => {
   const params = { hostId: "mac", chatId: "/p#7", id: "page", kind: "html", tab: "headers", comment: "12345678", requestId: "2" };
   const { default: Screen } = load("app/artifact-sheet.tsx", {
+    react: { useEffect() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "expo-router": { useLocalSearchParams: () => params },
+    "../hosts-native": { savedNavigation: { setViewer: async () => {} } },
     "../artifact": { ArtifactSheet: "ArtifactSheet" },
     "../designs-sheet": { DesignsSheet: "DesignsSheet" },
   });

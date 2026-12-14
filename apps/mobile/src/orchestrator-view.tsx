@@ -433,9 +433,9 @@ export function OrchestratorView() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
+  const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = useOrchestrator(home.client);
   useAngeloViewFocus(home.hostId, null);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
   const phone = isPhoneHeader(useSplitLayout().widthClass, false);

@@ -115,10 +115,10 @@ export function OrchestratorBoardScreen() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot } = useOrchestrator(home.client);
+  const { snapshot, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
-  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   const accounts = useAccountNames(home.client);
   const now = useTicker(30_000);
   const [tab, setTab] = useAngeloBoardTab(home.hostId, !!snapshot?.settings.boardHidden);
