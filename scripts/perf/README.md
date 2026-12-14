@@ -75,10 +75,10 @@ npm run perf:memory -- compare before.json after.json
 
 Each run builds its fixture from a fixed seed (`memory-fixtures.cjs`), starts its own Electron on `apps/desktop` and `dist/` with its own profile, `HOME`, Chats home and throwaway repository, and drives one workload:
 
-| Scenario        | Fixture                                                     | Workload                                                                                 |
-| --------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `new-chat`      | One Worktree, one short Chat                                | Open the Chat, press ⌘N, wait for the empty page                                         |
-| `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                    |
+| Scenario        | Fixture                                                     | Workload                                                                                |
+| --------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `new-chat`      | One Worktree, one short Chat                                | Open the Chat, press ⌘N, wait for the empty page                                        |
+| `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                   |
 | `large-project` | 100 Worktrees, 1,200 Chats (15,290 messages, 37 MB on disk) | Open the first Chat, then 20 Chats down the sidebar, 700 ms each, scrolling to each row |
 
 It samples `footprint` (physical footprint, what Activity Monitor shows as Memory) of every process every 500 ms through launch, workload and a `--settle` second idle. `steady` is the median of the samples in the last `--window` seconds (default 10) of the settle; `peak` is the highest simultaneous sum sampled. `desktop` is the Electron main process and everything it started (GPU, renderer, utility); `host` is the background host and its children. `compare` prints both with the change in MB and percent, and each process kind's steady value.

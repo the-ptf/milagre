@@ -376,7 +376,9 @@ async function browserChecks() {
     await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 304`);
     const mounted = `document.querySelectorAll("[data-chat-list-flat] [data-chat-id]:not([data-row-placeholder])").length`;
     assert.ok((await evaluate(mounted)) < 100, "A long list mounts only the rows near the visible part");
-    const [first, last] = await evaluate(`[...document.querySelectorAll("[data-chat-list-flat] [data-chat-id]")].filter((_, index, all) => index === 0 || index === all.length - 1).map((node) => node.dataset.chatId)`);
+    const [first, last] = await evaluate(
+      `[...document.querySelectorAll("[data-chat-list-flat] [data-chat-id]")].filter((_, index, all) => index === 0 || index === all.length - 1).map((node) => node.dataset.chatId)`,
+    );
     assert.equal(await evaluate(`${row(last)}.hasAttribute("data-row-placeholder")`), true, "The last row stands in as a placeholder");
     await evaluate(`${row(last)}.scrollIntoView()`);
     await waitFor(`!${row(last)}.hasAttribute("data-row-placeholder") && !!${row(last)}.querySelector("[data-chat-title]")`);

@@ -52,7 +52,14 @@ function steps(next, at, count) {
     const base = { id, kind, startedAt: clock, status: "done", offset: index * 40, durationMs: 120, endedAt: clock + 120 };
     clock += 400;
     if (kind === "thinking") list.push({ ...base, title: "Thought for 1s", detail: text(next, 50) });
-    else if (kind === "shell") list.push({ ...base, title: `Ran \`npm test -- --only ${text(next, 1)}\``, input: `npm test -- --only ${text(next, 3)}`, hasDetail: false, detail: text(next, 80) });
+    else if (kind === "shell")
+      list.push({
+        ...base,
+        title: `Ran \`npm test -- --only ${text(next, 1)}\``,
+        input: `npm test -- --only ${text(next, 3)}`,
+        hasDetail: false,
+        detail: text(next, 80),
+      });
     else if (kind === "read") list.push({ ...base, title: `Read \`src/${text(next, 1)}.ts\``, file: `/repo/src/${text(next, 1)}.ts` });
     else list.push({ ...base, title: `Edited \`src/${text(next, 1)}.ts\``, file: `/repo/src/${text(next, 1)}.ts`, summary: "+12 -3" });
   }
@@ -95,7 +102,14 @@ function writeFixture(name, work) {
     const at = EPOCH + index * 60000;
     const messages = [];
     for (let turn = 0; turn < spec.turns(index); turn++) {
-      messages.push({ id: ++id, session_id: chatId, role: "user", body: turn ? text(next, 20) : `Chat ${index}: ${text(next, 14)}`, images: [], context: null });
+      messages.push({
+        id: ++id,
+        session_id: chatId,
+        role: "user",
+        body: turn ? text(next, 20) : `Chat ${index}: ${text(next, 14)}`,
+        images: [],
+        context: null,
+      });
       messages.push({
         id: ++id,
         session_id: chatId,

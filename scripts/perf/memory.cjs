@@ -149,13 +149,20 @@ const SCROLLER = `(() => {
 })()`;
 
 async function openFirstChat(page) {
-  await until(() => page.evaluate(`(() => { const row = document.querySelector('button[data-inbox-row]'); row?.click(); return !!row; })()`), "a Chat row", 120000);
+  await until(
+    () => page.evaluate(`(() => { const row = document.querySelector('button[data-inbox-row]'); row?.click(); return !!row; })()`),
+    "a Chat row",
+    120000,
+  );
   await until(() => page.evaluate(`!!document.querySelector('[contenteditable=true][aria-label="Prompt"]')`), "the composer", 60000);
 }
 
 /** Scrolls the open Chat to its first message, loading every older page, then back to the end. */
 async function walkChat(page) {
-  const read = () => page.evaluate(`(() => { const el = ${SCROLLER}; return el ? { top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight, messages: document.querySelectorAll('[data-slot="message"]').length } : null; })()`);
+  const read = () =>
+    page.evaluate(
+      `(() => { const el = ${SCROLLER}; return el ? { top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight, messages: document.querySelectorAll('[data-slot="message"]').length } : null; })()`,
+    );
   await until(read, "a scrollable Chat", 60000);
   let unchanged = 0;
   let last = 0;
@@ -169,7 +176,9 @@ async function walkChat(page) {
   }
   const top = await read();
   for (let step = 0; step < 2000; step++) {
-    const now = await page.evaluate(`(() => { const el = ${SCROLLER}; el.scrollTop += el.clientHeight; return el.scrollTop + el.clientHeight >= el.scrollHeight - 2; })()`);
+    const now = await page.evaluate(
+      `(() => { const el = ${SCROLLER}; el.scrollTop += el.clientHeight; return el.scrollTop + el.clientHeight >= el.scrollHeight - 2; })()`,
+    );
     await delay(40);
     if (now) break;
   }
@@ -373,7 +382,9 @@ async function layerList(page) {
   });
   await page.call("DOM.getDocument", { depth: 0 });
   await page.call("LayerTree.enable");
-  await page.evaluate(`(() => { const probe = document.createElement("div"); document.body.append(probe); requestAnimationFrame(() => requestAnimationFrame(() => probe.remove())); })()`);
+  await page.evaluate(
+    `(() => { const probe = document.createElement("div"); document.body.append(probe); requestAnimationFrame(() => requestAnimationFrame(() => probe.remove())); })()`,
+  );
   await until(async () => tree, "the layer tree", 5000).catch(() => null);
   const lines = [];
   for (const layer of (tree ?? []).filter((item) => item.drawsContent).sort((a, b) => b.width * b.height - a.width * a.height)) {
@@ -414,10 +425,14 @@ async function allocators(browser, rows) {
       if (!size) continue;
       const parts = name.split("/");
       const top = parts[0] === "partition_alloc" || parts[0] === "gpu" || parts[0] === "cc" ? parts.slice(0, 3).join("/") : parts[0];
-      if (parts.length > (top.split("/").length)) continue;
+      if (parts.length > top.split("/").length) continue;
       totals[top] = round((totals[top] ?? 0) + parseInt(size, 16) / 1048576);
     }
-    out[label] = Object.fromEntries(Object.entries(totals).sort((a, b) => b[1] - a[1]).filter(([, size]) => size >= 0.5));
+    out[label] = Object.fromEntries(
+      Object.entries(totals)
+        .sort((a, b) => b[1] - a[1])
+        .filter(([, size]) => size >= 0.5),
+    );
   }
   return out;
 }
@@ -504,7 +519,8 @@ function compare(beforeFile, afterFile) {
     if (!b) continue;
     const kinds = [...new Set([...Object.keys(b.steady.byKind), ...Object.keys(a.steady.byKind)])];
     console.log(`\n${name}, steady by process (MB):`);
-    for (const kind of kinds) console.log(`  ${kind.padEnd(10)} ${String(b.steady.byKind[kind] ?? 0).padStart(8)} → ${String(a.steady.byKind[kind] ?? 0).padStart(8)}`);
+    for (const kind of kinds)
+      console.log(`  ${kind.padEnd(10)} ${String(b.steady.byKind[kind] ?? 0).padStart(8)} → ${String(a.steady.byKind[kind] ?? 0).padStart(8)}`);
     const reduction = 1 - a.steady.desktop / b.steady.desktop;
     console.log(`  desktop steady reduction: ${round(reduction * 100)}% ${reduction >= 0.5 ? "(meets 50%)" : "(misses 50%)"}`);
   }
@@ -530,7 +546,9 @@ async function main() {
   const [name, ...files] = positionals;
   if (name === "compare" && files.length === 2) return compare(...files);
   const scenarios = !name || name === "all" ? SCENARIOS : name.split(",");
-  for (const scenario of scenarios) if (!SCENARIOS.includes(scenario)) throw new Error(`Usage: memory.cjs [all|${SCENARIOS.join("|")}] [options], or memory.cjs compare before.json after.json`);
+  for (const scenario of scenarios)
+    if (!SCENARIOS.includes(scenario))
+      throw new Error(`Usage: memory.cjs [all|${SCENARIOS.join("|")}] [options], or memory.cjs compare before.json after.json`);
   const root = path.resolve(values.root ?? path.join(__dirname, "../.."));
   const result = await bench({
     scenarios,
