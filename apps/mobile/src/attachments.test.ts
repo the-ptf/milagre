@@ -5,6 +5,7 @@ import {
   attachmentPrompt,
   attachmentUploads,
   addMention,
+  keepPendingAttachments,
   mentionAttachment,
   mentionAttachments,
   prepareAttachments,
@@ -179,4 +180,67 @@ test("removing an attachment cancels its upload and Send uploads it again if it 
   assert.equal(attachmentUploads.pending([file]), false);
   assert.deepEqual((await prepareAttachments(client, "/p", [file])).files, ["/host/a.txt"]);
   assert.equal(live.length, 2);
+});
+
+function draftStore(drafts: Record<string, string>, attachments: Record<string, Attachment[]>) {
+  return {
+    drafts,
+    attachments,
+    readDrafts: () => ({ attachments }),
+    setAttachments(update: (current: Record<string, Attachment[]>) => Record<string, Attachment[]>) {
+      Object.assign(attachments, update(attachments));
+    },
+    setDrafts(update: (current: Record<string, string>) => Record<string, string>) {
+      Object.assign(drafts, update(drafts));
+    },
+  };
+}
+test("a picked photo shows its upload chip before it is read, then uploads", async () => {
+  let finishReading!: (item: Attachment) => void;
+  let finishUpload!: () => void;
+  const client = {
+    upload: (_project: string, name: string, _bytes: string, onProgress?: (sent: number, total: number) => void) => {
+      onProgress?.(1, 3);
+      return new Promise((resolve) => (finishUpload = () => resolve({ path: `/host/${name}`, name })));
+    },
+  } as unknown as Client;
+  const store = draftStore({ c: "look" }, { c: [] });
+  const placeholder: Attachment = { id: "p1", name: "Photo 1.jpg", uri: "file:///picked.heic", image: { id: "p1", name: "Photo 1.jpg" } };
+  const kept = keepPendingAttachments(store, "c", [], [{ placeholder, ready: new Promise((resolve) => (finishReading = resolve)) }], (item) =>
+    attachmentUploads.start(client, "/p", [item]),
+  );
+  assert.deepEqual(store.attachments.c, [placeholder]);
+  assert.equal(store.drafts.c, "look [Image #1] ");
+  assert.deepEqual(attachmentUploads.progress("p1"), { sentBytes: 0, totalBytes: 0 });
+  assert.equal(attachmentUploads.pending(store.attachments.c), true);
+  const ready = { ...placeholder, uri: "file:///small.jpg", image: { id: "p1", name: "Photo 1.jpg", dataUrl: "data:image/jpeg;base64,/9j/" } };
+  finishReading(ready);
+  assert.equal(await kept, undefined);
+  assert.deepEqual(store.attachments.c, [ready]);
+  assert.deepEqual(attachmentUploads.progress("p1"), { sentBytes: 1, totalBytes: 3 });
+  finishUpload();
+  const sent = await prepareAttachments(client, "/p", store.attachments.c);
+  assert.deepEqual(sent.images, [{ id: "p1", name: "Photo 1.jpg", path: "/host/Photo 1.jpg" }]);
+  assert.equal(attachmentUploads.pending(store.attachments.c), false);
+  assert.equal(attachmentUploads.progress("p1"), undefined);
+});
+test("a picked photo that can't be read leaves the draft with its chip and mention removed", async () => {
+  const store = draftStore({ c: "" }, { c: [{ id: "a", name: "a.jpg", uri: "file:///a", image: { id: "a", name: "a.jpg" } }] });
+  const placeholder: Attachment = { id: "p2", name: "Photo 1.jpg", uri: "file:///big.heic", image: { id: "p2", name: "Photo 1.jpg" } };
+  store.drafts.c = "[Image #1] ";
+  const failure = await keepPendingAttachments(
+    store,
+    "c",
+    store.attachments.c,
+    [{ placeholder, ready: Promise.reject(new Error("This photo is too detailed to send here.")) }],
+    () => assert.fail("nothing to upload"),
+  );
+  assert.equal(failure, "This photo is too detailed to send here.");
+  assert.deepEqual(
+    store.attachments.c.map((item) => item.id),
+    ["a"],
+  );
+  assert.equal(store.drafts.c, "[Image #1] ");
+  assert.equal(attachmentUploads.progress("p2"), undefined);
+  assert.equal(attachmentUploads.pending([placeholder]), false);
 });

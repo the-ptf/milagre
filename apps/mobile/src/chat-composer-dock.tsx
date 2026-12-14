@@ -366,7 +366,6 @@ const NO_ATTACHMENTS: Attachment[] = [];
 
 function DraftComposer(props: DraftComposerProps) {
   const { colors } = useTheme();
-  const styles = useStyles();
   const composer = useComposer();
   const held = useComposerDrafts();
   const { chatId, start, ultracodeOn, picking, busy, running, offline } = props;
@@ -404,11 +403,6 @@ function DraftComposer(props: DraftComposerProps) {
       >
         {!start && <ComposerGlass radius={radius.composer} />}
         {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
-        {picking && (
-          <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
-            Preparing attachment...
-          </Text>
-        )}
         <QuoteChips
           quotes={quotes}
           named={mentionedQuotes(draft, quotes.length)}
