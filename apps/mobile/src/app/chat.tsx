@@ -48,14 +48,14 @@ import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
 import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { pickAttachments, preparePastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
+import { pickPendingAttachments, pendingPastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
 import { chatMentionChoices, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import {
   addMention,
-  appendAttachments,
-  appendImageMentions,
   attachmentPrompt,
   attachmentUploads,
+  keepPendingAttachments,
+  type PendingAttachment,
   mentionAttachments,
   prepareAnswerImages,
   prepareAttachments,
@@ -1075,13 +1075,10 @@ function ChatPane({
       setBusy(false);
     }
   }
-  function keepPicked(attachments: Attachment[], added: Attachment[]) {
-    const existingImages = attachments.filter((item) => item.image).length;
-    const addedImages = added.filter((item) => item.image).length;
-    composer.setAttachments((current) => ({ ...current, [chatId]: appendAttachments(attachments, added) }));
-    if (!offline) attachmentUploads.start(client, project.path, added);
-    if (addedImages) composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, addedImages) }));
-  }
+  const keepPicked = (attachments: Attachment[], picked: PendingAttachment[]) =>
+    keepPendingAttachments(composer, chatId, attachments, picked, (item) =>
+      offline ? attachmentUploads.cancel(item.id) : attachmentUploads.start(client, project.path, [item]),
+    ).then((failure) => failure && currentScrollKey.current === scrollKey && setError(failure));
   async function pick(kind: "photos" | "camera" | "files" | "paste") {
     if (attachmentDisabled || pickingNow.current) return;
     pickingNow.current = true;
@@ -1089,9 +1086,9 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await pickAttachments(kind);
+      const picked = await pickPendingAttachments(kind);
       if (currentScrollKey.current !== scrollKey) return;
-      keepPicked(attachments, added);
+      await keepPicked(attachments, picked);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1120,9 +1117,7 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await preparePastedImage(image);
-      if (currentScrollKey.current !== scrollKey) return;
-      keepPicked(attachments, [added]);
+      await keepPicked(attachments, [pendingPastedImage(image)]);
     } catch (failure) {
       if (currentScrollKey.current === scrollKey) setError((failure as Error).message);
     } finally {

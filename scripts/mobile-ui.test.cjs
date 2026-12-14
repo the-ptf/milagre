@@ -4153,8 +4153,8 @@ function findAll(node, predicate, found = []) {
 }
 function chatHost({
   openURL,
-  pickAttachments = async () => [],
-  preparePastedImage = async () => {},
+  pickPendingAttachments = async () => [],
+  pendingPastedImage = () => ({ placeholder: { id: "pasted", name: "Pasted image.jpg", uri: "file:///pasted.png" }, ready: Promise.resolve({}) }),
   call,
   effects = false,
   alert = () => {},
@@ -4479,7 +4479,7 @@ function chatHost({
     "../pending-chats": require("../apps/mobile/src/pending-chats.ts"),
     "../chat-worktree": require("../apps/mobile/src/chat-worktree.ts"),
     "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
-    "../attachment-picker": { pickAttachments, preparePastedImage, discardPastedImage() {} },
+    "../attachment-picker": { pickPendingAttachments, pendingPastedImage, discardPastedImage() {} },
     "../attachments": require("../apps/mobile/src/attachments.ts"),
     // A test can show the Worktree branch's PR with globalThis.chatPullRequest, and PRs the Chat named with globalThis.chatNamedPullRequests.
     "../status-indicators": {
@@ -7178,7 +7178,7 @@ test("composer attachment choices stay in a native menu after the header action-
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       kinds.push(kind);
       return [];
     },
@@ -7765,26 +7765,32 @@ test("new-worktree preparation finishes its send in the background without navig
 
 test("the attachment pull-down opens the selected picker and blocks a second pick", async () => {
   const picking = deferred();
+  const reading = deferred();
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: (kind) => {
+    pickPendingAttachments: (kind) => {
       kinds.push(kind);
       return picking.promise;
     },
   });
   const menu = () => find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
+  const caption = () => find(screen.render(), (node) => node.type === "Text" && /Preparing attachment/.test(String(node.props.children)));
   assert.ok(menu(), "attachments must use a pull-down anchored to the paperclip");
   menu().props.onSelect("photos");
   assert.ok(menu().props.sections[0].items.every((item) => item.disabled));
-  assert.ok(find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"));
+  assert.equal(caption(), undefined, "no caption stands in for the attachment while the picker is open");
   menu().props.onSelect("files");
   assert.deepEqual(kinds, ["photos"]);
-  picking.resolve([]);
+  const placeholder = { id: "big", name: "Big.jpg", uri: "file:///big.heic", image: { id: "big", name: "Big.jpg" } };
+  const ready = { ...placeholder, uri: "file:///big.jpg", image: { ...placeholder.image, dataUrl: "data:image/jpeg;base64,YQ==" } };
+  picking.resolve([{ placeholder, ready: reading.promise }]);
   await settle();
-  assert.equal(
-    find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"),
-    undefined,
-  );
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [placeholder], "the chip shows before the photo is read");
+  assert.equal(caption(), undefined);
+  reading.resolve(ready);
+  await settle();
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
+  screen.session.attachments["/p#new:1"] = [];
   menu().props.onSelect("camera");
   await settle();
   assert.deepEqual(kinds, ["photos", "camera"]);
@@ -11728,9 +11734,9 @@ test("the mobile paste action adds a clipboard screenshot to the draft", async (
     image: { id: "clipboard", name: "Pasted image.jpg", dataUrl: "data:image/jpeg;base64,YQ==" },
   };
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       assert.equal(kind, "paste");
-      return [image];
+      return [{ placeholder: image, ready: Promise.resolve(image) }];
     },
   });
   const menu = find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
@@ -11751,14 +11757,20 @@ test("native image paste adds a screenshot and its inline reference", async () =
   };
   const loading = deferred();
   const screen = chatHost({
-    preparePastedImage: async (value) => {
+    pendingPastedImage: (value) => {
       assert.equal(value, source);
-      return loading.promise;
+      return {
+        placeholder: { id: "paste", name: "Pasted image.jpg", uri: source.uri, image: { id: "paste", name: "Pasted image.jpg" } },
+        ready: loading.promise,
+      };
     },
   });
   assert.equal(typeof screen.field().onImagePaste, "function");
   screen.field().onImagePaste(source);
   screen.field().onImagePaste(source);
+  await settle();
+  assert.equal(screen.session.attachments["/p#new:1"][0].uri, source.uri, "the pasted image's chip shows while it is compressed");
+  assert.equal(screen.field().value, "first message [Image #1] ");
   loading.resolve(image);
   await settle();
   assert.equal(screen.session.attachments["/p#new:1"].length, 1);
@@ -11802,16 +11814,20 @@ test("native paste targets only the registered field and detaches when it closes
   assert.deepEqual(registrations, [["attach", 77], "removed", ["detach", 77]]);
 });
 
-test("a native paste finishing after switching Chats does not attach to the next Chat", async () => {
+test("a native paste finishing after switching Chats stays in the Chat it was pasted into", async () => {
   const loading = deferred();
-  const screen = chatHost({ effects: true, preparePastedImage: () => loading.promise });
+  const ready = { id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" };
+  const screen = chatHost({
+    effects: true,
+    pendingPastedImage: () => ({ placeholder: { id: "paste", uri: "file:///native.png", name: "paste.jpg" }, ready: loading.promise }),
+  });
   screen.field().onImagePaste({ uri: "file:///native.png", width: 10, height: 10 });
   screen.params.id = "7";
   screen.render();
-  loading.resolve({ id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" });
+  loading.resolve(ready);
   await settle();
   assert.equal(screen.session.attachments["/p#7"], undefined);
-  assert.equal(screen.session.attachments["/p#new:1"], undefined);
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
 });
 
 test("native pasted temporary images are deleted after compression fails", async () => {
