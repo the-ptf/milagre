@@ -61,8 +61,7 @@ import {
   inScope,
   LINK_TABS,
   PHONE_PAGES,
-  PHONE_TERMINALS,
-  scopeKey,
+  phoneWorkspace,
   scopeWorktree,
   withChangesTab,
   tabsAt,
@@ -70,17 +69,15 @@ import {
   type TabScope,
 } from "./workspace-tabs-kinds";
 import { PhoneTabGrid } from "./phone-workspace-tabs";
+import { showWorkspaceTerminal } from "./workspace-terminal";
 import { tabSet, updateTabSet, useTabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 
 export type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
 type PanelId = "changes" | "pr";
-/** What the iPad Chat opens in place of a phone sheet: a page in the right panel docked beside it, its docked Terminal, a panel tab. */
-/** `beside`: what of the Chat shows docked beside it (the browser in the panel, the terminal under it), so their tabs in the strip read as shown. */
 export type TabActions = {
   openInPanel?: ((tab: ChatTab) => void) | null;
-  terminal?: () => void;
   panel?: (id: PanelId) => void;
-  beside?: { browser: boolean; terminal: boolean };
+  beside?: { browser: boolean };
 };
 
 /**
@@ -107,7 +104,7 @@ type Panels = { changes: boolean; pr?: number };
 
 const placeOf = (where: Where): TabPlace => (where.worktreeId === LINK_TABS ? "link" : "worktree");
 
-export const phoneWorkspace = (where: Where) => `${where.hostId}|${scopeKey(where.projectPath, where.worktreeId)}`;
+export { phoneWorkspace };
 
 export function useWorkspaceTabSync(host: string, project: OpenProject | undefined, params: { id?: string; worktreeId?: string }, phone: boolean) {
   const [enabled] = useWorkspaceTabs();
@@ -145,7 +142,6 @@ export function useWorkspaceTabSync(host: string, project: OpenProject | undefin
 const PAGES: Partial<Record<OpenTab["kind"], { title: string; icon: IconData }>> = {
   diff: { title: "Changes", icon: FileDiffIcon },
   browser: { title: "Browser", icon: Globe02Icon },
-  terminal: { title: "Terminal", icon: ComputerTerminal01Icon },
   new: { title: NEW_TAB_LABEL, icon: GridViewIcon },
 };
 
@@ -160,24 +156,16 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
   const sessions = session.snapshot?.project.path === where.projectPath ? session.snapshot.project.state.sessions : undefined;
   const runs = session.snapshot?.runs.runs;
   const chatOf = (tab: OpenTab) => (tab.kind === "chat" ? sessions?.[tab.chatId] : undefined);
-  const sheet = (pathname: "/browser-sheet" | "/terminal-sheet", chatId: number) =>
-    router.push({ pathname, params: { hostId: where.hostId, chatId: `${where.projectPath}#${chatId}` } });
-  const toChat = (chatId: number, dock?: "terminal") =>
+  const toChat = (chatId: number) =>
     router.replace({
       pathname: "/chat",
-      params: { hostId: where.hostId, projectPath: where.projectPath, id: String(chatId), via: TAB_SWITCH, ...(dock ? { dock } : {}) },
+      params: { hostId: where.hostId, projectPath: where.projectPath, id: String(chatId), via: TAB_SWITCH },
     });
   const keep = (tab: WorkspaceTab) => updateTabSet(workspace, (current) => openTab(current, tab, { focus: false, unread: false }));
   const browser = (chatId: number) => {
-    if (!inPanel) return sheet("/browser-sheet", chatId);
+    if (!inPanel) return router.push({ pathname: "/browser-sheet", params: { hostId: where.hostId, chatId: `${where.projectPath}#${chatId}` } });
     keep({ kind: "browser", chatId, pageId: PHONE_PAGES });
     inPanel({ kind: "browser", target: { hostId: where.hostId, chatId: `${where.projectPath}#${chatId}` } });
-  };
-  const terminal = (chatId: number) => {
-    if (!actions?.terminal) return sheet("/terminal-sheet", chatId);
-    keep({ kind: "terminal", chatId, terminalId: PHONE_TERMINALS });
-    if (chatId === activeChatId) actions.terminal();
-    else toChat(chatId, "terminal");
   };
   const open = (tab: OpenTab) => {
     if (tab.kind === "diff") return actions?.panel?.("changes");
@@ -185,7 +173,6 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     if (tab.kind === "new") return;
     onDone?.();
     if (tab.kind === "browser") browser(tab.chatId);
-    else if (tab.kind === "terminal") terminal(tab.chatId);
     else if (tab.kind === "chat" && tab.chatId !== activeChatId) toChat(tab.chatId);
   };
   const newChat = () => {
@@ -204,7 +191,7 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     } else if ((id === "terminal" || id === "browser") && activeChatId !== undefined) {
       onDone?.();
       if (id === "browser") browser(activeChatId);
-      else terminal(activeChatId);
+      else showWorkspaceTerminal(where, session.snapshot?.project, activeChatId);
     } else if (id === "changes" || id === "pr") onPanel?.(id);
   };
   const shut = (id: string) => {
@@ -535,7 +522,7 @@ export function WorkspaceTabStrip({
         {tabs.set.tabs.map((tab, index) => {
           const shown = tabs.describe(tab);
           const active = tabId(tab) === tabs.front;
-          const beside = !active && (tab.kind === "browser" || tab.kind === "terminal") && tab.chatId === activeChatId && !!actions.beside?.[tab.kind];
+          const beside = !active && tab.kind === "browser" && tab.chatId === activeChatId && !!actions.beside?.[tab.kind];
           const lit = active || beside;
           return (
             <View
@@ -616,7 +603,7 @@ const LAUNCH_ICONS: Record<string, IconData> = {
 /** What each New tab pick opens, under its title: the page has room the computer's menu doesn't. */
 const LAUNCH_HINTS: Record<string, string> = {
   chat: "A fresh Chat on the same files",
-  terminal: "A shell in this Worktree, docked under the Chat",
+  terminal: "A shell below the tabs in this Workspace",
   browser: "A page or a local server, beside the Chat",
   changes: "What the Chats changed, file by file",
   pr: "Its checks, reviews and files",
@@ -698,11 +685,6 @@ function LaunchRow({ item, onPress }: { item: MenuSection["items"][number]; onPr
       ) : null}
     </Pressable>
   );
-}
-
-/** The Chat a Terminal tab switched to, to show its Terminal docked once it is in front. */
-export function terminalRequested(params: { dock?: string; projectPath?: string; id?: string }) {
-  return params.dock === "terminal" && params.projectPath && params.id ? `${params.projectPath}#${params.id}` : null;
 }
 
 /** The phone header's tab count: a rounded square with the number, and a dot while an unopened tab has news. */

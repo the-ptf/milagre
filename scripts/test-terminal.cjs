@@ -19,6 +19,9 @@ import { ChatComposer } from "/src/components/ChatComposer";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import { TerminalPanel } from "/src/components/terminal/TerminalPanel";
 import { PanelToggles } from "/src/components/agents/PanelToggles";
+import { updateSettings } from "/src/lib/settings";
+import { hostTabs, setStage } from "/src/lib/workspace-stage";
+import { useTerminalOwner } from "/src/lib/terminal-store";
 import { useTerminalSync } from "/src/lib/terminal-actions";
 import "/src/styles.css";
 import { Terminal } from "@xterm/xterm";
@@ -47,7 +50,18 @@ const messages = [
   { id: 2, session_id: 1, context: null, role: "assistant", body: "Open a Terminal with ⌘T and run npm run dev; the output stays there." },
 ];
 function Fixture() {
-  useTerminalSync(${JSON.stringify(CHAT)});
+  const [selected, select] = useState(1);
+  window.selectChat = select;
+  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 } };
+  const chat = sessions[selected];
+  const { terminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
+  useTerminalSync(terminalChatId);
+  window.tabsOn = () => {
+    updateSettings({ workspaceTabs: true });
+    const stop = hostTabs();
+    window.tabsOff = () => { stop(); updateSettings({ workspaceTabs: false }); };
+  };
+  window.page = (show) => setStage(show ? { chatKey: "/fixture#1", tab: { kind: "browser", chatId: 1, pageId: "page" }, beside: false } : null);
   const [model] = useState(MODEL_CATALOG[0]);
   const [places, setPlaces] = useState();
   window.setPlaces = setPlaces;
@@ -61,7 +75,7 @@ function Fixture() {
       fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
       onRecommendationSelect={noop} worktrees={[]} onWorktreeChange={noop}
       isolation="local" onIsolationChange={noop} branches={[]} baseBranch="main" onBaseBranchChange={noop} newChatError={null} />
-    <TerminalPanel chatId={${JSON.stringify(CHAT)}} places={places} notify={(message) => window.notices.push(message)} />
+    <TerminalPanel chatId={terminalChatId} places={places} notify={(message) => window.notices.push(message)} />
     <PanelToggles right={12} />
   </div>;
 }
@@ -204,6 +218,20 @@ async function electronChecks() {
     await evaluate("window.setDark(false)");
     await screenshot("terminal-light");
     await evaluate("window.setDark(true)");
+
+    const terminalId = await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab');
+    await evaluate("window.tabsOn(); window.page(true)");
+    await evaluate("window.selectChat(2)");
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "the shared drawer below the second Chat");
+    await evaluate("window.page(false); window.selectChat(1)");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the same shell output survives switching tabs");
+    await evaluate("window.selectChat(3)");
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "another Worktree has its own drawer");
+    await evaluate("window.selectChat(1); window.tabsOff()");
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "return to the original Worktree");
+    await evaluate('document.querySelector("[data-terminal-tab]").click()');
+    await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")', "refocus the original shell");
 
     // A flood is read only as fast as xterm parses it, and the Terminal answers again once it is over.
     await type("seq 1 300000; echo flood-$((1+1))\r");

@@ -1,15 +1,26 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent, usePresence } from "motion/react";
+import { dockLayer } from "../agents/dock-area";
 import { DURATION, SPRING_LAYOUT, scaled, scaledSpring, useMotionScale } from "../../lib/ease";
 import { saveTerminalHeight, setTerminalHeight, TERMINAL_HEIGHT } from "../../lib/terminal-store";
 
 const GAP = 8;
 
-/** `instant` (a Workspace tab bringing the Terminal forward or away) shows and hides it without the slide. */
-export function TerminalSlide({ height, instant = false, children }: { height: number; instant?: boolean; children: ReactNode }) {
+export function TerminalSlide({ height, children }: { height: number; children: ReactNode }) {
   const scale = useMotionScale();
-  const reduced = scale === 0 || instant;
+  const reduced = scale === 0;
   const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = slot.current;
+    if (!element) return;
+    const layer = dockLayer();
+    const observer = new ResizeObserver(() => layer.style.setProperty("--terminal-dock", `${element.offsetHeight}px`));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      layer.style.removeProperty("--terminal-dock");
+    };
+  }, []);
   const shown = useMotionValue(0);
   const [card, setCard] = useState<number | null>(reduced ? null : height);
   const sliding = useRef(false);

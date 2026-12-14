@@ -27,12 +27,10 @@ import { useEvent } from "../../lib/stable";
 import { AnimatePresence } from "motion/react";
 import { TerminalMenu } from "./TerminalMenu";
 import { startTerminalResize, TerminalSlide } from "./TerminalSlide";
-import { TerminalStage, useTerminalTabs } from "./terminal-tabs";
 
 export function TerminalPanel({ chatId, places, notify }: { chatId: string | null; places?: TerminalPlace[]; notify: (message: string) => void }) {
   const { rules } = useKeybindings();
-  const { terminals, active, open: panelOpen, picking } = useChatTerminals(chatId);
-  const { open, staged } = useTerminalTabs(chatId, panelOpen, active);
+  const { terminals, active, open, picking } = useChatTerminals(chatId);
   const height = useTerminalHeight();
   const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -308,11 +306,10 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
         )}
       </section>
     ) : null;
-  if (staged && !staged.beside && section) return <TerminalStage>{section}</TerminalStage>;
   return (
     <AnimatePresence>
       {section && (
-        <TerminalSlide key="terminals" height={height} instant={!!staged}>
+        <TerminalSlide key="terminals" height={height}>
           {section}
         </TerminalSlide>
       )}

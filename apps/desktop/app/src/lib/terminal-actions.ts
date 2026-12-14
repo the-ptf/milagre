@@ -1,11 +1,11 @@
-import { sessionIdFromKey } from "./agent-runs";
-import { requestTab } from "./workspace-stage";
 import { createContext, useEffect } from "react";
 import type { TerminalInfo } from "@milagre/shared/terminal";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { dispose, pruneTerminals } from "./terminal-registry";
 import { addTerminal, applyTerminalList, chatTerminals, setTerminalPanelOpen, setTerminalPicking } from "./terminal-store";
 import { bridgeForKey } from "./computer-bridge";
+
+export { useTerminalOwner } from "./terminal-store";
 
 export type TerminalPlace = { path: string; label: string };
 
@@ -47,7 +47,6 @@ export async function openTerminal(chatId: string, cwd?: string, command?: strin
   const terminal = await bridgeForKey(chatId).terminals.open({ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) });
   focusNext = terminal.id;
   addTerminal(terminal);
-  requestTab(chatId, { kind: "terminal", chatId: sessionIdFromKey(chatId), terminalId: terminal.id }, true);
   return terminal;
 }
 

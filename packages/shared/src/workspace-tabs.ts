@@ -5,7 +5,6 @@ export type WorkspaceTab =
   | { kind: "chat"; chatId: number }
   | { kind: "browser"; chatId: number; pageId: string }
   | { kind: "designs"; chatId: number; page: string }
-  | { kind: "terminal"; chatId: number; terminalId: string }
   | { kind: "diff" }
   | { kind: "pr"; number: number };
 
@@ -48,8 +47,6 @@ export function tabId(tab: WorkspaceTab): string {
       return `browser:${tab.chatId}:${tab.pageId}`;
     case "designs":
       return `designs:${tab.chatId}:${tab.page}`;
-    case "terminal":
-      return `terminal:${tab.chatId}:${tab.terminalId}`;
     case "diff":
       return "diff";
     case "pr":
@@ -360,8 +357,6 @@ function isTab(value: unknown): value is OpenTab {
       return chat && typeof tab.pageId === "string";
     case "designs":
       return chat && typeof tab.page === "string";
-    case "terminal":
-      return chat && typeof tab.terminalId === "string";
     case "diff":
       return true;
     case "pr":

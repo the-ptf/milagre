@@ -157,7 +157,6 @@ import { openViewFromLink as leaveLinkFor } from "./app/view-from-link";
 import { PullRequestsView } from "./components/pull-requests/PullRequestsView";
 import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
-import { useChatTerminals } from "./lib/terminal-store";
 import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
@@ -170,7 +169,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { queueControls } from "./components/QueuedMessages";
 import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { Onboarding, firstChatStarters } from "./components/Onboarding";
-import { newTerminal, useTerminalSync } from "./lib/terminal-actions";
+import { newTerminal, useTerminalSync, useTerminalOwner } from "./lib/terminal-actions";
 import { playNotificationChime } from "./lib/notification-chime";
 import type { SidebarRecent } from "./components/sidebar/ChatRow";
 import { openStorage } from "./lib/storage-open";
@@ -557,8 +556,8 @@ function App() {
   const changesAvailable = chatShown && showGit && Boolean(selectedSession && selectedWorktree);
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
-  const terminalChatId = view === "chat" && project && selectedSession && !selectedSession.archived ? chatKey(project.path, selectedSession.id) : null;
-  const terminalOpen = useChatTerminals(terminalChatId).open;
+  const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
+  const { terminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
   const terminalChatRef = useRef(terminalChatId);
   terminalChatRef.current = terminalChatId;
   useTerminalSync(terminalChatId);
@@ -2763,9 +2762,9 @@ function App() {
                     </EditorLinks>
                   </ChatGrid>
                   <GridDropOverlay />
-                  <TerminalPanel chatId={terminalChatId} notify={setNotice} />
                 </div>
               </div>
+              <TerminalPanel chatId={terminalChatId} notify={setNotice} />
             </main>
             <ProjectChangesPanel
               changes={changes}

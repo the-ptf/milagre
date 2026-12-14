@@ -25,6 +25,8 @@ import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from ".
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
 import { useTerminalRuns, type TerminalRun } from "./terminal-run";
+import { OwnHeader } from "./primitives/sheet";
+import { useSelectedTerminal } from "./workspace-terminal";
 import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
@@ -77,7 +79,7 @@ function tabTitle(terminals: TerminalInfo[], terminal: TerminalInfo) {
   return same.length > 1 ? `${terminal.title} ${same.indexOf(terminal) + 1}` : terminal.title;
 }
 
-/** Shown for every sent Chat on a Mac that has Terminals. `onOpen` shows it below the Chat (an iPad) instead of full screen. */
+/** Shown for every sent Chat on a Mac that has Terminals. `onOpen` shows it below the Chat instead of full screen. */
 export function TerminalChip({
   chatId,
   places,
@@ -162,7 +164,7 @@ const REPEAT_EVERY_MS = 60;
 type ViewHandle = { send(data: string): void; holdCtrl(held: boolean): void; blur(): void };
 
 /**
- * The Chat's Terminals: a page of its own on a phone, docked below the Chat on an iPad (`onClose` set), where it keeps
+ * The Chat's Terminals: a page of its own or docked below the active tab (`onClose` set), where it keeps
  * to one header row and rides the keyboard with the Chat's composer instead of making room for it.
  */
 /** The Terminal's folder under its title; docked under the Chat it is left out, since the prompt shows it. */
@@ -190,7 +192,7 @@ export function TerminalSheet({
   const insets = useSafeAreaInsets();
   const source = client && (!hostId || hostId === client.url) ? client : null;
   const { terminals, setTerminals, refresh } = useTerminals(source, chatId);
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useSelectedTerminal(`${hostId}|${chatId}`);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   const [ctrl, setCtrl] = useState(false);
@@ -245,7 +247,7 @@ export function TerminalSheet({
         setOpening(false);
       }
     },
-    [source, chatId, setTerminals],
+    [source, chatId, setTerminals, setActive],
   );
   const add = useCallback(() => {
     if (!multiple || !places) {
@@ -697,7 +699,7 @@ function TerminalView({
       key={uri}
       ref={view}
       source={{ uri }}
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: "transparent" }}
       containerStyle={{ flex: 1 }}
       useExpoModulesBridge={false}
       // The key bar replaces the WebView's own Previous/Next/Done bar above the keyboard.
@@ -763,10 +765,10 @@ export function TerminalDock({
   places?: TerminalPlace[];
   /** The Terminal has the keyboard (see ChatPane): it rises with it, over the composer. */
   keyboard: boolean;
-  onHeight: (height: number) => void;
+  onHeight?: (height: number) => void;
   onCount?: (count: number) => void;
   onClose: () => void;
-  onClosed: () => void;
+  onClosed?: () => void;
 }) {
   const { colors } = useTheme();
   const { client } = useSession();
@@ -775,7 +777,7 @@ export function TerminalDock({
   useEffect(() => {
     closed.current = onClosed;
   });
-  const finishClosing = useCallback(() => closed.current(), []);
+  const finishClosing = useCallback(() => closed.current?.(), []);
   const progress = useSharedValue(0);
   useEffect(() => {
     progress.set(
@@ -798,7 +800,7 @@ export function TerminalDock({
     <KeyboardStickyView enabled={keyboard} offset={{ closed: 0, opened: Math.max(0, insets.bottom - 6) }}>
       <Animated.View style={[{ overflow: "hidden", justifyContent: "flex-start" }, room]}>
         <Animated.View
-          onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
+          onLayout={({ nativeEvent }) => onHeight?.(Math.round(nativeEvent.layout.height))}
           style={[{ borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.page }, sized]}
         >
           <GestureDetector gesture={resize}>
@@ -806,7 +808,9 @@ export function TerminalDock({
               <View style={{ width: 36, height: 5, borderRadius: radius.full, backgroundColor: colors.lineStrong }} />
             </View>
           </GestureDetector>
-          <TerminalSheet key={`${client?.url}:${chatId}`} hostId={client?.url} chatId={chatId} places={places} onClose={onClose} onCount={onCount} />
+          <OwnHeader value={false}>
+            <TerminalSheet key={`${client?.url}:${chatId}`} hostId={client?.url} chatId={chatId} places={places} onClose={onClose} onCount={onCount} />
+          </OwnHeader>
         </Animated.View>
       </Animated.View>
     </KeyboardStickyView>

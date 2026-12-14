@@ -1,0 +1,75 @@
+import { sessionIdFromKey } from "@milagre/shared/agent-runs";
+import { useCallback, useState, useSyncExternalStore } from "react";
+import type { OpenProject } from "./client";
+import { inScope, phoneWorkspace } from "./workspace-tabs-kinds";
+import type { Where } from "./workspace-tabs-panel";
+
+type Drawer = { owner: number; open: boolean };
+const drawers = new Map<string, Drawer>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+const selectedTerminals = new Map<string, string>();
+export function useSelectedTerminal(key: string) {
+  const active = useSyncExternalStore(subscribe, () => selectedTerminals.get(key));
+  const select = useCallback(
+    (id: string | null) => {
+      if (id) selectedTerminals.set(key, id);
+      else selectedTerminals.delete(key);
+      listeners.forEach((listener) => listener());
+    },
+    [key],
+  );
+  return [active, select] as const;
+}
+
+function update(key: string, value: Drawer) {
+  drawers.set(key, value);
+  listeners.forEach((listener) => listener());
+}
+
+function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawer | undefined) {
+  const owner = drawer && project?.state.sessions[drawer.owner];
+  return owner && !owner.archived && !owner.done_at && inScope(owner, where.worktreeId) ? owner : undefined;
+}
+
+export function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number) {
+  const key = phoneWorkspace(where);
+  update(key, { owner: liveOwner(where, project, drawers.get(key))?.id ?? chatId, open: true });
+}
+
+export function useChatTerminal(where: Where | null, project: OpenProject | undefined, chatId: string | undefined, wide: boolean) {
+  const [local, setLocal] = useState<string>();
+  const [mounted, setMounted] = useState<string>();
+  const key = where && phoneWorkspace(where);
+  const drawer = useSyncExternalStore(subscribe, () => (key ? drawers.get(key) : undefined));
+  const shared = where && liveOwner(where, project, drawer);
+  const terminalChatId = shared && project ? `${project.path}#${shared.id}` : chatId;
+  const terminalDocks = !!where || wide;
+  const chat = shared ?? (chatId ? project?.state.sessions[sessionIdFromKey(chatId)] : undefined);
+  const terminalShown = where ? !!shared && !!drawer?.open : wide && !!chat && !chat.archived && local === chatId;
+  if (terminalShown && mounted !== terminalChatId) setMounted(terminalChatId);
+  const showTerminal = () => {
+    if (key && terminalChatId) update(key, { owner: sessionIdFromKey(terminalChatId), open: true });
+    else setLocal(chatId);
+  };
+  const hideTerminal = () => {
+    if (key && drawer) update(key, { ...drawer, open: false });
+    else setLocal(undefined);
+  };
+  return {
+    run: { chatId: terminalChatId ?? "", docked: terminalDocks, dock: showTerminal },
+    terminalChatId,
+    terminalDocks,
+    terminalShown,
+    showTerminal,
+    hideTerminal,
+    mounted: mounted === terminalChatId,
+    onClosed: () => setMounted(undefined),
+    chat,
+  };
+}
