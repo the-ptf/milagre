@@ -2,6 +2,7 @@ import ActivityKit
 import Expo
 import ExpoModulesCore
 import UIKit
+import WidgetKit
 
 // Owned by the app process. Widget state contains only presentation and routing IDs.
 @MainActor public enum ActivityAnswers {
@@ -73,6 +74,7 @@ public class MilagreLiveActivityModule: Module {
     AsyncFunction("completeAsync") { (id: String, hostId: String, status: String, json: String?) async throws in
       if let json { try await self.sync(hostId: hostId, hostName: "", scheme: "milagre", json: json, delivery: status == "accepted" ? "Answer sent" : nil, allowStart: false) }
       await ActivityAnswers.finish(id: id, status: status)
+      WidgetCenter.shared.reloadAllTimelines()
     }
     AsyncFunction("retainHostsAsync") { (hostIds: [String]) async in
       await self.retain(hostIds)
@@ -80,6 +82,11 @@ public class MilagreLiveActivityModule: Module {
     AsyncFunction("endAsync") { (hostId: String) async in
       await self.end(hostId)
     }
+    AsyncFunction("writeWidgetsAsync") { (json: String) in
+      try WidgetShare.write(json)
+      WidgetCenter.shared.reloadAllTimelines()
+    }
+    AsyncFunction("takeWidgetRouteAsync") { () -> String? in WidgetShare.takeRoute() }
   }
   @MainActor private func retain(_ hostIds: [String]) async {
     retainedHosts = Set(hostIds)

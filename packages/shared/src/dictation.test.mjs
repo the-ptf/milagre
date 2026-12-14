@@ -12,6 +12,7 @@ import {
   dictationTerms,
   whisperLanguage,
   speechModelFor,
+  phoneSpeechModels,
   whisperPrompt,
   snapTerms,
 } from "./dictation.mjs";
@@ -128,14 +129,15 @@ test("automatic detection keeps its multilingual example before long project voc
 test("each platform offers its models, and an unknown saved id falls back to the first", () => {
   for (const [platform, count] of [
     ["desktop", 5],
-    ["phone", 5],
+    ["phone", 6],
+    ["ios", 6],
   ]) {
-    const models = SPEECH_MODELS[platform];
+    const models = platform === "ios" ? phoneSpeechModels("ios") : SPEECH_MODELS[platform];
     assert.equal(models.length, count);
     assert.equal(new Set(models.map((model) => model.id)).size, count);
     assert.equal(models.filter((model) => model.english).length, 1);
-    assert.equal(speechModelFor(platform, "nope"), models[0]);
-    assert.equal(speechModelFor(platform, models[2].id), models[2]);
+    if (platform !== "ios") assert.equal(speechModelFor(platform, "nope"), models[0]);
+    if (platform !== "ios") assert.equal(speechModelFor(platform, models[2].id), models[2]);
     for (const model of models) {
       assert.equal(
         model.size,
@@ -145,10 +147,14 @@ test("each platform offers its models, and an unknown saved id falls back to the
     }
   }
   assert.equal(speechModelFor("desktop", "parakeet-v3").engine, "parakeet");
+  assert.equal(speechModelFor("phone", "parakeet-v3").files, speechModelFor("desktop", "parakeet-v3").files, "Android runs the ONNX files desktop runs");
+  assert.equal(phoneSpeechModels("android"), SPEECH_MODELS.phone);
+  const iphone = phoneSpeechModels("ios").find((model) => model.id === "parakeet-v3");
   assert.ok(
-    SPEECH_MODELS.phone.every((model) => model.engine === "whisper"),
-    "the phone build has no Parakeet runtime",
+    iphone.files.every((file) => file.file.startsWith("parakeet-tdt-0.6b-v3-coreml/")),
+    "an iPhone runs the Core ML conversion on its Neural Engine",
   );
+  assert.ok(iphone.size < speechModelFor("phone", "parakeet-v3").size);
   assert.equal(speechModelFor("desktop", undefined).id, "large-v3-turbo");
   assert.equal(speechModelFor("phone", undefined).id, "small", "a phone downloads 190 MB, not Turbo's 574 MB, until someone picks Turbo");
   assert.equal(speechModelFor("phone", "large-v3-turbo").file, speechModelFor("desktop", "large-v3-turbo").files[0].file);

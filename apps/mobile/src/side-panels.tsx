@@ -11,6 +11,7 @@ import { ChangesView } from "./app/changes";
 import { ChangesShownContext } from "./change-tree";
 import { DiffView, type DiffTarget } from "./app/diff";
 import { GlassIconButton, IconButton } from "./ui";
+import { PickerBackdrop } from "./primitives/glass-surface";
 import { lineHeight, radius, type } from "./design-tokens";
 import { RightTabBar, TAB_BAR_HEIGHT, type RightTab } from "./right-tab-bar";
 import { phoneWorkspace, useStripPanel, WorkspaceTabsView } from "./workspace-tabs-panel";
@@ -23,8 +24,8 @@ import { prChoiceKey, type PrChoice } from "./pr-chat";
 import { springTo, useMotionScale } from "./motion";
 import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
-import { useCardMargins } from "./split-context";
-import { CARD_MARGIN, CHANGES_WIDTH, rightDocks, widthClass } from "./split-width";
+import { useCardMargins, useWidthClass } from "./split-context";
+import { CARD_MARGIN, CHANGES_WIDTH, rightDocks } from "./split-width";
 import { useFrame, type Frame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
@@ -281,7 +282,7 @@ function useShownBeside(): RightTab | null {
   const { screen, docks, docked, chatTabs, tab } = usePanels();
   if (!docks || !docked || !screen) return null;
   const tabs = rightTabs(screen, chatTabs);
-  return tabs.includes(tab) ? tab : (tabs[0] ?? null);
+  return shownRightTab(tabs, tab) ?? null;
 }
 
 /** The Chat's panel opener on an iPad, with its browser kept as a Workspace tab, and whether that browser shows beside it. */
@@ -296,6 +297,10 @@ export function useRightPanelScreen() {
   return { screen, shown };
 }
 
+function shownRightTab(tabs: RightTab[], tab: RightTab) {
+  return tabs.includes(tab) ? tab : tabs[0];
+}
+
 function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTab[] {
   const own = ownTabs(screen, chatTabs);
   const tabs: RightTab[] = phone && workspaceTabsEnabled() && screen.worktreeId !== undefined ? ["tabs"] : [];
@@ -308,8 +313,8 @@ function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTa
   return tabs;
 }
 
-function panelTravel({ width, left, right }: Frame) {
-  return widthClass(width) === "compact" ? left + width + right : CHANGES_WIDTH + CARD_MARGIN * 2 + right;
+function panelTravel({ width, left, right }: Frame, card: boolean) {
+  return card ? CHANGES_WIDTH + CARD_MARGIN * 2 + right : left + width + right;
 }
 /**
  * Offers the right panel while this screen is focused: a leftward drag opens Changes. A rightward drag is left to the
@@ -358,7 +363,7 @@ export function useSidePanels({
     }, [passive, attach]),
   );
   useEffect(() => () => detach(token), [detach, token]);
-  const travel = panelTravel(useFrame());
+  const travel = panelTravel(useFrame(), useWidthClass() !== "compact");
   // Android: a screen another one covers draws its panels under that screen, not over it: Android sheets live in the
   // app's own view tree, below the panels.
   const { setCovered } = panels;
@@ -465,15 +470,15 @@ function swipe({
 export function SidePanelsHost() {
   const { colors } = useTheme();
   const session = useSession();
-  const { screen, open, mounted, progress, from, show, settled, docks, chatTabs, covered } = usePanels();
+  const { screen, open, mounted, progress, from, show, settled, docks, chatTabs, covered, tab } = usePanels();
+  useWorkspaceTabs();
   const room = useFrame();
-  const { width } = room;
   const insets = useSafeAreaInsets();
   const between = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets]);
   const cardTop = useCardMargins();
   const scale = useMotionScale();
-  const card = widthClass(width) !== "compact";
-  const travel = panelTravel(room);
+  const card = useWidthClass() !== "compact";
+  const travel = panelTravel(room, card);
   const right = useAnimatedStyle(() => ({ transform: [{ translateX: (1 + Math.min(progress.get(), 0)) * travel }] }));
   const shade = useAnimatedStyle(() => ({ opacity: Math.abs(progress.get()) }));
   const close = useMemo(
@@ -491,6 +496,8 @@ export function SidePanelsHost() {
     [progress, from, travel, open, settled, scale],
   );
   if (!screen || !session.client) return null;
+  const tabs = mounted.right && !docks ? rightTabs(screen, chatTabs, true) : [];
+  const picker = phoneOverview(card, tabs) && shownRightTab(tabs, tab) === "tabs";
   const frame = card
     ? ({
         position: "absolute",
@@ -505,7 +512,7 @@ export function SidePanelsHost() {
         backgroundColor: colors.surface,
         overflow: "hidden",
       } as const)
-    : [StyleSheet.absoluteFill, { backgroundColor: colors.page, paddingLeft: room.left, paddingRight: room.right }];
+    : [StyleSheet.absoluteFill, { backgroundColor: picker ? "transparent" : colors.page, paddingLeft: room.left, paddingRight: room.right }];
   return (
     <View
       pointerEvents={open ? "auto" : "none"}
@@ -513,11 +520,8 @@ export function SidePanelsHost() {
       onAccessibilityEscape={open ? () => show(null) : undefined}
       style={[StyleSheet.absoluteFill, covered === screen.token && { display: "none" }]}
     >
-      {/* Outside a card (an iPad's panels), a tap on the dimmed screen closes the panel, as a sheet's backdrop does. */}
-      <Animated.View
-        pointerEvents={open && card ? "auto" : "none"}
-        style={[{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.scrim }, shade]}
-      >
+      {picker && <PickerBackdrop progress={progress} />}
+      <Animated.View pointerEvents={open && card ? "auto" : "none"} style={[StyleSheet.absoluteFill, !picker && { backgroundColor: colors.scrim }, shade]}>
         <Pressable
           accessibilityLabel="Close panel"
           accessibilityRole="button"
@@ -528,10 +532,10 @@ export function SidePanelsHost() {
         />
       </Animated.View>
       <GestureDetector gesture={close}>
-        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
+        <View pointerEvents={picker ? "auto" : "box-none"} style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
           {/* A card sits clear of the status bar already, so what it holds lays out with no safe area of its own. */}
           <SafeAreaInsetsContext.Provider value={card ? cardTop.below : between}>
-            {mounted.right && !docks && rightTabs(screen, chatTabs, true).length > 0 && (
+            {tabs.length > 0 && (
               <Animated.View
                 accessibilityElementsHidden={open !== "right"}
                 importantForAccessibility={open === "right" ? "auto" : "no-hide-descendants"}
@@ -551,12 +555,16 @@ function panelChoices(choices: PrChoice[], pullRequest: ScreenPullRequest | unde
   return choices.length ? choices : pullRequest ? [{ number: pullRequest.number, title: "", state: "OPEN", cwd: pullRequest.cwd }] : [];
 }
 
+function phoneOverview(card: boolean, tabs: RightTab[]) {
+  return !card && !(Platform.OS === "ios" && Platform.isPad) && tabs.includes("tabs");
+}
+
 function usePhoneOverview(screen: Screen, card: boolean, tabs: RightTab[], shown: RightTab | undefined, visible: boolean) {
-  const { docks, setTab, closeRight } = usePanels();
+  const { setTab, closeRight } = usePanels();
   const { client, snapshot } = useSession();
   const { colors } = useTheme();
   const { top } = useSafeAreaInsets();
-  const phone = !card && !docks && !(Platform.OS === "ios" && Platform.isPad) && tabs.includes("tabs");
+  const phone = phoneOverview(card, tabs);
   const where = phone && client ? tabsAt(client.url, snapshot?.project, screen.chatId, String(screen.worktreeId)) : null;
   const workspace = where && phoneWorkspace(where);
   const [selected, setSelected] = useState<string | null>(null);
@@ -596,7 +604,7 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
   useWorkspaceTabs();
   const { worktreeId, pullRequest } = screen;
   const tabs = rightTabs(screen, chatTabs, !docks);
-  const shownTab = tabs.includes(tab) ? tab : tabs[0];
+  const shownTab = shownRightTab(tabs, tab);
   const overview = usePhoneOverview(screen, card, tabs, shownTab, visible);
   const own = ownTabs(screen, chatTabs);
   const changesKey = `${session.snapshot?.project.path}#${worktreeId}`;

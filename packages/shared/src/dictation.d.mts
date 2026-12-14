@@ -41,8 +41,8 @@ export type SpeechModel = {
 export type WhisperModel = SpeechModel & { engine: "whisper"; file: string; sha256: string; url: string };
 export type SpeechPlatform = "desktop" | "phone";
 export function whisperLanguage(language: string, model?: Pick<SpeechModel, "english"> | null): string;
-export const SPEECH_MODELS: { desktop: readonly SpeechModel[]; phone: readonly WhisperModel[] };
-export function speechModelFor(platform: "phone", id: unknown): WhisperModel;
+export const SPEECH_MODELS: { desktop: readonly SpeechModel[]; phone: readonly SpeechModel[] };
+export function phoneSpeechModels(os: string): readonly SpeechModel[];
 export function speechModelFor(platform: SpeechPlatform, id: unknown): SpeechModel;
 export function whisperText(text: unknown, segments?: readonly { text: unknown }[] | null, prompt?: string): string;
 export function silentPcm(samples: Int16Array): boolean;

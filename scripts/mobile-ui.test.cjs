@@ -203,6 +203,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/attachment-picker$/.test(id) && !(id in modules)) return { pickAttachments: async () => [] };
       if (/^\.\.?\/attachments$/.test(id) && !(id in modules)) return require("../apps/mobile/src/attachments.ts");
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
+      if (id === "react-native-reanimated" && file === "primitives/glass-surface.tsx")
+        return {
+          __esModule: true,
+          default: { View: "AnimatedView" },
+          createAnimatedComponent: (component) => component,
+          useAnimatedStyle: (style) => style(),
+          useAnimatedProps: (props) => props(),
+        };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
       // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
@@ -578,7 +586,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // (header-autohide.ts) are plain logic.
       if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
-      if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
+      if (base === "split-context" && !(id in modules))
+        return { useSplitLayout: () => phoneSplit, useWidthClass: () => phoneSplit.widthClass, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {
@@ -8047,7 +8056,7 @@ test("on an iPad the PR opens in the right panel, beside Changes", () => {
   globalThis.chatPullRequest = { number: 91, title: "Fix it", url: "https://github.com/o/r/pull/91", state: "OPEN", readyToMerge: true };
   globalThis.openedPullRequests = [];
   try {
-    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194 });
+    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194, split: { ...phoneSplit, widthClass: "wide" } });
     screen.params.id = "42";
     screen.session.snapshot.project.state.sessions[42] = { id: 42, provider: "codex", worktree_id: 1 };
     find(screen.render(), (node) => node.type === "PullRequestMerge").props.onOpen();
@@ -15958,7 +15967,7 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
   assert.equal(hook.restarting, false);
 });
 
-function settingsCardHost(pages, width = 820, isPad = true) {
+function settingsCardHost(pages, width = 820) {
   const navigated = [];
   const nested = {
     key: "settings-stack",
@@ -15974,11 +15983,10 @@ function settingsCardHost(pages, width = 820, isPad = true) {
       View: "View",
       Text: "Text",
       ScrollView: "ScrollView",
-      Platform: { OS: "ios", isPad },
       StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-      useWindowDimensions: () => ({ width, height: 1180 }),
     },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
+    "./split-context": { useSplitLayout: () => ({ widthClass: require("../apps/mobile/src/split-width.ts").widthClass(width) }) },
     "expo-router": { router: { navigate: (href) => navigated.push(href) } },
     "./app/(tabs)/(settings)/settings": { SettingsView: "SettingsView" },
     "./theme": { useTheme: () => ({ colors: {} }) },
@@ -16006,9 +16014,17 @@ test("a narrow iPad window keeps the native Settings stack with no list beside i
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
-test("phones keep the native Settings stack without an iPad list", () => {
-  const host = settingsCardHost(["settings", "voice", "dictation-model"], 390, false);
-  assert.equal(host.sidebar, undefined);
+test("phones and the folded iPhone Duo keep the native Settings stack without an iPad list", () => {
+  for (const width of [390, 405]) {
+    const host = settingsCardHost(["settings", "voice", "dictation-model"], width);
+    assert.equal(host.sidebar, undefined);
+    assert.ok(find(host.card, (node) => node.type === "Pages"));
+  }
+});
+
+test("the unfolded iPhone Duo shows the Settings list beside the stack, as an iPad does", () => {
+  const host = settingsCardHost(["appearance"], 867);
+  assert.ok(find(host.sidebar, (node) => node.type === "SettingsView"));
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
@@ -23874,7 +23890,7 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": { getTranscriber: () => whisper },
+    "./voice-models": { getTranscriber: () => whisper },
   });
   const transcriber = getTranscriber();
   await transcriber.prepare("auto");
@@ -23905,7 +23921,7 @@ test("older iPhones and iPads can use Whisper without an available Apple recogni
       "@react-native-ai/apple/src/NativeAppleTranscription": { default: apple },
       "@milagre/shared/dictation": require("@milagre/shared/dictation"),
       "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-      "./voice-transcription-whisper": { getTranscriber: () => whisper },
+      "./voice-models": { getTranscriber: () => whisper },
     });
     assert.equal(getTranscriber(), whisper);
   }
@@ -23918,7 +23934,7 @@ test("a build without Whisper still offers Apple languages and explains why auto
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": {
+    "./voice-models": {
       getTranscriber: () => {
         throw new Error("Must not load Whisper");
       },
@@ -23929,24 +23945,27 @@ test("a build without Whisper still offers Apple languages and explains why auto
   await assert.rejects(transcriber.prepare("auto"), /Choose a language or update Milagre/);
 });
 
-test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+function speechModels({ os = "android", free = 10e9, network = "WIFI", answer = "Download", parakeet = null, whisper = null } = {}) {
   const files = new Map();
+  const directories = new Set();
   const shared = require("@milagre/shared/dictation");
-  const small = shared.speechModelFor("phone", "small");
-  const english = shared.speechModelFor("phone", "small-en");
-  let directoryReady = false;
-  let downloads = 0;
-  let options;
-  let releases = 0;
-  let hold = null;
+  const world = { downloads: 0, hold: null, alerts: [], appState: {}, timers: [], files };
   class Directory {
-    uri = "file:///documents/whisper";
+    constructor(parent, name) {
+      this.uri = `${parent.uri}/${name}`;
+    }
     get exists() {
-      return directoryReady;
+      return directories.has(this.uri);
     }
     async create() {
       await Promise.resolve();
-      directoryReady = true;
+      for (let at = this.uri.indexOf("/", "file:///".length); at > 0; at = this.uri.indexOf("/", at + 1)) directories.add(this.uri.slice(0, at));
+      directories.add(this.uri);
+    }
+    async delete() {
+      await Promise.resolve();
+      for (const uri of directories) if (uri === this.uri || uri.startsWith(`${this.uri}/`)) directories.delete(uri);
+      for (const uri of files.keys()) if (uri.startsWith(`${this.uri}/`)) files.delete(uri);
     }
   }
   class File {
@@ -23971,67 +23990,149 @@ test("the phone awaits model installation and keeps the moved model for later di
       this.uri = destination.uri; // Expo updates the source object's URI after moving it.
     }
     static async downloadFileAsync(url, destination, { signal, onProgress }) {
-      assert.equal(directoryReady, true, "the destination directory must exist before downloading");
-      downloads++;
-      const model = shared.SPEECH_MODELS.phone.find((item) => url.endsWith(item.file));
-      onProgress({ bytesWritten: model.size / 2 });
-      if (hold) await hold;
+      assert.ok(directories.has(destination.uri.slice(0, destination.uri.lastIndexOf("/"))), "the destination directory must exist before downloading");
+      world.downloads++;
+      const file = shared
+        .phoneSpeechModels(os)
+        .flatMap((model) => model.files)
+        .find((item) => item.url === url);
+      onProgress({ bytesWritten: file.size / 2 });
+      if (world.hold) await world.hold;
       if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      files.set(destination.uri, model.size);
+      files.set(destination.uri, file.size);
       return destination;
     }
   }
-  const { getTranscriber, downloadWhisperModel, cancelWhisperModel, deleteWhisperModel } = load("voice-transcription-whisper.ts", {
-    react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
-    "expo-file-system": { Directory, File, Paths: { document: {} } },
-    "@milagre/shared/dictation": shared,
-    "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "whisper.rn/index": {
-      initWhisper: async ({ filePath }) => {
-        assert.equal(files.has(filePath), true, "the installed model survives cleanup");
-        return {
-          transcribeData: (_audio, opts) => {
-            options = opts;
-            return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+  const module = load(
+    "voice-models.ts",
+    {
+      react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
+      "react-native": {
+        Platform: { OS: os },
+        AppState: { addEventListener: (type, listener) => (world.appState[type] = listener) },
+        Alert: {
+          alert: (title, message, buttons) => {
+            world.alerts.push([title, message]);
+            buttons.find((button) => button.text === answer).onPress();
           },
-          release: async () => {
-            releases++;
-          },
-        };
+        },
       },
+      "expo-file-system": { Directory, File, Paths: { document: { uri: "file:///documents" }, availableDiskSpace: free } },
+      "expo-network": { getNetworkStateAsync: async () => ({ type: network }), NetworkStateType: { CELLULAR: "CELLULAR" } },
+      "@milagre/shared/dictation": shared,
+      "./voice-transcription-queue": { serializeTranscription: (work) => work() },
+      "./voice-parakeet": { parakeetAvailable: !!parakeet, openParakeet: async (directory) => parakeet.open(directory) },
+      "whisper.rn/index": { initWhisper: async (options) => whisper.open(options) },
     },
-  });
+    "",
+    new Map(),
+  );
+  return { ...module, world, shared };
+}
+
+test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+  let options;
+  let releases = 0;
+  const whisper = {
+    open: ({ filePath }) => {
+      assert.equal(phone.world.files.has(filePath), true, "the installed model survives cleanup");
+      return {
+        transcribeData: (_audio, opts) => {
+          options = opts;
+          return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+        },
+        release: async () => {
+          releases++;
+        },
+      };
+    },
+  };
+  const phone = speechModels({ whisper });
+  const { getTranscriber, fetchSpeechModel, cancelSpeechModel, deleteSpeechModel, world, shared } = phone;
+  const small = shared.speechModelFor("phone", "small");
+  const english = shared.speechModelFor("phone", "small-en");
   const transcriber = getTranscriber();
   assert.equal(transcriber.missingModel("auto", "small"), "small", "a model that isn't on the phone has to download first");
+  await assert.rejects(transcriber.prepare("auto", "small"), /Download Whisper Small in Settings/, "only someone picking a model downloads it");
+  assert.equal(world.downloads, 0);
+  await fetchSpeechModel("small");
   await transcriber.prepare("auto", "small");
-  await transcriber.prepare("auto", "small");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(transcriber.missingModel("auto", "small"), null);
   const audio = new Int16Array(3200).fill(3000).buffer;
   assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["Milagre"], model: "small" }), "Olá, please review the code.");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(options.language, "auto");
   assert.equal(options.translate, false);
   assert.match(options.prompt, /switch languages/);
 
   // A cancelled download leaves nothing behind; an English-only model always listens for English.
   let open;
-  hold = new Promise((resolve) => {
+  world.hold = new Promise((resolve) => {
     open = resolve;
   });
-  const running = downloadWhisperModel(english.id);
-  await Promise.resolve();
-  cancelWhisperModel(english.id);
+  const running = fetchSpeechModel(english.id);
+  await new Promise((resolve) => setImmediate(resolve));
+  cancelSpeechModel(english.id);
   open();
   await assert.rejects(running, (error) => error.name === "AbortError");
   assert.equal(transcriber.missingModel("pt", english.id), english.id);
-  hold = null;
+  world.hold = null;
+  await fetchSpeechModel(english.id);
   await transcriber.transcribe(audio, { language: "pt", terms: [], model: english.id });
   assert.equal(options.language, "en");
   assert.equal(releases, 1, "switching models frees the last one");
 
-  await deleteWhisperModel(small.id);
+  world.appState.memoryWarning();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(releases, 2, "a memory warning gives the loaded model's memory back");
+
+  await deleteSpeechModel(small.id);
   assert.equal(transcriber.missingModel("auto", small.id), small.id, "a deleted model downloads again on its next take");
+});
+
+test("Parakeet runs on the phone from its own files, and asks before cellular data or a full disk", async () => {
+  const loaded = [];
+  let unloads = 0;
+  const parakeet = {
+    open: (directory) => {
+      loaded.push(directory);
+      return { transcribe: async () => "Review voice-models.ts please", release: async () => unloads++ };
+    },
+  };
+  for (const [os, folder, count] of [
+    ["ios", "parakeet-tdt-0.6b-v3-coreml", 21],
+    ["android", "parakeet-tdt-0.6b-v3", 4],
+  ]) {
+    const { getTranscriber, fetchSpeechModel, deleteSpeechModel, PHONE_MODELS, world } = speechModels({ os, parakeet });
+    assert.ok(PHONE_MODELS.some((model) => model.id === "parakeet-v3"));
+    await fetchSpeechModel("parakeet-v3");
+    assert.equal(world.downloads, count, `${os} downloads every file of its runtime`);
+    const transcriber = getTranscriber();
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), null);
+    const audio = new Int16Array(3200).fill(3000).buffer;
+    assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["voice-models.ts"], model: "parakeet-v3" }), "Review voice-models.ts please");
+    assert.equal(loaded.at(-1), `file:///documents/whisper/${folder}`);
+    await deleteSpeechModel("parakeet-v3");
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), "parakeet-v3", "deleting removes the whole model folder");
+    assert.equal(world.files.size, 0);
+  }
+  assert.equal(unloads, 2, "deleting a loaded model unloads it first");
+
+  const declined = speechModels({ parakeet, network: "CELLULAR", answer: "Cancel" });
+  await assert.rejects(declined.fetchSpeechModel("parakeet-v3"), (error) => error.name === "AbortError");
+  assert.deepEqual(declined.world.alerts, [["Download on cellular data?", "Parakeet TDT 0.6B v3 is 671 MB. Wi-Fi keeps it off your data plan."]]);
+  assert.equal(declined.world.downloads, 0);
+  const accepted = speechModels({ parakeet, network: "CELLULAR" });
+  await accepted.fetchSpeechModel("parakeet-v3");
+  assert.equal(accepted.world.downloads, 4);
+
+  const full = speechModels({ parakeet, free: 500e6 });
+  await assert.rejects(full.fetchSpeechModel("parakeet-v3"), /needs 871 MB free\. This phone has 500 MB/);
+  assert.equal(full.world.downloads, 0);
+
+  const old = speechModels({ parakeet: null });
+  assert.ok(!old.PHONE_MODELS.some((model) => model.id === "parakeet-v3"), "a build without the native module doesn't offer Parakeet");
 });
 
 test("secret form masks input, preserves bytes, clears drafts and declines without a summary", () => {
@@ -24459,6 +24560,24 @@ function panelHost(width = 390) {
     },
   };
 }
+
+test("the phone tab backdrop follows a partial swipe back to clear, blurring only on iOS", () => {
+  for (const OS of ["ios", "android"]) {
+    const { PickerBackdrop } = load("primitives/glass-surface.tsx", {
+      ...primitiveModules,
+      "react-native": { ...primitiveModules["react-native"], Platform: { OS } },
+    });
+    const draw = (value) => PickerBackdrop({ progress: { get: () => value } });
+    const strength = (node) => (OS === "ios" ? node.props.animatedProps.blurAmount : Object.assign({}, ...node.props.style).opacity);
+    const open = draw(-1);
+    assert.equal(open.type, OS === "ios" ? "BlurView" : "AnimatedView");
+    assert.equal(open.props.pointerEvents, "none");
+    assert.ok(strength(draw(-0.5)) > 0 && strength(draw(-0.5)) < strength(open));
+    assert.equal(strength(draw(0)), 0);
+    assert.equal(strength(draw(0.1)), 0);
+    assert.equal(strength(draw(-1.1)), strength(open));
+  }
+});
 
 test("a new iPad Chat clears docked Changes through attachment and in-place updates", () => {
   for (const transition of ["attach", "update"]) {

@@ -1,0 +1,58 @@
+import Foundation
+#if !WIDGET_EXTENSION
+internal import MilagreLiveActivity
+#endif
+
+struct WidgetSnapshot: Codable {
+  struct Computer: Codable, Hashable { var id: String; var name: String; var online: Bool; var seenAt: Double; var running: Int; var needsYou: Int }
+  struct Project: Codable, Hashable { var id: String; var computerId: String; var name: String; var lastAt: Double; var url: String }
+  struct Worktree: Codable, Hashable {
+    var id: String; var computerId: String; var project: String; var branch: String; var status: String
+    var added: Int; var removed: Int; var lastAt: Double; var url: String
+  }
+  struct Chat: Codable, Hashable {
+    var id: String; var computerId: String; var project: String; var branch: String; var title: String
+    var provider: String; var status: String; var since: Double; var url: String
+    var name: String { title.isEmpty ? project : title }
+    var detail: String { title.isEmpty ? branch : [project, branch].filter { !$0.isEmpty }.joined(separator: " · ") }
+  }
+  var version: Int
+  var updatedAt: Double
+  var hideTitles: Bool
+  var computers: [Computer]
+  var projects: [Project]
+  var worktrees: [Worktree]
+  var running: [Chat]
+  var needsYou: [Chat]
+
+  static let empty = WidgetSnapshot(version: 1, updatedAt: 0, hideTitles: false, computers: [], projects: [], worktrees: [], running: [], needsYou: [])
+
+  static func load() -> WidgetSnapshot {
+    guard let data = WidgetShare.read(), let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data), snapshot.version == 1 else { return .empty }
+    return snapshot
+  }
+
+  func computer(_ id: String?) -> Computer? {
+    computers.first { $0.id == id } ?? computers.first
+  }
+
+  func scoped(to id: String?) -> WidgetSnapshot {
+    guard let computer = computer(id) else { return self }
+    var scoped = self
+    scoped.computers = [computer]
+    scoped.projects = projects.filter { $0.computerId == computer.id }
+    scoped.worktrees = worktrees.filter { $0.computerId == computer.id }
+    scoped.running = running.filter { $0.computerId == computer.id }
+    scoped.needsYou = needsYou.filter { $0.computerId == computer.id }
+    return scoped
+  }
+}
+
+enum WidgetLink {
+  static func url(_ string: String, voice: Bool = false) -> URL? {
+    guard var parts = URLComponents(string: string) else { return nil }
+    if voice { parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "voice", value: "1")] }
+    return parts.url
+  }
+  static let home = URL(string: "milagre://projects")
+}

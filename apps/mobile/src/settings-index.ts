@@ -77,6 +77,11 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Live Activities",
     keywords: "lock screen dynamic island show in live activities questions only",
   },
+  {
+    page: "notifications",
+    title: "Hide Chat titles in widgets",
+    keywords: "widget home screen lock screen privacy private names",
+  },
 
   { page: "appearance", title: "Mode", keywords: "light dark system theme" },
   { page: "appearance", title: "App icon", keywords: "home screen icon alternate dawn black white sunset aurora glass 8-bit pixel" },

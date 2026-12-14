@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "6c93c3613c5b62bd15e26cfef82b6644008fa4dbbc0c40c24cd3bbd11e016b40",
+    "hash": "d069c6a3b05d39aa8ef31f7f96ff0d2bee0d61a75634db3f41b51fd4a0667b81",
     "sources": [
       {
         "type": "contents",
@@ -401,6 +401,15 @@
       },
       {
         "type": "contents",
+        "id": "expo-module-config:fold-orientation",
+        "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"appDelegateSubscribers\":[\"MilagreFoldOrientation\"],\"modules\":[\"MilagreFoldOrientationModule\"]}}",
+        "reasons": [
+          "local-dependency-expo-module"
+        ],
+        "hash": "7e03b7c959b783532444f4e7715f9c1c8cc2f3e7da397f14c735348c7ea45f9e"
+      },
+      {
+        "type": "contents",
         "id": "expo-module-config:glasses-remote",
         "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"MilagreGlassesRemoteModule\"]}}",
         "reasons": [
@@ -437,6 +446,15 @@
       },
       {
         "type": "contents",
+        "id": "expo-module-config:parakeet",
+        "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"MilagreParakeetModule\"]}}",
+        "reasons": [
+          "local-dependency-expo-module"
+        ],
+        "hash": "3fbff7b6fb4e333025397d590db1bb473229fd763d88ec7479a7b502107d8c24"
+      },
+      {
+        "type": "contents",
         "id": "expo-module-config:selectable-text",
         "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"MilagreSelectableTextModule\"]}}",
         "reasons": [
@@ -469,6 +487,30 @@
           "extra-source"
         ],
         "hash": "94ae3eb15a9ea1d21b6238376095f84e7893713d3aa0026a2f2d6ca985a59f93"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/fold-orientation/ios/MilagreFoldOrientation.podspec",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "133eabddac6f5bc6efa9e55c1fb8a01a1b9bb1be0b8e9b9f9d4c4d7dac054d4d"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/fold-orientation/ios/MilagreFoldOrientation.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "ae6972272ffe34c85576bf5dd572c8f66b7277129ce7b142de54772d146b46b2"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/fold-orientation/ios/MilagreFoldOrientationModule.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "138b6fe823a9851ab065fb10c02719b97f91dcf09e7923a2ee30b7def7b3550b"
       },
       {
         "type": "file",
@@ -572,7 +614,31 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "237515320ea19af04272178a4a6eb2d866888729b6be37748cf3db3160efe384"
+        "hash": "9ccdf84b7ebecc1548d52b11d52d59bffcc95db2ac0fa0a14cd499367436f213"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/live-activity/ios/WidgetShare.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "2ab24e2a923edafe1b1c9c8311f0f50b613ab9f66232903dd7f170c69f7ca05a"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/parakeet/ios/MilagreParakeet.podspec",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "ea737fd0cb192aa29211427c216d2f07cceeb1037bd027288ba121139730c29a"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/parakeet/ios/MilagreParakeetModule.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "835ec74268ec809d2475c0258636c6b25a80302fe5dd3f2444d72616afc54e48"
       },
       {
         "type": "file",
@@ -634,7 +700,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "63128fb8bd1540a78492e2bdda22e516f53e1e6b51283b59e306689f9c0aea6a",
+    "hash": "eefd972a28000fb3b68b6a9ac63404a9a2021cbc325ca15e9e7f32005e16f3a4",
     "sources": [
       {
         "type": "contents",
@@ -1025,6 +1091,15 @@
       },
       {
         "type": "contents",
+        "id": "expo-module-config:parakeet",
+        "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"cloud.milagre.parakeet.MilagreParakeetModule\"]}}",
+        "reasons": [
+          "local-dependency-expo-module"
+        ],
+        "hash": "12df764e89822477b955a903177e8e480497a8bd152bb7e2197c783993aa5e90"
+      },
+      {
+        "type": "contents",
         "id": "runtime",
         "contents": "react-native@0.88.2",
         "reasons": [
@@ -1064,6 +1139,22 @@
           "local-dependency-native"
         ],
         "hash": "413a2e5162ec2bce050d086a956a0e87d9baaac819ef1975999a8a8618b73fc8"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/parakeet/android/build.gradle",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "bfec7e9cf01cd39c1210d53c2df82b4547f487934118f2048acd4f7e419530df"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/parakeet/android/src/main/java/cloud/milagre/parakeet/MilagreParakeetModule.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "b8eb78dd35dbdda7656bbf21d82760e873d1477ef7f3aee46f298183b2ba49e8"
       },
       {
         "type": "file",

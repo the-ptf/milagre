@@ -1,7 +1,8 @@
-# Builds a new native phone app on EAS and ships it: iOS to TestFlight, Android as the APK on the newest GitHub release
-# (the site's /download/android serves it from there). It builds from main or from a release/native-* branch, where
-# native changes wait for their build while main keeps shipping OTA updates to the current one. Every run waits for
-# Victor's approval on the mobile-release environment before anything builds. Ship JS-only changes with "Mobile OTA".
+# Builds a new native phone app on EAS and ships it: iOS to TestFlight, Android as per-ABI APKs on the newest GitHub
+# release (the site's /download/android serves the arm64-v8a one). It builds from main or from a release/native-*
+# branch, where native changes wait for their build while main keeps shipping OTA updates to the current one. Every run
+# waits for Victor's approval on the mobile-release environment before anything builds. Ship JS-only changes with
+# "Mobile OTA".
 name: Mobile release
 on:
   workflow_dispatch:
@@ -71,7 +72,7 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `BUILD_URL=${b.artifacts.buildUrl}\nBUILD_NUMBER=${b.appBuildVersion}\n`);
           '
       - name: Download the build
-        run: curl --fail --silent --show-error --location --retry 3 "$BUILD_URL" --output "$RUNNER_TEMP/app.$([ "$PLATFORM" = ios ] && echo ipa || echo apk)"
+        run: curl --fail --silent --show-error --location --retry 3 "$BUILD_URL" --output "$RUNNER_TEMP/app.$([ "$PLATFORM" = ios ] && echo ipa || echo tar.gz)"
       - name: Upload to TestFlight
         if: matrix.platform == 'ios'
         env:
@@ -84,14 +85,27 @@ jobs:
           xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/app.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           rm ~/.private_keys/"AuthKey_$ASC_KEY_ID.p8"
           echo "Uploaded build $BUILD_NUMBER to TestFlight; App Store Connect processes it before testers see it." >> "$GITHUB_STEP_SUMMARY"
-      - name: Attach the APK to the newest release
+      # The apk profile splits per ABI, so EAS hands back a tar.gz of app-<abi>-release.apk files. arm64-v8a is the
+      # APK every current phone takes and the one /download/android serves; the others leave "android" out of their
+      # names so the site's pattern never picks them.
+      - name: Attach the APKs to the newest release
         if: matrix.platform == 'android'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           read -r tag prerelease <<< "$(gh release list --exclude-drafts --limit 1 --json tagName,isPrerelease --jq '.[0] | "\(.tagName) \(.isPrerelease)"')"
           if [ -z "$tag" ]; then echo "::error::No published release to attach the APK to."; exit 1; fi
-          name="Milagre-${tag#v}-android$([ "$prerelease" = true ] && echo -beta).apk"
-          mv "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/$name"
-          gh release upload "$tag" "$RUNNER_TEMP/$name" --clobber
-          echo "Attached $name to $tag; /download/android serves it now." >> "$GITHUB_STEP_SUMMARY"
+          beta=$([ "$prerelease" = true ] && echo -beta || true)
+          mkdir "$RUNNER_TEMP/apks"
+          tar -xzf "$RUNNER_TEMP/app.tar.gz" -C "$RUNNER_TEMP/apks"
+          files=()
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk=$(find "$RUNNER_TEMP/apks" -name "app-$abi-release.apk" -print -quit)
+            if [ -z "$apk" ]; then echo "::error::The build has no $abi APK."; exit 1; fi
+            name="Milagre-${tag#v}-$([ "$abi" = arm64-v8a ] && echo android || echo "$abi")$beta.apk"
+            mv "$apk" "$RUNNER_TEMP/$name"
+            files+=("$RUNNER_TEMP/$name")
+            echo "Attached $name ($(du -h "$RUNNER_TEMP/$name" | cut -f1)) to $tag." >> "$GITHUB_STEP_SUMMARY"
+          done
+          gh release upload "$tag" "${files[@]}" --clobber
+          echo "/download/android serves the arm64-v8a APK." >> "$GITHUB_STEP_SUMMARY"

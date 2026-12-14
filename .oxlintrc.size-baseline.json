@@ -734,7 +734,7 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "complexity": ["error", 57]
+        "complexity": ["error", 56]
       }
     },
     {

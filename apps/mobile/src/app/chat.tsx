@@ -66,7 +66,7 @@ import { ChatHeaderSubtitle } from "../chat-header-subtitle";
 import { NewTabPage, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { openPrPage, openPullRequest } from "../pr-nav";
 import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
-import { READING_WIDTH, widthClass } from "../split-width";
+import { READING_WIDTH } from "../split-width";
 import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
 import { useBrowserShortcut } from "../browser";
 import { useInternalBrowser } from "../browser-setting";
@@ -834,7 +834,7 @@ function ChatPane({
     const cwd = project.link ? (memberCwd ?? prChoices.find((choice) => choice.number === number)?.cwd) : undefined;
     if (project.link && !cwd) return false;
     const route = { worktreeId: String(worktreeId), number: String(number), chat: chatId, ...(cwd ? { cwd } : {}) };
-    if (widthClass(window.width) !== "compact" && !secondary) panels.showPullRequest(prChoiceKey({ number, cwd }));
+    if (split.widthClass !== "compact" && !secondary) panels.showPullRequest(prChoiceKey({ number, cwd }));
     else if (page) openPrPage(page, route);
     else openPullRequest(route);
     return true;
