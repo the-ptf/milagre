@@ -150,9 +150,9 @@ function useSessionState() {
   const latest = useRef<Snapshot | null>(null);
   /** Every snapshot goes on screen here, so its runs and the runs read apart stay ordered. */
   const putSnapshot = useCallback(
-    (next: Snapshot | null) => {
+    (next: Snapshot | null, liveHostId?: string) => {
       latest.current = next;
-      if (next) runsStore.confirm(next);
+      if (next) runsStore.confirm(next, liveHostId);
       else runsStore.clear();
       setSnapshot(next);
     },
@@ -257,7 +257,7 @@ function useSessionState() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [client, snapshot?.project.path],
   );
-  const adopt = (next: Client, name: string, state: Snapshot | null, projects?: RecentProject[]) => {
+  const adopt = (next: Client, name: string, state: Snapshot | null, source: "host" | "cache", projects?: RecentProject[]) => {
     setModels(null);
     setCliStatus(null);
     setProviderError("");
@@ -267,7 +267,7 @@ function useSessionState() {
     setClient(next);
     listedFor.current = projects ? next.url : null;
     setRecent(projects ?? []);
-    putSnapshot(state);
+    putSnapshot(state, source === "host" ? next.url : undefined);
     setError("");
     setHostName(name);
   };
@@ -291,7 +291,7 @@ function useSessionState() {
         seen.current.set(`${next.url}|${target.projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
       }
       if (process.env.EXPO_PUBLIC_DEMO !== "1") void learnRoutes(next, { token: host.token.trim(), relay: host.relay }).catch(() => {});
-      adopt(next, label, state, projects);
+      adopt(next, label, state, "host", projects);
       return true;
     } catch (error) {
       if (current === generation.current) selection.current = previous;
@@ -312,7 +312,7 @@ function useSessionState() {
       return next;
     }
     generation.current++;
-    if (next !== client) adopt(next, host!.name, cached);
+    if (next !== client) adopt(next, host!.name, cached, "cache");
     else {
       selection.current = { client: next, path: cached.project.path };
       setOpening(null);
@@ -330,7 +330,7 @@ function useSessionState() {
         if (selection.current !== selected || latest.current !== cached) return;
         seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
         unconfirmed.current = null;
-        putSnapshot(reconcileState(cached, state));
+        putSnapshot(reconcileState(cached, state), next.url);
         setError(missingChat(state, sessionId));
         return undefined;
       })
@@ -367,7 +367,7 @@ function useSessionState() {
     }
     if (list) {
       const next = createClient(host, undefined, undefined, relayRuntime);
-      adopt(next, host.name, null);
+      adopt(next, host.name, null, "cache");
       ready();
       if (target) void openForChat(next, target.projectPath, target.chatId).catch(() => {});
       return;
@@ -400,7 +400,7 @@ function useSessionState() {
       const chat = state.project.state.sessions[sessionId];
       if (!chat || (expectedTaskId && chat.orchestrator?.taskId !== expectedTaskId)) throw new Error("This Chat is no longer available on your computer.");
       seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${project.path}`, state);
-      adopt(next, host.name, state, projects);
+      adopt(next, host.name, state, "host", projects);
       return true;
     } catch (error) {
       if (current !== generation.current) return false;
@@ -430,7 +430,7 @@ function useSessionState() {
         options.onOpen?.(state);
         selection.current = { client, path: project.path };
         seen.current.set(`${client.url}|${projectPath}`, state).set(`${client.url}|${project.path}`, state);
-        putSnapshot(reconcileState(latest.current ?? undefined, state));
+        putSnapshot(reconcileState(latest.current ?? undefined, state), client.url);
         setError("");
         // The Chats home is opened like a Project but never listed as one (the drawer's Chats group holds its Chats).
         setRecent((previous) =>
@@ -610,7 +610,7 @@ function useSessionState() {
         if (linked && isDeletedLinkState(state.project.state)) return await leave();
         seen.current.set(`${client.url}|${projectPath}`, state);
         unconfirmed.current = null;
-        putSnapshot(reconcileState(latest.current ?? undefined, state));
+        putSnapshot(reconcileState(latest.current ?? undefined, state), client.url);
         setError(cached ? missingChat(state, cached.chatId) : "");
         if (lost.current) {
           lost.current = false;

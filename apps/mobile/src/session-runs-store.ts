@@ -1,3 +1,4 @@
+import { clearResolvedQuestionSelections } from "@milagre/shared/question-composer";
 import type { Runs, RunsReply, Snapshot } from "./client";
 import { mergeRunsReply } from "./runs-reply.ts";
 
@@ -32,7 +33,8 @@ export class RunsStore {
     return this.stamps.has(snapshot);
   }
   /** A snapshot just put on screen, read whole or from the cache: its runs show until a later runs read. */
-  confirm(snapshot: Snapshot) {
+  confirm(snapshot: Snapshot, liveHostId?: string) {
+    if (liveHostId) clearResolvedQuestionSelections(`${liveHostId}|${snapshot.project.path}`, snapshot.runs.runs);
     this.stamps.set(snapshot, ++this.clock);
     this.changed();
   }
@@ -50,6 +52,7 @@ export class RunsStore {
     const current = this.runsFor(key, snapshot);
     const next = mergeRunsReply(current, runs);
     if (next === current) return false;
+    clearResolvedQuestionSelections(key, next.runs);
     this.key = key;
     this.runs = next;
     this.stamp = ++this.clock;

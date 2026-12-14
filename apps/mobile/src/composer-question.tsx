@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { ArrowRight01Icon, ArrowUp01Icon, Attachment01Icon, Cancel01Icon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
-import { answerPlaceholder, questionSelection, saveQuestionSelection, QUESTION_COMPOSER_COPY as COPY } from "@milagre/shared/question-composer";
+import {
+  answerPlaceholder,
+  projectQuestionKey,
+  questionSelection,
+  saveQuestionSelection,
+  QUESTION_COMPOSER_COPY as COPY,
+} from "@milagre/shared/question-composer";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -202,7 +208,7 @@ export function ActivityComposerQuestion({
   ...props
 }: Omit<ComponentProps<typeof ComposerQuestion>, "initialAnswers"> & { hostId: string; projectPath: string; sessionId: number }) {
   const [initialAnswers] = useState(() => takeActivityDraft(hostId, projectPath, sessionId, props.request.requestId));
-  const selectionKey = JSON.stringify([hostId, projectPath, sessionId, props.request.requestId]);
+  const selectionKey = projectQuestionKey(`${hostId}|${projectPath}`, sessionId, props.request.requestId);
   return <ComposerQuestion {...props} initialAnswers={initialAnswers} selectionKey={selectionKey} />;
 }
 

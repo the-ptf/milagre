@@ -1,3 +1,4 @@
+import { clearResolvedQuestionSelections } from "@milagre/shared/question-composer";
 import { reconcileState } from "@milagre/shared/reconcile";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { AgentCliStatus, AgentModels } from "@milagre/shared/model";
@@ -56,6 +57,9 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
   const [held, setHeld] = useState<{ client: Client; path: string; snapshot: Snapshot } | null>(null);
   const [error, setError] = useState("");
   const snapshot = held && held.client === client && held.path === path ? held.snapshot : null;
+  useEffect(() => {
+    if (client && snapshot) clearResolvedQuestionSelections(`${client.url}|${snapshot.project.path}`, snapshot.runs.runs);
+  }, [client, snapshot]);
   const run = useRef<object | null>(null);
   const opened = useRef(false);
   const busyUntil = useRef(0);

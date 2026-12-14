@@ -1,7 +1,24 @@
+import { sessionIdFromKey, type AgentRuns } from "./agent-runs.mjs";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "./model.ts";
 
 type QuestionSelection = { page: number; picked: QuestionAnswers };
 const selections = new Map<string, QuestionSelection>();
+
+export function projectQuestionKey(projectKey: string, sessionId: number, requestId: string) {
+  return `${JSON.stringify(projectKey)}:${sessionId}:${requestId}`;
+}
+
+/** Apply a complete Project read, including the pending questions of offscreen Chats. */
+export function clearResolvedQuestionSelections(projectKey: string, runs: AgentRuns) {
+  if (!selections.size) return;
+  const prefix = `${JSON.stringify(projectKey)}:`;
+  const stale = new Set([...selections.keys()].filter((key) => key.startsWith(prefix)));
+  if (!stale.size) return;
+  for (const [chat, run] of Object.entries(runs)) {
+    for (const question of run.questions) stale.delete(projectQuestionKey(projectKey, sessionIdFromKey(chat), question.requestId));
+  }
+  for (const key of stale) selections.delete(key);
+}
 
 export function questionSelection(key: string | undefined) {
   return key ? selections.get(key) : undefined;
