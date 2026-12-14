@@ -1554,7 +1554,15 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   });
   const pushed = [],
     panes = [];
+  const workspace = load("workspace-terminal.ts", { react, "react-native": {} });
+  let selection;
   const { TerminalSheet } = load("terminal.tsx", {
+    "./workspace-terminal": {
+      useSelectedTerminal(key) {
+        selection = workspace.useSelectedTerminal(key);
+        return selection;
+      },
+    },
     "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -1672,6 +1680,11 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   const afterOpen = docked();
   assert.ok(find(afterOpen, (node) => node.props?.accessibilityLabel === "Close zsh"));
   assert.ok(find(afterOpen, (node) => node.props?.children === "echo delayed" || node.props?.children?.[0] === "echo delayed"));
+  live = [...live, { ...terminal, id: "browser", title: "Browser shell" }];
+  selection.select("browser");
+  assert.ok(!find(docked(), (node) => node.props?.terminal), "a stale Chat list offers no input to a different shell");
+  await settle();
+  assert.equal(find(docked(), (node) => node.props?.terminal).props.terminal.id, "browser");
 });
 
 function planPanelHost(initial) {
@@ -26595,16 +26608,42 @@ test("Chat and Browser share the pending first Terminal and keep a later selecti
       return result.promise;
     },
   };
-  const [, , openFromChat] = sheet();
+  const { open: openFromChat } = sheet();
   const chat = openFromChat(client, "/p#1", undefined, undefined, true);
-  const [, select, openFromBrowser] = sheet();
+  const { select, open: openFromBrowser } = sheet();
   const browser = openFromBrowser(client, "/p#1", undefined, undefined, true);
   select("other");
   result.resolve({ id: "shared" });
   assert.equal((await chat).id, "shared");
   assert.equal((await browser).id, "shared");
   assert.equal(opens, 1);
-  assert.equal(sheet()[0], "other");
+  assert.equal(sheet().active, "other");
+  const first = deferred();
+  const folders = { call: (_method, [{ cwd }]) => (cwd === "/a" ? first.promise : Promise.resolve({ id: "b" })) };
+  const folderA = openFromChat(folders, "/p#1", "/a", undefined, true);
+  const folderB = openFromBrowser(folders, "/p#1", "/b", undefined, true);
+  first.resolve({ id: "a" });
+  assert.equal((await folderA).id, "a");
+  assert.equal((await folderB).id, "b");
+  assert.equal(sheet().active, "b");
+  const stale = sheet();
+  await openFromChat(
+    {
+      call: async () => {
+        throw new Error("Offline");
+      },
+    },
+    "/p#1",
+  );
+  assert.ok(sheet().error);
+  sheet().onList([{ id: "b" }]);
+  assert.ok(sheet().error);
+  await openFromBrowser({ call: async () => ({ id: "new" }) }, "/p#1");
+  assert.equal(sheet().error, undefined);
+  stale.onList([{ id: "b" }]);
+  assert.equal(sheet().active, "new");
+  sheet().onList([{ id: "b" }]);
+  assert.equal(sheet().active, undefined);
 });
 
 test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
@@ -26644,14 +26683,14 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(render(1).terminalShown, false);
   delete sessions[2].done_at;
   const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
-  let available = true;
+  const available = new Set(["/p#1", "/p#2", "/p#3"]);
   let offline = false;
   const client = {
     url: "mac",
     call: async (method, [{ chatId }]) => {
       assert.equal(method, "terminal:list");
       if (offline) throw new Error("Disconnected");
-      return { terminals: available ? [{ id: chatId }] : [] };
+      return { terminals: available.has(chatId) ? [{ id: chatId }] : [] };
     },
   };
   const linked = (id) => {
@@ -26695,10 +26734,15 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(linked(1).terminalShown, true);
   await linked(3).showTerminal();
   linked(3).hideTerminal();
-  available = false;
+  available.delete("/p#1");
   await linked(1).showTerminal();
   assert.equal(linked(1).terminalChatId, "/p#3");
   assert.equal(linked(1).terminalShown, true);
+  linked(1).hideTerminal();
+  available.clear();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).chat.id, 1);
 });
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {

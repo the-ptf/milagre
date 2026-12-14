@@ -15,39 +15,57 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
-const opening = new Map<string, Promise<TerminalInfo>>();
-const selectedTerminals = new Map<string, { id?: string }>();
+type Selection = { id?: string; error?: string };
+const opening = new Map<string, { cwd?: string; request: Promise<TerminalInfo | null> }>();
+const selectedTerminals = new Map<string, Selection>();
+
+function publish(key: string, value: Selection) {
+  selectedTerminals.set(key, value);
+  listeners.forEach((listener) => listener());
+}
+
 export function useSelectedTerminal(key: string) {
-  const active = useSyncExternalStore(subscribe, () => selectedTerminals.get(key)?.id);
-  const select = useCallback(
-    (id: string | null) => {
-      if (id) selectedTerminals.set(key, { id });
-      else selectedTerminals.delete(key);
-      listeners.forEach((listener) => listener());
+  const selected = useSyncExternalStore(subscribe, () => selectedTerminals.get(key));
+  const select = useCallback((id: string | null) => publish(key, { id: id ?? undefined }), [key]);
+  const clearError = useCallback(() => {
+    if (selected?.error && selectedTerminals.get(key) === selected) publish(key, { id: selected.id });
+  }, [key, selected]);
+  const active = selected?.id;
+  const onList = useCallback(
+    (terminals: TerminalInfo[]) => {
+      if (active && selectedTerminals.get(key)?.id === active && !opening.has(key) && !terminals.some((terminal) => terminal.id === active)) {
+        select(null);
+      }
     },
-    [key],
+    [key, active, select],
   );
   const open = useCallback(
     (client: Client, chatId: string, cwd?: string, command?: string, initial = false) => {
       const pending = opening.get(key);
-      if (initial && pending) return pending;
+      if (initial && pending && pending.cwd === cwd) return pending.request;
       const selection = { id: selectedTerminals.get(key)?.id };
-      selectedTerminals.set(key, selection);
+      publish(key, selection);
       const request = client
         .call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }])
         .then((terminal) => {
           if (selectedTerminals.get(key) === selection) select(terminal.id);
           return terminal;
         })
+        .catch((failure) => {
+          if (selectedTerminals.get(key) === selection) {
+            publish(key, { ...selection, error: failure instanceof Error ? failure.message : "Couldn't open a Terminal." });
+          }
+          return null;
+        })
         .finally(() => {
-          if (opening.get(key) === request) opening.delete(key);
+          if (opening.get(key)?.request === request) opening.delete(key);
         });
-      opening.set(key, request);
+      opening.set(key, { cwd, request });
       return request;
     },
     [key, select],
   );
-  return [active, select, open] as const;
+  return { active, error: selected?.error, select, open, onList, clearError };
 }
 
 function update(key: string, value: Drawer) {
@@ -69,10 +87,15 @@ export async function showWorkspaceTerminal(where: Where, project: OpenProject |
   if (drawer && owner !== chatId && client?.url === where.hostId) {
     const launch = Symbol();
     launches.set(drawer, launch);
-    const list = await client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${chatId}` }]).catch(() => null);
     const current = () => drawers.get(key) === drawer && launches.get(drawer) === launch;
-    if (!current()) return;
-    if (!list) {
+    const list = (id: number) => client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${id}` }]);
+    try {
+      const selected = await list(chatId);
+      if (!current()) return;
+      if (selected.terminals.length || !(await list(owner)).terminals.length) owner = chatId;
+      if (!current()) return;
+    } catch {
+      if (!current()) return;
       Alert.alert("Couldn't list Terminals", "Check the connection to your computer and try again.", [
         { text: "Cancel", style: "cancel" },
         {
@@ -84,7 +107,6 @@ export async function showWorkspaceTerminal(where: Where, project: OpenProject |
       ]);
       return;
     }
-    if (list.terminals.length) owner = chatId;
   }
   update(key, { owner, open: true });
 }

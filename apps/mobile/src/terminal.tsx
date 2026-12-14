@@ -49,7 +49,7 @@ function chooseTerminalPlace(places: TerminalPlace[] | undefined, open: (cwd?: s
   });
 }
 
-function useTerminals(client: Client | null, chatId: string | undefined) {
+function useTerminals(client: Client | null, chatId: string | undefined, onList?: (items: TerminalInfo[]) => void) {
   const [terminals, setTerminals] = useState<TerminalInfo[] | null>(null);
   const refresh = useRef<() => Promise<void>>(async () => {});
   useFocusEffect(
@@ -61,8 +61,10 @@ function useTerminals(client: Client | null, chatId: string | undefined) {
         if (AppState.currentState !== "active" || disposed || busy) return;
         busy = true;
         try {
-          const { terminals } = await client.call<TerminalList>("terminal:list", [{ chatId }]);
-          if (!disposed) setTerminals(terminals);
+          const list = await client.call<TerminalList>("terminal:list", [{ chatId }]);
+          if (disposed) return;
+          setTerminals(list.terminals);
+          onList?.(list.terminals);
         } catch {
           if (!disposed) setTerminals(null);
         } finally {
@@ -78,7 +80,7 @@ function useTerminals(client: Client | null, chatId: string | undefined) {
         clearInterval(timer);
         subscription.remove();
       };
-    }, [client, chatId]),
+    }, [client, chatId, onList]),
   );
   return { terminals, setTerminals, refresh: () => refresh.current() };
 }
@@ -200,9 +202,8 @@ export function TerminalSheet({
   const { client } = useSession();
   const insets = useSafeAreaInsets();
   const source = client && (!hostId || hostId === client.url) ? client : null;
-  const { terminals, setTerminals, refresh } = useTerminals(source, chatId);
-  const [active, setActive, openShell] = useSelectedTerminal(`${hostId ?? source?.url}|${chatId}`);
-  const [error, setError] = useState("");
+  const { active, select: setActive, open: openShell, error, clearError, onList } = useSelectedTerminal(`${hostId ?? source?.url}|${chatId}`);
+  const { terminals, setTerminals, refresh } = useTerminals(source, chatId, onList);
   const [opening, setOpening] = useState(false);
   const [ctrl, setCtrl] = useState(false);
   // The on-screen keyboard is up: the key bar offers to put it away (a tap on the Terminal brings it back).
@@ -211,9 +212,9 @@ export function TerminalSheet({
   const [revision, setRevision] = useState(0);
   const view = useRef<ViewHandle>(null);
   const openedFirst = useRef(false);
-  const shown = terminals?.find((terminal) => terminal.id === active) ?? terminals?.at(-1) ?? null;
+  const shown = active ? terminals?.find((terminal) => terminal.id === active) : terminals?.at(-1);
   const multiple = (places?.length ?? 0) > 1;
-  const { profiles, savingShell, chooseShell } = useTerminalProfiles(source, () => setError(""));
+  const { profiles, savingShell, chooseShell } = useTerminalProfiles(source, clearError);
 
   useFocusEffect(
     useCallback(() => {
@@ -242,16 +243,10 @@ export function TerminalSheet({
       if (command === undefined && (lastOpen.current.pending || Date.now() - lastOpen.current.at < DOUBLE_TAP_MS)) return;
       lastOpen.current = { pending: true, at: Date.now() };
       setOpening(true);
-      setError("");
-      try {
-        const terminal = await openShell(source, chatId, cwd, command, initial);
-        setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
-      } catch (failure) {
-        setError(failure instanceof Error ? failure.message : "Couldn't open a Terminal.");
-      } finally {
-        lastOpen.current.pending = false;
-        setOpening(false);
-      }
+      const terminal = await openShell(source, chatId, cwd, command, initial);
+      lastOpen.current.pending = false;
+      setOpening(false);
+      if (terminal) setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
     },
     [source, chatId, setTerminals, openShell],
   );
@@ -272,10 +267,10 @@ export function TerminalSheet({
   useTerminalRuns(source?.url, chatId, run, runCommand);
 
   useEffect(() => {
-    if (openedFirst.current || !terminals || terminals.length) return;
+    if (openedFirst.current || active || error || !terminals || terminals.length) return;
     openedFirst.current = true;
     add(true);
-  }, [terminals, add]);
+  }, [terminals, active, error, add]);
 
   function close(terminal: TerminalInfo) {
     const end = async () => {
@@ -429,7 +424,7 @@ export function TerminalSheet({
                 void refresh();
               }}
             />
-          ) : opening || !terminals ? (
+          ) : opening || active || !terminals ? (
             <Text style={[styles.muted, { padding: 16 }]}>Opening a Terminal…</Text>
           ) : (
             <EmptyState icon={ComputerTerminal01Icon} title="No Terminal open" />
