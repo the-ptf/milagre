@@ -185,7 +185,8 @@ function standAlone(store, task, routed, others) {
   if (routed.intent !== "followup") return routed;
   const target = store.task(routed.followUp);
   const seen = others.find((entry) => entry.id === routed.followUp);
-  const moved = seen && target && ((seen.projectPath && seen.projectPath !== target.projectPath) || (seen.sessionId && seen.sessionId !== target.sessionId));
+  const changed = (key) => seen?.[key] && seen[key] !== target?.[key];
+  const moved = target && (changed("projectPath") || changed("sessionId") || changed("remoteComputerId"));
   const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
   return moved || (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
 }
