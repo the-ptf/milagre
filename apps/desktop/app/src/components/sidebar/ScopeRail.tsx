@@ -148,9 +148,9 @@ export function ScopeRail({
               onPointerLeave={hideSoon}
               onOpenLink={hide}
               subchats={open.chats.slice(1)}
-              onOpenSubchat={(id) => {
+              onOpenSubchat={(sub) => {
                 hide();
-                onOpenChat(openChat.scopeKey, id);
+                onOpenChat(openChat.scopeKey, sub.id);
               }}
             />
           </div>,

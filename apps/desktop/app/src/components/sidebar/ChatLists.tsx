@@ -18,6 +18,7 @@ import {
   activeFamilyRoot,
   useUnfoldActiveFamily,
   jumpChatRows,
+  railFamilies,
   rowKeys,
   shownChats,
   standInRow,
@@ -332,19 +333,24 @@ export function ChatList({
   const pinned = recents.filter((item) => item.pinned);
   const rest = useMemo(() => recents.filter((item) => !item.pinned), [recents]);
   const folds = useSubchatFolds();
+  const families = useMemo(() => (collapsed ? railFamilies(rest.map((row) => ({ scopeKey, row }))) : []), [rest, collapsed, scopeKey]);
   const shownRest = useMemo(
     () =>
-      collapsed ? rest.map((item) => ({ item, subchat: false, depth: 0 })) : shownChats(rest, { ...rowKeys(scopeKey), folded: folds, asking: subchatAsks }),
-    [rest, folds, collapsed, scopeKey],
+      collapsed
+        ? families.map(({ row: item }) => ({ item, subchat: false, depth: 0 }))
+        : shownChats(rest, { ...rowKeys(scopeKey), folded: folds, asking: subchatAsks }),
+    [rest, folds, collapsed, scopeKey, families],
   );
+  const subchatsOf = useMemo(() => new Map(families.map(({ row, family }) => [row.id, family.slice(1)])), [families]);
   const activeRow = rest.find(isActive);
   useUnfoldActiveFamily(collapsed ? undefined : activeFamilyRoot(rest, rowKeys(scopeKey), isActive), activeRow && `${scopeKey}#${activeRow.id}`);
-  const standIn = collapsed ? undefined : standInRow(shownRest, rest, rowKeys(scopeKey), isActive);
+  const standIn = standInRow(shownRest, rest, rowKeys(scopeKey), isActive);
   const row = (item: SidebarRecent, index: number, shown?: ShownRow) => (
     <ChatRow
       key={item.id}
       item={item}
       subchat={shown?.subchat}
+      subchats={subchatsOf.get(item.id)}
       depth={shown?.depth}
       family={shown?.family}
       onPick={onPick}

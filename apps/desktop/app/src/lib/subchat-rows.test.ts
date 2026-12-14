@@ -137,6 +137,14 @@ test("the ⌘1–9 shortcuts skip Done and snoozed Chats, pins first", () => {
   );
 });
 
+test("the collapsed rail's ⌘1–9 shortcuts skip sub-Chats, which ride on their parent's icon", () => {
+  const rows = [row("2", "1"), row("3"), row("1"), { ...row("4"), pinned: true }];
+  assert.deepEqual(
+    jumpChatRows(rows, "/p", new Set(), true).map((item) => item.id),
+    ["4", "3", "1"],
+  );
+});
+
 test("rail: sub-Chats ride on their nearest listed ancestor instead of getting their own icon", () => {
   const families = railFamilies([
     { scopeKey: "/a", row: row("1") },

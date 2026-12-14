@@ -94,7 +94,15 @@ export function jumpChatRows<T extends Pick<SidebarRecent, "id" | "parent" | "pi
 ): T[] {
   const live = rows.filter((row) => !row.doneAt && !row.snoozedUntil);
   const rest = live.filter((row) => !row.pinned);
-  return [...live.filter((row) => row.pinned), ...(collapsed ? rest : shownChats(rest, { ...rowKeys(scope), folded }).map(({ item }) => item))];
+  const parents = new Map(rest.map((row) => [row.id, row.parent]));
+  const shown = collapsed
+    ? withoutSubchats(
+        rest,
+        (row) => row.id,
+        (id) => parents.get(id),
+      )
+    : shownChats(rest, { ...rowKeys(scope), folded }).map(({ item }) => item);
+  return [...live.filter((row) => row.pinned), ...shown];
 }
 
 /** The collapsed rail's Chats as the List view shows them: each listed Chat, then the sub-Chats it hides. */

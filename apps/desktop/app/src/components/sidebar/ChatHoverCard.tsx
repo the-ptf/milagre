@@ -36,7 +36,7 @@ export function ChatHoverCard({
   onPointerLeave: () => void;
   onOpenLink: () => void;
   subchats?: SidebarRecent[];
-  onOpenSubchat?: (id: string) => void;
+  onOpenSubchat?: (chat: SidebarRecent) => void;
 }) {
   const { details = {} } = item;
   const mark = item.mark ?? "idle";
@@ -220,7 +220,7 @@ export function ChatHoverCard({
           </SectionLabel>
           <div className="-mx-1.5 flex flex-col gap-px">
             {subchats.map((sub) => (
-              <button key={sub.id} type="button" data-chat-card-subchat={sub.id} onClick={() => onOpenSubchat?.(sub.id)} className={menuRowClass()}>
+              <button key={sub.id} type="button" data-chat-card-subchat={sub.id} onClick={() => onOpenSubchat?.(sub)} className={menuRowClass()}>
                 <span className="flex size-4 shrink-0 items-center justify-center">
                   <ChatMarkDotInline mark={sub.mark ?? "idle"} failed={Boolean(sub.details?.failed)} background={sub.background} />
                 </span>
