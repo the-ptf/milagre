@@ -180,15 +180,16 @@ function restoreTasks(store, schedule, settle) {
   }
 }
 
-/** A follow-up starts a task of its own when the task the router saw has since moved to another Project or Chat, or its photos can't go: to another computer, or past a waiting task's cap. */
+/** A follow-up whose task moved to another Project, Chat or computer while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer or past a waiting task's cap, starts a task of its own. */
 function standAlone(store, task, routed, others) {
   if (routed.intent !== "followup") return routed;
   const target = store.task(routed.followUp);
   const seen = others.find((entry) => entry.id === routed.followUp);
   const changed = (key) => seen?.[key] && seen[key] !== target?.[key];
   const moved = target && (changed("projectPath") || changed("sessionId") || changed("remoteComputerId"));
+  if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
   const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
-  return moved || (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
+  return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
 }
 
 /** A follow-up's words, videos and photos go to the task it continues: its question, its prompt while it waits, or its Chat. */
@@ -204,6 +205,12 @@ function passFollowUp({ store, actions, messageTask, reply }, target, { task, te
         text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
       }),
   );
+}
+
+/** What Angelo asks when a task waits for its Project: always for a follow-up whose task moved, else when the router named none and the owner wants to be asked. */
+function projectQuestion(route, projects, config) {
+  if (route.moved) return `${route.moved} moved while I read this. Which Project is it for?`;
+  return !route.projectPath && projects.length !== 1 && config.whenUnsure === "ask" ? "Which Project is this for?" : null;
 }
 
 function routeForTask(task, routed, projects, computer, store, others) {
@@ -454,10 +461,11 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         reason: { ...task.reason, project: route.reason },
         ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
-      if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
+      const unplaced = projectQuestion(route, projects, config);
+      if (unplaced) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
-        tellTask(told, taskId, "needs-project", "Which Project is this for?");
+        tellTask(told, taskId, "needs-project", unplaced);
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
