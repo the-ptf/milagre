@@ -253,12 +253,7 @@ function App() {
   const accountScopeIsHome = !selectedLink && isChatsHomeProject(project);
   const currentChatKey = draftKey(accountScope ?? "", selectedSessionId);
   const composerPrefs = useComposerPreferences(currentChatKey);
-  const effort = composerPrefs.effort;
-  const setEffort = composerPrefs.setEffort;
-  const ultracode = composerPrefs.ultracode;
-  const setUltracode = composerPrefs.setUltracode;
-  const fastMode = composerPrefs.fastMode;
-  const setFastMode = composerPrefs.setFastMode;
+  const { effort, setEffort, ultracode, setUltracode, fastMode, setFastMode } = composerPrefs;
   const [view, setView] = useState<AppView>("chat");
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -2211,6 +2206,7 @@ function App() {
       notice={notice}
       onDismissNotice={() => setNotice(null)}
       models={models}
+      newChat={{ capabilities, key: draftKey(accountScope, null) }}
       update={update}
       onOpenUsageChat={openUsageChat}
     />
