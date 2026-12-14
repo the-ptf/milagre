@@ -63,6 +63,38 @@ Debug output, by environment variable: `PERF_LAYERS=1` prints the composited lay
 - `loadAverage` is saved with each result. Timing moves with what else the Mac is doing, so compare runs made under similar load and repeat them before trusting a small change. CPU share and memory are steadier than latency.
 - Tested on macOS. It needs `ps` and a POSIX shell, so it won't run on Windows.
 
+## Memory
+
+`memory.cjs` measures the memory a scenario leaves behind, per process, with the desktop app's process tree and the host counted apart so memory moved from one to the other doesn't read as a gain:
+
+```sh
+npm run build:renderer --workspace milagre
+npm run perf:memory -- all --runs 5 --settle 45 --out after.json   # or new-chat, large-chat, large-project
+npm run perf:memory -- compare before.json after.json
+```
+
+Each run builds its fixture from a fixed seed (`memory-fixtures.cjs`), starts its own Electron on `apps/desktop` and `dist/` with its own profile, `HOME`, Chats home and throwaway repository, and drives one workload:
+
+| Scenario        | Fixture                                                     | Workload                                                                                 |
+| --------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `new-chat`      | One Worktree, one short Chat                                | Open the Chat, press ⌘N, wait for the empty page                                         |
+| `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                    |
+| `large-project` | 100 Worktrees, 1,200 Chats (15,290 messages, 37 MB on disk) | Open the first Chat, then 20 Chats down the sidebar, 700 ms each, scrolling to each row |
+
+It samples `footprint` (physical footprint, what Activity Monitor shows as Memory) of every process every 500 ms through launch, workload and a `--settle` second idle. `steady` is the median of the samples in the last `--window` seconds (default 10) of the settle; `peak` is the highest simultaneous sum sampled. `desktop` is the Electron main process and everything it started (GPU, renderer, utility); `host` is the background host and its children. `compare` prints both with the change in MB and percent, and each process kind's steady value.
+
+The window is shown at 1440×900 rather than hidden: macOS composites a visible window differently, and most of the GPU process's memory depends on it. It never takes data from your Milagre.
+
+`--profile <prefix>` adds evidence after each scenario's workload: `-allocators.json` (Chromium's memory-infra totals per process: tiles, shared images, Blink and V8 heaps), `-layers.txt` (composited layers with their size and why they are composited), `-screen.png` (the window), `-dom.json` (element counts by region), `-footprint.txt` (`footprint` by category per process) and `-renderer.heapsnapshot`. `--eval <js>` runs an expression in the page after the workload and prints its result; inject a style or call a function there to try a change without rebuilding.
+
+For a baseline from another commit, build it in its own checkout and pass `--root <checkout>`; the fixtures and workloads come from the script you run, so both sides get the same ones.
+
+Memory traps found with it:
+
+- Any `backdrop-filter` on screen, and a mask or blend mode on a composited layer (a scroller, an animated element), keeps the window out of Core Animation: Chromium composites the whole window itself, 40–170 MB more in the GPU process. Paint a gradient over a scroller instead of masking it (`.scroll-fade-painted`, `.chat-edge-band`).
+- A finished CSS animation with `animation-fill-mode: forwards` keeps its element on its own layer; unmount it when it ends.
+- macOS keeps several decoded copies of the Dock image: a 1254 px icon cost 48 MB in the main process.
+
 ## Simulator viewer
 
 `simulator.cjs` measures the simulator viewer from tap to painted pixel. It needs a booted iPhone simulator (or a running Android emulator with Chrome past its first-run screens) and nothing built:
