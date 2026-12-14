@@ -9,39 +9,42 @@ function sentFromDevice(value) {
   return typeof value === "string" && Object.hasOwn(PLACES, value) ? value : null;
 }
 
-// The note on where the user typed goes out when the place changes. A place counts as told once a turn carrying
-// it starts; after the conversation loses its notes (compaction), the next away message is told again.
+// The note on where the user typed goes out when the place changes. A place counts as told once a turn whose
+// prompt carries its note starts, so a message that never started, or a queued one, never hides a note; after the
+// conversation loses its notes (compaction), the next away message is told again. Doubt errs toward another note.
 function createSentFromNotes() {
-  const places = new Map();
-  const pending = new Map();
+  const told = new Map();
+  const admitted = new Map();
   const lost = new Set();
-  const trim = (map) => map.size > MAX_CHATS && map.delete(map.keys().next().value);
+  const keep = (map, chatId, value) => {
+    map.delete(chatId);
+    map.set(chatId, value);
+    if (map.size > MAX_CHATS) map.delete(map.keys().next().value);
+  };
   return {
     message(request, chatId) {
       const { sentFrom, ...message } = request;
       const device = sentFromDevice(sentFrom);
-      const before = chatId ? places.get(chatId) : undefined;
-      const note = device ? (before === device && !lost.has(chatId) ? null : awayNote(PLACES[device])) : before ? BACK_NOTE : null;
-      if (chatId) pending.set(chatId, device ?? "");
-      trim(pending);
+      const note = !chatId
+        ? device && awayNote(PLACES[device])
+        : device
+          ? (told.get(chatId) !== device || lost.has(chatId)) && awayNote(PLACES[device])
+          : (told.get(chatId) || admitted.get(chatId)) && BACK_NOTE;
+      if (chatId) keep(admitted, chatId, device ?? "");
       const prompt = message.prompt || message.body;
       return note && prompt ? { ...message, prompt: `${prompt}\n\n${note}` } : message;
     },
     sent(chatId, sentFrom) {
-      if (places.has(chatId) || pending.has(chatId)) return;
-      places.set(chatId, sentFromDevice(sentFrom) ?? "");
-      trim(places);
+      if (!told.has(chatId) && !admitted.has(chatId)) keep(told, chatId, sentFromDevice(sentFrom) ?? "");
     },
-    commit(chatId) {
-      if (!pending.has(chatId)) return;
-      places.delete(chatId);
-      places.set(chatId, pending.get(chatId));
-      pending.delete(chatId);
+    commit(chatId, prompt = "") {
+      const place = prompt.includes(BACK_NOTE) ? "" : Object.keys(PLACES).find((device) => prompt.includes(awayNote(PLACES[device])));
+      if (place === undefined) return;
+      keep(told, chatId, place);
       lost.delete(chatId);
-      trim(places);
     },
     reset(chatId) {
-      if (!places.has(chatId)) return;
+      if (!told.has(chatId)) return;
       lost.add(chatId);
       if (lost.size > MAX_CHATS) lost.delete(lost.values().next().value);
     },

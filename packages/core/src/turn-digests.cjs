@@ -7,7 +7,7 @@ const digestOf = (text) => createHash("sha256").update(text).digest("base64url")
 // Context blocks that Milagre adds to a turn and that the agent keeps in its conversation: each goes out again
 // only when its text changed, or after the conversation lost it: compaction, a new native session, another provider,
 // an edit that rewinds it. `dependents` lists other per-Chat notes (Documents, where the user typed) that reset
-// with them; one with `commit` hears when a turn started.
+// with them; one with `commit` hears when a turn started, with its prompt.
 function createTurnDigests(dependents = () => []) {
   const chats = new Map();
   const nativeIds = new Map();
@@ -37,7 +37,7 @@ function createTurnDigests(dependents = () => []) {
   return {
     // One turn's blocks: `take` gives the text to send ("" when the agent already has it), `commit` records
     // them once the turn has started.
-    turn(chatId, { provider, rewind = false } = {}) {
+    turn(chatId, { provider, rewind = false, prompt = "" } = {}) {
       if (rewind || (provider && providers.has(chatId) && providers.get(chatId) !== provider)) reset(chatId);
       const pending = [];
       return {
@@ -55,7 +55,7 @@ function createTurnDigests(dependents = () => []) {
           for (const [kind, text] of pending) remember(chatId).set(kind, text ? digestOf(text) : "");
           if (provider) providers.set(chatId, provider);
           if (providers.size > MAX_CHATS) providers.delete(providers.keys().next().value);
-          for (const notes of dependents()) notes.commit?.(chatId);
+          for (const notes of dependents()) notes.commit?.(chatId, prompt);
         },
       };
     },
