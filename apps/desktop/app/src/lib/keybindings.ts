@@ -3,7 +3,6 @@ import {
   compileRules,
   commandForEvent,
   defaultKeybindings,
-  eventMatches,
   hasCommandModifier,
   keyFromEvent,
   keyLabelFor,
@@ -90,14 +89,8 @@ export function useShortcutLabel(command: KeybindingCommandId): string | undefin
 }
 
 export function useEnterShortcutHint(command: KeybindingCommandId): boolean {
-  const rules = useSyncExternalStore(subscribe, () => compiled);
-  return useShortcutHints((modifiers) =>
-    rules.some(({ command: target, shortcut }) => {
-      if (target !== command || shortcut.key !== "enter") return false;
-      const event = { ...modifiers, key: shortcut.key };
-      return eventMatches(event, shortcut, isMac) && shortcutCommand(event) === command;
-    }),
-  );
+  useKeybindings();
+  return useShortcutHints((modifiers) => shortcutCommand({ ...modifiers, key: "Enter" }) === command);
 }
 
 export function chatJumpIndex(command: KeybindingCommandId | null): number | null {

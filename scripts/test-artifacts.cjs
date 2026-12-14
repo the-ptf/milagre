@@ -210,7 +210,11 @@ window.shareCalls = [];
 window.shares = [];
 window.milagre = {
   onKeybindings: (apply) => {
-    window.setSendKey = (key) => apply({ path: "", issues: [], rules: withCommandRules(defaultKeybindings(), "chat.sendStay", key ? [{ key }] : []) });
+    window.setSendKey = (key, override) => {
+      const rules = withCommandRules(defaultKeybindings(), "chat.sendStay", key ? [{ key }] : []);
+      if (override) rules.unshift({ key: override, command: "chat.find" });
+      apply({ path: "", issues: [], rules });
+    };
     return noop;
   },
   listEditors: async () => [],
@@ -1179,11 +1183,16 @@ async function browserChecks() {
     await waitFor(`${rotation} === "90deg"`);
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
     await waitFor(`${rotation} === "none"`);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: hintKey, modifiers: [hintKey.toLowerCase()] });
+    const alternate = hintKey === "Meta" ? "Control" : "Meta";
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: alternate, modifiers: [alternate.toLowerCase()] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate(`window.setSendKey("mod+enter", "${alternate === "Control" ? "ctrl" : "cmd"}+enter")`);
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("mod+enter")');
     await waitFor(`${rotation} === "90deg"`);
     await evaluate('window.setSendKey("alt+enter")');
     await waitFor(`${rotation} === "none"`);
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: alternate });
     // An image pasted into the comment rides with it.
     await evaluate(`(() => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
