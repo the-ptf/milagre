@@ -7,6 +7,7 @@ import {
   spokenGlassesStatusSummary,
   spokenGlassesTaskSent,
   type GlassesDialogState,
+  type GlassesLanguage,
   type GlassesPrompt,
 } from "@milagre/shared/glasses-mode";
 import type { PermissionDecision } from "@milagre/shared/model";
@@ -31,8 +32,9 @@ export function useGlassesDialogVoice(input: {
   needs: BoardItem[];
   shown: BoardItem[];
   speak: (line: string) => Promise<void>;
+  language: GlassesLanguage;
 }) {
-  const { client, home, session, storeRef, needs, shown, speak } = input;
+  const { client, home, session, storeRef, needs, shown, speak, language } = input;
   const dialog = useRef<GlassesDialogState>({ step: "idle" });
   const active = useRef<ActivePrompt | null>(null);
   const announced = useRef(new Set<string>());
@@ -48,15 +50,15 @@ export function useGlassesDialogVoice(input: {
       await sentAnswers.send(key, async () => {
         if (item.kind === "needs-answer") {
           const label = matchGlassesOption(text, item.task.question?.options?.map((option) => option.label) ?? []) ?? text.trim();
-          if (!label) throw new Error("Resposta vazia");
+          if (!label) throw new Error("Empty answer");
           await hostStore.act("orchestrator:task:answer", [item.task.id, label]);
           return;
         }
         const chatId = taskChatKey(item.task);
-        if (!chatId || item.ask?.kind !== "question") throw new Error("Não consigo responder aqui");
+        if (!chatId || item.ask?.kind !== "question") throw new Error("This question can't be answered from glasses mode");
         const request = item.ask.request;
         const question = request.questions[0];
-        if (!question) throw new Error("Pergunta inválida");
+        if (!question) throw new Error("The question has no text");
         const labels = question.options?.map((option) => option.label) ?? [];
         const picked = question.options?.length ? matchGlassesOption(text, labels) : null;
         const answersPayload = picked ? { [question.id]: [picked] } : { [question.id]: [text.trim()] };
@@ -103,7 +105,7 @@ export function useGlassesDialogVoice(input: {
       const trimmed = text.trim();
       if (!trimmed) return;
       if (dialog.current.step !== "idle") {
-        const result = glassesDialogReduce(dialog.current, { type: "heard", text: trimmed });
+        const result = glassesDialogReduce(dialog.current, { type: "heard", text: trimmed }, language);
         dialog.current = result.state;
         await applyEffects(result.effects);
         return;
@@ -111,20 +113,23 @@ export function useGlassesDialogVoice(input: {
       if (isGlassesStatusQuery(trimmed)) {
         const running = columnItems(shown, "running");
         const waiting = needs.length;
-        const line = spokenGlassesStatusSummary({
-          running: running.length,
-          waiting,
-          runningDetail: running[0]?.task.title,
-          waitingDetail: needs[0] ? (glassesPromptItems(needs)[0]?.prompt.text ?? needs[0].detail) : null,
-        });
+        const line = spokenGlassesStatusSummary(
+          {
+            running: running.length,
+            waiting,
+            runningDetail: running[0]?.task.title,
+            waitingDetail: needs[0] ? (glassesPromptItems(needs)[0]?.prompt.text ?? needs[0].detail) : null,
+          },
+          language,
+        );
         await speak(line);
         return;
       }
       if (!storeRef.current) return;
       await storeRef.current.send(trimmed);
-      await speak(spokenGlassesTaskSent());
+      await speak(spokenGlassesTaskSent(language));
     },
-    [applyEffects, needs, shown, speak, storeRef],
+    [applyEffects, language, needs, shown, speak, storeRef],
   );
 
   const announcePrompt = useCallback(
@@ -132,11 +137,11 @@ export function useGlassesDialogVoice(input: {
       if (announced.current.has(row.prompt.key) || dialog.current.step !== "idle") return;
       announced.current.add(row.prompt.key);
       active.current = row;
-      dialog.current = glassesDialogReduce({ step: "idle" }, { type: "open", prompt: row.prompt }).state;
+      dialog.current = glassesDialogReduce({ step: "idle" }, { type: "open", prompt: row.prompt }, language).state;
       await playCallChime("start");
-      await speak(spokenGlassesPromptSummary(row.prompt));
+      await speak(spokenGlassesPromptSummary(row.prompt, language));
     },
-    [speak],
+    [language, speak],
   );
 
   return { heard, announcePrompt };
