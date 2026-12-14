@@ -28,12 +28,12 @@ export function usePrAgentReview(client: Client | null | undefined, url: string)
 /** Sends the PR to Angelo to review; `available` is false while the Orchestrator is off. */
 export function useReviewForMe(pr: PullRequestDetail | null, report: boolean) {
   const home = useOrchestratorClient();
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const url = pr?.url ?? "";
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const tasks = useMemo(() => snapshot?.tasks.filter((task) => mentionsUrl(task.prompt, url)) ?? [], [snapshot?.tasks, url]);
-  const { items } = useOrchestratorBoard(tasks, home.hostId);
+  const { items } = useOrchestratorBoard(tasks, home.hostId, confirmed);
   const send = async () => {
     if (!pr || !store) return;
     setSending(true);

@@ -1,4 +1,5 @@
 import { commentActivity } from "./comment-activity";
+import { useWebViewRevival } from "./webview-revival";
 import { HtmlReply } from "./html-reply";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
@@ -762,7 +763,7 @@ function ArtifactWebView({
   onMessage?: (data: string) => void;
 }) {
   const { colors } = useTheme();
-  const [crashed, setCrashed] = useState(false);
+  const revival = useWebViewRevival();
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = artifactShell(html, { diagrams: PELE_SCRIPT, ...(files ? { assets: "file:" } : {}) });
@@ -783,7 +784,7 @@ function ArtifactWebView({
     [prepared],
   );
   const uri = prepared?.uri;
-  if (crashed || !prepared)
+  if (revival.failed || !prepared)
     return (
       <View style={{ padding: space.xl }}>
         <ErrorNotice message="Could not prepare this page." />
@@ -792,6 +793,7 @@ function ArtifactWebView({
   if (!uri) return null;
   return (
     <DomWebView
+      key={revival.key}
       ref={ref}
       source={{ uri }}
       style={{ flex: 1, backgroundColor: colors.paper }}
@@ -801,8 +803,8 @@ function ArtifactWebView({
       automaticallyAdjustContentInsets={false}
       contentInsetAdjustmentBehavior="never"
       onMessage={onMessage ? (event) => onMessage(event.nativeEvent.data) : undefined}
-      onContentProcessDidTerminate={() => setCrashed(true)}
-      onRenderProcessGone={() => setCrashed(true)}
+      onContentProcessDidTerminate={revival.gone}
+      onRenderProcessGone={revival.gone}
     />
   );
 }
