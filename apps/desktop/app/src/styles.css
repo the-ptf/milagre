@@ -1162,6 +1162,19 @@ a {
   transition-timing-function: var(--sidebar-easing);
 }
 
+[data-reordering] {
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] {
+  z-index: 40;
+  opacity: 1;
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] [data-row] {
+  background-color: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+
 .sidebar-copy {
   opacity: 1;
   transform: translateX(0);
