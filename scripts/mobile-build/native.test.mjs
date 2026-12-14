@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { RELEASE_SIGNING_GRADLE, ascToken, exportOptionsPlist, latestBuildNumber, releaseGradle } from "./native.mjs";
+import { RELEASE_SIGNING_GRADLE, abiApks, ascToken, exportOptionsPlist, hotUpdaterFingerprint, latestBuildNumber, releaseGradle } from "./native.mjs";
 
 const prebuilt = readFileSync(new URL("./fixtures/build.gradle", import.meta.url), "utf8");
 
@@ -59,4 +59,30 @@ test("the next build number follows the highest one App Store Connect has, not t
   const endless = async () => Response.json({ data: [], links: { next: "https://api.appstoreconnect.apple.com/v1/builds?cursor=again" } });
   await assert.rejects(latestBuildNumber({ token: "t", fetch: endless, maxPages: 3 }), /more than 3 pages/);
   await assert.rejects(latestBuildNumber({ token: "t", fetch: async () => new Response("no", { status: 401 }) }), /HTTP 401/);
+});
+
+test("a local build needs Hot Updater, the platform's committed fingerprint and the client API key", () => {
+  const packageJson = { dependencies: { "@hot-updater/react-native": "1.2.0" } };
+  const fingerprint = { ios: { hash: "aaa" }, android: { hash: "bbb" } };
+  const env = { EXPO_PUBLIC_HOT_UPDATER_API_KEY: "key" };
+  assert.equal(hotUpdaterFingerprint({ packageJson, fingerprint, platform: "ios", env }), "aaa");
+  assert.equal(hotUpdaterFingerprint({ packageJson, fingerprint, platform: "android", env }), "bbb");
+  assert.throws(
+    () => hotUpdaterFingerprint({ packageJson: { dependencies: { "expo-updates": "~58.0.23" } }, fingerprint, platform: "ios", env }),
+    /@hot-updater\/react-native/,
+    "main, still on expo-updates, never builds locally",
+  );
+  assert.throws(() => hotUpdaterFingerprint({ packageJson, fingerprint: null, platform: "ios", env }), /fingerprint\.json has no ios hash/);
+  assert.throws(() => hotUpdaterFingerprint({ packageJson, fingerprint: { ios: { hash: "aaa" } }, platform: "android", env }), /no android hash/);
+  assert.throws(() => hotUpdaterFingerprint({ packageJson, fingerprint, platform: "ios", env: {} }), /EXPO_PUBLIC_HOT_UPDATER_API_KEY/);
+});
+
+test("Android ships one APK per ABI and fails when the split is missing", () => {
+  const names = ["app-x86_64-release.apk", "app-arm64-v8a-release.apk", "app-armeabi-v7a-release.apk", "output-metadata.json"];
+  assert.deepEqual(abiApks(names), [
+    { abi: "arm64-v8a", name: "app-arm64-v8a-release.apk" },
+    { abi: "armeabi-v7a", name: "app-armeabi-v7a-release.apk" },
+    { abi: "x86_64", name: "app-x86_64-release.apk" },
+  ]);
+  assert.throws(() => abiApks(["app-release.apk"]), /no arm64-v8a APK/);
 });

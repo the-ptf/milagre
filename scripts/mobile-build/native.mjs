@@ -5,6 +5,26 @@ const ASC_APP_ID = "6818804252";
 
 export const ANDROID_SIGNING_ENV = ["ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"];
 
+const APK_ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"];
+
+export function hotUpdaterFingerprint({ packageJson, fingerprint, platform, env = process.env }) {
+  if (!packageJson.dependencies?.["@hot-updater/react-native"])
+    throw new Error("apps/mobile doesn't depend on @hot-updater/react-native, so this build would take no OTA updates. Ship it with Mobile release on EAS.");
+  const hash = fingerprint?.[platform]?.hash;
+  if (typeof hash !== "string" || !hash)
+    throw new Error(`apps/mobile/fingerprint.json has no ${platform} hash. Run npx hot-updater fingerprint create in apps/mobile and commit it.`);
+  if (!env.EXPO_PUBLIC_HOT_UPDATER_API_KEY) throw new Error("Set EXPO_PUBLIC_HOT_UPDATER_API_KEY: a build without it never checks for updates.");
+  return hash;
+}
+
+export function abiApks(names) {
+  return APK_ABIS.map((abi) => {
+    const name = `app-${abi}-release.apk`;
+    if (!names.includes(name)) throw new Error(`Gradle wrote no ${abi} APK. The branch needs plugins/with-abi-split-apks.cjs.`);
+    return { abi, name };
+  });
+}
+
 export const RELEASE_SIGNING_GRADLE = `
 android {
     signingConfigs {

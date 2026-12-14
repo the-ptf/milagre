@@ -1,9 +1,8 @@
 # Builds a new native phone app on the MacBook Pro runner instead of EAS (scripts/mobile-build-local.mjs): iOS to
-# TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. Each platform
-# registers its runtime with updates.milagre.cloud as soon as it has shipped, so "Mobile OTA (local)" can publish to it.
-# It builds from main or a release/native-* branch whose app.json asks updates.milagre.cloud for signed updates, and
-# waits for Victor's approval on the mobile-release environment. Runs on the MBP share one concurrency group, so two
-# builds never overlap there.
+# TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. It builds only a
+# branch whose app takes Hot Updater bundles and whose apps/mobile/fingerprint.json is current, so "Mobile OTA" reaches
+# the build, and waits for Victor's approval on the mobile-release environment. Runs on the MBP share one concurrency
+# group, so two builds never overlap there.
 name: Mobile release (local)
 on:
   workflow_dispatch:
@@ -14,7 +13,7 @@ on:
         options: [ios, android, both]
         default: ios
       build_number:
-        description: Build number (empty = one past the highest on App Store Connect and the update server)
+        description: Build number (empty = one past the highest on App Store Connect)
         type: string
         required: false
 permissions:
@@ -35,7 +34,6 @@ jobs:
       BUILD_NUMBER: ${{ inputs.build_number }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Only from main or a native release branch
         if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
@@ -45,14 +43,14 @@ jobs:
       - name: Check credentials
         env:
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          EXPO_PUBLIC_HOT_UPDATER_API_KEY: ${{ secrets.EXPO_PUBLIC_HOT_UPDATER_API_KEY }}
           ANDROID_KEYSTORE_PATH: ${{ vars.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
           PLATFORM: ${{ inputs.platform }}
         run: |
-          names="ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY CLOUDFLARE_UPDATES_API_TOKEN CLOUDFLARE_ACCOUNT_ID"
+          names="ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY EXPO_PUBLIC_HOT_UPDATER_API_KEY"
           [ "$PLATFORM" != ios ] && names="$names ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD"
           for name in $names; do
             if [ -z "${!name}" ]; then echo "::error::Set $name for the mobile-release environment."; exit 1; fi
@@ -69,19 +67,22 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
-      - name: Check the build asks our update server for signed updates
+      - name: Check the build takes Hot Updater bundles
         working-directory: apps/mobile
         run: |
-          read -r url certificate <<< "$(node -p 'const u = require("./app.json").expo.updates ?? {}; `${u.url ?? "-"} ${u.codeSigningCertificate ?? "-"}`')"
-          if [ "$url" != https://updates.milagre.cloud/manifest ]; then
-            echo "::error::app.json's updates.url on $GITHUB_REF_NAME is $url. Local builds take OTA updates from https://updates.milagre.cloud/manifest; builds on EAS Update ship with Mobile release."
-            exit 1
-          fi
-          if [ "$certificate" = - ] || [ ! -f "$certificate" ]; then
-            echo "::error::app.json on $GITHUB_REF_NAME embeds no update signing certificate, so its phones would run unsigned updates from R2."
+          if [ -z "$(node -p 'require("./package.json").dependencies?.["@hot-updater/react-native"] ?? ""')" ]; then
+            echo "::error::apps/mobile on $GITHUB_REF_NAME doesn't depend on @hot-updater/react-native, so its build would take no OTA updates. Ship it with Mobile release on EAS."
             exit 1
           fi
       - run: npm ci --no-audit --no-fund
+      - name: Check fingerprint.json is current
+        working-directory: apps/mobile
+        run: |
+          npx hot-updater fingerprint create
+          if ! git ls-files --error-unmatch fingerprint.json > /dev/null 2>&1 || ! git diff --quiet -- fingerprint.json; then
+            echo "::error::apps/mobile/fingerprint.json on $GITHUB_REF_NAME is stale, so Mobile OTA would publish for a fingerprint this build doesn't have. Run npx hot-updater fingerprint create in apps/mobile and commit it."
+            exit 1
+          fi
       - name: Write the App Store Connect key
         env:
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
@@ -89,35 +90,30 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mobile-build"
           (umask 077 && printf '%s\n' "$ASC_API_KEY" > "$RUNNER_TEMP/mobile-build/AuthKey.p8")
           echo "ASC_KEY_PATH=$RUNNER_TEMP/mobile-build/AuthKey.p8" >> "$GITHUB_ENV"
-      - name: Number and reserve the build
-        env:
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+      - name: Number the build
         run: |
-          export CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN
-          after=$(node scripts/ota-publish.mjs highest-build)
-          number=$(node scripts/mobile-build-local.mjs --number-only --after "$after" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"})
-          node scripts/ota-publish.mjs reserve-build --build-number "$number"
+          number=$(node scripts/mobile-build-local.mjs --number-only ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"})
           echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
       - name: Build iOS and upload it to TestFlight
         if: inputs.platform != 'android'
-        run: node scripts/mobile-build-local.mjs --platform ios --output "$RUNNER_TEMP/mobile-build/ios" --summary "$RUNNER_TEMP/mobile-build/ios.json" --upload --build-number "$BUILD_NUMBER"
-      - name: Register the iOS build with the update server
-        if: inputs.platform != 'android'
         env:
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+          EXPO_PUBLIC_HOT_UPDATER_API_KEY: ${{ secrets.EXPO_PUBLIC_HOT_UPDATER_API_KEY }}
         run: |
-          read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/ios.json")"
-          CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs register-build --platform ios --runtime-version "$runtime" --build-number "$number"
+          node scripts/mobile-build-local.mjs --platform ios --output "$RUNNER_TEMP/mobile-build/ios" --summary "$RUNNER_TEMP/mobile-build/ios.json" --upload --build-number "$BUILD_NUMBER"
+          node -p 'const s = require(process.argv[1]); `ios build ${s.buildNumber}, fingerprint ${s.fingerprint.slice(0, 8)}, ${process.env.GITHUB_REF_NAME} ${s.commit.slice(0, 8)}, uploaded to TestFlight`' "$RUNNER_TEMP/mobile-build/ios.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Build Android
         if: inputs.platform != 'ios'
         env:
+          EXPO_PUBLIC_HOT_UPDATER_API_KEY: ${{ secrets.EXPO_PUBLIC_HOT_UPDATER_API_KEY }}
           ANDROID_KEYSTORE_PATH: ${{ vars.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: node scripts/mobile-build-local.mjs --platform android --output "$RUNNER_TEMP/mobile-build/android" --summary "$RUNNER_TEMP/mobile-build/android.json" --build-number "$BUILD_NUMBER"
-      # The arm64-v8a APK is the one every current phone takes and the one /download/android serves; the others leave
-      # "android" out of their names so the site's pattern never picks them. Without ABI splits there is one universal APK.
+        run: |
+          node scripts/mobile-build-local.mjs --platform android --output "$RUNNER_TEMP/mobile-build/android" --summary "$RUNNER_TEMP/mobile-build/android.json" --build-number "$BUILD_NUMBER"
+          node -p 'const s = require(process.argv[1]); `android build ${s.buildNumber}, fingerprint ${s.fingerprint.slice(0, 8)}, ${process.env.GITHUB_REF_NAME} ${s.commit.slice(0, 8)}`' "$RUNNER_TEMP/mobile-build/android.json" >> "$GITHUB_STEP_SUMMARY"
+      # arm64-v8a is the APK every current phone takes and the one /download/android serves; the others leave "android"
+      # out of their names so the site's pattern never picks them. Mobile release names them the same way.
       - name: Attach the APKs to the newest release
         if: inputs.platform != 'ios'
         env:
@@ -126,26 +122,18 @@ jobs:
           read -r tag prerelease <<< "$(gh release list --exclude-drafts --limit 1 --json tagName,isPrerelease --jq '.[0] | "\(.tagName) \(.isPrerelease)"')"
           if [ -z "$tag" ]; then echo "::error::No published release to attach the APK to."; exit 1; fi
           beta=$([ "$prerelease" = true ] && echo -beta || true)
+          out="$RUNNER_TEMP/mobile-build/android"
           files=()
-          for apk in "$RUNNER_TEMP/mobile-build"/android/*.apk; do
-            abi=$(basename "$apk" .apk | sed -E 's/^Milagre-[^-]+-[0-9]+-//; s/-?release$//')
-            case "$abi" in
-              "" | arm64-v8a) suffix=android ;;
-              *) suffix=$abi ;;
-            esac
-            name="Milagre-${tag#v}-$suffix$beta.apk"
-            mv "$apk" "$RUNNER_TEMP/mobile-build/android/$name"
-            files+=("$RUNNER_TEMP/mobile-build/android/$name")
-            echo "Attached $name to $tag." >> "$GITHUB_STEP_SUMMARY"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk=$(find "$out" -name "Milagre-*-$abi.apk" -print -quit)
+            if [ -z "$apk" ]; then echo "::error::The build has no $abi APK."; exit 1; fi
+            name="Milagre-${tag#v}-$([ "$abi" = arm64-v8a ] && echo android || echo "$abi")$beta.apk"
+            mv "$apk" "$out/$name"
+            files+=("$out/$name")
+            echo "Attached $name ($(du -h "$out/$name" | cut -f1)) to $tag." >> "$GITHUB_STEP_SUMMARY"
           done
           gh release upload "$tag" "${files[@]}" --clobber
-      - name: Register the Android build with the update server
-        if: inputs.platform != 'ios'
-        env:
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
-        run: |
-          read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/android.json")"
-          CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs register-build --platform android --runtime-version "$runtime" --build-number "$number"
+          echo "/download/android serves the arm64-v8a APK." >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the Android app bundle
         if: inputs.platform != 'ios'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

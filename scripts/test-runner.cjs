@@ -97,7 +97,6 @@ const WORKSPACES = {
   desktop: "apps/desktop/",
   daemon: "apps/daemon/",
   relay: "apps/relay/",
-  updates: "apps/updates/",
   mobile: "apps/mobile/",
   site: "apps/site/",
   scripts: "scripts/",

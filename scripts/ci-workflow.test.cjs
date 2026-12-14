@@ -95,7 +95,6 @@ test("independent quick checks run in parallel, while the site commands sharing 
     "npm run knip",
     "npm run typecheck:mobile",
     "npm run typecheck:relay",
-    "npm run typecheck:updates",
     "npm run build:renderer --workspace milagre",
   ])
     assert.ok(commands.includes(command), command);
@@ -336,29 +335,11 @@ test("phone builds and OTA updates run only from main or a native release branch
   for (const [name, job] of [
     ["mobile-release.yml", "release"],
     ["mobile-ota.yml", "update"],
-    ["mobile-release-local.yml", "release"],
-    ["mobile-ota-local.yml", "update"],
   ]) {
     const [first] = read(name).jobs[job].steps;
     assert.equal(first.if, guard, name);
     assert.match(first.run, /exit 1/, name);
   }
-  for (const [name, job, environment] of [
-    ["mobile-release-local.yml", "release", "mobile-release"],
-    ["mobile-ota-local.yml", "update", "mobile-ota"],
-  ]) {
-    const workflow = read(name);
-    assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], `${name} only runs by hand`);
-    assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, `${name} never overlaps another MBP run`);
-    assert.deepEqual(workflow.jobs[job]["runs-on"], ["self-hosted", "macOS", "mbp"], name);
-    assert.equal(workflow.jobs[job].environment, environment, name);
-    const cleanup = workflow.jobs[job].steps.at(-1);
-    assert.equal(cleanup.if, "always()", `${name} removes its build output even after a failure`);
-    assert.match(cleanup.run, /rm -rf/, name);
-  }
-  const localPublish = read("mobile-ota-local.yml").jobs.update.steps.find((step) => step.name === "Publish").run;
-  assert.match(localPublish, /--private-key-path \/dev\/stdin/, "the local OTA pipes the signing key instead of writing it to disk");
-  assert.match(localPublish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
   const steps = read("mobile-ota.yml").jobs.update.steps;
   const check = steps.find((step) => step.name === "Check a build can take the update").run;
   assert.match(
@@ -379,6 +360,44 @@ test("phone builds and OTA updates run only from main or a native release branch
     "no command in the step sees the key in its environment",
   );
   assert.match(publish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
+});
+
+test("the MBP builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
+  const workflow = read("mobile-release-local.yml");
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "it only runs by hand");
+  assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, "it never overlaps another MBP run");
+  const job = workflow.jobs.release;
+  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "mbp"]);
+  assert.equal(job.environment, "mobile-release");
+  const [first] = job.steps;
+  assert.equal(first.if, "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')");
+  assert.match(first.run, /exit 1/);
+  const install = job.steps.findIndex((step) => step.run?.startsWith("npm ci"));
+  const dependency = job.steps.findIndex((step) => step.name === "Check the build takes Hot Updater bundles");
+  assert.ok(dependency > 0 && dependency < install, "a branch without Hot Updater fails before installing");
+  assert.match(job.steps[dependency].run, /@hot-updater\/react-native/);
+  const fingerprint = job.steps.find((step) => step.name === "Check fingerprint.json is current").run;
+  assert.match(fingerprint, /npx hot-updater fingerprint create/);
+  assert.match(fingerprint, /git diff --quiet -- fingerprint\.json/);
+  const all = JSON.stringify(workflow);
+  assert.doesNotMatch(all, /ota-publish|CLOUDFLARE|expo-updates|updates\.milagre\.cloud/, "no step touches the update server");
+  for (const name of ["Build iOS and upload it to TestFlight", "Build Android"])
+    assert.equal(
+      job.steps.find((step) => step.name === name).env.EXPO_PUBLIC_HOT_UPDATER_API_KEY,
+      "${{ secrets.EXPO_PUBLIC_HOT_UPDATER_API_KEY }}",
+      `${name} embeds the client key, or the build never checks for updates`,
+    );
+  assert.match(job.steps.find((step) => step.name === "Number the build").run, /--number-only/);
+  const attach = job.steps.find((step) => step.name === "Attach the APKs to the newest release").run;
+  assert.match(attach, /for abi in arm64-v8a armeabi-v7a x86_64/);
+  assert.match(
+    attach,
+    /Milagre-\$\{tag#v\}-\$\(\[ "\$abi" = arm64-v8a \] && echo android \|\| echo "\$abi"\)\$beta\.apk/,
+    "the same names Mobile release uses",
+  );
+  const cleanup = job.steps.at(-1);
+  assert.equal(cleanup.if, "always()", "it removes its build output even after a failure");
+  assert.match(cleanup.run, /rm -rf/);
 });
 
 test("a native-gate job always reports for branch protection and only fails when native tests failed or were wrongly skipped", () => {
