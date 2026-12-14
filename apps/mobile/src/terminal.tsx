@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { AppState, Keyboard, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +25,8 @@ import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from ".
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
 import { useTerminalRuns, type TerminalRun } from "./terminal-run";
+import { OwnHeader } from "./primitives/sheet";
+import { useSelectedTerminal } from "./workspace-terminal";
 import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
@@ -38,7 +40,40 @@ export function terminalPlaces(chat: object): TerminalPlace[] | undefined {
   }));
 }
 
-function useTerminals(client: Client | null, chatId: string | undefined) {
+function useTerminalPicker(
+  selectedChatId: string | null | undefined,
+  places: TerminalPlace[] | undefined,
+  open: (cwd?: string, command?: string, initial?: boolean) => Promise<void>,
+  foreground?: object,
+) {
+  const pending = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    if (!selectedChatId) return;
+    return () => {
+      pending.current = null;
+    };
+  }, [selectedChatId]);
+  const pick = useCallback(
+    (initial = false) => {
+      if (!selectedChatId || (initial && foreground)) return;
+      const folders = !initial && foreground ? terminalPlaces(foreground) : places;
+      if (!folders || folders.length < 2) return void open(folders?.[0]?.path, undefined, initial);
+      const choice = Symbol();
+      pending.current = choice;
+      showActions({
+        title: "New Terminal in",
+        actions: folders.map((place, index) => ({ id: String(index), title: place.label })),
+        onSelect: (id) => {
+          if (pending.current === choice) void open(folders[Number(id)]?.path, undefined, initial);
+        },
+      });
+    },
+    [selectedChatId, places, open, foreground],
+  );
+  return { add: selectedChatId ? () => pick() : undefined, openFirst: useCallback(() => pick(true), [pick]) };
+}
+
+function useTerminals(client: Client | null, chatId: string | undefined, onList?: (items: TerminalInfo[]) => void) {
   const [terminals, setTerminals] = useState<TerminalInfo[] | null>(null);
   const refresh = useRef<() => Promise<void>>(async () => {});
   useFocusEffect(
@@ -50,8 +85,10 @@ function useTerminals(client: Client | null, chatId: string | undefined) {
         if (AppState.currentState !== "active" || disposed || busy) return;
         busy = true;
         try {
-          const { terminals } = await client.call<TerminalList>("terminal:list", [{ chatId }]);
-          if (!disposed) setTerminals(terminals);
+          const list = await client.call<TerminalList>("terminal:list", [{ chatId }]);
+          if (disposed) return;
+          setTerminals(list.terminals);
+          onList?.(list.terminals);
         } catch {
           if (!disposed) setTerminals(null);
         } finally {
@@ -67,7 +104,7 @@ function useTerminals(client: Client | null, chatId: string | undefined) {
         clearInterval(timer);
         subscription.remove();
       };
-    }, [client, chatId]),
+    }, [client, chatId, onList]),
   );
   return { terminals, setTerminals, refresh: () => refresh.current() };
 }
@@ -77,7 +114,7 @@ function tabTitle(terminals: TerminalInfo[], terminal: TerminalInfo) {
   return same.length > 1 ? `${terminal.title} ${same.indexOf(terminal) + 1}` : terminal.title;
 }
 
-/** Shown for every sent Chat on a Mac that has Terminals. `onOpen` shows it below the Chat (an iPad) instead of full screen. */
+/** Shown for every sent Chat on a Mac that has Terminals. `onOpen` shows it below the Chat instead of full screen. */
 export function TerminalChip({
   chatId,
   places,
@@ -162,36 +199,49 @@ const REPEAT_EVERY_MS = 60;
 type ViewHandle = { send(data: string): void; holdCtrl(held: boolean): void; blur(): void };
 
 /**
- * The Chat's Terminals: a page of its own on a phone, docked below the Chat on an iPad (`onClose` set), where it keeps
+ * The Chat's Terminals: a page of its own or docked below the active tab (`onClose` set), where it keeps
  * to one header row and rides the keyboard with the Chat's composer instead of making room for it.
  */
 /** The Terminal's folder under its title; docked under the Chat it is left out, since the prompt shows it. */
 const terminalSubtitle = (cwd: string | undefined, docked: boolean) => (docked ? undefined : cwd ? cwd.split(/[\\/]/).findLast(Boolean) || cwd : "This Chat");
 
-export function TerminalSheet({
-  hostId,
-  chatId,
-  places,
-  run,
-  onClose,
-  onCount,
-}: {
+type TerminalSheetProps = {
   hostId?: string;
   chatId?: string;
+  selectedChatId?: string | null;
+  newTerminal?: { chat: object; open(cwd?: string): Promise<void> };
   places?: TerminalPlace[];
   run?: TerminalRun;
   onClose?: () => void;
   onCount?: (count: number) => void;
-}) {
+};
+
+function useTerminalCount(
+  count: number | undefined,
+  { onCount, onClose, opening, active, error }: Pick<TerminalSheetProps, "onCount" | "onClose"> & { opening: boolean; active?: string; error?: string },
+) {
+  const hadShell = useRef(false);
+  useEffect(() => {
+    if (count !== undefined) onCount?.(count);
+  }, [count, onCount]);
+  useEffect(() => {
+    if (count) hadShell.current = true;
+    if (count === 0 && hadShell.current && !opening && !active && !error) {
+      hadShell.current = false;
+      onClose?.();
+    }
+  }, [count, onClose, opening, active, error]);
+}
+
+export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerminal, places, run, onClose, onCount }: TerminalSheetProps) {
   const docked = !!onClose;
   const { colors } = useTheme();
   const styles = useStyles();
   const { client } = useSession();
   const insets = useSafeAreaInsets();
   const source = client && (!hostId || hostId === client.url) ? client : null;
-  const { terminals, setTerminals, refresh } = useTerminals(source, chatId);
-  const [active, setActive] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const { active, select: setActive, open: openShell, error, clearError, onList } = useSelectedTerminal(`${hostId ?? source?.url}|${chatId}`);
+  const { terminals, setTerminals, refresh } = useTerminals(source, chatId, onList);
   const [opening, setOpening] = useState(false);
   const [ctrl, setCtrl] = useState(false);
   // The on-screen keyboard is up: the key bar offers to put it away (a tap on the Terminal brings it back).
@@ -200,9 +250,9 @@ export function TerminalSheet({
   const [revision, setRevision] = useState(0);
   const view = useRef<ViewHandle>(null);
   const openedFirst = useRef(false);
-  const shown = terminals?.find((terminal) => terminal.id === active) ?? terminals?.at(-1) ?? null;
+  const shown = active ? terminals?.find((terminal) => terminal.id === active) : terminals?.at(-1);
   const multiple = (places?.length ?? 0) > 1;
-  const { profiles, savingShell, chooseShell } = useTerminalProfiles(source, () => setError(""));
+  const { profiles, savingShell, chooseShell } = useTerminalProfiles(source, clearError);
 
   useFocusEffect(
     useCallback(() => {
@@ -224,45 +274,23 @@ export function TerminalSheet({
     }, [docked]),
   );
 
-  const openingNow = useRef(false);
-  const openedAt = useRef(0);
+  const lastOpen = useRef({ pending: false, at: 0 });
   const open = useCallback(
-    async (cwd?: string, command?: string) => {
+    async (cwd?: string, command?: string, initial = false) => {
       if (!source || !chatId) return;
-      if (command === undefined && (openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS)) return;
-      openingNow.current = true;
-      openedAt.current = Date.now();
+      if (command === undefined && (lastOpen.current.pending || Date.now() - lastOpen.current.at < DOUBLE_TAP_MS)) return;
+      lastOpen.current = { pending: true, at: Date.now() };
       setOpening(true);
-      setError("");
-      try {
-        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }]);
-        setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
-        setActive(terminal.id);
-      } catch (failure) {
-        setError(failure instanceof Error ? failure.message : "Couldn't open a Terminal.");
-      } finally {
-        openingNow.current = false;
-        setOpening(false);
-      }
+      const terminal = newTerminal && !initial && command === undefined ? await newTerminal.open(cwd) : await openShell(source, chatId, cwd, command, initial);
+      lastOpen.current.pending = false;
+      setOpening(false);
+      if (terminal) setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
     },
-    [source, chatId, setTerminals],
+    [source, chatId, setTerminals, openShell, newTerminal],
   );
-  const add = useCallback(() => {
-    if (!multiple || !places) {
-      void open(places?.[0]?.path);
-      return;
-    }
-    showActions({
-      title: "New Terminal in",
-      actions: places.map((place, index) => ({ id: String(index), title: place.label })),
-      onSelect: (id) => void open(places[Number(id)]?.path),
-    });
-  }, [multiple, places, open]);
+  const { add, openFirst } = useTerminalPicker(selectedChatId, places, open, newTerminal?.chat);
 
-  const count = terminals?.length;
-  useEffect(() => {
-    if (count !== undefined) onCount?.(count);
-  }, [count, onCount]);
+  useTerminalCount(terminals?.length, { onCount, onClose, opening, active, error });
 
   const runCommand = useCallback(
     (command: string) => {
@@ -274,19 +302,17 @@ export function TerminalSheet({
   useTerminalRuns(source?.url, chatId, run, runCommand);
 
   useEffect(() => {
-    if (openedFirst.current || !terminals || terminals.length) return;
+    if (openedFirst.current || !terminals) return;
     openedFirst.current = true;
-    add();
-  }, [terminals, add]);
+    if (!terminals.length && !active && !error) openFirst();
+  }, [terminals, active, error, openFirst]);
 
   function close(terminal: TerminalInfo) {
-    const last = docked && terminals?.length === 1;
     const end = async () => {
       try {
         await source?.call("terminal:close", [{ terminalId: terminal.id }]);
       } finally {
         await refresh();
-        if (last) onClose?.();
       }
     };
     if (!terminal.busy) {
@@ -433,7 +459,7 @@ export function TerminalSheet({
                 void refresh();
               }}
             />
-          ) : opening || !terminals ? (
+          ) : opening || active || !terminals ? (
             <Text style={[styles.muted, { padding: 16 }]}>Opening a Terminal…</Text>
           ) : (
             <EmptyState icon={ComputerTerminal01Icon} title="No Terminal open" />
@@ -697,7 +723,7 @@ function TerminalView({
       key={uri}
       ref={view}
       source={{ uri }}
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: "transparent" }}
       containerStyle={{ flex: 1 }}
       useExpoModulesBridge={false}
       // The key bar replaces the WebView's own Previous/Next/Done bar above the keyboard.
@@ -750,6 +776,8 @@ function resizeGesture(height: SharedValue<number>, start: SharedValue<number>, 
  */
 export function TerminalDock({
   chatId,
+  selectedChatId,
+  newTerminal,
   places,
   open,
   keyboard,
@@ -759,14 +787,16 @@ export function TerminalDock({
   onClosed,
 }: {
   chatId: string;
+  selectedChatId: string | null;
+  newTerminal?: TerminalSheetProps["newTerminal"];
   open: boolean;
   places?: TerminalPlace[];
   /** The Terminal has the keyboard (see ChatPane): it rises with it, over the composer. */
   keyboard: boolean;
-  onHeight: (height: number) => void;
+  onHeight?: (height: number) => void;
   onCount?: (count: number) => void;
   onClose: () => void;
-  onClosed: () => void;
+  onClosed?: () => void;
 }) {
   const { colors } = useTheme();
   const { client } = useSession();
@@ -775,7 +805,7 @@ export function TerminalDock({
   useEffect(() => {
     closed.current = onClosed;
   });
-  const finishClosing = useCallback(() => closed.current(), []);
+  const finishClosing = useCallback(() => closed.current?.(), []);
   const progress = useSharedValue(0);
   useEffect(() => {
     progress.set(
@@ -798,7 +828,7 @@ export function TerminalDock({
     <KeyboardStickyView enabled={keyboard} offset={{ closed: 0, opened: Math.max(0, insets.bottom - 6) }}>
       <Animated.View style={[{ overflow: "hidden", justifyContent: "flex-start" }, room]}>
         <Animated.View
-          onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
+          onLayout={({ nativeEvent }) => onHeight?.(Math.round(nativeEvent.layout.height))}
           style={[{ borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.page }, sized]}
         >
           <GestureDetector gesture={resize}>
@@ -806,7 +836,18 @@ export function TerminalDock({
               <View style={{ width: 36, height: 5, borderRadius: radius.full, backgroundColor: colors.lineStrong }} />
             </View>
           </GestureDetector>
-          <TerminalSheet key={`${client?.url}:${chatId}`} hostId={client?.url} chatId={chatId} places={places} onClose={onClose} onCount={onCount} />
+          <OwnHeader value={false}>
+            <TerminalSheet
+              key={`${client?.url}:${chatId}`}
+              hostId={client?.url}
+              chatId={chatId}
+              selectedChatId={selectedChatId}
+              newTerminal={newTerminal}
+              places={places}
+              onClose={onClose}
+              onCount={onCount}
+            />
+          </OwnHeader>
         </Animated.View>
       </Animated.View>
     </KeyboardStickyView>

@@ -40,6 +40,7 @@ const CLAUDE_MODES = { ask: "default", auto: "acceptEdits", full: "bypassPermiss
 
 // Claude Code's built-in terse output style. Unlike text appended to the system prompt, which the SDK
 const CONCISE_STYLE = "Concise";
+const TOOL_GATE_TIMEOUT_SECONDS = 600;
 
 // Claude Code prints this when --resume names a session it no longer has.
 const MISSING_CONVERSATION = /No conversation found/i;
@@ -213,6 +214,7 @@ class ClaudeSession {
       return { turnId: null, steered: false };
     }
     this.turnActive = true;
+    if (request.toolGate) this.toolGate = request.toolGate;
     Object.assign(
       this,
       turnGuards(request.guard, () => void this.interrupt()),
@@ -346,6 +348,7 @@ class ClaudeSession {
 
   // A message for the running turn goes straight into Claude Code's input. Claude Code picks it up at
   async steer(request) {
+    if (request.toolGate) this.toolGate = request.toolGate;
     await this.turnReady;
     const ended = this.turnEnded;
     if (this.cancelRequested) {
@@ -418,7 +421,7 @@ class ClaudeSession {
           ],
         },
       ];
-    if (!this.analysisOnly) hooks.PreToolUse = [{ hooks: [(input) => this.guardHook(input) ?? {}] }];
+    if (!this.analysisOnly) hooks.PreToolUse = [{ timeout: TOOL_GATE_TIMEOUT_SECONDS, hooks: [(input) => this.gatedToolHook(input)] }];
     this.query = sdk.query({
       prompt: this.inbox,
       options: {
@@ -499,6 +502,11 @@ class ClaudeSession {
     if (!at) throw Object.assign(new Error("Claude Code's session doesn't reach the edited message."), { rewindFailed: true });
     this.state.sessionId = null;
     return at;
+  }
+
+  async gatedToolHook(input) {
+    if (this.toolGate) await this.toolGate;
+    return this.guardHook(input) ?? {};
   }
 
   // A babysit Run: Claude Code runs PreToolUse hooks before its permission rules, and a hook's "deny" holds even in

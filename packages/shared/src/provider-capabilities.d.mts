@@ -13,6 +13,8 @@ export type ProviderCapabilities = Readonly<{
   managedInstall: boolean;
   /** Milagre adds and signs in Accounts; without it the only one is the CLI's own sign-in. */
   addAccounts: boolean;
+  /** Holds each tool call until a turn's undo checkpoint is captured, so the turn starts while the capture runs. */
+  holdsToolCalls: boolean;
 }>;
 export const DEFAULT_CAPABILITIES: ProviderCapabilities;
 export function providerCapabilities(provider: string | null | undefined): ProviderCapabilities;

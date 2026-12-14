@@ -40,6 +40,15 @@ A remote Chat's Browser panel pages open as webviews on the desktop being looked
 
 Rejected: streaming the computer's own webview (T3 Code's model, and ours before): size, quality and occlusion depend on a window nobody is looking at. Pointing the webview at the computer's IP (Paseo's model): fails over the relay and for loopback-bound servers unless the person runs their own proxy and DNS.
 
+## Phone after time away
+
+The first reads after the phone wakes or cold-launches often fail while its connection comes back, so a failure is not proof of offline.
+
+- **Status.** A ping cut off by backgrounding counts as nothing. Offline needs every try (two, 1.5 s apart) to fail in the foreground, and once the app was away 60 s (`away-clock.ts`) an Offline it showed reads Checking until a ping settles it. While any computer isn't online, the Computers screen pings again every 15 s, so one that returns turns online without a refresh.
+- **Chat.** While a saved Chat reopens, its composer chip reads "connecting…", not offline. A failed open asks the Project sync for a pull (`watchRetry`) even when the socket is already open, so the Chat loads as soon as the computer answers.
+- **Angelo.** A seeded snapshot, or one older than 60 s away, is unconfirmed: until a read succeeds (retried with backoff), no Angelo question and no question or approval a task's Chat waits on is shown as current. They may have been answered on another device meanwhile.
+- **Design viewer.** iOS reclaims a WebView's process while the app is away; the viewer starts it again (up to three times a minute) and resends its content. The open viewer is saved with the last Chat, and a cold launch reopens it over the Chat.
+
 ## Offline outbox
 
 When a computer is offline, desktop and phone keep the composer usable and queue messages on the sending device. A queue item is not a transcript receipt.

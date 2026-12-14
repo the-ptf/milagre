@@ -77,7 +77,7 @@ import { BridgeContext, ScopeContext, bridgeForKey, isRemoteKey } from "../lib/c
 import { useLinear } from "./useLinear";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, type PickedIssue } from "@milagre/shared/issue-start";
-import { busyTerminals, newTerminal, useTerminalSync } from "../lib/terminal-actions";
+import { busyTerminals, newTerminal, useTerminalSync, useTerminalOwner } from "../lib/terminal-actions";
 import { CommandPalette, DiffView, GitActionsDialog, QuestionCard } from "./lazy-views";
 const CanvasView = lazyView(() => import("./CanvasView").then((module) => module.CanvasView));
 const CANVAS_STATES = {};
@@ -193,7 +193,6 @@ export function LinkWorkspace({
   const offlineTray = useOfflineTray(owner, sessionId, offline);
   const chatId = session ? chatKeyForScope(scope, session.id) : null;
   const { mentionContext, chatCommands, agentsFamily } = useLinkChatExtras(state, owner, sessionId, chatId, selectChat);
-  const terminalPlaces = linkTerminalPlaces(session);
   const run = useRunShell(agents.store, chatId ?? undefined);
   const runStatuses = useRunStatuses(agents.store);
   const hiddenProjects = useHiddenProjects();
@@ -243,7 +242,8 @@ export function LinkWorkspace({
   const [gitDialog, setGitDialog] = useState<{ sessionId: number; member: WorktreeBinding } | null>(null);
   const [commandsOpen, setCommandsOpen] = useState<false | "commands" | "messages">(false);
   const [canvasOpen, setCanvasOpen] = useState(false);
-  const terminalChatId = canvasOpen || session?.archived ? null : chatId;
+  const { terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
+  const terminalPlaces = linkTerminalPlaces(session);
   useTerminalSync(terminalChatId);
   const chosen = session?.worktrees.find((member) => member.projectId === memberId);
   const members = session?.worktrees ?? NO_MEMBERS;
@@ -384,9 +384,9 @@ export function LinkWorkspace({
         event.preventDefault();
         setCommandsOpen(command === "messages.search" ? "messages" : "commands");
       }
-      if (command === "terminal.new" && terminalChatId) {
+      if (command === "terminal.new" && newTerminalChatId) {
         event.preventDefault();
-        newTerminal(terminalChatId, terminalPlaces, setError);
+        newTerminal(newTerminalChatId, linkTerminalPlaces(session), setError);
       }
       if (command === "chat.find") {
         event.preventDefault();
@@ -409,7 +409,7 @@ export function LinkWorkspace({
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [chatId, run, findOpen, session, changes.toggle, canvasOpen, terminalChatId, onNewChat]);
+  }, [chatId, run, findOpen, session, changes.toggle, canvasOpen, newTerminalChatId, onNewChat]);
   useEffect(() => {
     const settings = getSettings();
     void window.milagre
@@ -853,8 +853,8 @@ export function LinkWorkspace({
                         }
                       />
                     </EditorLinks>
-                    <TerminalPanel chatId={terminalChatId} places={terminalPlaces} notify={setError} />
                   </div>
+                  <TerminalPanel chatId={terminalChatId} selectedChatId={newTerminalChatId} places={terminalPlaces} notify={setError} />
                 </>
               )}
             </main>

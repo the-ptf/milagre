@@ -10,6 +10,9 @@ import type {
 } from "@milagre/shared/orchestrator";
 import { keepEqualSnapshot } from "./keep-equal.ts";
 import type { LiveOptions, LiveSignal } from "./live.ts";
+import { awayClock, UNCONFIRMED_AFTER } from "./away-clock.ts";
+const RETRY_MS = 2000;
+const RETRY_MAX_MS = 30000;
 
 export type OrchestratorState = {
   snapshot: OrchestratorSnapshot | null;
@@ -18,6 +21,8 @@ export type OrchestratorState = {
   /** The computer's Milagre predates the conversation: its snapshot has no messages, so sends would never get a reply. */
   noConversation: boolean;
   loading: boolean;
+  /** False while the snapshot is a seed or the app was away a while and no read has confirmed it since: a question its Chats show may be answered already. */
+  confirmed: boolean;
 };
 export type OrchestratorClient = {
   call: <T>(method: string, args: unknown[]) => Promise<T>;
@@ -26,7 +31,7 @@ export type OrchestratorClient = {
 export type AppStateLike = { subscribe: (listener: (active: boolean) => void) => () => void };
 export type SettingsPatch = Partial<OrchestratorSettings>;
 
-const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: true };
+const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: true, confirmed: true };
 const refused = (failure: unknown) => /not available from mobile|unknown (command|method)|no handler/i.test((failure as Error)?.message ?? "");
 const message = (failure: unknown, fallback: string) => (failure instanceof Error && failure.message ? failure.message : fallback);
 
@@ -52,8 +57,18 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
   messages: Array.isArray(value.messages) ? value.messages : [],
 });
 
+const confirmedTasks = (snapshot: OrchestratorSnapshot): OrchestratorSnapshot =>
+  snapshot.tasks.some((task) => task.state === "needs-answer")
+    ? { ...snapshot, tasks: snapshot.tasks.filter((task) => task.state !== "needs-answer") }
+    : snapshot;
+
 const sameState = (a: OrchestratorState, b: OrchestratorState) =>
-  a.snapshot === b.snapshot && a.error === b.error && a.unavailable === b.unavailable && a.noConversation === b.noConversation && a.loading === b.loading;
+  a.snapshot === b.snapshot &&
+  a.error === b.error &&
+  a.unavailable === b.unavailable &&
+  a.noConversation === b.noConversation &&
+  a.loading === b.loading &&
+  a.confirmed === b.confirmed;
 
 type ReplyTarget = { id: string; text: string };
 export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
@@ -71,14 +86,22 @@ function outgoing(
 
 let fallbackIds = 0;
 
-/** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
+/**
+ * `seed` is what another connection to the same computer last read, shown until this one reads its own. Until a read
+ * confirms it, and again after the app was away a while, Angelo's questions stay hidden: they may be answered already.
+ */
 export function createOrchestratorStore(
   client: OrchestratorClient,
   appState: AppStateLike,
   seed: OrchestratorSnapshot | null = null,
   newId: () => string = () => `local-${++fallbackIds}`,
+  now: () => number = Date.now,
+  timers: { setTimeout: (run: () => void, ms: number) => unknown; clearTimeout: (handle: unknown) => void } = {
+    setTimeout: (run, ms) => setTimeout(run, ms),
+    clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  },
 ) {
-  let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
+  let state: OrchestratorState = seed ? { ...EMPTY, snapshot: confirmedTasks(seed), loading: false, confirmed: false } : EMPTY;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
@@ -92,20 +115,25 @@ export function createOrchestratorStore(
   let reading: Promise<void> | null = null;
   let again = false;
   let writes = 0;
+  let unconfirmed = !!seed;
+  let confirmedAt = 0;
+  const away = awayClock(now);
+  let foreground = true;
+  let retry: unknown = null;
+  let retries = 0;
+  let liveUp = false;
 
   const emit = (next: Partial<OrchestratorState> = {}) => {
     state = { ...state, ...next };
-    const showing = confirmed
-      ? {
-          ...state,
-          snapshot: withPatches(
-            confirmed,
-            patches.map((entry) => entry.patch),
-            sent,
-            gone,
-          ),
-        }
-      : state;
+    const patched = confirmed
+      ? withPatches(
+          confirmed,
+          patches.map((entry) => entry.patch),
+          sent,
+          gone,
+        )
+      : null;
+    const showing = patched ? { ...state, snapshot: unconfirmed ? confirmedTasks(patched) : patched, confirmed: !unconfirmed } : state;
     if (sameState(shown, showing)) return;
     shown = showing;
     for (const listener of listeners) listener();
@@ -119,6 +147,7 @@ export function createOrchestratorStore(
         if (signal === "orchestrator") void refresh();
       },
       onStatus: (up) => {
+        liveUp = up;
         if (up && down) void refresh();
         down = !up;
       },
@@ -127,6 +156,7 @@ export function createOrchestratorStore(
   function closeLive() {
     live?.close();
     live = null;
+    liveUp = false;
   }
 
   async function read() {
@@ -144,6 +174,9 @@ export function createOrchestratorStore(
         return;
       }
       confirmed = keepEqualSnapshot(confirmed, confirmedSnapshot(value));
+      unconfirmed = false;
+      confirmedAt = now();
+      retries = 0;
       sent = sent.filter((entry) => entry.after >= ticket);
       emit({ unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
       if (value.settings.enabled) openLive();
@@ -155,7 +188,32 @@ export function createOrchestratorStore(
         return;
       }
       emit({ loading: false, error: message(failure, "Could not read Angelo.") });
+      retryLater();
     }
+  }
+
+  function retryLater() {
+    timers.clearTimeout(retry);
+    retry = null;
+    if (refs === 0 || !foreground) return;
+    retry = timers.setTimeout(
+      () => {
+        retry = null;
+        void refresh();
+      },
+      Math.min(RETRY_MS * 2 ** retries, RETRY_MAX_MS),
+    );
+    retries++;
+  }
+  function stopRetry() {
+    timers.clearTimeout(retry);
+    retry = null;
+    retries = 0;
+  }
+  function doubt() {
+    if (unconfirmed || !confirmed) return;
+    unconfirmed = true;
+    emit();
   }
 
   function refresh(): Promise<void> {
@@ -196,15 +254,21 @@ export function createOrchestratorStore(
     acquire() {
       refs++;
       if (refs === 1) {
+        if (now() - confirmedAt >= UNCONFIRMED_AFTER) doubt();
         unwatch = appState.subscribe((active) => {
-          if (active) void refresh();
+          foreground = active;
+          if (away.change(active)) doubt();
+          if (!active) return stopRetry();
+          void refresh();
         });
         openLive();
       }
       return () => {
         refs--;
         if (refs > 0) return;
+        if (liveUp && !unconfirmed) confirmedAt = now();
         closeLive();
+        stopRetry();
         unwatch?.();
         unwatch = null;
       };

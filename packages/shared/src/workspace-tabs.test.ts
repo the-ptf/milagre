@@ -132,11 +132,13 @@ test("stored tab sets survive damage and keep the most recent", () => {
       a: { tabs: [chat(1), { kind: "nope" }, { kind: "pr", number: 3 }], active: "pr:3", at: 5 },
       b: { tabs: "broken" },
       c: { tabs: [chat(2)], active: "chat:9" },
+      d: { tabs: [chat(1), { kind: "terminal", chatId: 1, terminalId: "old" }], active: "terminal:1:old", at: 9 },
     }),
   );
   assert.deepEqual(parsed.a, { tabs: [chat(1), { kind: "pr", number: 3 }], active: "pr:3", at: 5 });
   assert.equal(parsed.b, undefined);
   assert.equal(parsed.c?.active, "chat:2");
+  assert.deepEqual(parsed.d, { tabs: [chat(1)], active: "chat:1", at: 9 });
   assert.deepEqual(parseTabSets("{oops"), {});
   const pruned = pruneTabSets({ old: { ...three, at: 1 }, empty: { ...EMPTY_TABS, at: 9 }, recent: { ...three, at: 3 } }, 1);
   assert.deepEqual(Object.keys(pruned), ["recent"]);

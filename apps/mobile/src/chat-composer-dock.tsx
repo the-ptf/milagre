@@ -70,6 +70,7 @@ type DockChipsProps = {
   mergeable: boolean;
   openThreads: number;
   onOpenPr: (page?: "threads") => void;
+  terminalChatId: string;
   terminalDocks: boolean;
   terminalShown: boolean;
   terminalCount?: number;
@@ -98,8 +99,8 @@ function DockChips(props: DockChipsProps) {
       <View style={{ flex: 1 }} />
       {saved && chat && !chat.archived && !props.terminalShown && (
         <TerminalChip
-          key={`terminal-${chatId}`}
-          chatId={chatId}
+          key={`terminal-${props.terminalChatId}`}
+          chatId={props.terminalChatId}
           places={terminalPlaces(chat)}
           onOpen={props.terminalDocks ? props.onTerminal : undefined}
           docked={props.terminalDocks ? props.terminalShown : undefined}
