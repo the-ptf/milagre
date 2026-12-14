@@ -46,14 +46,17 @@ function reset() {
   setHeld(null);
 }
 
+function updateModifiers({ metaKey, ctrlKey, altKey, shiftKey }: Modifiers) {
+  setHeld(metaKey || ctrlKey || altKey || shiftKey ? { metaKey, ctrlKey, altKey, shiftKey } : null);
+}
+
 function keydown(event: KeyboardEvent) {
   if (!modifiers.has(event.key) || event.isComposing) return reset();
-  if (event.repeat) return;
-  const { metaKey, ctrlKey, altKey, shiftKey } = event;
-  setHeld({ metaKey, ctrlKey, altKey, shiftKey });
+  if (!event.repeat) updateModifiers(event);
 }
+
 function keyup(event: KeyboardEvent) {
-  if (modifiers.has(event.key) || !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) reset();
+  if (held) updateModifiers(event);
 }
 
 function primaryModifierOnly({ metaKey, ctrlKey, altKey, shiftKey }: Modifiers) {

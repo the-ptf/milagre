@@ -89,11 +89,11 @@ export function useShortcutLabel(command: KeybindingCommandId): string | undefin
   return shortcutLabel(useKeybindings().rules, command);
 }
 
-export function useCommandHint(command: KeybindingCommandId): boolean {
+export function useEnterShortcutHint(command: KeybindingCommandId): boolean {
   const rules = useSyncExternalStore(subscribe, () => compiled);
   return useShortcutHints((modifiers) =>
     rules.some(({ command: target, shortcut }) => {
-      if (target !== command) return false;
+      if (target !== command || shortcut.key !== "enter") return false;
       const event = { ...modifiers, key: shortcut.key };
       return eventMatches(event, shortcut, isMac) && shortcutCommand(event) === command;
     }),

@@ -1196,7 +1196,22 @@ async function browserChecks() {
     await screenshot("comment-image");
     assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
+    await evaluate('window.setSendKey("alt+backspace")');
+    assert.equal(
+      await evaluate(`${commentBox}.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", altKey: true, bubbles: true, cancelable: true }))`),
+      true,
+      "comment fields leave editing shortcuts to the text area",
+    );
+    await evaluate('window.setSendKey("alt+enter")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Alt", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Shift", modifiers: ["alt", "shift"] });
+    await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Shift", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate('window.setSendKey("alt+backspace")');
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("alt+enter")');
     await waitFor(`${rotation} === "90deg"`);
     await evaluate("window.setSendKey(null)");
     await waitFor(`${rotation} === "none"`);
