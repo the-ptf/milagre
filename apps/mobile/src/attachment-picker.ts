@@ -66,6 +66,21 @@ function pendingFile(asset: DocumentPicker.DocumentPickerAsset, index: number): 
   return { placeholder, ready: file.base64().then((base64) => ({ ...placeholder, base64 })) };
 }
 
+/** Checks every picked asset, so each oversized one is discarded, before failing with the first problem. */
+function pendingAll<T>(assets: readonly T[], pending: (asset: T, index: number) => PendingAttachment): PendingAttachment[] {
+  const results = assets.map((asset, index) => {
+    try {
+      return pending(asset, index);
+    } catch (failure) {
+      return failure instanceof Error ? failure : new Error(String(failure));
+    }
+  });
+  const failed = results.find((result) => result instanceof Error);
+  if (!failed) return results as PendingAttachment[];
+  for (const result of results) if (!(result instanceof Error)) result.ready.catch(() => {});
+  throw failed;
+}
+
 export const readyAttachments = (pending: readonly PendingAttachment[]) => Promise.all(pending.map((item) => item.ready));
 
 export async function pickAttachments(kind: "photos" | "camera" | "files" | "paste"): Promise<Attachment[]> {
@@ -93,11 +108,11 @@ export async function pickPendingAttachments(kind: "photos" | "camera" | "files"
             videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
           });
     if (result.canceled) return [];
-    return result.assets.map((asset, index) => (asset.type === "video" ? pendingVideo(asset, index) : pendingPhoto(asset, index)));
+    return pendingAll(result.assets, (asset, index) => (asset.type === "video" ? pendingVideo(asset, index) : pendingPhoto(asset, index)));
   }
   const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true });
   if (result.canceled) return [];
-  return result.assets.map(pendingFile);
+  return pendingAll(result.assets, pendingFile);
 }
 
 /** Records one video with the system camera, sound included, after asking for the camera and the microphone. */
@@ -112,7 +127,7 @@ export async function recordVideo(): Promise<Attachment[]> {
     videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
   });
   if (result.canceled) return [];
-  return readyAttachments(result.assets.map((asset, index) => pendingVideo(asset, index, "Record a shorter one.")));
+  return readyAttachments(pendingAll(result.assets, (asset, index) => pendingVideo(asset, index, "Record a shorter one.")));
 }
 
 /** Keep the picked name but use the exported file's extension; Android does not transcode every format to MP4. */
