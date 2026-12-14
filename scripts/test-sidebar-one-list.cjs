@@ -58,7 +58,7 @@ window.updateSettings = updateSettings;
 function Fixture() {
   return (
     <div style={{ display: "flex", gap: 12, height: "100vh", padding: "60px 12px 12px" }}>
-      <SidebarNav fill workspaceName="atlas" projectPath="/work/atlas" recents={[{ id: "1", label: "Fix the login flow", mark: "running", details: { lastAt: minutes(60), branch: "fix-login", diff: { added: 142, removed: 38 }, pullRequests: [{ number: 980, title: "Fix the login redirect loop", url: "https://github.com/example/atlas/pull/980", state: "OPEN" }] } }]} activeId="1" />
+      <SidebarNav fill scopeChatActions={() => ({ onRename: (id, title) => (window.renames ??= []).push([id, title]) })} workspaceName="atlas" projectPath="/work/atlas" recents={[{ id: "1", label: "Fix the login flow", mark: "running", details: { lastAt: minutes(60), branch: "fix-login", diff: { added: 142, removed: 38 }, pullRequests: [{ number: 980, title: "Fix the login redirect loop", url: "https://github.com/example/atlas/pull/980", state: "OPEN" }] } }]} activeId="1" />
       <main style={{ flex: 1, minWidth: 0 }}><SettingsPanel section="general" models={[]} update={null} /></main>
     </div>
   );
@@ -376,17 +376,26 @@ async function browserChecks() {
     await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 304`);
     const mounted = `document.querySelectorAll("[data-chat-list-flat] [data-chat-id]:not([data-row-placeholder])").length`;
     assert.ok((await evaluate(mounted)) < 100, "A long list mounts only the rows near the visible part");
-    const [first, last] = await evaluate(
-      `[...document.querySelectorAll("[data-chat-list-flat] [data-chat-id]")].filter((_, index, all) => index === 0 || index === all.length - 1).map((node) => node.dataset.chatId)`,
+    const [first, , second, last] = await evaluate(
+      `[...document.querySelectorAll("[data-chat-list-flat] [data-chat-id]")].filter((_, index, all) => index < 3 || index === all.length - 1).map((node) => node.dataset.chatId)`,
     );
     assert.equal(await evaluate(`${row(last)}.hasAttribute("data-row-placeholder")`), true, "The last row stands in as a placeholder");
+    await evaluate(
+      `(() => { const r = ${row(first)}.querySelector("[data-row]").getBoundingClientRect(); ${row(first)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 })); })()`,
+    );
+    await waitFor(`[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].some((item) => item.textContent.trim() === "Rename")`);
+    await evaluate(`[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].find((item) => item.textContent.trim() === "Rename").click()`);
+    await waitFor(`!!${row(first)}.querySelector("input")`);
     await evaluate(`${row(last)}.scrollIntoView()`);
     await waitFor(`!${row(last)}.hasAttribute("data-row-placeholder") && !!${row(last)}.querySelector("[data-chat-title]")`);
+    await waitFor(`${row(second)}.hasAttribute("data-row-placeholder")`);
+    assert.equal(await evaluate(`!!${row(first)}.querySelector("input")`), true, "A row being renamed stays mounted when scrolled away");
+    await evaluate(`${row(first)}.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(`${row(first)}.hasAttribute("data-row-placeholder")`);
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view and mounts a row scrolled to",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed",
     );
     app.exit(0);
   } catch (error) {

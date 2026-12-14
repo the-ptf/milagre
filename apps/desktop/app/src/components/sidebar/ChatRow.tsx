@@ -653,7 +653,10 @@ const ChatRowBody = memo(function ChatRowBody({
   );
 });
 
-/** A sidebar row, mounted only while it is near the visible part of the list; a placeholder of its height stands in otherwise. */
+/**
+ * A sidebar row, mounted only while it is near the visible part of the list or holds focus (its rename field, say); a
+ * placeholder of its height stands in otherwise.
+ */
 export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const { near, ref, placeholder } = useNearScrollView(".sidebar-scroll", String(props.item.id), props.active);
   if (near) return <ChatRowBody {...props} rootRef={ref} />;

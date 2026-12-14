@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const MARGIN_PX = 800;
 const PLACEHOLDER_ATTRIBUTE = "data-row-placeholder";
+const HELD_CHECK_MS = 250;
 
 type Watcher = (near: boolean, height: number) => void;
 const watchers = new WeakMap<Element, Watcher>();
@@ -28,7 +29,8 @@ function observerFor(root: Element | null) {
  * Whether a row sits within `MARGIN_PX` of its scroller's visible part, so a long list mounts only the rows around what is
  * shown. `ref` goes on the row and on the placeholder that stands in for it; the placeholder keeps the row's last height
  * (`placeholder`), so the list's scroll height and the rows' positions stay where they were. A row moved to another
- * list starts as it last was under the same `key`, so it stays mounted (and focused) through the move.
+ * list starts as it last was under the same `key`, so it stays mounted (and focused) through the move, and a row holding
+ * focus (a rename field, a keyboard user's row) stays mounted until focus leaves it.
  */
 export function useNearScrollView(scroller: string, key: string, pinned: boolean) {
   const [element, setElement] = useState<HTMLElement | null>(null);
@@ -50,19 +52,30 @@ export function useNearScrollView(scroller: string, key: string, pinned: boolean
       typicalHeight = size;
     };
     const root = element.closest(scroller);
-    const box = element.getBoundingClientRect();
-    if (box.width > 0 || box.height > 0) {
+    const measure = () => {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) return;
       const view = root?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
       remember(box.height);
       setNear(box.bottom >= view.top - MARGIN_PX && box.top <= view.bottom + MARGIN_PX);
-    }
+    };
+    measure();
     const observer = observerFor(root);
+    let held = 0;
+    const release = () => {
+      if (element.contains(document.activeElement)) return;
+      window.clearInterval(held);
+      held = 0;
+      measure();
+    };
     watchers.set(element, (isNear, size) => {
       remember(size);
-      setNear(isNear);
+      if (isNear || !element.contains(document.activeElement)) return setNear(isNear);
+      if (!held) held = window.setInterval(release, HELD_CHECK_MS);
     });
     observer.observe(element);
     return () => {
+      window.clearInterval(held);
       observer.unobserve(element);
       watchers.delete(element);
     };
