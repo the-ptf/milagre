@@ -13,7 +13,7 @@ import { useGlassesDialogVoice } from "./glasses-mode-dialog-voice";
 import { useGlassesAnnouncements, useGlassesBackgroundAudio, useGlassesRemoteSession } from "./glasses-mode-effects";
 import { useGlassesMode } from "./glasses-mode-setting";
 import { askForMicrophone } from "./voice-recorder";
-import { getTranscriber } from "./voice-transcription-whisper";
+import { getTranscriber } from "./voice-models";
 import { useSession } from "./session";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";

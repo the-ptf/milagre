@@ -7,7 +7,7 @@ import { createPhoneSilero } from "./orchestrator-call-vad";
 import { setGlassesAudioMode } from "./glasses-mode-audio";
 import { glassesRemote } from "./glasses-remote";
 import { askForMicrophone } from "./voice-recorder";
-import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whisper";
+import { fetchSpeechModel, getTranscriber } from "./voice-models";
 import { readDictationModel } from "./hosts-native";
 import type { BoardItem } from "./orchestrator-board";
 import type { GlassesPrompt } from "@milagre/shared/glasses-mode";
@@ -72,7 +72,7 @@ export function useGlassesRemoteSession(input: {
         if (!transcriber) throw new Error("Reconhecimento de voz indisponível.");
         const whisper = CALL_LANGUAGES.find((entry) => entry.value === voices.language)?.whisper ?? "en";
         const speechModel = await readDictationModel();
-        if (transcriber.missingModel(whisper, speechModel)) await downloadWhisperModel(speechModel);
+        if (transcriber.missingModel(whisper, speechModel)) await fetchSpeechModel(speechModel);
         await transcriber.prepare(whisper, speechModel);
         bindSpeechModel(speechModel);
         bindSilero(await createPhoneSilero().catch(() => null));

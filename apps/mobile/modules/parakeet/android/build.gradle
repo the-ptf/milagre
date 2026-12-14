@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'cloud.milagre'
+version = '1.0.0'
+android {
+  namespace 'cloud.milagre.parakeet'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+repositories {
+  ivy {
+    url 'https://github.com/k2-fsa/sherpa-onnx/releases/download/'
+    patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+    metadataSources { artifact() }
+    content { includeModule('k2-fsa', 'sherpa-onnx') }
+  }
+}
+dependencies { implementation 'k2-fsa:sherpa-onnx:2.0.4@aar' }

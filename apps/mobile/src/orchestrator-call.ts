@@ -32,7 +32,7 @@ import { readDictationModel } from "./hosts-native";
 import { createPhoneSpeaker, openCallMic, playCallChime, playThinkingCue, type CallMic, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
 import { askForMicrophone } from "./voice-recorder";
-import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whisper";
+import { fetchSpeechModel, getTranscriber } from "./voice-models";
 
 export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
 
@@ -146,7 +146,7 @@ async function prepareCall(client: Client, language: Language, silero: PhoneSile
   if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
   const whisper = CALL_LANGUAGES.find((entry) => entry.value === language)?.whisper ?? "en";
   const model = await readDictationModel();
-  if (transcriber.missingModel(whisper, model)) await downloadWhisperModel(model);
+  if (transcriber.missingModel(whisper, model)) await fetchSpeechModel(model);
   const voice = client.call("voice:prepare", []);
   await transcriber.prepare(whisper, model);
   const detector = silero ?? (await createPhoneSilero().catch(() => null));
