@@ -1618,6 +1618,29 @@ test("Report only denies push and reply in Full, and the next user turn allows b
   assert.deepEqual(await bash(reply, "reply-2"), {});
 });
 
+test("a turn's tool calls wait for its undo capture, and a steered message keeps that wait", async (t) => {
+  const { session, calls } = claude(t, { script: scripts.held });
+  assert.equal(session.gatesTools, true);
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await session.startTurn({ ...TURN, permissionMode: "full", toolGate });
+  await waitUntil(() => calls.options);
+  assert.equal(calls.options.hooks.PreToolUse[0].timeout, 600);
+  const hook = calls.options.hooks.PreToolUse[0].hooks[0];
+  let answered = false;
+  const edit = hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {}, tool_use_id: "e1" }, "e1").then((result) => {
+    answered = true;
+    return result;
+  });
+  await session.startTurn({ ...TURN, prompt: "and the tests", permissionMode: "full" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  release();
+  assert.deepEqual(await edit, {});
+});
+
 test("a guarded command that reaches canUseTool is denied there too", async (t) => {
   const { session, events, calls } = claude(t, { script: scripts.held });
   await session.startTurn({ ...TURN, permissionMode: "ask", guard: { level: 1, resolveThreads: false } });

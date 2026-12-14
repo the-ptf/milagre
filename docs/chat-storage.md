@@ -91,7 +91,7 @@ Archive, delete, Worktree removal and Routine Run cleanup all retire a Chat thro
 
 ## Task checkpoints
 
-Before a task starts, the host saves the Worktree files it could change; messages steering a running task share its checkpoint. Checkpoints live in the daemon's data directory, survive restarts, and never create commits or touch the index. Desktop and phones use the same ones. `/compact` changes no files and takes none. A checkpoint that can't be captured never blocks the task.
+When a task starts, the host saves the Worktree files it could change; messages steering a running task share its checkpoint. The agent starts while the capture runs: Claude holds each tool call in its PreToolUse hook until the capture ends, and other providers start their turn only after it, so no edit lands before the files are saved. Checkpoints live in the daemon's data directory, survive restarts, and never create commits or touch the index. Desktop and phones use the same ones. `/compact` changes no files and takes none. A checkpoint that can't be captured never blocks the task.
 
 Undo (Esc Esc or `/undo`) lists the Chat's tasks that changed files and previews each file as Revert, Delete or Restore.
 

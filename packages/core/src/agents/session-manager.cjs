@@ -50,7 +50,10 @@ class SessionManager {
         return { turnId: null, steered: false, cancelled: true };
       }
       clearTimeout(entry.idleTimer);
+      const gatesTools = Boolean(request.toolGate) && entry.session.gatesTools === true;
+      if (request.toolGate && !gatesTools) await request.toolGate;
       const result = await entry.session.startTurn({
+        ...(gatesTools ? { toolGate: request.toolGate } : {}),
         prompt: request.prompt,
         images: request.images,
         model: request.model,

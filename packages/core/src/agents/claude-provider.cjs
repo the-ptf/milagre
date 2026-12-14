@@ -40,6 +40,7 @@ const CLAUDE_MODES = { ask: "default", auto: "acceptEdits", full: "bypassPermiss
 
 // Claude Code's built-in terse output style. Unlike text appended to the system prompt, which the SDK
 const CONCISE_STYLE = "Concise";
+const TOOL_GATE_TIMEOUT_SECONDS = 600;
 
 // Claude Code prints this when --resume names a session it no longer has.
 const MISSING_CONVERSATION = /No conversation found/i;
@@ -199,6 +200,11 @@ class ClaudeSession {
     return this.state.sessionId;
   }
 
+  /** Holds each tool call until the turn's `toolGate` settles (its undo checkpoint), so the turn can start before the capture ends. */
+  get gatesTools() {
+    return !this.analysisOnly;
+  }
+
   /** The Claude Code process, while it runs; the ports its commands open belong to the chat. */
   get pid() {
     const child = this.child;
@@ -213,6 +219,7 @@ class ClaudeSession {
       return { turnId: null, steered: false };
     }
     this.turnActive = true;
+    this.toolGate = request.toolGate ?? null;
     Object.assign(
       this,
       turnGuards(request.guard, () => void this.interrupt()),
@@ -418,7 +425,7 @@ class ClaudeSession {
           ],
         },
       ];
-    if (!this.analysisOnly) hooks.PreToolUse = [{ hooks: [(input) => this.guardHook(input) ?? {}] }];
+    if (!this.analysisOnly) hooks.PreToolUse = [{ timeout: TOOL_GATE_TIMEOUT_SECONDS, hooks: [(input) => this.gatedToolHook(input)] }];
     this.query = sdk.query({
       prompt: this.inbox,
       options: {
@@ -499,6 +506,11 @@ class ClaudeSession {
     if (!at) throw Object.assign(new Error("Claude Code's session doesn't reach the edited message."), { rewindFailed: true });
     this.state.sessionId = null;
     return at;
+  }
+
+  async gatedToolHook(input) {
+    if (this.toolGate) await this.toolGate;
+    return this.guardHook(input) ?? {};
   }
 
   // A babysit Run: Claude Code runs PreToolUse hooks before its permission rules, and a hook's "deny" holds even in

@@ -45,7 +45,7 @@ class FakeSession {
   }
 }
 
-function harness({ idleMs = 60_000 } = {}) {
+function harness({ idleMs = 60_000, gatesTools = false } = {}) {
   const sent = [];
   const closedChats = [];
   const created = [];
@@ -54,6 +54,7 @@ function harness({ idleMs = 60_000 } = {}) {
     onSessionClosed: (chatId) => closedChats.push(chatId),
     createSession: (provider, options) => {
       const session = new FakeSession(provider, options);
+      if (gatesTools) session.gatesTools = true;
       created.push(session);
       return session;
     },
@@ -85,6 +86,28 @@ test("only the provider's final check can claim a reset on the expected account"
   assert.equal(claims, 0);
   assert.equal(created[0].turns[1].canStart(), true);
   assert.equal(claims, 1);
+});
+
+test("a turn's undo capture holds the start only for sessions that can't hold their own tool calls", async (t) => {
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { manager, created } = harness();
+  t.after(() => manager.closeAll());
+  const waiting = manager.startTurn(request("1", { toolGate }));
+  await waitUntil(() => created.length === 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(created[0].turns.length, 0);
+  release();
+  await waiting;
+  assert.equal(created[0].turns[0].toolGate, undefined);
+
+  const unsettled = new Promise(() => {});
+  const { manager: gating, created: gated } = harness({ gatesTools: true });
+  t.after(() => gating.closeAll());
+  await gating.startTurn(request("2", { provider: "claude", toolGate: unsettled }));
+  assert.equal(gated[0].turns[0].toolGate, unsettled);
 });
 
 test("createSession receives the turn's accountId", async (t) => {
