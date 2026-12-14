@@ -93,8 +93,9 @@ function footprints(pids) {
   return result;
 }
 
-function sample(appPid, work) {
+function sample(appPid, work, owned) {
   const rows = tree(appPid, work);
+  for (const row of rows) owned.set(row.pid, row.command);
   const sizes = process.platform === "darwin" ? footprints(rows.map((row) => row.pid)) : new Map();
   const kinds = {};
   const peaks = {};
@@ -108,7 +109,7 @@ function sample(appPid, work) {
   return { at: Date.now(), kinds, desktop, host, total: desktop + host, peaks, renderers: rows.filter((row) => row.kind === "renderer").length };
 }
 
-function startSampler(appPid, work) {
+function startSampler(appPid, work, owned) {
   const samples = [];
   const lifetime = new Map();
   let phase = "launch";
@@ -117,7 +118,7 @@ function startSampler(appPid, work) {
     while (!stopped.signal.aborted) {
       const started = Date.now();
       try {
-        const taken = sample(appPid, work);
+        const taken = sample(appPid, work, owned);
         taken.phase = phase;
         samples.push(taken);
         for (const [pid, value] of Object.entries(taken.peaks)) lifetime.set(pid, value);
@@ -219,18 +220,24 @@ async function workload(name, page) {
   return walkProject(page, 20);
 }
 
-async function stopAll(browser, app, work) {
+/**
+ * Stops only processes this run saw as its desktop or its host, each still running the command it had then, and waits
+ * for them to exit. Returns the ones still running.
+ */
+async function stopAll(browser, app, work, owned) {
   void browser?.call("Browser.close").catch(() => {});
+  if (app?.pid) for (const row of tree(app.pid, work)) owned.set(row.pid, row.command);
   if (app && app.exitCode === null) await Promise.race([once(app, "exit"), delay(5000)]);
+  const alive = () => table().filter((row) => owned.get(row.pid) === row.command);
   for (const signal of ["SIGTERM", "SIGKILL"]) {
-    for (const row of table()) {
-      if (!row.command.includes(work)) continue;
+    for (const row of alive()) {
       try {
         process.kill(row.pid, signal);
       } catch {}
     }
-    await delay(1000);
+    for (let wait = 0; wait < 20 && alive().length; wait++) await delay(100);
   }
+  return alive();
 }
 
 async function runOnce(name, options) {
@@ -241,6 +248,18 @@ async function runOnce(name, options) {
   let app;
   let browser;
   let sampler;
+  const owned = new Map();
+  const cleanup = async () => {
+    await sampler?.stop();
+    const left = await stopAll(browser, app, work, owned);
+    browser?.close();
+    if (left.length) console.error(`Kept ${work}: processes ${left.map((row) => row.pid).join(", ")} did not stop`);
+    else if (options.keepWork) console.log(`Kept ${work}`);
+    else fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
+  };
+  const interrupted = (signal) => void cleanup().finally(() => process.kill(process.pid, signal));
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
   try {
     const fixture = writeFixture(name, work);
     for (const dir of ["home", "profile", "chats", "tmp", "bin"]) fs.mkdirSync(path.join(work, dir));
@@ -266,7 +285,7 @@ async function runOnce(name, options) {
       ...(options.flag ?? []),
     ];
     app = spawn(electronPath(root), [path.join(root, "apps/desktop"), ...flags], { cwd: fixture.repo, env, stdio: ["ignore", "ignore", "pipe"] });
-    sampler = startSampler(app.pid, work);
+    sampler = startSampler(app.pid, work, owned);
     let port;
     app.stderr.on("data", (data) => {
       port ??= /ws:\/\/127\.0\.0\.1:(\d+)/.exec(String(data))?.[1];
@@ -328,11 +347,9 @@ async function runOnce(name, options) {
       samples: options.keepSamples ? sampler.samples : undefined,
     };
   } finally {
-    await sampler?.stop();
-    await stopAll(browser, app, work);
-    browser?.close();
-    if (options.keepWork) console.log(`Kept ${work}`);
-    else fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    await cleanup();
   }
 }
 

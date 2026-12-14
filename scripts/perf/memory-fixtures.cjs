@@ -66,8 +66,11 @@ function steps(next, at, count) {
   return list;
 }
 
+/** Git confined to `cwd`: no inherited GIT_* settings, user or system config, or discovery of a repository above it. */
 function git(cwd, ...args) {
-  execFileSync("git", args, { cwd, stdio: "ignore" });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CEILING_DIRECTORIES: path.dirname(cwd) });
+  execFileSync("git", args, { cwd, env, stdio: "ignore" });
 }
 
 /** Writes `<work>/repo` (a Git repository whose `.milagre` holds the fixture) and its Worktrees; returns the repository path. */
