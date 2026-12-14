@@ -208,7 +208,7 @@ export function ActivityComposerQuestion({
   ...props
 }: Omit<ComponentProps<typeof ComposerQuestion>, "initialAnswers"> & { hostId: string; projectPath: string; sessionId: number }) {
   const [initialAnswers] = useState(() => takeActivityDraft(hostId, projectPath, sessionId, props.request.requestId));
-  const selectionKey = projectQuestionKey(`${hostId}|${projectPath}`, sessionId, props.request.requestId);
+  const selectionKey = projectQuestionKey(hostId, projectPath, sessionId, props.request.requestId);
   return <ComposerQuestion {...props} initialAnswers={initialAnswers} selectionKey={selectionKey} />;
 }
 

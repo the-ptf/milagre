@@ -1,4 +1,3 @@
-import { clearResolvedQuestionSelections } from "@milagre/shared/question-composer";
 import { reconcileState } from "@milagre/shared/reconcile";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { AgentCliStatus, AgentModels } from "@milagre/shared/model";
@@ -7,7 +6,7 @@ import { AppState } from "react-native";
 import { allComputers } from "./all-computers";
 import { createClient, type Client, type Snapshot } from "./client";
 import { syncProject } from "./live";
-import { mergeRunsReply } from "./runs-reply";
+import { mergeRunsReply, PendingQuestions } from "./runs-reply";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { relayRuntime } from "./relay-native";
 import { SessionScope, useMainSession, useRetireCaughtUp, type Session } from "./session";
@@ -57,9 +56,10 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
   const [held, setHeld] = useState<{ client: Client; path: string; snapshot: Snapshot } | null>(null);
   const [error, setError] = useState("");
   const snapshot = held && held.client === client && held.path === path ? held.snapshot : null;
+  const [questions] = useState(() => new PendingQuestions());
   useEffect(() => {
-    if (client && snapshot) clearResolvedQuestionSelections(`${client.url}|${snapshot.project.path}`, snapshot.runs.runs);
-  }, [client, snapshot]);
+    if (client && snapshot) questions.sync(`${client.url}|${snapshot.project.path}`, snapshot.runs);
+  }, [client, questions, snapshot]);
   const run = useRef<object | null>(null);
   const opened = useRef(false);
   const busyUntil = useRef(0);

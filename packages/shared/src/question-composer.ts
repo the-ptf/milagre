@@ -1,21 +1,25 @@
-import { sessionIdFromKey, type AgentRuns } from "./agent-runs.mjs";
+import type { AgentRuns } from "./agent-runs.mjs";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "./model.ts";
 
 type QuestionSelection = { page: number; picked: QuestionAnswers };
 const selections = new Map<string, QuestionSelection>();
 
-export function projectQuestionKey(projectKey: string, sessionId: number, requestId: string) {
-  return `${JSON.stringify(projectKey)}:${sessionId}:${requestId}`;
+export function scopedQuestionKey(scope: string, chatId: string, requestId: string) {
+  return `${JSON.stringify(scope)}:${JSON.stringify([chatId, requestId])}`;
 }
 
-/** Apply a complete Project read, including the pending questions of offscreen Chats. */
-export function clearResolvedQuestionSelections(projectKey: string, runs: AgentRuns) {
+export function projectQuestionKey(hostId: string, projectPath: string, sessionId: number, requestId: string) {
+  return scopedQuestionKey(`${hostId}|${projectPath}`, `${projectPath}#${sessionId}`, requestId);
+}
+
+/** A desktop snapshot covers one computer, a phone snapshot one Project on a computer. */
+export function clearResolvedQuestionSelections(scope: string, runs: AgentRuns) {
   if (!selections.size) return;
-  const prefix = `${JSON.stringify(projectKey)}:`;
+  const prefix = `${JSON.stringify(scope)}:`;
   const stale = new Set([...selections.keys()].filter((key) => key.startsWith(prefix)));
   if (!stale.size) return;
   for (const [chat, run] of Object.entries(runs)) {
-    for (const question of run.questions) stale.delete(projectQuestionKey(projectKey, sessionIdFromKey(chat), question.requestId));
+    for (const question of run.questions) stale.delete(scopedQuestionKey(scope, chat, question.requestId));
   }
   for (const key of stale) selections.delete(key);
 }

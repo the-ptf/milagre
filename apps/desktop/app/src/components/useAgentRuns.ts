@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LOCAL_COMPUTER, computerOfKey } from "@milagre/shared/chat-scopes";
-import { saveQuestionSelection } from "@milagre/shared/question-composer";
+import { clearResolvedQuestionSelections, saveQuestionSelection } from "@milagre/shared/question-composer";
 import type { ChatSendRequest, CoordinatorState, LinkState, PermissionDecision, QuestionAnswers, QuestionImages } from "../model";
 import {
   applyRunEvents,
@@ -57,6 +57,7 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
       events.flush();
       generation.current.set(computerId, (generation.current.get(computerId) ?? 0) + 1);
       taken.current.set(computerId, snapshot.seq);
+      clearResolvedQuestionSelections(computerId, snapshot.runs);
       store.set(replaceComputerEntries(store.latest(), computerId, snapshot.runs));
     },
     [events, store],

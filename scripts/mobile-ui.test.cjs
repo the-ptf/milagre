@@ -2086,6 +2086,8 @@ test("a host resolution clears only that Chat's pending choice, including while 
   assert.equal(header(reopened.render()), "Timing");
   assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
   reopened.unmount();
+  runs = { seq: 1, runs: {} };
+  await render().refresh();
   const other = composerQuestionHost(request, 2);
   assert.equal(header(other.render()), "OTA host");
   other.unmount();

@@ -1,3 +1,5 @@
+import { computerOfKey } from "@milagre/shared/chat-scopes";
+import { scopedQuestionKey } from "@milagre/shared/question-composer";
 import type { AgentQuestion, ImageAttachment, QuestionAnswers, QuestionImages } from "../model";
 
 export interface QuestionDraft {
@@ -12,7 +14,7 @@ export const MAX_ANSWER_IMAGES = 10;
 export type QuestionDrafts = Record<string, QuestionDraft>;
 
 export function questionSelectionKey(chatId: string, requestId: string) {
-  return JSON.stringify([chatId, requestId]);
+  return scopedQuestionKey(computerOfKey(chatId), chatId, requestId);
 }
 
 export function draftOf(drafts: QuestionDrafts, questionId: string): QuestionDraft {
