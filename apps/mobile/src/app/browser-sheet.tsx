@@ -18,7 +18,14 @@ export default function BrowserScreen() {
     <>
       <BrowserSheet hostId={hostId} chatId={chatId} url={url} />
       {drawer.terminalShown && drawer.terminalChatId && (
-        <TerminalDock chatId={drawer.terminalChatId} places={drawer.chat && terminalPlaces(drawer.chat)} open keyboard onClose={drawer.hideTerminal} />
+        <TerminalDock
+          chatId={drawer.terminalChatId}
+          selectedChatId={chatId}
+          places={drawer.chat && terminalPlaces(drawer.chat)}
+          open
+          keyboard
+          onClose={drawer.hideTerminal}
+        />
       )}
     </>
   );

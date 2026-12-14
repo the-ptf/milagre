@@ -128,5 +128,5 @@ export function setTerminalPanelOpen(chatId: string, open: boolean) {
 
 export function setTerminalPicking(chatId: string, picking: boolean) {
   const current = state.chats[chatId] ?? EMPTY;
-  patchChat(chatId, { picking, open: picking || (current.open && current.terminals.length > 0) });
+  patchChat(chatId, !picking && current.terminals.length ? { picking } : { picking, open: picking });
 }

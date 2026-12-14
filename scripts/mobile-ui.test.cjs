@@ -1555,7 +1555,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   const pushed = [],
     panes = [];
   const workspace = load("workspace-terminal.ts", { react, "react-native": {} });
-  let selection;
+  let selection, folderPicker;
   const { TerminalSheet } = load("terminal.tsx", {
     "./workspace-terminal": {
       useSelectedTerminal(key) {
@@ -1564,7 +1564,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
       },
     },
     "./terminal-run": runs,
-    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
+    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useLayoutEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Alert: { alert: (...args) => alerts.push(args) },
@@ -1595,13 +1595,20 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./theme": themeHooks,
     "./status-pill": { StatusPill: "StatusPill" },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
-    "./ui": { CircleButton: "CircleButton", PillButton: "PillButton", PullDown: "PullDown" },
+    "./ui": {
+      CircleButton: "CircleButton",
+      PillButton: "PillButton",
+      PullDown: "PullDown",
+      showActions: (options) => {
+        folderPicker = options;
+      },
+    },
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = (onClose) => {
+  const render = (onClose, selectedChatId = "/p#1", places) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", onClose });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, onClose });
     react.flush();
     return tree;
   };
@@ -1629,10 +1636,21 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
-  find(tree, (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  const places = [
+    { path: "/one", label: "One" },
+    { path: "/two", label: "Two" },
+  ];
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  render(undefined, "/p#2", places);
+  folderPicker.onSelect("0");
+  await settle();
+  assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "a late folder choice cannot launch in a previous Chat");
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  folderPicker.onSelect("1");
   await settle();
   assert.equal(calls.at(-1).method, "terminal:open");
   assert.equal(calls.at(-1).args[0].chatId, "/p#1");
+  assert.equal(calls.at(-1).args[0].cwd, "/two");
   rejectSave = true;
   picker.props.onSelect("/bin/zsh");
   await settle();

@@ -56,7 +56,8 @@ function Fixture() {
   window.selectChat = select;
   const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 }, 4: { id: 4, worktree_id: 1, done_at: 1 }, 5: { id: 5, worktree_id: 1 } };
   const chat = sessions[selected];
-  const { terminalChatId, newTerminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
+  const [places, setPlaces] = useState();
+  const { terminalChatId, newTerminalChatId } = useTerminalOwner("/fixture", sessions, chat, places ? "link" : { id: chat.worktree_id, path: "/wt" }, true);
   useTerminalSync(terminalChatId);
   window.newTerminalChatId = newTerminalChatId;
   window.owner = terminalChatId;
@@ -73,7 +74,6 @@ function Fixture() {
   };
   window.page = (show) => setStage(show ? { chatKey: "/fixture#1", tab: { kind: "browser", chatId: 1, pageId: "page" }, beside: false } : null);
   const [model] = useState(MODEL_CATALOG[0]);
-  const [places, setPlaces] = useState();
   window.setPlaces = setPlaces;
   window.pickNew = () => newTerminal(newTerminalChatId, places, (message) => window.notices.push(message));
   // The chat pane as App lays it out: the Chat, then its Terminals, in one column.
@@ -271,19 +271,31 @@ async function electronChecks() {
     assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
     await evaluate("window.runFromSecond()");
     await waitFor(`${shown}.includes("second-15")`, "a command opens in the second Chat's shell");
+    await evaluate('window.setPlaces([{path: "/one", label: "One"}, {path: "/two", label: "Two"}])');
+    await waitFor(`!!document.querySelector('[aria-label="New Terminal"][aria-expanded]')`, "the Link folder menu");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the picker above a live shell");
     await evaluate("window.selectChat(1)");
-    await waitFor(`!!document.querySelector('[data-selected-chat="1"]')`, "the first Chat with the shared shell still visible");
+    await waitFor('window.newTerminalChatId === "/fixture#1" && !document.querySelector("[data-picker-panel]")', "switching Chats dismisses the picker");
     assert.ok(await evaluate(`${shown}.includes("second-15")`));
     press("J", ["meta"]);
     await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the shared drawer");
     assert.equal(await evaluate("window.newTerminalChatId"), CHAT, "New Terminal targets the selected Chat even with another Chat's drawer hidden");
-    await evaluate('window.selectChat(5); window.setPlaces([{path: "/one", label: "One"}, {path: "/two", label: "Two"}])');
+    await evaluate("window.selectChat(5)");
     await waitFor('window.newTerminalChatId === "/fixture#5"', "the Chat with no shells");
     await evaluate("window.pickNew()");
     await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the selected Chat's empty picker");
     press("Escape");
     await waitFor('window.owner === "/fixture#2" && !document.querySelector("[data-terminal-panel]")', "canceling restores the previous drawer owner");
-    await evaluate("window.setPlaces(undefined)");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "focus in the reopened Link picker");
+    await evaluate("window.selectChat(1)");
+    await waitFor('window.newTerminalChatId === "/fixture#1"', "switch Link Chats without an outside click");
+    assert.equal(await evaluate("window.owner"), "/fixture#2", "a pending folder choice cannot own another Chat's drawer");
+    await waitFor('!document.querySelector("[data-picker-panel]")', "the previous Chat's folder choices to close");
+    assert.equal((await terminals.list({ chatId: "/fixture#5" })).terminals.length, 0);
+    await evaluate("window.selectChat(5); window.setPlaces(undefined)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "return to the Chat without a pending picker");
     holdSelected = true;
     const existing = await terminals.open({ chatId: "/fixture#5" });
     press("J", ["meta"]);
@@ -431,9 +443,7 @@ async function electronChecks() {
     await waitFor('!document.querySelector("[data-picker-panel]")', "Escape to dismiss the picker");
     assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
     assert.deepEqual(await evaluate("window.notices"), []);
-    console.log(
-      "PASS: Terminal commands, sizing, tabs and closing; linked Worktree picker survives opening, supports keyboard and click choices, and dismisses with Escape",
-    );
+    console.log("PASS: Terminal commands, sizing, tabs and closing. Escape and Chat switches dismiss Link folder choices and preserve live shell output.");
     window.destroy();
     await terminals.dispose();
     app.exit(0);

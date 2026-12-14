@@ -65,6 +65,7 @@ export function TerminalSlide({ height, children }: { height: number; children: 
     <div
       ref={slot}
       data-terminal-slot
+      inert={!isPresent}
       data-sliding={moving || undefined}
       className={`flex shrink-0 flex-col ${moving ? "overflow-hidden" : ""}`}
       style={{ paddingTop: GAP, height: moving ? `${shown.get()}px` : `calc(min(${height}px, 75%) + ${GAP}px)` }}

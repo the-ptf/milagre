@@ -1589,10 +1589,9 @@ function ChatPane({
   ) : null;
   const sendBlocked =
     busy || picking || (newWorktree && !base) || !!chat?.archived || !!chat?.formerWorktree || !!chat?.readOnlyReason || (!offline && unavailable);
-  const { terminalDocks, terminalShown, terminalChatId, showTerminal } = drawer;
-  const dockPadding = terminalShown ? 12 : Math.max(insets.bottom, 12);
-  const terminalTyping = terminalShown && !composerFocused;
-  const lift = dockPadding - 8 + (terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
+  const dockPadding = drawer.terminalShown ? 12 : Math.max(insets.bottom, 12);
+  const terminalTyping = drawer.terminalShown && !composerFocused;
+  const lift = dockPadding - 8 + (drawer.terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
   const tray =
     startTray && chatsHomeOpen ? (
       <ChatsTrayLabel />
@@ -1657,11 +1656,11 @@ function ChatPane({
         mergeable: !prAction && pr?.state === "OPEN" && !!pr.readyToMerge,
         openThreads: prOpenThreads,
         onOpenPr: (page) => pr && openPr(pr.number, page, placeOf(pr)?.cwd),
-        terminalDocks,
-        terminalShown,
+        terminalDocks: drawer.terminalDocks,
+        terminalShown: drawer.terminalShown,
         terminalCount,
-        onTerminal: showTerminal,
-        terminalChatId: terminalChatId ?? chatId,
+        onTerminal: drawer.showTerminal,
+        terminalChatId: drawer.terminalChatId ?? chatId,
         ports,
         planPanel,
         agents,
@@ -2100,12 +2099,13 @@ function ChatPane({
               </PanelSwipe>
               <NewTabPage where={shownTabs} activeChatId={chat?.id} worktreeId={worktreeId} pr={pr} actions={tabActions} />
             </View>
-            {drawer.mounted && terminalChatId && (
+            {drawer.mounted && drawer.terminalChatId && (
               <TerminalDock
-                key={terminalChatId}
-                chatId={terminalChatId}
+                key={drawer.terminalChatId}
+                chatId={drawer.terminalChatId}
+                selectedChatId={chatId}
                 places={drawer.chat && terminalPlaces(drawer.chat)}
-                open={terminalShown}
+                open={drawer.terminalShown}
                 onClosed={drawer.onClosed}
                 keyboard={ownsKeyboard && terminalTyping}
                 onHeight={setTerminalHeight}

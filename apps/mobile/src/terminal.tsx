@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { AppState, Keyboard, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,13 +40,33 @@ export function terminalPlaces(chat: object): TerminalPlace[] | undefined {
   }));
 }
 
-function chooseTerminalPlace(places: TerminalPlace[] | undefined, open: (cwd?: string) => void) {
-  if (!places || places.length < 2) return open(places?.[0]?.path);
-  showActions({
-    title: "New Terminal in",
-    actions: places.map((place, index) => ({ id: String(index), title: place.label })),
-    onSelect: (id) => open(places[Number(id)]?.path),
-  });
+function useTerminalPicker(
+  selectedChatId: string | undefined,
+  places: TerminalPlace[] | undefined,
+  open: (cwd?: string, command?: string, initial?: boolean) => Promise<void>,
+) {
+  const pending = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    if (!selectedChatId) return;
+    return () => {
+      pending.current = null;
+    };
+  }, [selectedChatId]);
+  return useCallback(
+    (initial = false) => {
+      if (!places || places.length < 2) return void open(places?.[0]?.path, undefined, initial);
+      const choice = Symbol();
+      pending.current = choice;
+      showActions({
+        title: "New Terminal in",
+        actions: places.map((place, index) => ({ id: String(index), title: place.label })),
+        onSelect: (id) => {
+          if (pending.current === choice) void open(places[Number(id)]?.path, undefined, initial);
+        },
+      });
+    },
+    [places, open],
+  );
 }
 
 function useTerminals(client: Client | null, chatId: string | undefined, onList?: (items: TerminalInfo[]) => void) {
@@ -181,21 +201,17 @@ type ViewHandle = { send(data: string): void; holdCtrl(held: boolean): void; blu
 /** The Terminal's folder under its title; docked under the Chat it is left out, since the prompt shows it. */
 const terminalSubtitle = (cwd: string | undefined, docked: boolean) => (docked ? undefined : cwd ? cwd.split(/[\\/]/).findLast(Boolean) || cwd : "This Chat");
 
-export function TerminalSheet({
-  hostId,
-  chatId,
-  places,
-  run,
-  onClose,
-  onCount,
-}: {
+type TerminalSheetProps = {
   hostId?: string;
   chatId?: string;
+  selectedChatId?: string;
   places?: TerminalPlace[];
   run?: TerminalRun;
   onClose?: () => void;
   onCount?: (count: number) => void;
-}) {
+};
+
+export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, places, run, onClose, onCount }: TerminalSheetProps) {
   const docked = !!onClose;
   const { colors } = useTheme();
   const styles = useStyles();
@@ -250,7 +266,7 @@ export function TerminalSheet({
     },
     [source, chatId, setTerminals, openShell],
   );
-  const add = useCallback((initial = false) => chooseTerminalPlace(places, (cwd) => void open(cwd, undefined, initial)), [places, open]);
+  const add = useTerminalPicker(selectedChatId, places, open);
 
   const count = terminals?.length;
   useEffect(() => {
@@ -741,6 +757,7 @@ function resizeGesture(height: SharedValue<number>, start: SharedValue<number>, 
  */
 export function TerminalDock({
   chatId,
+  selectedChatId,
   places,
   open,
   keyboard,
@@ -750,6 +767,7 @@ export function TerminalDock({
   onClosed,
 }: {
   chatId: string;
+  selectedChatId?: string;
   open: boolean;
   places?: TerminalPlace[];
   /** The Terminal has the keyboard (see ChatPane): it rises with it, over the composer. */
@@ -798,7 +816,15 @@ export function TerminalDock({
             </View>
           </GestureDetector>
           <OwnHeader value={false}>
-            <TerminalSheet key={`${client?.url}:${chatId}`} hostId={client?.url} chatId={chatId} places={places} onClose={onClose} onCount={onCount} />
+            <TerminalSheet
+              key={`${client?.url}:${chatId}`}
+              hostId={client?.url}
+              chatId={chatId}
+              selectedChatId={selectedChatId}
+              places={places}
+              onClose={onClose}
+              onCount={onCount}
+            />
           </OwnHeader>
         </Animated.View>
       </Animated.View>

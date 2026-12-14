@@ -38,7 +38,13 @@ type TerminalPanelProps = {
 function useTerminalToggle({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps, open: boolean) {
   const request = useRef<symbol | null>(null);
   useLayoutEffect(() => {
-    if (open || !chatId || chatId === selectedChatId) return;
+    if (!chatId) return;
+    if (open) {
+      return () => {
+        if (chatTerminals(chatId).picking) setTerminalPicking(chatId, false);
+      };
+    }
+    if (chatId === selectedChatId) return;
     return () => {
       request.current = null;
     };
