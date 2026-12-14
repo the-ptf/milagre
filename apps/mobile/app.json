@@ -144,7 +144,8 @@
             }
           }
         ]
-      ]
+      ],
+      ["@hot-updater/expo", { "channel": "testflight", "publicKeyPath": "./keys/hot-updater-public-key.txt" }]
     ],
     "ios": {
       "supportsTablet": true,
@@ -171,13 +172,6 @@
       }
     },
     "owner": "the-ptf",
-    "updates": {
-      "url": "https://u.expo.dev/53a87eea-769e-4d7c-a818-b9e2440cc065",
-      "codeSigningCertificate": "./certs/certificate.pem",
-      "codeSigningMetadata": { "keyid": "main", "alg": "rsa-v1_5-sha256" }
-    },
-    "runtimeVersion": {
-      "policy": "fingerprint"
-    }
+    "updates": { "enabled": false }
   }
 }

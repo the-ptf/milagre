@@ -66,7 +66,7 @@ jobs:
             const fs = require("fs");
             const [b] = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/build.json", "utf8"));
             if (b?.status !== "FINISHED" || !b.artifacts?.buildUrl) { console.error(`EAS build ended ${b?.status}`); process.exit(1); }
-            const line = `${process.env.PLATFORM} build ${b.appBuildVersion} (EAS ${b.id.slice(0, 8)}), runtime ${b.runtime?.version}, ${process.env.GITHUB_REF_NAME} ${b.gitCommitHash?.slice(0, 8)}`;
+            const line = `${process.env.PLATFORM} build ${b.appBuildVersion} (EAS ${b.id.slice(0, 8)}), ${process.env.GITHUB_REF_NAME} ${b.gitCommitHash?.slice(0, 8)}`;
             console.log(line);
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + "\n");
             fs.appendFileSync(process.env.GITHUB_ENV, `BUILD_URL=${b.artifacts.buildUrl}\nBUILD_NUMBER=${b.appBuildVersion}\n`);

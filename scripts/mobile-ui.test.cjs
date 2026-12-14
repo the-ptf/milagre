@@ -9759,7 +9759,7 @@ function updatesHost(storage = new Map()) {
       getItem: (key) => storage.get(key) ?? null,
       setItemAsync: async (key, value) => storage.set(key, value),
     },
-    "expo-updates": {},
+    "./hot-updater": { updatesEnabled: false, hotUpdater: {} },
     "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
@@ -9850,8 +9850,7 @@ test("a check started from Settings finds and downloads an update without openin
   const { createUpdateController } = load("update-controller.ts", {});
   const controller = createUpdateController({
     enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
-    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    check: async () => ({ id: next, download: async () => true }),
     reload: async () => {},
   });
   const seen = [];
@@ -9935,11 +9934,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
 
 test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
   const disk = new Map();
-  const { undatedRollbackId } = load("update-controller.ts", {});
   const first = updatesHost(disk);
-  first.set("ready", "", undatedRollbackId);
-  assert.equal(first.render().presented, false);
-  assert.ok(first.render().badge);
   first.set("ready", "", "v1");
   first.render().dismiss();
   first.cleanup();
@@ -9964,13 +9959,13 @@ test("the global update modal survives navigation and dismisses to the current p
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
+      "./hot-updater": { updatesEnabled: true, hotUpdater: { getBundleId: () => "built-in", checkForUpdate: async () => null, reload: async () => {} } },
       "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
           created++;
-          return { subscribe() {}, get: () => state, install() {}, check() {}, syncNative() {} };
+          return { subscribe() {}, get: () => state, install() {}, check() {} };
         },
       },
       "./theme": { colors: {} },
