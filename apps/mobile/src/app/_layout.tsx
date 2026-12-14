@@ -123,6 +123,7 @@ export default function Layout() {
                               <Stack.Screen name="chime-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="add-computer" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="fleet-computer" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
+                              <Stack.Screen name="fleet-invite" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen
                                 name="fleet-join"
                                 options={{

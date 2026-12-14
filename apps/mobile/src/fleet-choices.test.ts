@@ -4,6 +4,7 @@ import { FLEET_CHANNEL_TOKEN, FLEET_LEASE_MS } from "@milagre/shared/fleet";
 import {
   answeredElsewhere,
   applyFleetChoices,
+  canInvite,
   countdown,
   createFleetChoices,
   createSavedHosts,
@@ -13,6 +14,7 @@ import {
   fleetMemberFor,
   fleetNode,
   fleetRemoved,
+  isFleetHost,
   joinOutcome,
   unpairedFleetHosts,
 } from "./fleet-choices.ts";
@@ -192,4 +194,13 @@ test("a Fleet map node is in use, standby, connecting or offline with its route"
   assert.deepEqual([offline.state, offline.route, offline.detail], ["offline", "Offline", "Seen 5m ago"]);
   assert.equal(fleetMemberFor(directory([phoneMember, studioMember]).snapshot, host)?.id, "c1");
   assert.equal(fleetMemberFor(directory([phoneMember]).snapshot, host), null);
+});
+
+test("only admins and approvers invite devices, and only Fleet destinations count as Fleet computers", () => {
+  assert.equal(canInvite({ ...phoneMember, role: "admin" }), true);
+  assert.equal(canInvite({ ...phoneMember, role: "approver" }), true);
+  assert.equal(canInvite(phoneMember), false);
+  assert.equal(canInvite(null), false);
+  assert.equal(isFleetHost({ token: FLEET_CHANNEL_TOKEN }), true);
+  assert.equal(isFleetHost({ token: "a".repeat(64) }), false);
 });

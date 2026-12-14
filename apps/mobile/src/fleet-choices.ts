@@ -1,4 +1,4 @@
-import { FLEET_LEASE_MS, canReach, type FleetMember, type FleetSnapshot, type FleetState } from "@milagre/shared/fleet";
+import { FLEET_CHANNEL_TOKEN, FLEET_LEASE_MS, canReach, type FleetMember, type FleetSnapshot, type FleetState } from "@milagre/shared/fleet";
 import { machineKindOf, routeName, type MapMachine } from "@milagre/shared/computer-map";
 import type { SavedHost } from "./hosts-store";
 import { seenAgo } from "./seen-ago.ts";
@@ -112,6 +112,10 @@ export function fleetSelf(state: Pick<FleetState, "snapshot"> | null | undefined
   const directory = fleetDirectory(state);
   return directory?.members.find((member) => member.id === directory.me) ?? null;
 }
+
+export const canInvite = (member: FleetMember | null): boolean => !!member && member.role !== "member";
+
+export const isFleetHost = (host: Pick<SavedHost, "token">): boolean => host.token === FLEET_CHANNEL_TOKEN;
 
 const ROLE: Record<FleetMember["role"], string> = { member: "you're a member", approver: "you approve joins", admin: "you're an admin" };
 

@@ -9,13 +9,14 @@ import { lanRoutes } from "./routes-native";
 import { ComputerMap } from "./computer-map";
 import { confirm } from "./confirm-store";
 import { fleetCommand, useFleetEmpty, useFleetPoll, useFleetState } from "./fleet-native";
-import { fleetCardDetail, fleetDirectory, fleetMemberFor, fleetNode, fleetSelf } from "./fleet-choices";
+import { canInvite, fleetCardDetail, fleetDirectory, fleetMemberFor, fleetNode, fleetSelf, isFleetHost } from "./fleet-choices";
 import { FLEET_EMPTY, FLEET_HIDDEN, thisDevice } from "./fleet-copy";
 import { EmptyState, ErrorNotice, Group, HeaderButton, ListRow, PageScroll, PillButton, useStyles } from "./ui";
 import { space } from "./design-tokens";
 
 export const scanFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1" } });
 export const pasteFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
+const addDevice = () => router.push("/fleet-invite");
 
 /** Not in a fleet, waiting to get in, or removed from one: centred like the other empty screens, with the way in. */
 export function FleetJoinState({ removed, waiting }: { removed: boolean; waiting: boolean }) {
@@ -80,7 +81,10 @@ function FleetMap() {
       hubLabel={`In your fleet · reaches ${nodes.length}`}
       machines={nodes}
       fleet={{ connecting }}
-      onOpen={(id) => router.push({ pathname: "/fleet-computer", params: { id } })}
+      onOpen={(id) => {
+        const host = session.hosts.find((saved) => saved.id === id);
+        router.push({ pathname: host && !isFleetHost(host) ? "/computer" : "/fleet-computer", params: { id } });
+      }}
     />
   );
 }
@@ -105,13 +109,13 @@ export function FleetComputers() {
   return (
     <>
       <Stack.Screen options={{ title: "Computers" }} />
-      {me && (
+      {canInvite(me) && (
         <Stack.Toolbar placement="right">
           {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="plus" accessibilityLabel="Scan a fleet invite" onPress={scanFleetInvite} />
+            <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add a device" onPress={addDevice} />
           ) : (
             <Stack.Toolbar.View>
-              <HeaderButton label="Scan a fleet invite" icon={Add01Icon} onPress={scanFleetInvite} />
+              <HeaderButton label="Add a device" icon={Add01Icon} onPress={addDevice} />
             </Stack.Toolbar.View>
           )}
         </Stack.Toolbar>
