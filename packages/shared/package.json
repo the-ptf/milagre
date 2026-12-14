@@ -49,6 +49,7 @@
     "src/computer-map.ts",
     "src/fleet-devices.ts",
     "src/settings-search.ts",
+    "src/widget-snapshot.ts",
     "src/main-sync.ts",
     "src/auto-update.ts",
     "src/browser-sign-ins.ts",
@@ -189,6 +190,7 @@
     "./computer-map": "./src/computer-map.ts",
     "./fleet-devices": "./src/fleet-devices.ts",
     "./settings-search": "./src/settings-search.ts",
+    "./widget-snapshot": "./src/widget-snapshot.ts",
     "./subagent-glance": {
       "types": "./src/subagent-glance.d.mts",
       "default": "./src/subagent-glance.mjs"
