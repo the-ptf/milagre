@@ -44,7 +44,7 @@ const remoteBridge = new Proxy({
   getCachedUsage: async () => ({ providers: [] }),
   readUsage: async () => ({ providers: [] }),
 }, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
-const waitingTask = normalizeOrchestratorTask({ id: "t-asking", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
+const waitingTask = normalizeOrchestratorTask({ id: "t-asking", projectPath: "/work/milagre-ade", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
 const placingTask = normalizeOrchestratorTask({ id: "t-placing", prompt: "Tidy the release notes", state: "needs-project", createdAt: Date.now() });
 const angeloMessages = normalizeOrchestratorMessages([
   ...Array.from({ length: 14 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "bot" : "user", at: Date.now() - (14 - i) * 60000, text: "Message " + i + ": " + "a line long enough to wrap in the thread. ".repeat(4) })),
@@ -59,6 +59,7 @@ window.milagre = new Proxy({
   readProject: async () => ({ path: "/work/milagre-ade", name: "milagre-ade", state: local }),
   switchProject: async () => ({ path: "/work/milagre-ade", name: "milagre-ade", state: local }),
   listProjects: async () => [{ id: "p1", path: "/work/milagre-ade", name: "milagre-ade" }],
+  readOrchestratorProjects: async () => [{ path: "/work/milagre-ade", name: "milagre-ade", included: true }],
   listNamedLinks: async () => [],
   readChatMessages: async () => ({ messages: [], hasMore: false, total: 0 }),
   listBranches: async () => ["main"],
@@ -208,6 +209,27 @@ async function browserChecks() {
       await waitFor(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].some((item) => item.textContent === '${label}')`);
       await evaluate(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].find((item) => item.textContent === '${label}').click()`);
     };
+    const returnFromWorktree = async () => {
+      await evaluate(`document.querySelector('aside [data-chat-id="2"] [data-row]').click()`);
+      await waitFor(`!document.querySelector('[data-orchestrator-page]') && !!document.querySelector('[data-prompt-editor]')`);
+      await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);
+      await waitFor(`${angeloShown} && !!document.querySelector('[data-angelo-pill]')`);
+    };
+    const project = `document.querySelector('[data-orchestrator-board] button[aria-label="Project"]')`;
+    await pickView("Board");
+    await waitFor(`!!${project}`);
+    await evaluate(`${project}.click()`);
+    const option = `[...document.querySelectorAll('[role=listbox] [role=option]')].find(row => row.textContent === 'milagre-ade')`;
+    await waitFor(`!!${option}`);
+    await evaluate(`${option}.click()`);
+    await waitFor(`${project}.textContent === 'milagre-ade'`);
+    await returnFromWorktree();
+    assert.equal(await evaluate(`${project}?.textContent`), "milagre-ade", "Angelo restores the same filtered Board");
+    await pickView("Chat");
+    await waitFor(`!!document.querySelector('[data-orchestrator-thread]')`);
+    await returnFromWorktree();
+    assert.ok(await evaluate(`!!document.querySelector('[data-orchestrator-thread]')`), "choosing Chat replaces the remembered Board");
+    console.log("PASS: Angelo restores the filtered Board and then Chat after a Worktree switch");
     await pickView("Routines");
     await waitFor(`!!document.querySelector('[data-orchestrator-routines]')`);
     await pickView("Chat");

@@ -27,19 +27,24 @@ function useSettling(cards: readonly TaskCard[]) {
 export function OrchestratorBoard({
   cards,
   env,
+  project,
+  onProject,
   hiddenTask,
   onOpen,
 }: {
   cards: readonly TaskCard[];
   env: CardEnv;
+  project: string | null;
+  onProject: (path: string | null) => void;
   hiddenTask: string | null;
   onOpen: (key: string) => void;
 }) {
-  const [filter, setFilter] = useState(ALL);
   const [over, setOver] = useState<BoardColumn | null>(null);
   const { deciding, settle, column } = useSettling(cards);
-  const shown = cards.filter((card) => filter === ALL || card.task.projectPath === filter);
   const paths = new Set(cards.flatMap((card) => (card.task.projectPath ? [card.task.projectPath] : [])));
+  const projects = env.projects.filter((entry) => paths.has(entry.path));
+  const filter = project && projects.some((entry) => entry.path === project) ? project : ALL;
+  const shown = cards.filter((card) => filter === ALL || card.task.projectPath === filter);
   const render = (card: TaskCard) => {
     if (deciding(card)) return <DecidingCard key={card.task.id} card={card} env={env} hidden={card.task.id === hiddenTask} onSettled={settle} />;
     if (card.kind === "pick-project") return <PickProjectCard key={card.task.id} card={card} env={env} />;
@@ -63,11 +68,8 @@ export function OrchestratorBoard({
           variant="chip"
           width={240}
           value={filter}
-          options={[
-            { value: ALL, label: "All Projects" },
-            ...env.projects.filter((project) => paths.has(project.path)).map((project) => ({ value: project.path, label: project.name })),
-          ]}
-          onChange={setFilter}
+          options={[{ value: ALL, label: "All Projects" }, ...projects.map((entry) => ({ value: entry.path, label: entry.name }))]}
+          onChange={(path) => onProject(path === ALL ? null : path)}
         />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-4 gap-3 px-6 pb-4">
