@@ -37,15 +37,18 @@ window.agentEvent = (chatId, event) => {
   const update = { chatId, seq: ++seq, event };
   for (const handler of handlers) handler(update);
 };
+const questions = ["Timing", "OTA host", "Keystore"].map(header => ({
+  id: header, header, question: header + "?", options: [{ label: "First" }, { label: "Second" }], multiSelect: false, allowOther: true, secret: false,
+}));
 window.ask = (chatId) => {
-  const questions = ["Timing", "OTA host", "Keystore"].map(header => ({
-    id: header, header, question: header + "?", options: [{ label: "First" }, { label: "Second" }], multiSelect: false, allowOther: true, secret: false,
-  }));
   window.agentEvent(chatId, { type: "turn-started" });
   window.agentEvent(chatId, { type: "question-request", requestId: "batch", questions });
 };
 window.milagre = new Proxy({
-  getRuns: () => new Promise(resolve => { window.finishInitialRead = () => resolve({ seq: 0, runs: {} }); }),
+  getRuns: () => new Promise(resolve => {
+    const alpha = { model: "m", text: "", steps: [], approvals: [], questions: [{ requestId: "batch", questions }], answered: {} };
+    window.finishInitialRead = () => resolve({ seq: 0, runs: { "/fixture#3": alpha } });
+  }),
   onRuntimeSnapshot: handler => { snapshots.add(handler); return () => snapshots.delete(handler); },
   onAgentEvent: handler => { handlers.add(handler); return () => handlers.delete(handler); },
   answerQuestion: async (chatId, requestId, answers) => {
@@ -230,11 +233,11 @@ async function browserChecks() {
     await waitFor(`${active} === "Timing"`);
     await evaluate(`${first}.click()`);
     await waitFor(`${active} === "OTA host"`);
-    await openChat("Alpha chat");
-    await promptIs("Draft for alpha");
     await evaluate("window.finishInitialRead()");
-    await evaluate('window.ask("/fixture#3")');
-    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
+    await openChat("Alpha chat");
+    await waitFor(`!!${first} || ${prompt}?.value === "Draft for alpha"`);
+    assert.equal(await evaluate(active), "Timing", "Alpha's pending question came only from the initial read");
+    assert.equal(await evaluate(`${first}.getAttribute("aria-checked")`), "false");
     await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
     await waitFor(`${active} === "Keystore"`);
     await openChat("Beta chat");
