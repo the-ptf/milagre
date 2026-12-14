@@ -54,10 +54,11 @@ const messages = [
 function Fixture() {
   const [selected, select] = useState(1);
   window.selectChat = select;
-  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 }, 4: { id: 4, worktree_id: 1, done_at: 1 } };
+  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 }, 4: { id: 4, worktree_id: 1, done_at: 1 }, 5: { id: 5, worktree_id: 1 } };
   const chat = sessions[selected];
-  const { terminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
+  const { terminalChatId, newTerminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
   useTerminalSync(terminalChatId);
+  window.newTerminalChatId = newTerminalChatId;
   window.runFromSecond = () => openTerminal("/fixture#2", undefined, "echo second-$((7+8))");
   window.runFromDone = async () => {
     const first = chatTerminals("/fixture#1").terminals;
@@ -133,7 +134,7 @@ async function electronChecks() {
   fs.writeFileSync(path.join(scratch, ".zshrc"), "# Terminal fixture\n");
   const terminals = createTerminals({
     resolveChat: async (chatId) => {
-      if (![CHAT, "/fixture#2", "/fixture#4"].includes(chatId)) throw new Error("Unknown Chat");
+      if (![CHAT, "/fixture#2", "/fixture#4", "/fixture#5"].includes(chatId)) throw new Error("Unknown Chat");
       return [
         { path: worktree, label: "dev-server" },
         { path: scratch, label: "website" },
@@ -147,6 +148,8 @@ async function electronChecks() {
   let resizes = [];
   const initialList = Promise.withResolvers();
   const releaseList = Promise.withResolvers();
+  const listing = Promise.withResolvers();
+  const releaseSelected = Promise.withResolvers();
   let firstList = true;
   for (const method of ["profiles", "setShell", "list", "open", "read", "input", "resize", "close"])
     ipcMain.handle(`terminal:${method}`, (_event, request) => {
@@ -154,6 +157,10 @@ async function electronChecks() {
         firstList = false;
         initialList.resolve(terminals.list(request));
         return releaseList.promise;
+      }
+      if (method === "list" && request.chatId === "/fixture#5") {
+        listing.resolve();
+        return releaseSelected.promise.then(() => terminals.list(request));
       }
       if (method === "resize") resizes.push(`${request.cols}x${request.rows}`);
       return terminals[method](request);
@@ -254,6 +261,11 @@ async function electronChecks() {
     await waitFor(`${shown}.includes("done-5")`, "a late list refresh leaves the selected Done Chat's new shell visible");
     await evaluate("window.selectChat(2)");
     await waitFor(`${shown}.includes("milagre-42")`, "a live Chat keeps its shell separate from the Done Chat");
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide before reopening from a Chat without shells");
+    press("J", ["meta"]);
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "fallback after an empty list");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
     await evaluate("window.runFromSecond()");
     await waitFor(`${shown}.includes("second-15")`, "a command opens in the second Chat's shell");
     await evaluate("window.selectChat(1)");
@@ -261,6 +273,20 @@ async function electronChecks() {
     assert.ok(await evaluate(`${shown}.includes("second-15")`));
     press("J", ["meta"]);
     await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the shared drawer");
+    assert.equal(await evaluate("window.newTerminalChatId"), CHAT, "New Terminal targets the selected Chat even with another Chat's drawer hidden");
+    const existing = await terminals.open({ chatId: "/fixture#5" });
+    await evaluate("window.selectChat(5)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "a Chat with a shell only known to the host");
+    press("J", ["meta"]);
+    await listing.promise;
+    assert.equal(await evaluate('!!document.querySelector("[data-terminal-panel]")'), false);
+    releaseSelected.resolve();
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "the host shell after a delayed list");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), existing.id);
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the host shell");
+    await evaluate("window.selectChat(1)");
+    await waitFor('window.newTerminalChatId === "/fixture#1"', "the first Chat");
     press("J", ["meta"]);
     await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "reopen from the first Chat");
     assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);

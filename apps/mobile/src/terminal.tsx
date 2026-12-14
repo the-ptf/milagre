@@ -192,7 +192,7 @@ export function TerminalSheet({
   const insets = useSafeAreaInsets();
   const source = client && (!hostId || hostId === client.url) ? client : null;
   const { terminals, setTerminals, refresh } = useTerminals(source, chatId);
-  const [active, setActive] = useSelectedTerminal(`${hostId}|${chatId}`);
+  const [active, setActive, beginOpen] = useSelectedTerminal(`${hostId}|${chatId}`);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   const [ctrl, setCtrl] = useState(false);
@@ -226,28 +226,27 @@ export function TerminalSheet({
     }, [docked]),
   );
 
-  const openingNow = useRef(false);
-  const openedAt = useRef(0);
+  const lastOpen = useRef({ pending: false, at: 0 });
   const open = useCallback(
     async (cwd?: string, command?: string) => {
       if (!source || !chatId) return;
-      if (command === undefined && (openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS)) return;
-      openingNow.current = true;
-      openedAt.current = Date.now();
+      if (command === undefined && (lastOpen.current.pending || Date.now() - lastOpen.current.at < DOUBLE_TAP_MS)) return;
+      lastOpen.current = { pending: true, at: Date.now() };
       setOpening(true);
       setError("");
       try {
+        const selectOpened = beginOpen();
         const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }]);
         setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
-        setActive(terminal.id);
+        selectOpened(terminal.id);
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : "Couldn't open a Terminal.");
       } finally {
-        openingNow.current = false;
+        lastOpen.current.pending = false;
         setOpening(false);
       }
     },
-    [source, chatId, setTerminals, setActive],
+    [source, chatId, setTerminals, beginOpen],
   );
   const add = useCallback(() => {
     if (!multiple || !places) {

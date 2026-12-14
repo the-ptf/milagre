@@ -1518,6 +1518,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   };
   const terminal = { id: "one", chatId: "/p#1", title: "zsh", cwd: "/p", busy: false };
   const releaseClose = deferred();
+  const releaseOpen = deferred();
   let live = [terminal];
   const client = {
     url: "computer",
@@ -1536,7 +1537,8 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
         return profiles;
       }
       if (method === "terminal:open") {
-        const next = { ...terminal, id: String(live.length + 1), title: args[0].command ?? "bash" };
+        if (args[0].command === "echo delayed") await releaseOpen.promise;
+        const next = { ...terminal, id: String(calls.length), title: args[0].command ?? "bash" };
         live = [...live, next];
         return next;
       }
@@ -1662,6 +1664,13 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.ok(find(afterClose, (node) => node.props?.accessibilityLabel === "Close echo replacement"));
   assert.ok(!find(afterClose, (node) => node.props?.accessibilityLabel === "Close npm test"));
   assert.equal(hides, 0);
+  runner("computer")("echo delayed");
+  find(docked(), (node) => node.props?.accessibilityRole === "tab" && !node.props.accessibilityState.selected).props.onPress();
+  releaseOpen.resolve();
+  await settle();
+  const afterOpen = docked();
+  assert.ok(find(afterOpen, (node) => node.props?.accessibilityLabel === "Close zsh"));
+  assert.ok(find(afterOpen, (node) => node.props?.children === "echo delayed" || node.props?.children?.[0] === "echo delayed"));
 });
 
 function planPanelHost(initial) {
@@ -26600,6 +26609,7 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(render(2).terminalShown, true);
   sessions[1].archived = false;
   assert.equal(render(1).terminalShown, false);
+  delete sessions[2].done_at;
   const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
   let available = true;
   const client = {
@@ -26631,6 +26641,12 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   linked(3).hideTerminal();
   await pending;
   assert.equal(linked(3).terminalShown, false);
+  const first = linked(1).showTerminal();
+  const second = linked(2).showTerminal();
+  await Promise.all([first, second]);
+  assert.equal(linked(1).terminalChatId, "/p#2");
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
   available = false;
   await linked(1).showTerminal();
   assert.equal(linked(1).terminalChatId, "/p#3");

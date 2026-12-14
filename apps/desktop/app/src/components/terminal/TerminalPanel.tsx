@@ -10,15 +10,7 @@ import { Button, IconButton } from "../primitives/Button";
 import { radioKeys } from "../primitives/Segmented";
 import { PickerPanel, PickerRow } from "../primitives/Picker";
 import { useDismiss } from "../../lib/use-dismiss";
-import {
-  closeTerminal,
-  newTerminal,
-  openTerminal,
-  takeFocusRequest,
-  toggleTerminalPanel,
-  useTerminalSync,
-  type TerminalPlace,
-} from "../../lib/terminal-actions";
+import { closeTerminal, newTerminal, openTerminal, takeFocusRequest, toggleTerminalPanel, type TerminalPlace } from "../../lib/terminal-actions";
 import { useSidePanel } from "../agents/PanelToggles";
 import {
   copyTerminalSelection,
@@ -44,8 +36,20 @@ type TerminalPanelProps = {
 };
 
 function useTerminalToggle({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps, open: boolean) {
-  useTerminalSync(chatId && selectedChatId !== chatId ? selectedChatId : null);
-  useSidePanel("terminal", chatId ? { open, toggle: () => toggleTerminalPanel(chatId, selectedChatId, places, notify) } : null);
+  const request = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    if (open || !chatId || chatId === selectedChatId) return;
+    return () => {
+      request.current = null;
+    };
+  }, [chatId, selectedChatId, open]);
+  const toggle = () => {
+    if (!chatId) return;
+    const current = Symbol();
+    request.current = current;
+    void toggleTerminalPanel(chatId, selectedChatId, places, notify, () => current === request.current);
+  };
+  useSidePanel("terminal", chatId ? { open, toggle } : null);
 }
 
 export function TerminalPanel({ chatId, selectedChatId, places, notify }: TerminalPanelProps) {

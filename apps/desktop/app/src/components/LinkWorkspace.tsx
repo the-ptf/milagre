@@ -242,7 +242,7 @@ export function LinkWorkspace({
   const [gitDialog, setGitDialog] = useState<{ sessionId: number; member: WorktreeBinding } | null>(null);
   const [commandsOpen, setCommandsOpen] = useState<false | "commands" | "messages">(false);
   const [canvasOpen, setCanvasOpen] = useState(false);
-  const { terminalOwner, terminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
+  const { terminalOwner, terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
   const terminalPlaces = linkTerminalPlaces(terminalOwner);
   useTerminalSync(terminalChatId);
   const chosen = session?.worktrees.find((member) => member.projectId === memberId);
@@ -384,9 +384,9 @@ export function LinkWorkspace({
         event.preventDefault();
         setCommandsOpen(command === "messages.search" ? "messages" : "commands");
       }
-      if (command === "terminal.new" && terminalChatId) {
+      if (command === "terminal.new" && newTerminalChatId) {
         event.preventDefault();
-        newTerminal(terminalChatId, terminalPlaces, setError);
+        newTerminal(newTerminalChatId, linkTerminalPlaces(session), setError);
       }
       if (command === "chat.find") {
         event.preventDefault();
@@ -409,7 +409,7 @@ export function LinkWorkspace({
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [chatId, run, findOpen, session, changes.toggle, canvasOpen, terminalChatId, onNewChat]);
+  }, [chatId, run, findOpen, session, changes.toggle, canvasOpen, newTerminalChatId, onNewChat]);
   useEffect(() => {
     const settings = getSettings();
     void window.milagre

@@ -14,18 +14,25 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
-const selectedTerminals = new Map<string, string>();
+const selectedTerminals = new Map<string, { id?: string }>();
 export function useSelectedTerminal(key: string) {
-  const active = useSyncExternalStore(subscribe, () => selectedTerminals.get(key));
+  const active = useSyncExternalStore(subscribe, () => selectedTerminals.get(key)?.id);
   const select = useCallback(
     (id: string | null) => {
-      if (id) selectedTerminals.set(key, id);
+      if (id) selectedTerminals.set(key, { id });
       else selectedTerminals.delete(key);
       listeners.forEach((listener) => listener());
     },
     [key],
   );
-  return [active, select] as const;
+  const beginOpen = useCallback(() => {
+    const pending = { id: selectedTerminals.get(key)?.id };
+    selectedTerminals.set(key, pending);
+    return (id: string) => {
+      if (selectedTerminals.get(key) === pending) select(id);
+    };
+  }, [key, select]);
+  return [active, select, beginOpen] as const;
 }
 
 function update(key: string, value: Drawer) {
@@ -39,13 +46,16 @@ function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawe
   return inScope(owner, where.worktreeId) ? owner : undefined;
 }
 
+const launches = new WeakMap<Drawer, symbol>();
 export async function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number, client: Client | null) {
   const key = phoneWorkspace(where);
   const drawer = drawers.get(key);
   let owner = liveOwner(where, project, drawer, chatId)?.id ?? chatId;
-  if (owner !== chatId && client?.url === where.hostId) {
+  if (drawer && owner !== chatId && client?.url === where.hostId) {
+    const launch = Symbol();
+    launches.set(drawer, launch);
     const list = await client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${chatId}` }]).catch(() => null);
-    if (drawers.get(key) !== drawer) return;
+    if (drawers.get(key) !== drawer || launches.get(drawer) !== launch) return;
     if (list?.terminals.length) owner = chatId;
   }
   update(key, { owner, open: true });

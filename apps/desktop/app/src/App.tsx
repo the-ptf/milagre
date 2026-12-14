@@ -557,9 +557,9 @@ function App() {
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
   const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
-  const { terminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
-  const terminalChatRef = useRef(terminalChatId);
-  terminalChatRef.current = terminalChatId;
+  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
+  const terminalChatRef = useRef(newTerminalChatId);
+  terminalChatRef.current = newTerminalChatId;
   useTerminalSync(terminalChatId);
   const run = useRunShell(agentRuns.store, project && selectedSession ? chatKey(project.path, selectedSession.id) : undefined);
   const permissionMode = composerPrefs.pickedPermissionMode ?? run?.permissionMode ?? composerPrefs.permissionMode;
@@ -2323,7 +2323,7 @@ function App() {
   const paletteCommands = (current: OpenProject) =>
     buildCommands({
       current,
-      terminalChatId,
+      terminalChatId: newTerminalChatId,
       projectSettings: surfaces.settings,
       view,
       settingsOpen,

@@ -61,8 +61,23 @@ export function newTerminal(chatId: string, places: TerminalPlace[] | undefined,
   void openTerminal(chatId, places?.[0]?.path).catch((error) => notify(`Couldn't open a Terminal: ${ipcErrorMessage(error)}`));
 }
 
-export function toggleTerminalPanel(chatId: string, selectedChatId: string | null, places: TerminalPlace[] | undefined, notify: (message: string) => void) {
+export async function toggleTerminalPanel(
+  chatId: string,
+  selectedChatId: string | null,
+  places: TerminalPlace[] | undefined,
+  notify: (message: string) => void,
+  current: () => boolean,
+) {
   if (chatTerminals(chatId).open) return setTerminalPanelOpen(chatId, false);
+  if (selectedChatId && selectedChatId !== chatId) {
+    try {
+      while (current() && !listed.has(selectedChatId)) await refreshTerminals(selectedChatId);
+    } catch (error) {
+      if (current()) notify(`Couldn't list Terminals: ${ipcErrorMessage(error)}`);
+      return;
+    }
+    if (!current()) return;
+  }
   const owner = selectedChatId && chatTerminals(selectedChatId).active ? selectedChatId : chatId;
   const active = chatTerminals(owner).active;
   if (!active) return newTerminal(chatId, places, notify);
