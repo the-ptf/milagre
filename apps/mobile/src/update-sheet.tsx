@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { AppState, Image, Modal, View, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
-import * as Updates from "expo-updates";
-import { createUpdateController, undatedRollbackId, watchUpdates, type UpdateState } from "./update-controller";
+import { hotUpdater, updatesEnabled } from "./hot-updater";
+import { createUpdateController, watchUpdates, type UpdateState } from "./update-controller";
 import { lineHeight, radius, type } from "./design-tokens";
 import { SpinnerRing } from "./icons";
 import { useTheme } from "./theme";
@@ -22,34 +22,20 @@ export function useAppUpdates() {
 }
 
 export function UpdateShell({ children }: { children: ReactNode }) {
-  const { isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate, availableUpdate } =
-    Updates.useUpdates();
   const controller = useMemo(
     () =>
       createUpdateController({
-        enabled: !__DEV__ && Updates.isEnabled,
-        runningUpdateId: Updates.updateId,
-        isEmbeddedLaunch: Updates.isEmbeddedLaunch,
-        check: Updates.checkForUpdateAsync,
-        fetch: Updates.fetchUpdateAsync,
-        reload: () => Updates.reloadAsync({ reloadScreenOptions: { spinner: { enabled: true } } }),
+        enabled: updatesEnabled,
+        runningUpdateId: hotUpdater.getBundleId(),
+        check: async () => {
+          const found = await hotUpdater.checkForUpdate({ updateStrategy: "fingerprint" });
+          return found && { id: found.id, download: found.updateBundle };
+        },
+        reload: hotUpdater.reload,
       }),
     [],
   );
   const state = useSyncExternalStore(controller.subscribe, controller.get, controller.get);
-  useEffect(() => {
-    controller.syncNative({
-      isStartupProcedureRunning,
-      isChecking,
-      isDownloading,
-      isUpdatePending,
-      checkError,
-      downloadError,
-      downloadedUpdate,
-      availableUpdate,
-    });
-    if (AppState.currentState === "active") void controller.check();
-  }, [controller, isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate, availableUpdate]);
   useEffect(
     () =>
       watchUpdates(controller, {
@@ -101,7 +87,7 @@ export function useUpdatePresentation(state: UpdateState) {
     }
   });
   const actionable = state.status === "ready" || state.status === "error";
-  const eligible = actionable && state.updateId !== undatedRollbackId && (!state.updateId || state.updateId !== dismissedId);
+  const eligible = actionable && (!state.updateId || state.updateId !== dismissedId);
   const [presentation, setPresentation] = useState({
     status: state.status,
     updateId: state.updateId,

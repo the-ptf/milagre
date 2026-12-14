@@ -13,6 +13,7 @@
     "**/*.gen.ts",
     "apps/mobile/ios/**",
     "apps/mobile/android/**",
+    "apps/mobile/fingerprint.json",
     ".expo/**",
     "**/.expo/**",
     "packages/core/src/bundled-skills/**",

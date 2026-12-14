@@ -1,66 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createUpdateController, undatedRollbackId, watchUpdates, type NativeUpdateState } from "./update-controller.ts";
+import { createUpdateController, watchUpdates, type FoundUpdate } from "./update-controller.ts";
 
-const idle: NativeUpdateState = { isStartupProcedureRunning: false, isChecking: false, isDownloading: false, isUpdatePending: false };
-
-test("ready updates keep polling, skip the same ID, and replace stale native pending state with the latest download", async () => {
-  let id = "first",
-    downloads = 0;
-  const manifest = () => ({ id });
-  const download = deferred<{ isNew: boolean; isRollBackToEmbedded: boolean; manifest: unknown }>();
-  const controller = createUpdateController({
-    enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: manifest() }),
-    fetch: async () => {
-      downloads++;
-      return download.promise;
-    },
-    reload: async () => {},
-  });
-  const native = { ...idle, isUpdatePending: true, downloadedUpdate: { updateId: id, manifest: manifest() } };
-  controller.syncNative(native);
-  await controller.check(true);
-  assert.equal(downloads, 0);
-  id = "second";
-  const checking = controller.check(true);
-  await Promise.resolve();
-  assert.equal(controller.get().status, "downloading");
-  controller.syncNative(native);
-  assert.equal(controller.get().status, "downloading");
-  download.resolve({ isNew: true, isRollBackToEmbedded: false, manifest: manifest() });
-  await checking;
-  controller.syncNative(native);
-  assert.equal(downloads, 1);
-  assert.equal(controller.get().updateId, "second");
-  assert.equal(controller.get().status, "ready");
-});
-
-test("an offline check or no newer release keeps a pending update ready", async () => {
-  const { controller, failCheck, available } = setup();
-  await controller.check();
-  failCheck(true);
-  await controller.check(true);
-  assert.equal(controller.get().status, "ready");
-  failCheck(false);
-  available(false);
-  await controller.check(true);
-  assert.equal(controller.get().status, "ready");
-});
-
-test("a failed replacement is retryable and an old native pending flag cannot offer the stale update", async () => {
-  const { controller, failDownload, setNative, counts } = setup();
-  setNative({ isUpdatePending: true, downloadedUpdate: { updateId: "old" } });
-  failDownload(true);
-  await controller.check(true);
-  controller.syncNative();
-  assert.equal(controller.get().status, "error");
-  await controller.install();
-  assert.equal(counts().reloads, 0);
-  failDownload(false);
-  await controller.check(true);
-  assert.equal(controller.get().status, "ready");
-});
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((yes) => {
@@ -68,27 +9,33 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function setup() {
+
+function setup(runningUpdateId?: string) {
   let now = 0,
     checks = 0,
     downloads = 0,
     reloads = 0;
-  let available = true,
+  let id: string | null = "first",
     downloadFails = false,
+    downloadRefused = false,
     reloadFails = false,
     checkFails = false;
   const controller = createUpdateController({
     enabled: true,
+    runningUpdateId,
     now: () => now,
     check: async () => {
       checks++;
       if (checkFails) throw new Error("Offline");
-      return { isAvailable: available, isRollBackToEmbedded: false };
-    },
-    fetch: async () => {
-      downloads++;
-      if (downloadFails) throw new Error("Offline");
-      return { isNew: true, isRollBackToEmbedded: false };
+      if (!id) return null;
+      return {
+        id,
+        download: async () => {
+          downloads++;
+          if (downloadFails) throw new Error("Offline");
+          return !downloadRefused;
+        },
+      };
     },
     reload: async () => {
       reloads++;
@@ -98,15 +45,17 @@ function setup() {
   return {
     controller,
     counts: () => ({ checks, downloads, reloads }),
-    setNative: (value: Partial<NativeUpdateState>) => controller.syncNative({ ...idle, ...value }),
     advance: (ms: number) => {
       now += ms;
     },
-    available: (value: boolean) => {
-      available = value;
+    release: (value: string | null) => {
+      id = value;
     },
     failDownload: (value: boolean) => {
       downloadFails = value;
+    },
+    refuseDownload: (value: boolean) => {
+      downloadRefused = value;
     },
     failReload: (value: boolean) => {
       reloadFails = value;
@@ -121,9 +70,11 @@ test("downloads an update while the app stays open and reloads only on request",
   const { controller, counts } = setup();
   await controller.check();
   assert.equal(controller.get().status, "ready");
+  assert.equal(controller.get().updateId, "first");
   assert.deepEqual(counts(), { checks: 1, downloads: 1, reloads: 0 });
   await controller.check(true);
   assert.equal(counts().checks, 2, "a pending update must still check for newer releases");
+  assert.equal(counts().downloads, 1, "the same release is not downloaded twice");
   await controller.install();
   assert.equal(counts().reloads, 1);
   assert.equal(controller.get().status, "restarting");
@@ -131,44 +82,68 @@ test("downloads an update while the app stays open and reloads only on request",
   assert.equal(counts().reloads, 1);
 });
 
-test("observes a download from the native startup check without making another request", async () => {
-  const { controller, setNative, counts } = setup();
-  setNative({ isStartupProcedureRunning: true, isDownloading: true });
-  controller.syncNative();
-  assert.equal(controller.get().status, "downloading");
+test("a newer release replaces the one already downloaded", async () => {
+  const { controller, release, counts } = setup();
   await controller.check();
-  setNative({ isUpdatePending: true });
-  controller.syncNative();
-  await controller.check();
+  release("second");
+  await controller.check(true);
   assert.equal(controller.get().status, "ready");
-  assert.deepEqual(counts(), { checks: 0, downloads: 0, reloads: 0 });
+  assert.equal(controller.get().updateId, "second");
+  assert.equal(counts().downloads, 2);
 });
 
-test("overlapping checks share a download and expose its pending state", async () => {
-  const download = deferred<{ isNew: boolean; isRollBackToEmbedded: boolean }>();
+test("an offline check or no newer release keeps a pending update ready", async () => {
+  const { controller, failCheck, release } = setup();
+  await controller.check();
+  failCheck(true);
+  await controller.check(true);
+  assert.equal(controller.get().status, "ready");
+  failCheck(false);
+  release(null);
+  await controller.check(true);
+  assert.equal(controller.get().status, "ready");
+});
+
+test("the release the app already runs is up to date", async () => {
+  const { controller, release, counts } = setup("installed");
+  release("installed");
+  await controller.check(true);
+  assert.equal(controller.get().status, "up-to-date");
+  assert.equal(counts().downloads, 0);
+  release("newer");
+  await controller.check(true);
+  assert.equal(controller.get().status, "ready");
+  assert.equal(controller.get().updateId, "newer");
+});
+
+test("overlapping checks share a download and expose its progress", async () => {
+  const download = deferred<boolean>();
   let downloads = 0;
   const controller = createUpdateController({
     enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false }),
-    fetch: () => {
-      downloads++;
-      return download.promise;
-    },
+    check: async (): Promise<FoundUpdate> => ({
+      id: "one",
+      download: () => {
+        downloads++;
+        return download.promise;
+      },
+    }),
     reload: async () => {},
   });
   const first = controller.check();
   const second = controller.check();
   await Promise.resolve();
+  await Promise.resolve();
   assert.equal(controller.get().status, "downloading");
   assert.equal(downloads, 1);
-  download.resolve({ isNew: true, isRollBackToEmbedded: false });
+  download.resolve(true);
   await Promise.all([first, second]);
   assert.equal(controller.get().status, "ready");
 });
 
 test("throttles foreground checks but an explicit retry bypasses the wait", async () => {
-  const { controller, available, advance, counts } = setup();
-  available(false);
+  const { controller, release, advance, counts } = setup();
+  release(null);
   await controller.check();
   await controller.check();
   advance(59999);
@@ -197,12 +172,17 @@ test("failed downloads can retry and a failed reload keeps the downloaded update
   await controller.install();
   assert.equal(controller.get().status, "ready");
   assert.ok(controller.get().error);
-  controller.syncNative();
-  assert.ok(controller.get().error, "native state updates must not erase the retry notice");
   failReload(false);
   await controller.install();
   assert.equal(controller.get().status, "restarting");
   assert.deepEqual(counts(), { checks: 2, downloads: 2, reloads: 2 });
+});
+
+test("does not offer reload when the download was refused", async () => {
+  const { controller, refuseDownload } = setup();
+  refuseDownload(true);
+  await controller.check();
+  assert.equal(controller.get().status, "error");
 });
 
 test("offline checks do not show a false update notice and recover on the next check", async () => {
@@ -217,149 +197,45 @@ test("offline checks do not show a false update notice and recover on the next c
 });
 
 test("a late check cannot hide or replace an update already being applied", async () => {
-  const checking = deferred<{ isAvailable: boolean; isRollBackToEmbedded: boolean }>();
-  const controller = createUpdateController({
+  const { controller } = setup();
+  await controller.check();
+  const checking = deferred<FoundUpdate | null>();
+  let reloads = 0;
+  const late = createUpdateController({
     enabled: true,
     check: () => checking.promise,
-    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false }),
-    reload: async () => {},
+    reload: async () => {
+      reloads++;
+    },
   });
-  const pending = controller.check();
-  controller.syncNative({ ...idle, isUpdatePending: true });
-  const installing = controller.install();
-  assert.equal(controller.get().status, "restarting", "a tap is acknowledged before the check finishes");
-  checking.resolve({ isAvailable: false, isRollBackToEmbedded: false });
+  const pending = late.check();
+  const installing = late.install();
+  checking.resolve(null);
   await Promise.all([pending, installing]);
+  assert.equal(reloads, 0, "nothing was downloaded, so there is nothing to apply");
+  const installed = controller.install();
+  assert.equal(controller.get().status, "restarting", "a tap is acknowledged before the reload finishes");
+  await controller.check(true);
+  await installed;
   assert.equal(controller.get().status, "restarting");
-});
-
-test("reopening on the installed update ignores stale pending and available reports for its ID", async () => {
-  let id = "installed",
-    downloads = 0,
-    reloads = 0;
-  const controller = createUpdateController({
-    enabled: true,
-    runningUpdateId: id,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id } }),
-    fetch: async () => {
-      downloads++;
-      return { isNew: true, isRollBackToEmbedded: false, manifest: { id } };
-    },
-    reload: async () => {
-      reloads++;
-    },
-  });
-  controller.syncNative({ ...idle, isUpdatePending: true });
-  assert.notEqual(controller.get().status, "ready", "wait for the identity of the pending update");
-  controller.syncNative({ ...idle, isUpdatePending: true, downloadedUpdate: { updateId: id } });
-  assert.equal(controller.get().status, "up-to-date");
-  await controller.check(true);
-  await controller.install();
-  assert.equal(downloads, 0);
-  assert.equal(reloads, 0);
-  id = "newer";
-  await controller.check(true);
-  assert.equal(controller.get().updateId, id);
-  assert.equal(controller.get().status, "ready");
-});
-
-test("rollback dismissal keys survive reopening and distinguish later directives", async () => {
-  const controllerFor = (isEmbeddedLaunch = false) =>
-    createUpdateController({
-      enabled: true,
-      runningUpdateId: "installed",
-      isEmbeddedLaunch,
-      check: async () => ({ isAvailable: false, isRollBackToEmbedded: true }),
-      fetch: async () => {
-        assert.ok(!isEmbeddedLaunch);
-        return { isNew: false, isRollBackToEmbedded: true };
-      },
-      reload: async () => {},
-    });
-  const pending = (time: number) => ({
-    ...idle,
-    isUpdatePending: true,
-    downloadedUpdate: { type: "rollback", createdAt: new Date(time) },
-  });
-  const first = controllerFor();
-  await first.check();
-  assert.equal(first.get().status, "ready");
-  assert.equal(first.get().updateId, undatedRollbackId);
-  first.syncNative(pending(1000));
-  assert.equal(first.get().status, "ready");
-  const dismissed = first.get().updateId;
-  assert.ok(dismissed);
-
-  const reopened = controllerFor();
-  reopened.syncNative(pending(1000));
-  assert.equal(reopened.get().updateId, dismissed);
-  reopened.syncNative(pending(2000));
-  assert.equal(reopened.get().status, "ready");
-  assert.notEqual(reopened.get().updateId, dismissed);
-  const later = controllerFor();
-  later.syncNative({
-    ...idle,
-    availableUpdate: pending(2000).downloadedUpdate,
-  });
-  await later.check();
-  assert.equal(later.get().updateId, reopened.get().updateId);
-
-  const embedded = controllerFor(true);
-  embedded.syncNative(pending(2000));
-  await embedded.check();
-  assert.equal(embedded.get().status, "up-to-date");
-});
-
-test("a rollback discovered during fetch can install without its native date", async () => {
-  let reloads = 0;
-  const controller = createUpdateController({
-    enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: "replaced" } }),
-    fetch: async () => ({ isNew: false, isRollBackToEmbedded: true }),
-    reload: async () => {
-      reloads++;
-    },
-  });
-  await controller.check();
-  assert.equal(controller.get().status, "ready");
-  assert.equal(controller.get().updateId, undatedRollbackId);
-  await controller.install();
-  assert.equal(reloads, 1);
-});
-
-test("does not offer reload when nothing was downloaded", async () => {
-  const controller = createUpdateController({
-    enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false }),
-    fetch: async () => ({ isNew: false, isRollBackToEmbedded: false }),
-    reload: async () => {},
-  });
-  await controller.check();
-  assert.equal(controller.get().status, "error");
 });
 
 test("development builds never call the update APIs", async () => {
   const unexpected = async () => {
     assert.fail("updates are disabled");
   };
-  const controller = createUpdateController({ enabled: false, check: unexpected, fetch: unexpected, reload: unexpected });
-  controller.syncNative({ ...idle, isUpdatePending: true });
+  const controller = createUpdateController({ enabled: false, check: unexpected, reload: unexpected });
   await controller.check(true);
   await controller.install();
   assert.equal(controller.get().status, "disabled");
 });
 
 test("manual checks report progress, no update, and a retryable connection failure", async () => {
-  const checking = deferred<{ isAvailable: boolean; isRollBackToEmbedded: boolean }>();
-  const controller = createUpdateController({
-    enabled: true,
-    check: () => checking.promise,
-    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false }),
-    reload: async () => {},
-  });
+  const checking = deferred<FoundUpdate | null>();
+  const controller = createUpdateController({ enabled: true, check: () => checking.promise, reload: async () => {} });
   const pending = controller.check(true);
   assert.equal(controller.get().status, "checking");
-  checking.resolve({ isAvailable: false, isRollBackToEmbedded: false });
+  checking.resolve(null);
   await pending;
   assert.equal(controller.get().status, "up-to-date");
   const failing = setup();
@@ -372,21 +248,9 @@ test("manual checks report progress, no update, and a retryable connection failu
   assert.equal(failing.controller.get().status, "ready");
 });
 
-test("a native startup check counts toward the foreground rate limit", async () => {
-  const { controller, setNative, advance, counts } = setup();
-  setNative({ isStartupProcedureRunning: true, isChecking: true });
-  await controller.check();
-  setNative({});
-  await controller.check();
-  assert.equal(counts().checks, 0, "startup must not immediately trigger another network check");
-  advance(60000);
-  await controller.check();
-  assert.equal(counts().checks, 1);
-});
-
 test("checks in the foreground and cleans up both its timer and app-state listener", async () => {
   const state = setup();
-  state.available(false);
+  state.release(null);
   let active = true,
     tick = () => {},
     changed = () => {},
