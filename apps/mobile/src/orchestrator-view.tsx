@@ -434,7 +434,7 @@ export function OrchestratorView() {
   const session = useSession();
   const home = useOrchestratorClient();
   const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = useOrchestrator(home.client);
-  useAngeloViewFocus(home.hostId, null);
+  useAngeloViewFocus(snapshot?.settings.enabled && !noConversation ? home.hostId : null, null);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
@@ -471,9 +471,9 @@ export function OrchestratorView() {
       ) : noConversation ? (
         <EmptyState
           title={`Update Milagre on ${home.hostName || "your computer"}`}
-          action={{ title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
+          action={settings.boardHidden ? undefined : { title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
         >
-          {`To chat with ${settings.name}, this computer needs a newer Milagre. Its board still works.`}
+          {`To chat with ${settings.name}, this computer needs a newer Milagre.${settings.boardHidden ? "" : " Its board still works."}`}
         </EmptyState>
       ) : (
         <Conversation

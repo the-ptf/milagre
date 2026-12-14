@@ -12,7 +12,7 @@ export function useAngeloViewFocus(hostId: string | null, tab: BoardColumn | nul
 }
 
 export function useAngeloBoardTab(hostId: string | null, hidden: boolean) {
-  const tab = useSyncExternalStore(subscribeAngeloView, () => lastAngeloBoard(hostId, hidden) ?? "running");
-  useAngeloViewFocus(hostId, tab);
+  const tab = useSyncExternalStore(subscribeAngeloView, () => lastAngeloBoard(hostId, false) ?? "running");
+  useAngeloViewFocus(hidden ? null : hostId, tab);
   return [tab, (next: BoardColumn) => rememberAngeloView(hostId, next)] as const;
 }

@@ -22884,9 +22884,9 @@ test("a focused Angelo screen follows the home computer without changing its sav
       "./orchestrator-home": home,
     });
     return {
-      board(host) {
+      board(host, hidden = false) {
         react.begin();
-        return useAngeloBoardTab(host, false);
+        return useAngeloBoardTab(host, hidden);
       },
       chat(host, active = true) {
         react.begin();
@@ -22897,6 +22897,11 @@ test("a focused Angelo screen follows the home computer without changing its sav
   };
   const board = screen();
   home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true);
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
   board.board("mac")[1]("review");
   assert.equal(board.board("mac")[0], "review");
   assert.equal(board.board("studio")[0], "done");
