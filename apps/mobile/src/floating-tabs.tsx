@@ -8,7 +8,7 @@ import { tap } from "./primitives/tap";
 import { TabBarInset } from "./tab-bar-inset";
 import { useTheme, type Palette } from "./theme";
 
-export type AndroidTab = {
+export type FloatingTab = {
   name: string;
   label: string;
   icon: ImageSourcePropType;
@@ -22,26 +22,30 @@ const BUTTON = 48;
 const ICON = 24;
 const DOT = 8;
 
-const TabList = createContext<readonly AndroidTab[]>([]);
-const renderTabBar = (props: BottomTabBarProps) => <AndroidTabBar {...props} />;
+const TabList = createContext<readonly FloatingTab[]>([]);
+const BarWidth = createContext<number | undefined>(undefined);
+const renderTabBar = (props: BottomTabBarProps) => <FloatingTabBar {...props} />;
 
 /**
- * The Android tab bar: a floating capsule of tabs and a Search circle, as on the iPhone, in place of Material's bottom
- * navigation. Every tab stays a route of the navigator and only its button hides, so a tab showing up later never moves
- * the selection.
+ * A floating capsule of tabs and a Search circle at the bottom, as on the iPhone. Android shows it in place of Material's
+ * bottom navigation, and the iPad in place of UIKit's tab bar, which iPadOS floats at the top of the window over the
+ * headers. Every tab stays a route of the navigator and only its button hides, so a tab showing up later never moves the
+ * selection.
  */
-export function AndroidTabs({ tabs }: { tabs: readonly AndroidTab[] }) {
+export function FloatingTabs({ tabs, maxWidth }: { tabs: readonly FloatingTab[]; maxWidth?: number }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <TabList value={tabs}>
-      <TabBarInset value={BAR + space.md * 2 + insets.bottom}>
-        <Tabs tabBar={renderTabBar} screenOptions={{ headerShown: false, animation: "none", sceneStyle: { backgroundColor: colors.page } }}>
-          {tabs.map((tab) => (
-            <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.label }} />
-          ))}
-        </Tabs>
-      </TabBarInset>
+      <BarWidth value={maxWidth}>
+        <TabBarInset value={BAR + space.md * 2 + insets.bottom}>
+          <Tabs tabBar={renderTabBar} screenOptions={{ headerShown: false, animation: "none", sceneStyle: { backgroundColor: colors.page } }}>
+            {tabs.map((tab) => (
+              <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.label }} />
+            ))}
+          </Tabs>
+        </TabBarInset>
+      </BarWidth>
     </TabList>
   );
 }
@@ -55,8 +59,9 @@ function useKeyboardShown() {
   return shown;
 }
 
-function AndroidTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+function FloatingTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const tabs = use(TabList);
+  const maxWidth = use(BarWidth);
   const { colors } = useTheme();
   const keyboard = useKeyboardShown();
   if (keyboard) return null;
@@ -68,7 +73,7 @@ function AndroidTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
     const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
     if (route.name !== focused && !event.defaultPrevented) navigateToTab(route.key);
   };
-  const button = (tab: AndroidTab) => <TabButton key={tab.name} tab={tab} selected={tab.name === focused} colors={colors} onPress={() => press(tab.name)} />;
+  const button = (tab: FloatingTab) => <TabButton key={tab.name} tab={tab} selected={tab.name === focused} colors={colors} onPress={() => press(tab.name)} />;
   const search = tabs.find((tab) => tab.name === SEARCH);
   return (
     <View
@@ -80,27 +85,29 @@ function AndroidTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
         right: 0,
         bottom: 0,
         flexDirection: "row",
-        gap: space.xl,
+        justifyContent: "center",
         paddingHorizontal: space.gutter,
         paddingTop: space.md,
         paddingBottom: insets.bottom + space.md,
       }}
     >
-      <View style={{ flex: 1, height: BAR, flexDirection: "row", alignItems: "center", gap: space.xs, padding: (BAR - BUTTON) / 2 }}>
-        <GlassSurface />
-        {tabs.filter((tab) => tab.shown && tab.name !== SEARCH).map(button)}
-      </View>
-      {search && (
-        <View style={{ width: BAR, height: BAR, alignItems: "center", justifyContent: "center" }}>
+      <View pointerEvents="box-none" style={{ flex: 1, maxWidth, flexDirection: "row", gap: space.xl }}>
+        <View style={{ flex: 1, height: BAR, flexDirection: "row", alignItems: "center", gap: space.xs, padding: (BAR - BUTTON) / 2 }}>
           <GlassSurface />
-          {button(search)}
+          {tabs.filter((tab) => tab.shown && tab.name !== SEARCH).map(button)}
         </View>
-      )}
+        {search && (
+          <View style={{ width: BAR, height: BAR, alignItems: "center", justifyContent: "center" }}>
+            <GlassSurface />
+            {button(search)}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
-function TabButton({ tab, selected, colors, onPress }: { tab: AndroidTab; selected: boolean; colors: Palette; onPress: () => void }) {
+function TabButton({ tab, selected, colors, onPress }: { tab: FloatingTab; selected: boolean; colors: Palette; onPress: () => void }) {
   return (
     <Pressable
       role="tab"

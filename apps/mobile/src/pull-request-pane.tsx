@@ -6,6 +6,7 @@ import { PrOverview } from "./pr-overview";
 import { openPrPage, type PrRoute } from "./pr-nav";
 import { usePanelWidth } from "./panel-width";
 import { useSession } from "./session";
+import { useTabBarInset } from "./tab-bar-inset";
 import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
 import { chrome, radius, space } from "./design-tokens";
@@ -33,6 +34,7 @@ export function usePrPaneWidth(): number | null {
 export function PullRequestPane({ route, width, onClose }: { route: PrRoute; width: number; onClose: () => void }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabBar = useTabBarInset();
   const session = useSession();
   const host = route.host ?? "";
   const client = host === session.client?.url ? session.client : allComputers.clientFor(host);
@@ -50,7 +52,7 @@ export function PullRequestPane({ route, width, onClose }: { route: PrRoute; wid
         {
           width,
           marginTop: insets.top + chrome.header + CARD_MARGIN,
-          marginBottom: Math.max(insets.bottom, CARD_MARGIN),
+          marginBottom: tabBar || Math.max(insets.bottom, CARD_MARGIN),
           backgroundColor: colors.surface,
           borderColor: colors.line,
         },
