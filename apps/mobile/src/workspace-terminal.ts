@@ -32,14 +32,15 @@ function update(key: string, value: Drawer) {
   listeners.forEach((listener) => listener());
 }
 
-function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawer | undefined) {
+function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawer | undefined, selected: number | undefined) {
   const owner = drawer && project?.state.sessions[drawer.owner];
-  return owner && !owner.archived && !owner.done_at && inScope(owner, where.worktreeId) ? owner : undefined;
+  if (!owner || owner.archived || (owner.done_at && owner.id !== selected)) return undefined;
+  return inScope(owner, where.worktreeId) ? owner : undefined;
 }
 
 export function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number) {
   const key = phoneWorkspace(where);
-  update(key, { owner: liveOwner(where, project, drawers.get(key))?.id ?? chatId, open: true });
+  update(key, { owner: liveOwner(where, project, drawers.get(key), chatId)?.id ?? chatId, open: true });
 }
 
 export function useChatTerminal(where: Where | null, project: OpenProject | undefined, chatId: string | undefined, wide: boolean) {
@@ -47,10 +48,11 @@ export function useChatTerminal(where: Where | null, project: OpenProject | unde
   const [mounted, setMounted] = useState<string>();
   const key = where && phoneWorkspace(where);
   const drawer = useSyncExternalStore(subscribe, () => (key ? drawers.get(key) : undefined));
-  const shared = where && liveOwner(where, project, drawer);
+  const selected = chatId ? sessionIdFromKey(chatId) : undefined;
+  const shared = where && liveOwner(where, project, drawer, selected);
   const terminalChatId = shared && project ? `${project.path}#${shared.id}` : chatId;
   const terminalDocks = !!where || wide;
-  const chat = shared ?? (chatId ? project?.state.sessions[sessionIdFromKey(chatId)] : undefined);
+  const chat = shared ?? (selected === undefined ? undefined : project?.state.sessions[selected]);
   const terminalShown = where ? !!shared && !!drawer?.open : wide && !!chat && !chat.archived && local === chatId;
   if (terminalShown && mounted !== terminalChatId) setMounted(terminalChatId);
   const showTerminal = () => {

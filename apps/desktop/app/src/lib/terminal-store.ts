@@ -31,7 +31,7 @@ function set(next: State) {
 let recent: string[] = [];
 function patchChat(chatId: string, patch: Partial<ChatTerminals>) {
   const current = state.chats[chatId] ?? EMPTY;
-  if (patch.open === true || patch.terminals?.length === 0) {
+  if (patch.open === true || (patch.terminals?.length === 0 && !current.picking)) {
     recent = recent.filter((key) => key !== chatId);
     if (patch.open) recent.unshift(chatId);
   }
@@ -60,7 +60,8 @@ export function useTerminalOwner<T extends TerminalOwner>(
     for (const key of recent) {
       if (projectOfKey(key) !== project) continue;
       const owner = sessions[sessionIdFromKey(key)];
-      if (owner && !owner.archived && !owner.done_at && (worktree === "link" || owner.worktree_id === worktree)) return owner;
+      if (!owner || owner.archived || (owner.done_at && owner.id !== selected?.id)) continue;
+      if (worktree === "link" || owner.worktree_id === worktree) return owner;
     }
     return selected;
   });
@@ -89,7 +90,7 @@ export function saveTerminalHeight() {
 export function applyTerminalList(chatId: string, terminals: TerminalInfo[]) {
   const current = state.chats[chatId] ?? EMPTY;
   const active = terminals.some((terminal) => terminal.id === current.active) ? current.active : (terminals.at(-1)?.id ?? null);
-  patchChat(chatId, { terminals, active, open: current.open && (terminals.length > 0 || current.picking) });
+  patchChat(chatId, terminals.length || current.picking ? { terminals, active } : { terminals, active, open: false });
 }
 
 export function addTerminal(terminal: TerminalInfo) {

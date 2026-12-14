@@ -26554,6 +26554,11 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(render(1).terminalChatId, "/p#1");
   sessions[1].archived = true;
   assert.equal(render(2).terminalShown, false);
+  sessions[2].done_at = 1;
+  render(2).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  sessions[1].archived = false;
+  assert.equal(render(1).terminalShown, false);
 });
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {

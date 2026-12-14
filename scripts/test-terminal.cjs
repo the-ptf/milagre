@@ -21,8 +21,8 @@ import { TerminalPanel } from "/src/components/terminal/TerminalPanel";
 import { PanelToggles } from "/src/components/agents/PanelToggles";
 import { updateSettings } from "/src/lib/settings";
 import { hostTabs, setStage } from "/src/lib/workspace-stage";
-import { useTerminalOwner } from "/src/lib/terminal-store";
-import { useTerminalSync } from "/src/lib/terminal-actions";
+import { applyTerminalList, chatTerminals, useTerminalOwner } from "/src/lib/terminal-store";
+import { openTerminal, useTerminalSync } from "/src/lib/terminal-actions";
 import "/src/styles.css";
 import { Terminal } from "@xterm/xterm";
 import { createDraftStore } from "/src/lib/draft-store";
@@ -52,10 +52,15 @@ const messages = [
 function Fixture() {
   const [selected, select] = useState(1);
   window.selectChat = select;
-  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 } };
+  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 }, 4: { id: 4, worktree_id: 1, done_at: 1 } };
   const chat = sessions[selected];
   const { terminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
   useTerminalSync(terminalChatId);
+  window.runFromDone = async () => {
+    const first = chatTerminals("/fixture#1").terminals;
+    await openTerminal("/fixture#4", undefined, "echo done-$((2+3))");
+    applyTerminalList("/fixture#1", first);
+  };
   window.tabsOn = () => {
     updateSettings({ workspaceTabs: true });
     const stop = hostTabs();
@@ -125,7 +130,7 @@ async function electronChecks() {
   fs.writeFileSync(path.join(scratch, ".zshrc"), "# Terminal fixture\n");
   const terminals = createTerminals({
     resolveChat: async (chatId) => {
-      if (chatId !== CHAT) throw new Error("Unknown Chat");
+      if (chatId !== CHAT && chatId !== "/fixture#4") throw new Error("Unknown Chat");
       return [
         { path: worktree, label: "dev-server" },
         { path: scratch, label: "website" },
@@ -226,6 +231,10 @@ async function electronChecks() {
     await evaluate("window.page(false); window.selectChat(1)");
     assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
     assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the same shell output survives switching tabs");
+    await evaluate("window.selectChat(4); window.runFromDone()");
+    await waitFor(`${shown}.includes("done-5")`, "a late list refresh leaves the selected Done Chat's new shell visible");
+    await evaluate("window.selectChat(2)");
+    await waitFor(`${shown}.includes("milagre-42")`, "a live Chat keeps its shell separate from the Done Chat");
     await evaluate("window.selectChat(3)");
     await waitFor('!document.querySelector("[data-terminal-panel]")', "another Worktree has its own drawer");
     await evaluate("window.selectChat(1); window.tabsOff()");
