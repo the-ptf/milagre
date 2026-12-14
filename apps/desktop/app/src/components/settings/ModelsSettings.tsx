@@ -3,9 +3,10 @@ import { ContextSettings } from "../ContextSettings";
 import { PERMISSION_ICONS } from "../ModelPicker";
 import { PROVIDERS, providerName } from "@milagre/shared/providers";
 import { PERMISSION_MODES } from "../../model";
-import type { ModelOption, PermissionMode } from "../../model";
+import { capabilityFor, type ModelCapabilities, type ModelOption, type PermissionMode } from "../../model";
 import { providerForId, resolveModel } from "../../lib/models";
 import { updateSettings, useSettings } from "../../lib/settings";
+import { newChatEffortLabel } from "../../lib/use-composer-preferences";
 import type { ClaudeReplies } from "../../lib/settings";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
@@ -13,8 +14,10 @@ import { ProviderLogo } from "../ProviderLogo";
 import { Icon, ChoiceGroup } from "./settings-parts";
 
 /** What new Chats start with and how agents write and compact: defaults, context, replies. */
-export function ModelsSettings({ models }: { models: ModelOption[] }) {
+export function ModelsSettings({ models, capabilities }: { models: ModelOption[]; capabilities: ModelCapabilities | null }) {
   const settings = useSettings();
+  const defaultModel = resolveModel(models, settings.defaultModelId, providerForId(settings.defaultModelId));
+  const effortLabel = newChatEffortLabel(capabilityFor(defaultModel, capabilities));
   return (
     <>
       <Group title="New chats">
@@ -22,7 +25,7 @@ export function ModelsSettings({ models }: { models: ModelOption[] }) {
           <Select
             label="Default model"
             width={280}
-            value={resolveModel(models, settings.defaultModelId, providerForId(settings.defaultModelId)).id}
+            value={defaultModel.id}
             onChange={(defaultModelId) => updateSettings({ defaultModelId })}
             options={PROVIDERS.flatMap((provider) =>
               models
@@ -32,6 +35,19 @@ export function ModelsSettings({ models }: { models: ModelOption[] }) {
                   label: model.name,
                   icon: <ProviderLogo provider={provider} size={14} />,
                   group: providerName(provider),
+                  ...(model.id === defaultModel.id && effortLabel
+                    ? {
+                        display: (
+                          <span data-default-model-label className="flex min-w-0 flex-1 items-center gap-1 text-left">
+                            <span className="min-w-0 truncate">{model.name}</span>
+                            <span data-effort-label className="flex shrink-0 items-center gap-1">
+                              <span className="text-ink-3">·</span>
+                              {effortLabel}
+                            </span>
+                          </span>
+                        ),
+                      }
+                    : {}),
                 })),
             )}
           />

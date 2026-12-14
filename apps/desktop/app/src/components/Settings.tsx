@@ -26,7 +26,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { DOT_COLOR, computerTone, useComputers } from "../lib/computers";
 import type { UpdateState } from "../electron";
-import type { ModelOption } from "../model";
+import type { ModelCapabilities, ModelOption } from "../model";
 import { GlideGroup } from "./sidebar/GlideGroup";
 import { WorktreeCleanup } from "./settings/WorktreeCleanup";
 import { CLEANUP_INTRO, CLEANUP_TITLE } from "@milagre/shared/storage";
@@ -439,6 +439,7 @@ export function SettingsPanel({
   section,
   project,
   models,
+  capabilities,
   update,
   onSectionChange,
   computerId,
@@ -454,6 +455,7 @@ export function SettingsPanel({
   section: SettingsSection;
   project?: SettingsProject;
   models: ModelOption[];
+  capabilities: ModelCapabilities | null;
   update: UpdateState | null;
 }) {
   const fleetEnabled = useFleetSetting();
@@ -490,7 +492,7 @@ export function SettingsPanel({
         {section === "voice" && <VoiceSettings onOpenKeybindings={onSectionChange ? () => onSectionChange("keybindings") : undefined} />}
         {section === "notifications" && <NotificationsSettings />}
         {section === "keybindings" && <KeybindingsSettings />}
-        {section === "models" && <ModelsSettings models={models} />}
+        {section === "models" && <ModelsSettings models={models} capabilities={capabilities} />}
         {section === "accounts" && <AccountsPage title={title ?? ""} />}
         {section === "skills" &&
           (project ? (

@@ -1,6 +1,6 @@
 import { preferenceStorage as localStorage } from "./preference-storage.ts";
 import { useState, useEffect, useCallback } from "react";
-import type { EffortLevel, PermissionMode } from "../model";
+import { effortCopy, effortFor, type EffortLevel, type ModelCapability, type PermissionMode } from "../model";
 import { readComposerPreferences, saveComposerPreferences, type ComposerPreferences } from "./composer-preferences";
 import { useTaskTurn } from "./orchestrator-store";
 import { getSettings, updateSettings } from "./settings";
@@ -81,4 +81,11 @@ export function useComposerPreferences(chatKey: string) {
     pickedPermissionMode: current.permissionMode,
     setPermissionMode,
   };
+}
+
+/** What the model button of a new Chat on this model shows after its name: "Ultra", the effort it runs at, or nothing. */
+export function newChatEffortLabel(capability: ModelCapability): string | undefined {
+  if (capability.ultracode && localStorage.getItem("milagre.ultracode") === "on") return "Ultra";
+  const level = effortFor(capability, (localStorage.getItem("milagre.effort") as EffortLevel | null) ?? "high");
+  return level ? effortCopy(level).name : undefined;
 }
