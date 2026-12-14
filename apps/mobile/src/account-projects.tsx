@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { projectChoices, toggleTarget, type ProjectChoice } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { useAccountScopes } from "./accounts-data";
@@ -33,8 +33,9 @@ export function AccountProjects({
   const styles = useStyles();
   const { colors } = useTheme();
   const { refreshProviders } = useSession();
-  const { scopes, error, reload } = useAccountScopes(client);
+  const { scopes, error, afterAssignment } = useAccountScopes(client);
   const [query, setQuery] = useState("");
+  const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [failure, setFailure] = useState("");
   const defaultId = snapshot.providers.find((group) => group.provider === provider)?.selectedId ?? "default";
@@ -45,8 +46,9 @@ export function AccountProjects({
     setPending(choice.scope.key);
     setFailure("");
     try {
-      await client.call("accounts:assign", [choice.scope.key, provider, target]);
-      await reload();
+      const value = await client.call<ProjectAccountsSnapshot>("accounts:assign", [choice.scope.key, provider, target]);
+      setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
+      await afterAssignment({ key: choice.scope.key, provider, result: value });
       if (current) void refreshProviders();
     } catch (reason) {
       setFailure(reason instanceof Error ? reason.message : "Could not move this Project. Try again.");
@@ -93,6 +95,10 @@ export function AccountProjects({
             </View>
           </>
         ) : null}
+        {scopes?.map((scope) => {
+          const warning = scope.cleanupWarnings ? scope.cleanupWarnings[provider] : warnings[scope.key];
+          return warning && <InlineError key={scope.key} warning message={`${scope.name} · ${warning}`} />;
+        })}
         <InlineError message={failure} />
       </View>
     </View>

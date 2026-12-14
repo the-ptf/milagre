@@ -13,6 +13,13 @@ const withoutDraft = ({
   ...rest
 }) => rest;
 
+function sessionForSend(session, request, flight, messageId, dividerId) {
+  if (request.context?.kind === "compaction") return session;
+  const next = withoutDraft(session);
+  if (request.limitResumeId && flight?.sendId === request.limitResumeId) return { ...next, ...flight.stage(messageId, dividerId) };
+  return next;
+}
+
 function withLimitFields(state, sessionId, fields) {
   const session = state.sessions[sessionId];
   const next = { ...session };
@@ -22,6 +29,17 @@ function withLimitFields(state, sessionId, fields) {
   }
   return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
 }
+function cancelledLimitState(state, sessionId, retiring) {
+  const session = state.sessions[sessionId];
+  if (!retiring) {
+    const next = withoutLimitResume(session);
+    return next === session ? state : { ...state, sessions: { ...state.sessions, [sessionId]: next } };
+  }
+  const hold = session?.queued?.length && !session.queueHeld;
+  if (!hold && !session?.limitResume && !session?.limitTurn) return state;
+  return withLimitFields(state, sessionId, { limitResume: undefined, limitTurn: undefined, ...(hold ? { queueHeld: true } : {}) });
+}
+
 function withoutLimitResume(session) {
   if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return session;
   const { limitResume: _pending, ...rest } = session;
@@ -129,6 +147,15 @@ const SEND_ROLLBACK_FIELDS = Object.freeze([
   "queueHeld",
 ]);
 
+async function previousSend(states, projectPath, clientMessageId, request = {}) {
+  if (!clientMessageId && !Object.hasOwn(request, "resumeStoppedAt")) return null;
+  if (clientMessageId) {
+    const saved = await states.findMessage(projectPath, "clientMessageId", clientMessageId);
+    if (saved) return saved;
+  }
+  return sentTwin(await states.get(projectPath), clientMessageId, request);
+}
+
 function sentTwin(state, clientMessageId, request) {
   if (Object.hasOwn(request, "resumeStoppedAt")) {
     const saved = state.sessions[request.sessionId]?.resumeTurn;
@@ -162,11 +189,12 @@ function waitsForTurn(request, session, provider, { compaction, compacting, guar
 }
 
 module.exports = {
+  cancelledLimitState,
   waitsForTurn,
   duplicateSend,
   withLimitFields,
+  sessionForSend,
   withoutLimitResume,
-  withoutDraft,
   sentMessage,
   withoutQueued,
   appendQueued,
@@ -175,6 +203,7 @@ module.exports = {
   withNativeSessions,
   turnOptions,
   queueEntry,
+  previousSend,
   sentTwin,
   sendRolledBack,
 };

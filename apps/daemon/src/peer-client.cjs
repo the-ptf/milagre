@@ -72,6 +72,11 @@ function openMessage(channel, bytes) {
   if (plain[0] !== 0x02) return JSON.parse(decoder.decode(plain));
   return JSON.parse(zlib.inflateRawSync(plain.subarray(1), { maxOutputLength: MAX_INFLATED_FRAME }).toString("utf8"));
 }
+function lostResponse(request, error) {
+  if (request.id && request.method === "app-update:install-version") request.resolve({ delivery: "unknown" });
+  else if (request.id && request.method === "agent:install-offer") request.resolve({ ok: false, delivery: "unknown" });
+  else request.reject(error);
+}
 const defaultRandom = (n) => new Uint8Array(randomBytes(n));
 
 async function readAllPages(call, { pageId, pageCount }, maxPagedChars) {
@@ -207,7 +212,7 @@ async function connectPeer({
     } catch {}
     for (const request of [...pending.values(), ...queued]) {
       clearTimeout(request.timeout);
-      request.reject(new Error("Daemon connection closed"));
+      lostResponse(request, new Error("Daemon connection closed"));
     }
     pending.clear();
     queued.length = 0;
@@ -360,7 +365,7 @@ async function connectPeer({
           pending.delete(request.id);
           const index = queued.indexOf(request);
           if (index >= 0) queued.splice(index, 1);
-          reject(new Error(`Timed out: ${method}. It may still be running; do not retry a mutation without checking state.`));
+          lostResponse(request, new Error(`Timed out: ${method}. It may still be running; do not retry a mutation without checking state.`));
           drain();
           closeIfIdle();
         },

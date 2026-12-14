@@ -13,6 +13,7 @@ import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
 import { useChatWorkSuggestion, WorkSuggestionTray } from "./work-suggestion-tray";
+import { BabysitTray } from "./babysit-tray";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -365,7 +366,6 @@ const NO_ATTACHMENTS: Attachment[] = [];
 
 function DraftComposer(props: DraftComposerProps) {
   const { colors } = useTheme();
-  const styles = useStyles();
   const composer = useComposer();
   const held = useComposerDrafts();
   const { chatId, start, ultracodeOn, picking, busy, running, offline } = props;
@@ -403,11 +403,6 @@ function DraftComposer(props: DraftComposerProps) {
       >
         {!start && <ComposerGlass radius={radius.composer} />}
         {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
-        {picking && (
-          <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
-            Preparing attachment...
-          </Text>
-        )}
         <QuoteChips
           quotes={quotes}
           named={mentionedQuotes(draft, quotes.length)}
@@ -612,7 +607,12 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
         ledge={
           <>
             {ledge}
-            {activeChat && !question && !suggestions && !trayTarget.offline && <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />}
+            {activeChat && !question && !suggestions && !trayTarget.offline && (
+              <>
+                <BabysitTray key={`babysit:${chatId}`} client={client} chatId={chatId} />
+                <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />
+              </>
+            )}
           </>
         }
         suggestions={suggestions}

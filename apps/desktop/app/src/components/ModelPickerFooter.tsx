@@ -3,7 +3,6 @@ import { PERMISSION_MODE_LABEL, permissionPresentation } from "@milagre/shared/m
 import { providerName } from "@milagre/shared/providers";
 import type { ModelProvider, PermissionMode } from "../model";
 import { PERMISSION_MODES } from "../model";
-import { bridgeForKey } from "../lib/computer-bridge";
 import { requestAccountsSettings } from "../lib/documents-requests";
 import { accountMenuOptions, useProjectAccounts } from "./ProjectAccountsSettings";
 import { Icon } from "./primitives/Icon";
@@ -67,12 +66,15 @@ export function ModelPickerFooter({
 }
 
 function AccountChip({ scope, provider }: { scope: string; provider: ModelProvider }) {
-  const { shown, busy, error, load, act } = useProjectAccounts(scope);
+  const { shown, busy, error, warnings, load, assign } = useProjectAccounts(scope);
+  const notice = error || warnings[provider];
   const group = shown?.providers.find((item) => item.provider === provider);
-  if (error)
+  if (notice)
     return (
       <p role="alert" className="flex min-w-0 items-center gap-1 px-1.5 text-12 text-red-ink">
-        <span className="truncate">{error}</span>
+        <span className="truncate" title={notice}>
+          {notice}
+        </span>
         <button type="button" className="shrink-0 underline" onClick={() => void load(true)}>
           Retry
         </button>
@@ -103,7 +105,7 @@ function AccountChip({ scope, provider }: { scope: string; provider: ModelProvid
           ),
         }))}
         actions={[{ label: "Accounts…", icon: <Icon icon={Settings01Icon} size={16} />, onSelect: requestAccountsSettings }]}
-        onChange={(id) => void act(() => bridgeForKey(scope).assignProjectAccount(scope, provider, id || null))}
+        onChange={(id) => void assign(provider, id || null)}
       />
     </span>
   );

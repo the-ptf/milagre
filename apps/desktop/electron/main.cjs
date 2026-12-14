@@ -253,7 +253,6 @@ async function startDesktop() {
     windows: () => BrowserWindow.getAllWindows(),
     setDockIcon: (image) => background.setDockIcon(image),
   });
-  const appIcon = appIcons.store;
   const { createReleaseChannelStore, prepareUpdater } = require("./release-channel.cjs");
   const { createAppUpdates, createAutoInstall, deferUpdater, stageNativeUpdate, watchAppUpdates } = require("./app-updates.cjs");
   const updateLog = require("./update-log.cjs").createUpdateLog(path.join(app.getPath("userData"), "updates.log"));
@@ -268,7 +267,7 @@ async function startDesktop() {
     enabled: app.isPackaged,
     prepare: () => prepareUpdater(updater.loaded(), releaseChannel.get()),
     stage: () => (process.platform === "darwin" ? stageNativeUpdate(updater.loaded(), require("electron").autoUpdater) : Promise.resolve()),
-    stopHost: () => runtime.close({ stopHost: true }),
+    stopHost: () => stopForUpdate(),
     resumeHost: () => runtime.reopen(),
     prepareQuit: () => prepareQuit(),
     relaunch: () => {
@@ -292,6 +291,7 @@ async function startDesktop() {
     return next;
   });
   ipcMain.handle("update:install", () => updates.install());
+  ipcMain.handle("update:install-version", (_event, version) => updates.installVersion(version));
   const readAutoUpdate = () =>
     void runtime
       ?.invoke("app-update:auto:read", [])
@@ -656,7 +656,7 @@ async function startDesktop() {
       windowChrome,
       appIconFile,
       publicDir,
-      appIcon,
+      appIcon: appIcons.store,
       OPAQUE_BACKGROUND,
       hasOpenedProjectsBefore,
       simpleIntro,
@@ -698,7 +698,7 @@ async function startDesktop() {
     else void updates.check();
   });
 
-  const { prepareQuit, confirmQuit } = registerQuitFlow({
+  const { prepareQuit, confirmQuit, stopForUpdate } = registerQuitFlow({
     app,
     dialog,
     BrowserWindow,

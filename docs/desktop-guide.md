@@ -42,7 +42,7 @@ Personal values live in Milagre's Project settings on the Computer that owns the
 
 Repository fields win over personal settings; the form identifies them and keeps them read-only. Set your own `username` in Project settings. **Reset to defaults** clears personal values without editing the repository. A missing configured base or invalid policy stops Worktree creation instead of silently choosing another branch. **Track the base branch** explicitly makes the selected base the upstream; pull and push then follow Git's upstream rules.
 
-These rules apply to ordinary Chats, issue-started Chats, Named Link members, Delegations, Routines and Bots. Automatic naming uses the policy captured when creation starts, keeps the folder stable and leaves pushed branches alone. Branch instructions also reach the agent each turn, so they can guide branches the agent creates or renames directly. Existing branches are not renamed when settings change. Without an explicit template, valid Linear branch suggestions retain their names.
+These rules apply to ordinary Chats, issue-started Chats, Named Link members, Delegations, Routines and Bots. Automatic naming uses the policy captured when creation starts, keeps the folder stable and leaves pushed branches alone. Branch instructions also reach the agent: on its first turn, again whenever they change, and after the Chat compacts, so they can guide branches the agent creates or renames directly. Existing branches are not renamed when settings change. Without an explicit template, valid Linear branch suggestions retain their names.
 
 ## Workspace tabs
 

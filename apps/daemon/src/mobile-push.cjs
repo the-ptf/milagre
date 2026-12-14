@@ -135,7 +135,17 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
     void task.finally(() => work.delete(task));
   }
   return {
-    notice(chatId, { title, body }) {
+    notice(chatId, { title, body, requestId }) {
+      if (requestId?.startsWith("babysit-ready:")) {
+        if (closed || !devices.size) return;
+        const checking = Promise.resolve()
+          .then(() => context(chatId))
+          .then((metadata) => metadata && this.notice(chatId, { title, body }))
+          .catch(report);
+        work.add(checking);
+        void checking.finally(() => work.delete(checking));
+        return;
+      }
       if (closed || !devices.size) return;
       const occurredAt = now();
       const eventId = randomUUID();

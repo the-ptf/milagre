@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { killTree } = require("./process-tree.cjs");
-const { bundledAgents, CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
+const { CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
 const {
   sessionInstructions,
   SUBAGENT_DESIGN_INSTRUCTIONS,
@@ -34,8 +34,6 @@ const { ONLY_READS, claudeCall, turnGuards } = require("../escalation-guard.cjs"
 const { toClaudeConfig } = require("../mcp/definitions.cjs");
 const { loading, toolSearchEnv } = require("./tool-loading.cjs");
 const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
-
-const QA_AGENTS = bundledAgents();
 
 // Milagre permission mode -> Claude Code permission mode. In Ask (`default`) Claude Code checks with
 const CLAUDE_MODES = { ask: "default", auto: "acceptEdits", full: "bypassPermissions" };
@@ -446,7 +444,6 @@ class ClaudeSession {
         ...linked,
         ...(Object.keys(extraServers).length ? { mcpServers: { ...extraServers, ...linked.mcpServers } } : {}),
         ...(Object.keys(hooks).length ? { hooks } : {}),
-        ...(!this.analysisOnly && !this.executionAdvisor ? { agents: QA_AGENTS } : {}),
         canUseTool: (toolName, input, options) =>
           toolName === "AskUserQuestion" ? this.askQuestion(input, options) : this.askPermission(toolName, input, options),
         ...(this.ephemeral ? { persistSession: false } : {}),

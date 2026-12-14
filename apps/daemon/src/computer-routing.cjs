@@ -12,7 +12,6 @@ const LOCAL_ONLY = Object.freeze([
   "runtime:restart-host",
   "chat:limit-switch",
   "agent:update-cli",
-  "agent:provider-updates",
   "linear:connect",
   "linear:cancel",
   "linear:disconnect",

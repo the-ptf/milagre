@@ -62,7 +62,12 @@ class SessionManager {
         compactWindow: request.compactWindow ?? null,
         replies: request.replies,
         ...(request.canStart
-          ? { canStart: () => request.canStart() && (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) }
+          ? {
+              canStart: () =>
+                request.canStart() &&
+                (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) &&
+                (!request.claimStart || request.claimStart()),
+            }
           : {}),
         ...(request.guard ? { guard: request.guard } : {}),
         ...(request.rewind?.[entry.provider] ? { rewind: request.rewind[entry.provider] } : {}),
@@ -242,7 +247,7 @@ class SessionManager {
 
   liftGuard(chatId) {
     const session = this.sessions.get(chatId)?.session;
-    if (!session?.guard) return false;
+    if (!session?.guard || session.guard.runner) return false;
     session.guard = null;
     return true;
   }

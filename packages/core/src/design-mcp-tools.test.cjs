@@ -216,7 +216,14 @@ test("inspection and preflight never create versions and retain connection scope
   await assert.rejects(tools.design_inspect.run({ id: "outside" }), /outside/);
   await assert.rejects(tools.design_inspect.run({ id: "allowed", nodeId: "missing" }), /missing or hidden/);
   const operations = [{ op: "insert", node: { id: "box", type: "rectangle", width: 10, height: 10 } }];
-  assert.equal(JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations })).valid, true);
+  const preflight = JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations }));
+  assert.equal(preflight.valid, true);
+  assert.equal(preflight.document, undefined, "the resulting document only on request");
+  const full = JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 1, operations, includeDocument: true }));
+  assert.deepEqual(
+    full.document.nodes.map((node) => node.id),
+    ["box"],
+  );
   assert.equal(JSON.parse(await tools.design_validate.run({ id: "allowed", expectedVersion: 2, operations })).valid, false);
   assert.equal((await artifacts.get({ chatId: scope.chatId, id: "allowed" })).version, 1);
   assert.deepEqual((await artifacts.get({ chatId: scope.chatId, id: "allowed" })).document.nodes, []);

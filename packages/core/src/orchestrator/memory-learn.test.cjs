@@ -77,3 +77,109 @@ test("an update that changes nothing but word order or case is still ignored", a
   const call = async () => JSON.stringify({ add: [], update: [{ id: "n", text: "you prefer SMALL prs" }], forget: [] });
   assert.equal(await learnFrom({ call, message: "small PRs please", notes }), null);
 });
+
+test("PR learning adds only local notes, keeps review suggestions disabled and cannot rewrite memory", async () => {
+  const { createLearning } = require("./memory-learn.cjs");
+  const local = { ...NOTES[1], project: "/app" };
+  let data = { messages: [], memory: { notes: [NOTES[0], local] } };
+  const before = structuredClone(data.memory.notes);
+  const prompts = [];
+  const learning = createLearning({
+    store: {
+      read: () => data,
+      update: (fn) => {
+        data = fn(data);
+      },
+    },
+    settings: () => ({ babysitLearn: true, learnFromChat: true }),
+    conversationLines: () => [],
+    call:
+      () =>
+      async ({ prompt }) => {
+        prompts.push(prompt);
+        return JSON.stringify({ add: [{ text: "Use pnpm", project: null }], update: [{ id: "b", text: "replace" }], forget: ["a", "b"] });
+      },
+  });
+  await learning.fromBabysitting("Review comment", "/app", "review");
+  assert.match(prompts[0], /Project: \/app/);
+  assert.ok(!prompts[0].includes(NOTES[0].text));
+  assert.deepEqual(data.memory.notes.slice(0, 2), before);
+  const suggestion = data.memory.notes[2];
+  assert.equal(suggestion.project, "/app");
+  assert.equal(suggestion.source, "PR review");
+  assert.equal(suggestion.enabled, false);
+  assert.equal(memoryForTask([suggestion], "/app"), "");
+  assert.match(memoryForTask([{ ...suggestion, enabled: true }], "/app"), /Use pnpm/);
+  assert.equal(memoryForTask([{ ...suggestion, enabled: true }], "/other"), "");
+  await learning.after(Promise.resolve(), { text: "My message" });
+  assert.ok(!prompts[1].includes(suggestion.text));
+  const pending = learning.fromBabysitting("Old comment", "/app", "review");
+  learning.actions.forgetMemory();
+  await pending;
+  assert.deepEqual(data.memory.notes, []);
+  await learning.fromBabysitting("New comment", "/app", "review");
+  assert.equal(data.memory.notes.length, 1);
+});
+
+test("chat learning checks additions against disabled and newly stored notes without prompting with them", async () => {
+  const { createLearning } = require("./memory-learn.cjs");
+  const disabled = { ...NOTES[0], enabled: false };
+  let data = { messages: [], memory: { notes: [disabled] } };
+  const saved = Promise.withResolvers();
+  let prompt;
+  const learning = createLearning({
+    store: {
+      read: () => data,
+      update: (fn) => {
+        data = fn(data);
+        saved.resolve();
+      },
+    },
+    settings: () => ({ learnFromChat: true }),
+    conversationLines: () => [],
+    call: () => async (input) => {
+      prompt = input.prompt;
+      data.memory.notes.push(NOTES[1]);
+      return JSON.stringify({ add: [disabled.text.toUpperCase(), NOTES[1].text, "Use pnpm"] });
+    },
+  });
+  await learning.after(Promise.resolve(), { text: "New message" });
+  await saved.promise;
+  assert.ok(!prompt.includes(disabled.text));
+  assert.deepEqual(
+    data.memory.notes.map(({ text, enabled }) => [text, enabled]),
+    [
+      [disabled.text, false],
+      [NOTES[1].text, true],
+      ["Use pnpm", true],
+    ],
+  );
+});
+
+test("duplicate checks respect Project scope before and after the model answers", async () => {
+  const existing = { ...NOTES[0], project: "/a" };
+  const projects = [
+    { path: "/a", name: "A" },
+    { path: "/b", name: "B" },
+  ];
+  const add = ["/a", "/b", null].map((project) => ({ project, text: existing.text.toUpperCase() }));
+  const call = async () => JSON.stringify({ add });
+  const changes = await learnFrom({ call, message: "Use this in both projects", notes: [existing], projects });
+  assert.deepEqual(
+    changes.add.map((item) => item.project),
+    ["/b", null],
+  );
+  const current = [
+    { ...existing, enabled: false },
+    { ...NOTES[0], enabled: false },
+  ];
+  const result = applyLearned(current, { add, update: [], forget: [] });
+  assert.deepEqual(
+    result.map(({ project, enabled }) => [project, enabled]),
+    [
+      ["/a", false],
+      [undefined, false],
+      ["/b", true],
+    ],
+  );
+});

@@ -327,7 +327,16 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
   const daemon = await daemonFixture(t);
   const peer = virtualClient(daemon, { policy: peerPolicy });
   const status = (await peer.call("daemon:status")).result;
-  for (const method of ["app-update:state", "app-update:check", "app-update:install"]) {
+  for (const method of [
+    "app-update:state",
+    "app-update:check",
+    "app-update:install",
+    "app-update:install-version",
+    "agent:provider-updates",
+    "agent:update-cli",
+    "agent:install-offer",
+    "agent:install-outcome",
+  ]) {
     assert.ok(status.methods.includes(method), method);
     assert.equal(peerPolicy.denies(method), false, method);
   }
@@ -338,6 +347,10 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
   const answers = {
     "update:state": () => state,
     "update:check": () => state,
+    "update:install-version": (version) => {
+      assert.equal(version, state.version);
+      return null;
+    },
     "update:install": () => {
       state = { ...state, status: "installing" };
       return null;
@@ -349,9 +362,9 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
     send(message, json) {
       const frame = JSON.parse(json ?? JSON.stringify(message));
       if (frame.event?.channel === "desktop:request") {
-        const { id, method } = frame.event.payload;
+        const { id, method, args } = frame.event.payload;
         asked.push(method);
-        window.receive({ v: 1, id: `answer-${id}`, method: "desktop:respond", args: [{ id, result: answers[method]() }] });
+        window.receive({ v: 1, id: `answer-${id}`, method: "desktop:respond", args: [{ id, result: answers[method](...args) }] });
       }
       return true;
     },
@@ -363,6 +376,10 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
     progress: 100,
     current: "0.232.0",
   });
+  assert.ok((await peer.call("app-update:install-version", ["0.232.1"])).error);
+  assert.ok(!asked.includes("update:install-version"));
+  assert.equal((await peer.call("app-update:install-version", [state.version])).result.status, "installing");
+  assert.ok(asked.includes("update:install-version"));
   assert.equal((await peer.call("app-update:install")).result.status, "installing");
   assert.ok(asked.includes("update:install"));
   assert.equal(asked.includes("editor:list"), false);

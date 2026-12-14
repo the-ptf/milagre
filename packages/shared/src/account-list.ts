@@ -1,4 +1,4 @@
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount } from "./model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot, ProviderAccount } from "./model";
 import { providerCapabilities } from "./provider-capabilities.mjs";
 import { providerName } from "./providers.mjs";
 
@@ -80,6 +80,23 @@ export type ProjectChoice = {
   elsewhere: string | null;
   cli: boolean;
 };
+
+export type AccountAssignment = { key: string; provider: ModelProvider; result: ProjectAccountsSnapshot };
+
+export function applyAccountAssignment(scopes: ProjectAccountScope[] | null, { key, provider, result }: AccountAssignment) {
+  const group = result.providers.find((item) => item.provider === provider);
+  return (
+    scopes?.map((scope) =>
+      scope.key === key
+        ? {
+            ...scope,
+            accounts: group ? { ...scope.accounts, [provider]: group.effectiveId } : scope.accounts,
+            cleanupWarnings: result.cleanupWarnings ?? { ...scope.cleanupWarnings, [provider]: result.cleanupWarning },
+          }
+        : scope,
+    ) ?? null
+  );
+}
 
 export function projectChoices(
   scopes: ProjectAccountScope[],

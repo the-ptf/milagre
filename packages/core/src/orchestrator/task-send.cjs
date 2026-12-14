@@ -207,7 +207,10 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
       call,
       ...(sentAs && { sentAs }),
     });
-    if (call && message) callTimings?.begin(message.id, message.at);
+    if (call && message) {
+      callTimings?.begin(message.id, message.at);
+      flow.holdEffects(message.id, options?.holdMs);
+    }
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);

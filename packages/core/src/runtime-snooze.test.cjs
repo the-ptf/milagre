@@ -8,6 +8,37 @@ const { createRuntime } = require("./runtime.cjs");
 
 const HOUR = 60 * 60 * 1000;
 
+test("runner attention reaches the origin and its snoozed family, even during a pending snooze", async () => {
+  const { createAttention, createSnoozeWake } = require("./runtime/snooze-wake.cjs");
+  for (const type of ["question-request", "permission-request", "turn-failed"]) {
+    let state = { sessions: { 1: { id: 1, snoozed_until: 100 }, 2: { id: 2, parent: 1, snoozed_until: 100 }, 3: { id: 3 } } };
+    const work = [];
+    const attention = createAttention((project, id) => {
+      const wake = wakeSnoozedChat(project, id);
+      work.push(wake);
+      return wake;
+    });
+    const { wakeSnoozedChat, familyAskedSince } = createSnoozeWake({
+      scopeStates: new Set(["/project"]),
+      heldState: () => state,
+      needsUserAt: attention.needsUserAt,
+      editProject: async (_, update) => {
+        state = update(state);
+      },
+    });
+    attention.observe("/project#3", { type: "turn-completed" }, "/project#2");
+    assert.equal(attention.count(), 0);
+    const received = attention.count();
+    attention.observe("/project#3", { type }, "/project#2");
+    await Promise.all(work);
+    assert.equal(state.sessions[2].snoozed_until, undefined);
+    assert.equal(state.sessions[1].snoozed_until, undefined);
+    assert.equal(state.sessions[2].unread, true);
+    assert.equal(familyAskedSince("/project", 2, received), true);
+    assert.equal(familyAskedSince("/project", 1, received), true);
+  }
+});
+
 test("a snoozed Chat wakes when its time comes, unread; Done takes it out of the Snoozed list", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-snooze-")));
   const folder = path.join(dir, "app");

@@ -615,6 +615,7 @@ function registerChatStatus({
   const providerUpdates = options.providerUpdates ?? createProviderUpdates({ ready: () => environmentReady, antigravity });
   let progressSignal = null;
   const queue = createCliUpdateQueue({
+    providerUpdates,
     changed: () => {
       progressSignal ??= setTimeout(() => {
         progressSignal = null;
@@ -622,8 +623,8 @@ function registerChatStatus({
       }, 250);
     },
     progress: (provider, progress) => emit("agent:cli-progress", { provider, ...progress }),
-    install: async (provider, targetVersion, onProgress) => {
-      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, antigravity, onProgress });
+    install: async (provider, targetVersion, onProgress, exact) => {
+      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, exact, antigravity, onProgress });
       agentCli.invalidate(provider);
       agentCliStatus.invalidate(provider);
       const status = await agentCliStatus();
@@ -639,11 +640,14 @@ function registerChatStatus({
     return queue.add(provider, targetVersion);
   });
 
+  commands.handle("agent:install-offer", (_event, provider, version, requestId) => queue.addOffer(provider, version, requestId));
+  commands.handle("agent:install-outcome", (_event, requestId) => queue.outcome(requestId));
+
   commands.handle("agent:models", async (_event, scope) => {
     scope = await validateAccountScope(scope, true);
     return options.agentModels ? options.agentModels() : routing.services(scope).models();
   });
-  return { readOpenChat, agentCliStatus };
+  return { readOpenChat, agentCliStatus, cliUpdatesPending: queue.busy };
 }
 
 async function assertWritableChat(scopeStates, canvasChatModes, chatId) {
@@ -778,7 +782,7 @@ function registerChatLifecycle({
     retirement,
     chatDocuments,
   });
-  const { readOpenChat, agentCliStatus } = registerChatStatus({
+  const status = registerChatStatus({
     options,
     emit,
     commands,
@@ -813,8 +817,7 @@ function registerChatLifecycle({
     patchChat,
     wakeSnoozedChat,
     archiveDoneChat,
-    readOpenChat,
-    agentCliStatus,
+    ...status,
   };
 }
 

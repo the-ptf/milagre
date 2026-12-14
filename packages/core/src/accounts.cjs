@@ -245,7 +245,8 @@ function withAssignment(saved, scope, provider, id) {
   const scopes = { ...saved.scopes };
   if (Object.keys(choices).length) scopes[scope] = choices;
   else delete scopes[scope];
-  return { ...saved, scopes };
+  const ids = { ...saved.assignmentIds?.[scope], [provider]: randomUUID() };
+  return { ...saved, scopes, assignmentIds: { ...saved.assignmentIds, [scope]: ids } };
 }
 
 function writeAccounts(file, next) {
@@ -259,6 +260,16 @@ function writeAccounts(file, next) {
     fs.rmSync(temp, { force: true });
     throw error;
   }
+}
+
+function readAssignmentIds(assignmentIds) {
+  if (typeof assignmentIds !== "object" || Array.isArray(assignmentIds)) throw new Error();
+  for (const [scope, ids] of Object.entries(assignmentIds)) {
+    validScope(scope);
+    if (!ids || typeof ids !== "object" || Array.isArray(ids)) throw new Error();
+    for (const [provider, id] of Object.entries(ids)) if (!PROVIDERS.includes(provider) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error();
+  }
+  return assignmentIds;
 }
 
 function readSaved(file) {
@@ -290,6 +301,7 @@ function readSaved(file) {
     for (const [provider, label] of Object.entries(labels)) if (!PROVIDERS.includes(provider) || !validLabel(label)) throw new Error();
     saved = {
       scopes,
+      assignmentIds: readAssignmentIds(parsed.assignmentIds ?? {}),
       labels,
       cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
@@ -307,6 +319,17 @@ const key = (provider, id) => `${provider}:${id}`;
 
 function providerCheck(provider) {
   if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
+}
+
+function removedAccount(provider, effectiveId) {
+  return {
+    id: effectiveId,
+    provider: provider,
+    label: "Removed account",
+    state: "error",
+    missing: true,
+    message: "This assigned account was removed. Choose another account or use the computer default.",
+  };
 }
 
 function createAccounts({
@@ -446,15 +469,7 @@ function createAccounts({
           const accountId = saved.scopes[scope]?.[group.provider] ?? null;
           const effectiveId = selected(group.provider, scope);
           const entries = [...group.accounts];
-          if (!entries.some((a) => a.id === effectiveId))
-            entries.push({
-              id: effectiveId,
-              provider: group.provider,
-              label: "Removed account",
-              state: "error",
-              missing: true,
-              message: "This assigned account was removed. Choose another account or use the computer default.",
-            });
+          if (!entries.some((a) => a.id === effectiveId)) entries.push(removedAccount(group.provider, effectiveId));
           return { provider: group.provider, accountId, effectiveId, defaultId: group.selectedId, accounts: entries };
         }),
     };
@@ -467,11 +482,12 @@ function createAccounts({
   function validateAssignment(scope, provider, id) {
     validScope(scope);
     providerCheck(provider);
-    if (id !== null) {
-      account(provider, id);
-      if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-      if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
-    }
+    if (id !== null) assertReady(provider, id);
+  }
+  function assertReady(provider, id) {
+    account(provider, id);
+    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
+    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
   }
   function assign(scope, provider, id, targets = []) {
     validateAssignment(scope, provider, id);
@@ -480,9 +496,7 @@ function createAccounts({
     return scopeSnapshot(scope);
   }
   function select(provider, id) {
-    account(provider, id);
-    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
+    assertReady(provider, id);
     persist({ ...saved, selected: { ...saved.selected, [provider]: id } });
     changed(provider);
     return snapshot();
@@ -649,6 +663,7 @@ function createAccounts({
     environment,
     directory,
     selected,
+    assignmentId: (scope, provider) => saved.assignmentIds?.[scope]?.[provider],
     scope,
     validateAssignment,
     cancellations: () => saved.cancellations ?? {},
@@ -664,4 +679,4 @@ function createAccounts({
   };
 }
 
-module.exports = { createAccounts, inspectAccount };
+module.exports = { createAccounts, inspectAccount, readSavedAccounts: readSaved };

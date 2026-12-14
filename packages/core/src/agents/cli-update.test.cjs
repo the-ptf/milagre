@@ -100,6 +100,9 @@ test("linkNewestClaudeVersion: symlinks highest compliant version", { skip: proc
   assert.equal(success, true);
   const targetBin = path.join(tempHome, ".local/bin/claude");
   assert.equal(fs.readlinkSync(targetBin), path.join(versionsDir, "2.1.333"));
+  fs.writeFileSync(path.join(versionsDir, "2.1.332"), "bin332");
+  assert.equal(linkNewestClaudeVersion(tempHome, "2.1.332"), true);
+  assert.equal(fs.readlinkSync(targetBin), path.join(versionsDir, "2.1.332"));
 
   fs.rmSync(tempHome, { recursive: true, force: true });
 });
@@ -145,6 +148,7 @@ test("an advertised Claude upgrade runs even when the installed CLI meets the mi
   const commands = [];
   let version = "2.1.288";
   const result = await runCliUpdate("claude", {
+    exact: true,
     targetVersion: "2.1.300",
     platform: "darwin",
     linkVersion() {},
@@ -156,7 +160,7 @@ test("an advertised Claude upgrade runs even when the installed CLI meets the mi
     },
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(commands, ["claude install --force latest"]);
+  assert.deepEqual(commands, ["claude install --force 2.1.300"]);
 });
 
 test("a failed Codex upgrade cannot report success because the old version still runs", async () => {
@@ -295,6 +299,104 @@ test("Windows installs a missing CLI with the official PowerShell installer from
 });
 
 const CASK = { kind: "homebrew-cask", token: "codex", brew: "/opt/homebrew/bin/brew" };
+
+test("Claude repair accepts the latest compatible release even when the minimum is older", async () => {
+  for (const channel of [{ ...CASK, token: "claude-code" }, { kind: "installer" }]) {
+    const commands = [];
+    let version = "2.1.331";
+    const repair = () =>
+      runCliUpdate("claude", {
+        platform: "darwin",
+        targetVersion: "2.1.332",
+        inspect: async () => ({ command: "/bin/claude", version }),
+        channelOf: () => channel,
+        release: async () => ({ version: "2.1.346", url: null }),
+        linkVersion(_home, target) {
+          assert.equal(target, undefined);
+        },
+        execImpl(cmd, _opts, callback) {
+          commands.push(cmd);
+          version = "2.1.346";
+          callback(null, "", "");
+        },
+      });
+    assert.deepEqual(await repair(), { ok: true, version: "2.1.346" });
+    assert.deepEqual(await repair(), { ok: true, version: "2.1.346" });
+    assert.deepEqual(commands, [channel.kind === "installer" ? "claude install --force latest" : "/opt/homebrew/bin/brew upgrade --cask claude-code"]);
+  }
+});
+
+test("a changed Homebrew release stops a Claude update before any command runs", async () => {
+  const result = await runCliUpdate("claude", {
+    platform: "darwin",
+    exact: true,
+    targetVersion: "2.1.300",
+    inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: "2.1.299" }),
+    channelOf: () => ({ ...CASK, token: "claude-code" }),
+    release: async () => ({ version: "2.1.301" }),
+    execImpl: () => assert.fail("unexpected Homebrew command"),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /2.1.300/);
+});
+
+test("a failed Homebrew refresh stops Claude before reading stale metadata or upgrading", async () => {
+  const commands = [];
+  const result = await runCliUpdate("claude", {
+    platform: "darwin",
+    exact: true,
+    targetVersion: "2.1.346",
+    inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: "2.1.344" }),
+    channelOf: () => ({ ...CASK, token: "claude-code" }),
+    release: async () => ({ version: "2.1.346" }),
+    execImpl(cmd, _opts, callback) {
+      commands.push(cmd);
+      callback(new Error("offline"), "", "Error: Could not fetch metadata");
+    },
+  });
+  assert.deepEqual(commands, ["/opt/homebrew/bin/brew update"]);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Could not fetch metadata/);
+});
+
+test("Claude checks Homebrew's actual selection before upgrading and requires the exact installed version", async () => {
+  for (const kind of ["homebrew-cask", "homebrew-formula"]) {
+    for (const [selected, actual] of [["2.1.301"], [null], ["2.1.300", "2.1.301"], ["2.1.300", "2.1.300"]]) {
+      let installed = "2.1.299";
+      let cached = "2.1.299";
+      const commands = [];
+      const result = await runCliUpdate("claude", {
+        platform: "darwin",
+        exact: true,
+        targetVersion: "2.1.300",
+        inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: installed }),
+        channelOf: () => ({ ...CASK, kind, token: "claude-code" }),
+        release: async () => ({ version: "2.1.300", url: null }),
+        execImpl(cmd, opts, callback) {
+          commands.push(cmd);
+          if (cmd === "/opt/homebrew/bin/brew update") {
+            cached = selected;
+            return callback(null, "", "");
+          }
+          assert.equal(opts.env.HOMEBREW_NO_AUTO_UPDATE, "1");
+          if (cmd.includes(" info ")) {
+            const info = kind === "homebrew-cask" ? { casks: [{ version: cached }] } : { formulae: [{ versions: { stable: cached } }] };
+            return callback(null, cached ? JSON.stringify(info) : "invalid", "");
+          }
+          assert.match(cmd, /brew upgrade /);
+          installed = actual;
+          callback(null, "", "");
+        },
+      });
+      assert.equal(result.ok, actual === "2.1.300");
+      assert.equal(commands.length, actual ? 3 : 2);
+      assert.equal(commands[0], "/opt/homebrew/bin/brew update");
+      assert.match(commands[1], /brew info /);
+      if (actual === "2.1.301") assert.match(result.error, /2.1.301/);
+      assert.equal(installed, actual ?? "2.1.299");
+    }
+  }
+});
 
 test("a Codex from a Homebrew cask updates only through Homebrew, never npm over Homebrew's file", async () => {
   let version = "0.170.0";

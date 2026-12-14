@@ -63,7 +63,7 @@ The Pull requests page (desktop and phone) lists PRs in the GitHub repositories 
 - **Review requested** means the signed-in user is named in the PR's review requests. A request to a team the user is in doesn't count.
 - **Opening a PR without a Chat.** `pr:*` commands accept a recent Project's own folder as well as Worktree folders, so the panel and the phone sheet open any listed PR.
 - **Review agent** (Settings › Church). Review for me stays an Angelo task, so Angelo still picks the Project, model and computer and the agent checks out the PR head itself; the switch only adds an instruction to call `pr_review_report`. Findings live in `<dataDir>/pr-reviews.json` on the computer whose agent reported them, one review per PR URL, and never reach GitHub. A finding's id hashes its path, line and title, so a second review keeps what the user did with the same finding (sent, dismissed). A changed severity, explanation or suggestion reopens a sent finding. Open high-severity findings go to the PR's Babysit Heartbeat as one more change, through the same Routines queue the PR poller uses, so the Babysit level still limits what its agent does with them.
-- **Babysit guard.** A babysit Run's turn carries a guard (`babysit-guard.cjs`) that refuses pushes, replies and re-requests above the Babysit level, and every merge, because nobody is watching it. A person answering a question or a permission request in that turn (`agent:answer-question` with answers, `agent:respond-permission`) lifts the guard for the rest of the turn before the answer reaches the agent, so "Merge" picked on a card merges. Answers from agents and Angelo's autopilot call `answerQuestion` directly and keep it. The merge denial tells the agent to ask, which is how a ready PR reaches that card.
+- **Babysit guard.** A babysit Run's turn carries a guard (`babysit-guard.cjs`) that refuses pushes, replies and re-requests above the Babysit level, and every merge, because nobody is watching it. In the originating Chat, a person answering a question or a permission request in that turn (`agent:answer-question` with answers, `agent:respond-permission`) lifts the guard for the rest of the turn before the answer reaches the agent, so "Merge" picked on a card merges. An Angelo runner keeps the guard for the whole pass, even after the owner answers a question or approves a tool. Answers from agents and Angelo's autopilot call `answerQuestion` directly and keep it. The merge denial tells the agent to ask, which is how a ready PR reaches that card.
 
 ## Browser pages
 
@@ -88,6 +88,10 @@ The guides agents follow for Milagre's own features (artifacts, designs, browser
 - Every provider with the `milagre` tools gets `skill_read`. Codex has no per-session skill folder, so this is its only way.
 
 However it is loaded (Skill tool, `skill_read`, or a file read or `cat` of the `SKILL.md`), the step is recorded as `skill_read` from `milagre`, and every Milagre tool row shows the Milagre icon with a plain title: "Milagre design skill", "Milagre show artifact".
+
+## Context added to a turn
+
+`startAgentTurn` (`runtime.cjs`) appends the blocks an agent needs next to the user's message: branch rules, the linked summary, Documents, invoked skills and the note on where the user typed. The agent keeps each one in its conversation, so `turn-digests.cjs` sends it again only when its text changed. A block is recorded only once its turn starts. Compaction, a new native session or an account switch clears the record for that Chat, so the next turn carries everything again. Delegation reports, mentions and Milagre notes are one-off and always go out.
 
 ## Window decoration
 

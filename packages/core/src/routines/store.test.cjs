@@ -2144,12 +2144,12 @@ for (const code of ["EACCES", "EIO"]) {
 
 test("a file from a newer version opens read-only", () => {
   const { file, options } = setup();
-  const text = JSON.stringify({ version: 2, enabled: true, routines: [], runs: {}, journal: [] });
+  const text = JSON.stringify({ version: 3, enabled: true, routines: [], runs: {}, journal: [] });
   fs.writeFileSync(file, text);
   const { value: store, logged } = captureErrors(() => createRoutineStore(options));
   assert.equal(logged.length, 1);
-  assert.throws(() => store.upsertHeartbeat(base), /Routine store is read-only: .*version 2/);
-  assert.match(store.readOnlyReason(), /version 2/);
+  assert.throws(() => store.upsertHeartbeat(base), /Routine store is read-only: .*version 3/);
+  assert.match(store.readOnlyReason(), /version 3/);
   // A daemon start recovers interrupted Runs: a store that holds none and can't write has nothing to recover.
   store.recoverInterrupted();
   assert.equal(bytes(file), text);
@@ -2406,6 +2406,17 @@ const prEvent = (n, extra = {}) => ({
   ...extra,
 });
 
+test("only stores with Angelo watches require an ownership-aware scheduler", () => {
+  const { store, file, options } = setup();
+  const routine = store.create({ ...prSpec, angelo: true });
+  assert.equal(JSON.parse(bytes(file)).version, 2);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(bytes(file)), version: 1 }));
+  assert.equal(createRoutineStore(options).get(routine.id).angelo, true);
+  assert.equal(JSON.parse(bytes(file)).version, 2);
+  store.remove(routine.id);
+  assert.equal(JSON.parse(bytes(file)).version, 1);
+});
+
 test("create accepts a pull-request trigger on a chat target", () => {
   const { store, options } = setup();
   const routine = store.create(prSpec);
@@ -2420,6 +2431,28 @@ test("create accepts a pull-request trigger on a chat target", () => {
   assert.deepEqual(createRoutineStore(options).get(routine.id), routine);
   // A pull-request trigger only ever targets an existing Chat.
   assert.throws(() => store.create({ ...prSpec, target: NEW_CHAT }), /existing Chat/);
+});
+
+test("an Angelo PR watch stays in its original Chat across updates and restarts", () => {
+  const { store, options } = setup();
+  const watch = store.create({ ...prSpec, angelo: true });
+  const target = { kind: "chat", chatId: "c2" };
+  assert.throws(() => store.update(watch.id, { target, enabled: false }), /original Chat/);
+  assert.deepEqual(createRoutineStore(options).get(watch.id), watch);
+  assert.equal(store.update(watch.id, { target: watch.target, name: "New title" }).name, "New title");
+  const ordinary = store.create({ ...prSpec, trigger: { ...PR_TRIGGER, number: 8 } });
+  assert.deepEqual(store.update(ordinary.id, { target }).target, target);
+});
+
+test("an Angelo watch cannot reuse consent for a different PR", () => {
+  const { store, options } = setup();
+  const watch = store.create({ ...prSpec, angelo: true });
+  for (const change of [{ repo: "github.com/other/app" }, { number: 8 }, { url: "https://github.com/acme/app/pull/8" }]) {
+    assert.throws(() => store.update(watch.id, { trigger: { ...PR_TRIGGER, ...change } }), /new Angelo watch/);
+  }
+  assert.deepEqual(createRoutineStore(options).get(watch.id), watch);
+  const updated = store.update(watch.id, { trigger: { ...PR_TRIGGER, settings: { level: 1 } } });
+  assert.equal(updated.trigger.settings.level, 1);
 });
 
 test("pull-request trigger rejects a missing number", () => {
@@ -2500,6 +2533,24 @@ test("setPrSnapshot writes the store only when the snapshot changed", () => {
   // An ended Routine still keeps none.
   store.complete(routine.id);
   assert.equal(store.setPrSnapshot(routine.id, value), false);
+});
+
+test("restart restores a PR update during runner setup, but never replays a possible delivery", () => {
+  const { store, options } = setup();
+  const routine = store.create({ ...prSpec, angelo: true });
+  store.enqueue(routine.id, prEvent(1));
+  store.enqueue(routine.id, prEvent(2));
+  const [claim] = store.claimQueued(START);
+  const recovered = createRoutineStore(options);
+  recovered.recoverInterrupted();
+  assert.deepEqual(recovered.runs(routine.id), []);
+  const [retry] = recovered.claimQueued(START);
+  assert.deepEqual(retry.run.event, claim.run.event);
+  recovered.attachChat(retry.run.id, { chatId: "runner" });
+  const delivered = createRoutineStore(options);
+  delivered.recoverInterrupted();
+  assert.equal(delivered.runs(routine.id)[0].error, "daemon restarted");
+  assert.equal(delivered.claimQueued(START)[0].run.event.key, "pr7:2");
 });
 
 test("only one pull-request run per routine runs at a time", () => {
@@ -2618,4 +2669,227 @@ test("retryRun keeps the failed attempt on the Run, which runs on and finishes a
   assert.equal(after.failedStreak, 1);
   // A finished Run has nothing to retry.
   assert.equal(store.retryRun(run.id, { error: "late", fallback: OPUS }), null);
+});
+
+function downgradeFixture() {
+  const fixture = setup();
+  const { store, dir } = fixture;
+  const origin = `${dir}#1`;
+  const owned = store.create({ ...prSpec, target: { kind: "chat", chatId: origin }, angelo: true });
+  const bindings = path.join(dir, "babysit-angelo.json");
+  const coordination = path.join(dir, ".milagre", "coordination.json");
+  const saveBinding = (runner) => fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: { origin, runner } } }));
+  const saveChats = (fields) => fs.writeFileSync(coordination, JSON.stringify({ sessions: { 1: { id: 1, limitResume: {} }, 2: { id: 2, ...fields } } }));
+  fs.mkdirSync(path.dirname(coordination));
+  saveBinding();
+  saveChats();
+  return { ...fixture, owned, bindings, coordination, saveBinding, saveChats };
+}
+
+test("downgrade checks ordinary Project and Link retries against their saved Account assignments", async () => {
+  const { exportRoutines, verifyAccountRetries } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, coordination } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const link = "11111111-1111-4111-8111-111111111111";
+  const assignmentId = "22222222-2222-4222-8222-222222222222";
+  const assignmentIds = { [dir]: { claude: assignmentId }, [`milagre-link:${link}`]: { claude: assignmentId } };
+  fs.mkdirSync(path.join(dir, "accounts"));
+  const linkDir = path.join(dir, "links", link);
+  const linked = path.join(linkDir, ".milagre", "coordination.json");
+  const empty = path.join(dir, "unused");
+  const accountFile = path.join(dir, "accounts", "accounts.json");
+  const saveAccounts = (ids) => fs.writeFileSync(accountFile, JSON.stringify({ accounts: [], selected: {}, assignmentIds: ids }));
+  const unused = { [empty]: { claude: assignmentId }, [`milagre-link:${link}`]: { claude: assignmentId } };
+  saveAccounts(unused);
+  assert.throws(() => verifyAccountRetries(dir), /Cannot verify saved Chats/);
+  fs.mkdirSync(empty);
+  verifyAccountRetries(dir);
+  const emptyCopy = path.join(dir, "empty.json");
+  assert.equal(exportRoutines(file, emptyCopy).length, 1);
+  const { dbFile, writeMessages } = require("../chat-db.cjs");
+  await writeMessages(empty, [], null);
+  verifyAccountRetries(dir);
+  await writeMessages(linkDir, [{ id: 1, session_id: 1, role: "user", body: "saved" }], null);
+  const original = fs.readFileSync(dbFile(linkDir));
+  assert.throws(() => verifyAccountRetries(dir), /coordination.json.*chats.db/);
+  assert.throws(() => exportRoutines(file, copy), /coordination.json.*chats.db/);
+  assert.deepEqual(fs.readFileSync(dbFile(linkDir)), original);
+  saveAccounts(assignmentIds);
+  const save = (target, id) => fs.writeFileSync(target, JSON.stringify({ sessions: { 1: { id: 1, limitResume: { provider: "claude", assignmentId: id } } } }));
+  save(coordination);
+  save(linked, "older");
+  assert.throws(() => exportRoutines(file, copy), /previous Account assignment/);
+  save(coordination, assignmentId);
+  const pending = bytes(coordination);
+  assert.throws(() => verifyAccountRetries(dir), /pending retry tied to its Account assignment/);
+  assert.throws(() => exportRoutines(file, copy), /pending retry tied to its Account assignment/);
+  assert.equal(bytes(coordination), pending);
+  fs.writeFileSync(coordination, JSON.stringify({ sessions: { 1: { id: 1, limitResume: { provider: "codex" } } } }));
+  assert.throws(() => verifyAccountRetries(dir), /milagre-link.*previous Account assignment/);
+  save(linked, assignmentId);
+  assert.throws(() => exportRoutines(file, copy), /milagre-link.*pending retry/);
+  assert.equal(fs.existsSync(copy), false);
+  fs.writeFileSync(linked, JSON.stringify({ sessions: { 1: { id: 1 } } }));
+  verifyAccountRetries(dir);
+  assert.equal(exportRoutines(file, copy).length, 1);
+});
+
+test("both downgrade checks find assignment-bound retries without an Account file", () => {
+  const { exportRoutines, verifyAccountRetries } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const project = path.join(dir, "project");
+  const recent = path.join(dir, "recent");
+  const link = path.join(dir, "links", "11111111-1111-4111-8111-111111111111");
+  verifyAccountRetries(dir);
+  fs.writeFileSync(path.join(dir, "project-registry.json"), JSON.stringify({ projects: [{ path: project }] }));
+  fs.writeFileSync(path.join(dir, "recent-projects.json"), JSON.stringify([{ path: recent }]));
+  for (const scope of [project, recent, link]) fs.mkdirSync(path.join(scope, ".milagre"), { recursive: true });
+  for (const scope of [project, recent, link, dir]) {
+    const saved = path.join(scope, ".milagre", "coordination.json");
+    const limitResume = { provider: "claude", accountId: "default", assignmentId: "previous" };
+    fs.writeFileSync(saved, JSON.stringify({ sessions: { 1: { id: 1, limitResume } } }));
+    assert.throws(() => verifyAccountRetries(dir), /previous Account assignment/);
+    assert.throws(() => exportRoutines(file, copy), /previous Account assignment/);
+    assert.equal(fs.existsSync(copy), false);
+    fs.writeFileSync(saved, JSON.stringify({ sessions: {} }));
+  }
+  assert.equal(exportRoutines(file, copy).length, 1);
+});
+
+test("a handed-back PR keeps its ordinary Chat queue in the downgrade copy", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned, store, bindings, options } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: { origin: owned.target.chatId, mode: "chat" } } }));
+  const event = { kind: "pull-request", key: "comment:12", summary: "Please review", branch: "feature", changes: [] };
+  store.enqueue(owned.id, event, START);
+  assert.deepEqual(exportRoutines(file, copy), []);
+  const older = createRoutineStore({ ...options, file: copy });
+  assert.equal(older.get(owned.id).angelo, undefined);
+  assert.equal(older.get(owned.id).enabled, true);
+  assert.deepEqual(older.claimQueued(START)[0].run.event, event);
+  assert.equal(store.get(owned.id).angelo, true);
+  assert.equal(store.hasPending(owned.id), true);
+});
+
+test("a failed downgrade write cleans up partial data and leaves the destination available for retry", (t) => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const before = fs.readdirSync(dir);
+  const write = fs.writeFileSync;
+  const partial = t.mock.method(fs, "writeFileSync", (fd, text) => {
+    write(fd, text.slice(0, 8));
+    throw new Error("Disk full");
+  });
+  assert.throws(() => exportRoutines(file, copy), /Disk full/);
+  partial.mock.restore();
+  assert.deepEqual(fs.readdirSync(dir), before);
+  const warn = t.mock.method(console, "warn", () => {});
+  t.mock.method(fs, "unlinkSync", () => {
+    throw new Error("Cleanup failed");
+  });
+  assert.deepEqual(exportRoutines(file, copy), [owned.id]);
+  const complete = bytes(copy);
+  assert.throws(() => exportRoutines(file, copy), { code: "EEXIST" });
+  assert.equal(bytes(copy), complete);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.match(warn.mock.calls[0].arguments.join(" "), /Cleanup failed/);
+});
+
+test("downgrade refuses saved runner work after a terminal Run, including a completed watch", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { store, dir, file, owned, saveBinding, saveChats, coordination } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const runner = `${dir}#2`;
+  saveBinding(runner);
+  const { run } = store.startRun(owned.id, START);
+  store.attachChat(run.id, { chatId: runner });
+  assert.throws(() => exportRoutines(file, copy), /Finish active Runs/);
+  store.finishRun(run.id, { status: "failed", error: "usage limited" });
+  saveChats({ limitResume: { sendId: "pending" } });
+  const before = bytes(coordination);
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  assert.equal(bytes(coordination), before);
+  store.complete(owned.id, "closed");
+  saveBinding();
+  for (const fields of [{ limitTurn: {} }, { resumeTurn: {} }, { queued: [{ id: "next" }] }]) {
+    saveChats(fields);
+    assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  }
+  assert.equal(fs.existsSync(copy), false);
+  saveChats();
+  assert.deepEqual(exportRoutines(file, copy), []);
+});
+
+test("downgrade checks saved runner ownership even when the Run has fallen out of history", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned, saveBinding, saveChats, bindings } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  saveChats({ routine: { routineId: owned.id, hidden: true }, limitResume: {} });
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  saveBinding(`${dir}#2`);
+  saveChats({ limitResume: {} });
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  saveBinding(`${dir}#3`);
+  assert.throws(() => exportRoutines(file, copy), /Cannot verify the saved runner/);
+  saveBinding("/other#2");
+  assert.throws(() => exportRoutines(file, copy), /Invalid runner/);
+  fs.unlinkSync(bindings);
+  assert.throws(() => exportRoutines(file, copy), /babysit-angelo.json/);
+  assert.equal(fs.existsSync(copy), false);
+});
+
+test("a second downgrade rechecks retired runners alongside new watches without changing the bindings", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { watchState } = require("./angelo-state.cjs");
+  const { dir, file, options, owned, bindings, saveChats } = downgradeFixture();
+  const first = path.join(dir, "first.json");
+  const second = path.join(dir, "second.json");
+  const origin = owned.target.chatId;
+  const retired = { mode: "angelo", origin, runner: `${dir}#2` };
+  fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: retired } }));
+  assert.deepEqual(exportRoutines(file, first), [owned.id]);
+  const reopened = createRoutineStore({ ...options, file: first });
+  const watches = watchState(first, reopened);
+  const next = reopened.create({ ...prSpec, target: owned.target, angelo: true });
+  watches.data.routines[next.id] = { mode: "ask", origin };
+  watches.save();
+  const before = bytes(bindings);
+  saveChats({ queued: [{ id: "pending" }] });
+  assert.throws(() => exportRoutines(first, second), /runner still has saved work/);
+  saveChats();
+  const orphan = { ...watches.data.routines, missing: retired };
+  fs.writeFileSync(bindings, JSON.stringify({ routines: orphan }));
+  assert.throws(() => exportRoutines(first, second), /without its Angelo watch/);
+  watches.save();
+  assert.deepEqual(exportRoutines(first, second), [next.id]);
+  assert.equal(bytes(bindings), before);
+  assert.equal(reopened.get(next.id).enabled, true);
+});
+
+test("a downgrade export ends only Angelo watches and preserves the source and unrelated work", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { store, dir, file, options, owned } = downgradeFixture();
+  const scheduled = store.upsertHeartbeat({ ...base, chatId: "other" });
+  const ordinary = store.create({ ...prSpec, trigger: { ...PR_TRIGGER, number: 8, url: "https://github.com/acme/app/pull/8" } });
+  const event = { kind: "pull-request", key: "comment:12", summary: "Please review", branch: "feature", changes: [] };
+  store.enqueue(owned.id, event, START);
+  store.enqueue(ordinary.id, event, START);
+  const before = bytes(file);
+  const copy = path.join(dir, "older.json");
+  assert.deepEqual(exportRoutines(file, copy), [owned.id]);
+  assert.throws(() => exportRoutines(file, copy), { code: "EEXIST" });
+  assert.equal(bytes(file), before);
+  assert.equal(JSON.parse(bytes(copy)).version, 1);
+  const previous = createRoutineStore({ ...options, file: copy });
+  assert.deepEqual(previous.get(scheduled.id), scheduled);
+  assert.deepEqual(previous.get(ordinary.id), ordinary);
+  assert.equal(previous.get(owned.id).completedReason, "downgrade");
+  assert.equal(previous.hasPending(owned.id), false);
+  assert.deepEqual(
+    previous.claimQueued(START).map(({ routine }) => routine.id),
+    [ordinary.id],
+  );
 });
