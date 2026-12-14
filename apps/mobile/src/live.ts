@@ -160,6 +160,8 @@ export type SyncOptions = {
   pollDelay: () => number;
   timers?: Timers;
   skipInitialPull?: boolean;
+  /** Asks for a fresh pull when a read made outside this loop failed, such as the open that restores a saved Chat. */
+  watchRetry?: (listener: () => void) => () => void;
 };
 
 export function syncProject({
@@ -178,6 +180,7 @@ export function syncProject({
   pollDelay,
   timers = defaultTimers,
   skipInitialPull = false,
+  watchRetry,
 }: SyncOptions) {
   let skipFirstStatus = skipInitialPull;
   let stopped = false;
@@ -293,9 +296,13 @@ export function syncProject({
   const unwatchRuns = watchRuns?.(() => {
     if (!stopped && active()) void pull("runs");
   });
+  const unwatchRetry = watchRetry?.(() => {
+    if (!stopped && active()) void pull("project");
+  });
   return () => {
     stopped = true;
     unwatchRuns?.();
+    unwatchRetry?.();
     unwatch();
     background();
   };

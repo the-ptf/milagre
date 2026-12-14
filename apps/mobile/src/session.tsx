@@ -16,6 +16,8 @@ import { refreshLinks } from "./use-links";
 import { saveComputer } from "./save-computer";
 import { savedHiddenProjects, savedNavigation, savedProjectOrder } from "./hosts-native";
 import type { ChatLocation } from "./navigation-store";
+import { RECONNECTING } from "./chat-connection";
+import { useReconnects } from "./use-reconnects";
 import type { SavedHost } from "./hosts-store";
 import type { AgentCliStatus, AgentModels, ModelProvider, NamedLinkDeleted } from "@milagre/shared/model";
 import { isLinkScopeKey, scopeKey as keyOfScope } from "@milagre/shared/chat-scopes";
@@ -40,6 +42,7 @@ const hostOf = (url: string) =>
         .replace(/[:/].*$/, "") || "Computer";
 /** A computer to connect to: a saved one, a scanned pairing, or an address and token typed in. */
 export type HostLink = ClientHost & { name?: string };
+export { chatConnection } from "./chat-connection";
 
 const NO_SUBSCRIBE = () => () => {};
 // The snapshots useSession hands out read their runs live; each one's own snapshot, for the store's checks.
@@ -159,12 +162,7 @@ function useSessionState() {
     [runsStore],
   );
   const [error, setError] = useState("");
-  // How many times the connection came back after an error: the Chat on screen reads its pages again on each.
-  const [reconnects, setReconnects] = useState(0);
-  const lost = useRef(false);
-  useEffect(() => {
-    if (error) lost.current = true;
-  }, [error]);
+  const { reconnects, confirmed, openFailed, watchRetry } = useReconnects(error);
   const [models, setModels] = useState<AgentModels | null>(null);
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
   const [providerError, setProviderError] = useState("");
@@ -319,7 +317,7 @@ function useSessionState() {
       putSnapshot(cached);
     }
     const selected = selection.current;
-    setError("Reconnecting to your computer…");
+    setError(RECONNECTING);
     const opened = openForChat(next, projectPath, cached.project.state.messagesInChats ? sessionId : undefined);
     const pending: UnconfirmedProject = { snapshot: cached, opening: opened, chatId: sessionId };
     unconfirmed.current = pending;
@@ -335,8 +333,10 @@ function useSessionState() {
         return undefined;
       })
       .catch((cause) => {
-        if (selection.current === selected && latest.current === cached) setError(cause instanceof Error ? cause.message : String(cause));
         pending.opening = null;
+        if (selection.current !== selected || latest.current !== cached) return;
+        setError(cause instanceof Error ? cause.message : String(cause));
+        openFailed();
       });
     if (host) {
       void readProjects(next)
@@ -612,10 +612,7 @@ function useSessionState() {
         unconfirmed.current = null;
         putSnapshot(reconcileState(latest.current ?? undefined, state));
         setError(cached ? missingChat(state, cached.chatId) : "");
-        if (lost.current) {
-          lost.current = false;
-          setReconnects((count) => count + 1);
-        }
+        confirmed();
       }
     } catch (error) {
       if (current !== selection.current) return;
@@ -623,7 +620,7 @@ function useSessionState() {
       if (linked && isLinkGone(error instanceof Error ? error.message : String(error))) return await leave();
       throw error;
     }
-  }, [client, projectPath, putSnapshot]);
+  }, [client, projectPath, putSnapshot, confirmed]);
   /** Fetches only the Project's streaming turns: they go to the runs store, and the snapshot on screen stays as it is. */
   const refreshRuns = useCallback(async () => {
     const current = selection.current;
@@ -668,6 +665,7 @@ function useSessionState() {
       onError: (error) => setError(error.message),
       active: () => AppState.currentState === "active",
       watchActive: watchAppActive,
+      watchRetry,
       // Live turns refresh every second; an idle Project only needs a slower check for changes made elsewhere.
       pollDelay: () => {
         const shown = latest.current;
@@ -675,7 +673,7 @@ function useSessionState() {
         return running || Date.now() < busyUntil.current ? 1000 : 4000;
       },
     });
-  }, [client, projectPath, refresh, refreshRuns, refreshProviders, runsStore]);
+  }, [client, projectPath, refresh, refreshRuns, refreshProviders, runsStore, watchRetry]);
   usePhoneChatCache(client, hosts, snapshot, unconfirmed);
   const selected = selection.current;
   const isSelected = () => selected !== null && selection.current === selected;

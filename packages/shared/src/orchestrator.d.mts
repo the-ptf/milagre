@@ -115,6 +115,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  review?: boolean;
   sourceChatId?: string;
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;

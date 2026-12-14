@@ -157,7 +157,6 @@ import { openViewFromLink as leaveLinkFor } from "./app/view-from-link";
 import { PullRequestsView } from "./components/pull-requests/PullRequestsView";
 import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
-import { useChatTerminals } from "./lib/terminal-store";
 import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
@@ -170,7 +169,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { queueControls } from "./components/QueuedMessages";
 import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { Onboarding, firstChatStarters } from "./components/Onboarding";
-import { newTerminal, useTerminalSync } from "./lib/terminal-actions";
+import { newTerminal, useTerminalSync, useTerminalOwner } from "./lib/terminal-actions";
 import { playNotificationChime } from "./lib/notification-chime";
 import type { SidebarRecent } from "./components/sidebar/ChatRow";
 import { openStorage } from "./lib/storage-open";
@@ -253,12 +252,7 @@ function App() {
   const accountScopeIsHome = !selectedLink && isChatsHomeProject(project);
   const currentChatKey = draftKey(accountScope ?? "", selectedSessionId);
   const composerPrefs = useComposerPreferences(currentChatKey);
-  const effort = composerPrefs.effort;
-  const setEffort = composerPrefs.setEffort;
-  const ultracode = composerPrefs.ultracode;
-  const setUltracode = composerPrefs.setUltracode;
-  const fastMode = composerPrefs.fastMode;
-  const setFastMode = composerPrefs.setFastMode;
+  const { effort, setEffort, ultracode, setUltracode, fastMode, setFastMode } = composerPrefs;
   const [view, setView] = useState<AppView>("chat");
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -557,10 +551,10 @@ function App() {
   const changesAvailable = chatShown && showGit && Boolean(selectedSession && selectedWorktree);
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
-  const terminalChatId = view === "chat" && project && selectedSession && !selectedSession.archived ? chatKey(project.path, selectedSession.id) : null;
-  const terminalOpen = useChatTerminals(terminalChatId).open;
-  const terminalChatRef = useRef(terminalChatId);
-  terminalChatRef.current = terminalChatId;
+  const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
+  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
+  const terminalChatRef = useRef(newTerminalChatId);
+  terminalChatRef.current = newTerminalChatId;
   useTerminalSync(terminalChatId);
   const run = useRunShell(agentRuns.store, project && selectedSession ? chatKey(project.path, selectedSession.id) : undefined);
   const permissionMode = composerPrefs.pickedPermissionMode ?? run?.permissionMode ?? composerPrefs.permissionMode;
@@ -2211,6 +2205,7 @@ function App() {
       notice={notice}
       onDismissNotice={() => setNotice(null)}
       models={models}
+      newChat={{ capabilities, key: draftKey(accountScope, null) }}
       update={update}
       onOpenUsageChat={openUsageChat}
     />
@@ -2324,7 +2319,7 @@ function App() {
   const paletteCommands = (current: OpenProject) =>
     buildCommands({
       current,
-      terminalChatId,
+      terminalChatId: newTerminalChatId,
       projectSettings: surfaces.settings,
       view,
       settingsOpen,
@@ -2763,9 +2758,9 @@ function App() {
                     </EditorLinks>
                   </ChatGrid>
                   <GridDropOverlay />
-                  <TerminalPanel chatId={terminalChatId} notify={setNotice} />
                 </div>
               </div>
+              <TerminalPanel chatId={terminalChatId} selectedChatId={focusedChatKey} notify={setNotice} />
             </main>
             <ProjectChangesPanel
               changes={changes}

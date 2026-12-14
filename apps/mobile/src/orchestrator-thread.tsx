@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { FadeInDown, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { PlayIcon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { leadingSkill } from "@milagre/shared/orchestrator-thread";
@@ -17,6 +17,7 @@ import { projectName, type BoardItem } from "./orchestrator-board";
 import { ANGELO_COLUMN, ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { PullRequestAction } from "./orchestrator-reply-cards";
+import { usePointing, useHover } from "./primitives/hover";
 import { ProjectIcon } from "./project-icon";
 import { promptPartNode } from "./prompt-chip";
 import { ShimmerText } from "./running-logo";
@@ -339,11 +340,24 @@ export function WorkingLine({ color, since, status, messageId, onStop }: Working
   const gazeAt = useTicker(GAZE_MS, !reduced);
   const gaze = reduced ? null : LOOK[Math.floor(gazeAt / GAZE_MS) % LOOK.length];
   const style = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
+  const { hovered, ...pointer } = useHover();
+  const [focused, setFocused] = useState(false);
+  const stopShown = !usePointing() || hovered || focused;
+  const stopStyle = useAnimatedStyle(() => ({ opacity: withTiming(stopShown ? 1 : 0, { duration: duration.fast * motionScale }) }), [stopShown, motionScale]);
   return (
     <View
+      {...pointer}
       accessibilityLiveRegion="polite"
       accessibilityLabel={status}
-      style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+        gap: space.md,
+        paddingTop: space.md,
+        paddingHorizontal: space.xxs,
+      }}
     >
       <Mascot size={26} color={color} mood="thinking" gaze={gaze} live />
       <Animated.View
@@ -360,7 +374,18 @@ export function WorkingLine({ color, since, status, messageId, onStop }: Working
         )}
       </Animated.View>
       <Elapsed since={since} />
-      {messageId && onStop ? <PillButton title="Stop" size="small" variant="plain" onPress={() => onStop(messageId)} /> : null}
+      {messageId && onStop ? (
+        <Animated.View style={stopStyle}>
+          <PillButton
+            title="Stop"
+            size="small"
+            variant="plain"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onPress={() => onStop(messageId)}
+          />
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
