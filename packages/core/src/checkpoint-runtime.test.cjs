@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
+const { registerCheckpoints } = require("./checkpoint-runtime.cjs");
 const { waitUntil } = require("./agents/test-helpers.cjs");
 const { turnPrompt } = require("./agents/handover.cjs");
 test("tasks capture once before execution; steering reuses the checkpoint; restore validates Chat and active Worktrees", async (t) => {
@@ -192,4 +193,36 @@ test("Claude starts its task while the checkpoint is captured; a provider that c
     await starts[0].toolGate;
     assert.equal((await runtime.invoke("checkpoint:list", [{ chatId }])).length, 1, provider);
   }
+});
+
+test("a Claude turn that ends before its checkpoint is captured still closes that checkpoint", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-early-end-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-q", project]);
+  await fs.writeFile(path.join(project, "work.txt"), "before");
+  let open;
+  const opened = new Promise((resolve) => {
+    open = resolve;
+  });
+  const handlers = new Map();
+  const checkpoints = registerCheckpoints(
+    { handle: (name, handler) => handlers.set(name, handler) },
+    {
+      directory: path.join(dir, "checkpoints"),
+      ready: () => opened,
+      busy: () => false,
+      states: { has: () => true, executionContext: async () => ({ cwd: project }), projects: () => [], get: async () => ({ sessions: {} }) },
+    },
+  );
+  const chatId = `${project}#1`;
+  const { toolGate } = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 1, body: "edit" });
+  const finished = checkpoints.finish(chatId);
+  open();
+  await toolGate;
+  await finished;
+  const [item] = await handlers.get("checkpoint:list")({}, { chatId });
+  assert.ok(item?.completedAt, "the checkpoint stayed open");
+  assert.equal(checkpoints.capturing(chatId), false);
 });

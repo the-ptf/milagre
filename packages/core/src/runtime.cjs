@@ -532,7 +532,7 @@ function createRuntime(options) {
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
-      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd);
+      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd, request.toolGate);
       if (cancelled() || setup.cancelled) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
         await chats.receive(request.chatId, { type: "turn-cancelled" });

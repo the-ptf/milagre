@@ -1640,6 +1640,30 @@ test("a turn's tool calls wait for its undo capture, and a steered message keeps
   assert.deepEqual(await edit, {});
 });
 
+test("a message that starts a fresh turn while the last turn's undo capture runs keeps that capture's wait", async (t) => {
+  const { session, events, calls } = claude(t, { script: scripts.held });
+  let release;
+  const toolGate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await session.startTurn({ ...TURN, permissionMode: "full", toolGate });
+  await waitUntil(() => calls.options);
+  calls.release();
+  await ended(events);
+  await session.startTurn({ ...TURN, prompt: "and the tests", permissionMode: "full" });
+  let answered = false;
+  const edit = calls.options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: {}, tool_use_id: "e2" }, "e2").then(
+    (result) => {
+      answered = true;
+      return result;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answered, false);
+  release();
+  assert.deepEqual(await edit, {});
+});
+
 test("a guarded command that reaches canUseTool is denied there too", async (t) => {
   const { session, events, calls } = claude(t, { script: scripts.held });
   await session.startTurn({ ...TURN, permissionMode: "ask", guard: { level: 1, resolveThreads: false } });

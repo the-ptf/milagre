@@ -214,7 +214,7 @@ class ClaudeSession {
       return { turnId: null, steered: false };
     }
     this.turnActive = true;
-    this.toolGate = request.toolGate ?? null;
+    if (request.toolGate) this.toolGate = request.toolGate;
     Object.assign(
       this,
       turnGuards(request.guard, () => void this.interrupt()),

@@ -13,6 +13,7 @@ function agentRestoreNote(context) {
 
 function registerCheckpoints(commands, { directory, states, busy, ready, note = async () => {}, tell = () => {}, assertWritable = async () => {} }) {
   const preparing = new Set();
+  const captures = new Map();
   async function begin(request) {
     preparing.add(request.chatId);
     try {
@@ -96,11 +97,19 @@ function registerCheckpoints(commands, { directory, states, busy, ready, note = 
     capturing: (chatId) => preparing.has(chatId) || store.running(chatId),
     beforeTask: async (request) => {
       const toolGate = begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message));
+      captures.set(request.chatId, toolGate);
+      void toolGate.then(() => captures.get(request.chatId) === toolGate && captures.delete(request.chatId));
       if (!providerCapabilities(request.provider).holdsToolCalls) await toolGate;
       return { toolGate };
     },
-    finish: (chatId) => store.finish(chatId),
-    discard: (chatId, messageId) => store.discard(chatId, messageId),
+    finish: async (chatId) => {
+      await captures.get(chatId);
+      return store.finish(chatId);
+    },
+    discard: async (chatId, messageId) => {
+      await captures.get(chatId);
+      return store.discard(chatId, messageId);
+    },
   };
 }
 module.exports = { agentRestoreNote, registerCheckpoints };
