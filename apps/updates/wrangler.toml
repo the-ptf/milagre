@@ -1,0 +1,13 @@
+name = "milagre-updates"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+workers_dev = false
+routes = [{ pattern = "updates.milagre.cloud", custom_domain = true }]
+
+[vars]
+DEFAULT_CHANNEL = "testflight"
+
+# Create it once with `npx wrangler@4.147.0 r2 bucket create milagre-updates`. Only scripts/ota-publish.mjs writes to it.
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "milagre-updates"
