@@ -18,11 +18,14 @@ type Phase =
   | { kind: "joining" }
   | { kind: "waiting"; code: string; until: number }
   | { kind: "result"; outcome: Exclude<JoinOutcome, "waiting"> }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string; refused: boolean };
 
 const pendingOf = (state: FleetState) => (state.snapshot && "pending" in state.snapshot ? state.snapshot : null);
 
 class Cancelled extends Error {}
+
+const answeredNo = (phase: Phase) =>
+  phase.kind === "waiting" || (phase.kind === "failed" && phase.refused) || (phase.kind === "result" && phase.outcome !== "allowed");
 
 /** Sends the join, or resumes one already waiting. A retry for the same fleet keeps the saved credential the directory may already hold. */
 async function start(id: string | undefined, invite: string | undefined, stopped: () => boolean, sending: () => void): Promise<Phase> {
@@ -101,10 +104,10 @@ export default function FleetJoin() {
           },
         );
       } catch (e) {
-        next = { kind: "failed", message: (e as Error).message };
+        next = { kind: "failed", message: (e as Error).message, refused: (e as { status?: number }).status === 403 };
       }
       if (cancelled.current) {
-        if (sent.current && !(next.kind === "result" && next.outcome === "allowed")) forget();
+        if (sent.current && answeredNo(next)) forget();
         return;
       }
       if (live) setPhase(next);

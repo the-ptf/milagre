@@ -22008,6 +22008,7 @@ function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, 
         }
         if (command.op === "join") {
           if (holdJoin) await holdJoin;
+          if (joined instanceof Error) throw joined;
           return joined;
         }
         if (command.op === "read") {
@@ -22143,6 +22144,25 @@ test("after the countdown ends the join says Checking until the directory answer
   release();
   await settle();
   assert.deepEqual(plain(late.commands), ["local", "join"], "a join that came back allowed is kept, not forgotten");
+
+  for (const [failure, forgets] of [
+    [new Error("The network connection was lost."), false],
+    [Object.assign(new Error("Fleet request refused."), { status: 403 }), true],
+  ]) {
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const lost = fleetJoinScreen({ read: () => pending, joined: failure, holdJoin: gate });
+    lost.render();
+    await settle();
+    find(lost.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+    open();
+    await settle();
+    assert.equal(
+      lost.commands.includes("forget"),
+      forgets,
+      forgets ? "a refused join is forgotten" : "a join with no answer keeps its credential for the next read",
+    );
+  }
 });
 
 test("Cancel while the join is starting sends no join", async () => {
