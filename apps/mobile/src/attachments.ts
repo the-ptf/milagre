@@ -30,10 +30,11 @@ export const attachmentUploads = {
   },
   progress: (id: string): UploadProgress | undefined => running.get(id)?.progress ?? (preparing.has(id) ? PREPARING : undefined),
   pending: (items: readonly Attachment[]) => items.some((item) => running.has(item.id) || preparing.has(item.id)),
-  preparing(ids: readonly string[]) {
+  prepare(ids: readonly string[]) {
     for (const id of ids) preparing.add(id);
     changed();
   },
+  isPreparing: (id: string) => preparing.has(id),
   start(client: Client, projectPath: string, items: readonly Attachment[]) {
     for (const item of items) {
       preparing.delete(item.id);
@@ -85,7 +86,6 @@ export const attachmentUploads = {
 /** A picked attachment the composer can show at once, and the file it becomes once read and resized. */
 export type PendingAttachment = { placeholder: Attachment; ready: Promise<Attachment> };
 type DraftStore = {
-  readDrafts: () => { attachments: Record<string, Attachment[]> };
   setAttachments: (update: (current: Record<string, Attachment[]>) => Record<string, Attachment[]>) => void;
   setDrafts: (update: (current: Record<string, string>) => Record<string, string>) => void;
 };
@@ -93,6 +93,8 @@ type DraftStore = {
 /**
  * Adds the placeholders to a Chat's draft with their image mentions, then swaps each for its ready attachment and hands it
  * to `upload`, or drops it and its mention when reading it failed. Resolves with the first failure's message.
+ * The draft's chips can't be removed while this runs (the composer disables them during a pick), so a local copy of the
+ * list numbers image mentions without waiting for React to commit, and removing a chip shows as a cancelled preparation.
  */
 export async function keepPendingAttachments(
   store: DraftStore,
@@ -101,25 +103,25 @@ export async function keepPendingAttachments(
   pending: readonly PendingAttachment[],
   upload: (item: Attachment) => void,
 ) {
-  const held = () => store.readDrafts().attachments[chatId] || [];
   const setHeld = (update: (current: Attachment[]) => Attachment[]) => store.setAttachments((all) => ({ ...all, [chatId]: update(all[chatId] || []) }));
   const setDraft = (update: (current: string) => string) => store.setDrafts((all) => ({ ...all, [chatId]: update(all[chatId] || "") }));
   const added = pending.map((item) => item.placeholder);
   const addedImages = added.filter((item) => item.image).length;
-  attachmentUploads.preparing(added.map((item) => item.id));
-  setHeld(() => appendAttachments([...attachments], added));
+  let list = appendAttachments([...attachments], added);
+  attachmentUploads.prepare(added.map((item) => item.id));
+  setHeld(() => list);
   if (addedImages) setDraft((current) => appendImageMentions(current, attachments.filter((item) => item.image).length, addedImages));
   const settled = await Promise.allSettled(
     pending.map(async ({ placeholder, ready }) => {
       try {
         const item = await ready;
-        if (!held().some((other) => other.id === placeholder.id)) return attachmentUploads.cancel(placeholder.id);
+        if (!attachmentUploads.isPreparing(placeholder.id)) return;
         setHeld((current) => current.map((other) => (other.id === placeholder.id ? item : other)));
         upload(item);
       } catch (failure) {
         attachmentUploads.cancel(placeholder.id);
-        const images = held().filter((other) => other.image);
-        const imageIndex = placeholder.image ? images.findIndex((other) => other.id === placeholder.id) + 1 : 0;
+        const imageIndex = placeholder.image ? list.filter((other) => other.image).findIndex((other) => other.id === placeholder.id) + 1 : 0;
+        list = list.filter((other) => other.id !== placeholder.id);
         setHeld((current) => current.filter((other) => other.id !== placeholder.id));
         if (imageIndex > 0) setDraft((current) => shiftImageMentions(current, imageIndex));
         throw failure;

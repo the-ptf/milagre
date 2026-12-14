@@ -182,16 +182,20 @@ test("removing an attachment cancels its upload and Send uploads it again if it 
   assert.equal(live.length, 2);
 });
 
-function draftStore(drafts: Record<string, string>, attachments: Record<string, Attachment[]>) {
+type Chats = { c: Attachment[] };
+/** A draft store that, like React, applies updates only when `commit` runs (or at once with `eager`). */
+function draftStore(drafts: { c: string }, attachments: Chats, eager = true) {
+  const queued: (() => void)[] = [];
+  const later = (apply: () => void) => (eager ? apply() : queued.push(apply));
   return {
     drafts,
     attachments,
-    readDrafts: () => ({ attachments }),
+    commit: () => queued.splice(0).forEach((apply) => apply()),
     setAttachments(update: (current: Record<string, Attachment[]>) => Record<string, Attachment[]>) {
-      Object.assign(attachments, update(attachments));
+      later(() => Object.assign(attachments, update(attachments)));
     },
     setDrafts(update: (current: Record<string, string>) => Record<string, string>) {
-      Object.assign(drafts, update(drafts));
+      later(() => Object.assign(drafts, update(drafts)));
     },
   };
 }
@@ -243,4 +247,49 @@ test("a picked photo that can't be read leaves the draft with its chip and menti
   assert.equal(store.drafts.c, "[Image #1] ");
   assert.equal(attachmentUploads.progress("p2"), undefined);
   assert.equal(attachmentUploads.pending([placeholder]), false);
+});
+test("a photo read before the draft commits still replaces its chip and uploads", async () => {
+  const store = draftStore({ c: "" }, { c: [] }, false);
+  const placeholder: Attachment = { id: "p3", name: "a.txt", uri: "file:///a.txt" };
+  const ready = { ...placeholder, base64: "aGk=" };
+  const uploaded: string[] = [];
+  const kept = keepPendingAttachments(store, "c", [], [{ placeholder, ready: Promise.resolve(ready) }], (item) => {
+    uploaded.push(item.id);
+    attachmentUploads.cancel(item.id);
+  });
+  assert.equal(await kept, undefined);
+  store.commit();
+  assert.deepEqual(store.attachments.c, [ready]);
+  assert.deepEqual(uploaded, ["p3"]);
+});
+test("two photos that fail together both lose their chip and mention", async () => {
+  const store = draftStore({ c: "look " }, { c: [] }, false);
+  const photo = (id: string): Attachment => ({ id, name: `${id}.jpg`, uri: `file:///${id}`, image: { id, name: `${id}.jpg` } });
+  const failure = await keepPendingAttachments(
+    store,
+    "c",
+    [],
+    [
+      { placeholder: photo("a"), ready: Promise.reject(new Error("first")) },
+      { placeholder: photo("b"), ready: Promise.reject(new Error("second")) },
+    ],
+    () => assert.fail("nothing to upload"),
+  );
+  store.commit();
+  assert.equal(failure, "first");
+  assert.deepEqual(store.attachments.c, []);
+  assert.doesNotMatch(store.drafts.c, /\[Image #/);
+});
+test("a chip removed while its photo is read is not uploaded", async () => {
+  let finish!: (item: Attachment) => void;
+  const store = draftStore({ c: "" }, { c: [] });
+  const placeholder: Attachment = { id: "p4", name: "b.txt", uri: "file:///b.txt" };
+  const kept = keepPendingAttachments(store, "c", [], [{ placeholder, ready: new Promise((resolve) => (finish = resolve)) }], () =>
+    assert.fail("a removed chip must not upload"),
+  );
+  attachmentUploads.cancel("p4");
+  store.attachments.c = [];
+  finish({ ...placeholder, base64: "aGk=" });
+  assert.equal(await kept, undefined);
+  assert.deepEqual(store.attachments.c, []);
 });

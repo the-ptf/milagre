@@ -36,7 +36,7 @@ export function pendingPastedImage(image: PastedImage): PendingAttachment {
     throw new Error(image.error);
   }
   const pending = pendingPhoto({ ...image, fileName: "Pasted image.png" }, 0);
-  return { ...pending, ready: pending.ready.finally(() => discardPastedImage(image)) };
+  return observe({ ...pending, ready: pending.ready.finally(() => discardPastedImage(image)) });
 }
 
 const attachmentId = (index: number) => `${Date.now()}-${index}`;
@@ -66,6 +66,12 @@ function pendingFile(asset: DocumentPicker.DocumentPickerAsset, index: number): 
   return { placeholder, ready: file.base64().then((base64) => ({ ...placeholder, base64 })) };
 }
 
+/** A read nobody waits for anymore (a later asset failed, or the Chat changed) must not surface as an unhandled rejection. */
+function observe(pending: PendingAttachment) {
+  pending.ready.catch(() => {});
+  return pending;
+}
+
 /** Checks every picked asset, so each oversized one is discarded, before failing with the first problem. */
 function pendingAll<T>(assets: readonly T[], pending: (asset: T, index: number) => PendingAttachment): PendingAttachment[] {
   const results = assets.map((asset, index) => {
@@ -75,13 +81,13 @@ function pendingAll<T>(assets: readonly T[], pending: (asset: T, index: number) 
       return failure instanceof Error ? failure : new Error(String(failure));
     }
   });
+  for (const result of results) if (!(result instanceof Error)) observe(result);
   const failed = results.find((result) => result instanceof Error);
-  if (!failed) return results as PendingAttachment[];
-  for (const result of results) if (!(result instanceof Error)) result.ready.catch(() => {});
-  throw failed;
+  if (failed) throw failed;
+  return results as PendingAttachment[];
 }
 
-export const readyAttachments = (pending: readonly PendingAttachment[]) => Promise.all(pending.map((item) => item.ready));
+const readyAttachments = (pending: readonly PendingAttachment[]) => Promise.all(pending.map((item) => item.ready));
 
 export async function pickAttachments(kind: "photos" | "camera" | "files" | "paste"): Promise<Attachment[]> {
   return readyAttachments(await pickPendingAttachments(kind));
@@ -92,7 +98,7 @@ export async function pickPendingAttachments(kind: "photos" | "camera" | "files"
   if (kind === "paste") {
     const image = await Clipboard.getImageAsync({ format: "png" });
     if (!image) throw new Error("Copy an image first, then allow paste access if asked. You can also choose it from Photo Library.");
-    return [pendingPhoto({ uri: image.data, width: image.size.width, height: image.size.height, fileName: "Pasted image.png" }, 0)];
+    return [observe(pendingPhoto({ uri: image.data, width: image.size.width, height: image.size.height, fileName: "Pasted image.png" }, 0))];
   }
   if (kind === "photos" || kind === "camera") {
     if (kind === "camera") needCamera("take a photo");
