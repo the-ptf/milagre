@@ -242,6 +242,7 @@ export function FlatChatList({
         motion.show(inside(x, y) ? y : null, row ? motion.gapAt(row, target.zone) : null);
       },
       drop: (target) => {
+        setLine(null);
         const saved = getFreeOrder();
         const now = Date.now();
         const others = readShown()

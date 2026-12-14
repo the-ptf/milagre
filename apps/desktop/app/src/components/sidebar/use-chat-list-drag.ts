@@ -351,10 +351,15 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     if (!motion || !current) return;
     const target = current.target;
     const row = target?.id && target.scope === undefined ? rowElement(target.id) : null;
-    const box = row?.parentElement?.getBoundingClientRect();
-    const inList = !!row && motion.top(row) !== null && !!box && x >= box.left && x <= box.right;
+    const inList = motion.holds(x, y);
     const zone = target?.zone;
-    const gap = !inList ? null : zone === "on" ? "keep" : intentOf(current) === "move" && zone ? motion.gapAt(row, zone) : null;
+    const gap = !inList
+      ? null
+      : !row || motion.top(row) === null || zone === "on"
+        ? "keep"
+        : intentOf(current) === "move" && zone
+          ? motion.gapAt(row, zone)
+          : null;
     motion.show(inList ? y : null, gap);
   }
 
@@ -453,6 +458,7 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
 
   const targetId = drag?.target?.id;
   const targetScope = drag?.target?.scope;
+  const targetZone = drag?.target?.zone;
   useLayoutEffect(() => {
     if (targetScope !== undefined) {
       setMark(null);
@@ -469,7 +475,7 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     const box = container.getBoundingClientRect(),
       rect = row.getBoundingClientRect();
     setMark({ top: (motionRef.current?.top(row) ?? rect.top) - box.top, height: rect.height, inPins });
-  }, [targetId, targetScope, recents]);
+  }, [targetId, targetScope, targetZone, recents]);
 
   useLayoutEffect(() => {
     const id = refocus.current;

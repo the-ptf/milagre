@@ -1,9 +1,16 @@
-const SHIFT_MS = 180;
-const SETTLE_MS = 220;
-const SETTLE_WAIT_MS = 500;
-const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
+import { DURATION, EASE_OUT } from "../../lib/ease";
 
-const duration = (ms: number) => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
+const SETTLE_WAIT_MS = 500;
+const EASE = `cubic-bezier(${EASE_OUT.join(", ")})`;
+
+function duration() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
+  return DURATION.base * 1000 * (Number.isFinite(scale) ? scale : 1);
+}
+
+const owners = new WeakMap<HTMLElement, object>();
+const owns = (row: HTMLElement, drag: object) => owners.get(row) === drag;
 
 /**
  * Free order's drag motion over one list of Chat rows: the dragged row follows the pointer and the rows it passes
@@ -18,6 +25,8 @@ export type ReorderMotion = {
   gapAt: (row: HTMLElement, zone: "before" | "after") => number | null;
   /** `y` lifts the dragged row to the pointer (null sets it back in its place); `gap` opens there (null closes it, "keep" leaves it). */
   show: (y: number | null, gap: number | null | "keep") => void;
+  /** Whether `x`, `y` (viewport) is over this list's rows. */
+  holds: (x: number, y: number) => boolean;
   /** Where the row is drawn once its slide ends (viewport top); null for a row outside this list. */
   top: (row: HTMLElement) => number | null;
   /** Whether the open gap puts the dragged row somewhere new. */
@@ -42,7 +51,9 @@ export function reorderMotion(frame: HTMLElement, rows: HTMLElement[], dragged: 
   const neighbour = boxes[from + 1] ?? boxes[from - 1];
   const spacing = neighbour ? Math.max(0, Math.abs(neighbour.top - own.top) - (neighbour.top > own.top ? own.height : neighbour.height)) : 0;
   const step = own.height + spacing;
-  const shiftMs = duration(SHIFT_MS);
+  const shiftMs = duration();
+  const drag = {};
+  for (const box of boxes) owners.set(box.row, drag);
   frame.dataset.reordering = "";
   for (const box of others) box.row.style.transition = `transform ${shiftMs}ms ${EASE}`;
 
@@ -82,6 +93,11 @@ export function reorderMotion(frame: HTMLElement, rows: HTMLElement[], dragged: 
       if (box) return { row: box.row, at: (at - drawn(box)) / box.height };
       return at >= span.top && at < span.bottom ? "gap" : null;
     },
+    holds(x, y) {
+      const box = frame.getBoundingClientRect();
+      const at = y - box.top;
+      return x >= box.left && x <= box.right && at >= span.top && at < span.bottom;
+    },
     gapAt(row, zone) {
       const at = others.findIndex((box) => box.row === row);
       return at === -1 ? null : at + (zone === "after" ? 1 : 0);
@@ -97,7 +113,7 @@ export function reorderMotion(frame: HTMLElement, rows: HTMLElement[], dragged: 
       delete frame.dataset.reordering;
       show(null, null);
       window.setTimeout(() => {
-        for (const box of boxes) if (!box.row.style.transform) box.row.style.transition = "";
+        for (const box of boxes) if (owns(box.row, drag) && !box.row.style.transform) box.row.style.transition = "";
       }, shiftMs + 40);
     },
   };
@@ -112,13 +128,15 @@ const isRow = (node: Node) => node instanceof HTMLElement && (node.matches("[dat
  */
 export function settleRows(list: HTMLElement, dragged: HTMLElement | null, moves: boolean) {
   const drawn = new Map([...list.querySelectorAll<HTMLElement>("[data-chat-id]")].map((row) => [row, row.getBoundingClientRect().top]));
+  const drag = {};
+  for (const row of drawn.keys()) owners.set(row, drag);
   let done = false;
   const run = () => {
     if (done) return;
     done = true;
     observer.disconnect();
     window.clearTimeout(timer);
-    const rows = [...drawn.keys()].filter((row) => row.isConnected);
+    const rows = [...drawn.keys()].filter((row) => row.isConnected && owns(row, drag));
     for (const row of rows) {
       row.style.transition = "none";
       row.style.transform = "";
@@ -129,15 +147,15 @@ export function settleRows(list: HTMLElement, dragged: HTMLElement | null, moves
       row.style.transform = `translateY(${delta}px)`;
       return true;
     });
-    const ms = duration(SETTLE_MS);
+    const ms = duration();
     void list.offsetHeight;
     for (const row of moved) {
       row.style.transition = `transform ${ms}ms ${EASE}`;
       row.style.transform = "";
     }
     const land = () => {
-      for (const row of rows) if (!row.style.transform) row.style.transition = "";
-      if (dragged) delete dragged.dataset.lifted;
+      for (const row of rows) if (owns(row, drag) && !row.style.transform) row.style.transition = "";
+      if (dragged && owns(dragged, drag)) delete dragged.dataset.lifted;
     };
     if (moved.length && ms) window.setTimeout(land, ms + 40);
     else land();

@@ -106,6 +106,8 @@ async function browserChecks() {
     let to = await end();
     mouse("mouseMove", from.x, from.y);
     mouse("mouseDown", from.x, from.y);
+    mouse("mouseMove", from.x, from.y + (to.y > from.y ? 6 : -6));
+    await waitFor(`!!document.querySelector('${shopRow(id)}[data-lifted]')`);
     for (let step = 1; step <= 12; step++) {
       mouse("mouseMove", from.x, Math.round(from.y + ((to.y - from.y) * step) / 12));
       await delay(16);
