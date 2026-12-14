@@ -336,11 +336,29 @@ test("phone builds and OTA updates run only from main or a native release branch
   for (const [name, job] of [
     ["mobile-release.yml", "release"],
     ["mobile-ota.yml", "update"],
+    ["mobile-release-local.yml", "release"],
+    ["mobile-ota-local.yml", "update"],
   ]) {
     const [first] = read(name).jobs[job].steps;
     assert.equal(first.if, guard, name);
     assert.match(first.run, /exit 1/, name);
   }
+  for (const [name, job, environment] of [
+    ["mobile-release-local.yml", "release", "mobile-release"],
+    ["mobile-ota-local.yml", "update", "mobile-ota"],
+  ]) {
+    const workflow = read(name);
+    assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], `${name} only runs by hand`);
+    assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, `${name} never overlaps another MBP run`);
+    assert.deepEqual(workflow.jobs[job]["runs-on"], ["self-hosted", "macOS", "mbp"], name);
+    assert.equal(workflow.jobs[job].environment, environment, name);
+    const cleanup = workflow.jobs[job].steps.at(-1);
+    assert.equal(cleanup.if, "always()", `${name} removes its build output even after a failure`);
+    assert.match(cleanup.run, /rm -rf/, name);
+  }
+  const localPublish = read("mobile-ota-local.yml").jobs.update.steps.find((step) => step.name === "Publish").run;
+  assert.match(localPublish, /--private-key-path \/dev\/stdin/, "the local OTA pipes the signing key instead of writing it to disk");
+  assert.match(localPublish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
   const steps = read("mobile-ota.yml").jobs.update.steps;
   const check = steps.find((step) => step.name === "Check a build can take the update").run;
   assert.match(

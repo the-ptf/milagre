@@ -27,7 +27,6 @@ jobs:
       contents: write
     env:
       PLATFORMS: ${{ inputs.platform == 'both' && 'ios android' || inputs.platform }}
-      BUILD_DIR: ${{ runner.temp }}/mobile-build
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - name: Only from main or a native release branch
@@ -71,15 +70,15 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir -p "$BUILD_DIR"
+          mkdir -p "$RUNNER_TEMP/mobile-build"
           export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$ASC_KEY_PATH"' EXIT
           (umask 077 && printf '%s\n' "$ASC_API_KEY" > "$ASC_KEY_PATH")
           unset ASC_API_KEY
           number=""
           for platform in $PLATFORMS; do
-            node scripts/mobile-build-local.mjs --platform "$platform" --output "$BUILD_DIR/$platform" --summary "$BUILD_DIR/$platform.json" --upload ${number:+--build-number "$number"}
-            number=$(node -p 'require(process.argv[1]).buildNumber' "$BUILD_DIR/$platform.json")
+            node scripts/mobile-build-local.mjs --platform "$platform" --output "$RUNNER_TEMP/mobile-build/$platform" --summary "$RUNNER_TEMP/mobile-build/$platform.json" --upload ${number:+--build-number "$number"}
+            number=$(node -p 'require(process.argv[1]).buildNumber' "$RUNNER_TEMP/mobile-build/$platform.json")
           done
       - name: Register the builds' runtimes with the update server
         env:
@@ -88,7 +87,7 @@ jobs:
         run: |
           export CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN
           for platform in $PLATFORMS; do
-            read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$BUILD_DIR/$platform.json")"
+            read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/$platform.json")"
             node scripts/ota-publish.mjs register-build --platform "$platform" --runtime-version "$runtime" --build-number "$number"
           done
       # The arm64-v8a APK is the one every current phone takes and the one /download/android serves; the others leave
@@ -102,15 +101,15 @@ jobs:
           if [ -z "$tag" ]; then echo "::error::No published release to attach the APK to."; exit 1; fi
           beta=$([ "$prerelease" = true ] && echo -beta || true)
           files=()
-          for apk in "$BUILD_DIR"/android/*.apk; do
+          for apk in "$RUNNER_TEMP/mobile-build"/android/*.apk; do
             abi=$(basename "$apk" .apk | sed -E 's/^Milagre-[^-]+-[0-9]+-//; s/-?release$//')
             case "$abi" in
               "" | arm64-v8a) suffix=android ;;
               *) suffix=$abi ;;
             esac
             name="Milagre-${tag#v}-$suffix$beta.apk"
-            mv "$apk" "$BUILD_DIR/android/$name"
-            files+=("$BUILD_DIR/android/$name")
+            mv "$apk" "$RUNNER_TEMP/mobile-build/android/$name"
+            files+=("$RUNNER_TEMP/mobile-build/android/$name")
             echo "Attached $name to $tag." >> "$GITHUB_STEP_SUMMARY"
           done
           gh release upload "$tag" "${files[@]}" --clobber
@@ -124,4 +123,4 @@ jobs:
       - name: Remove build output
         if: always()
         working-directory: apps/mobile
-        run: rm -rf ios android dist modules/*/android/build modules/*/android/.cxx "$BUILD_DIR" "${TMPDIR:-/tmp}"/milagre-mobile-work-* "${TMPDIR:-/tmp}"/milagre-mobile-build-*
+        run: rm -rf ios android dist modules/*/android/build modules/*/android/.cxx "$RUNNER_TEMP/mobile-build" "${TMPDIR:-/tmp}"/milagre-mobile-work-* "${TMPDIR:-/tmp}"/milagre-mobile-build-*
