@@ -71,7 +71,9 @@ export async function toggleTerminalPanel(
   if (chatTerminals(chatId).open) return setTerminalPanelOpen(chatId, false);
   if (selectedChatId && selectedChatId !== chatId) {
     try {
-      while (current() && !listed.has(selectedChatId)) await refreshTerminals(selectedChatId);
+      do {
+        await refreshTerminals(selectedChatId);
+      } while (current() && !listed.has(selectedChatId));
     } catch (error) {
       if (current()) notify(`Couldn't list Terminals: ${ipcErrorMessage(error)}`);
       return;

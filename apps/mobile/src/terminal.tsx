@@ -40,6 +40,15 @@ export function terminalPlaces(chat: object): TerminalPlace[] | undefined {
   }));
 }
 
+function chooseTerminalPlace(places: TerminalPlace[] | undefined, open: (cwd?: string) => void) {
+  if (!places || places.length < 2) return open(places?.[0]?.path);
+  showActions({
+    title: "New Terminal in",
+    actions: places.map((place, index) => ({ id: String(index), title: place.label })),
+    onSelect: (id) => open(places[Number(id)]?.path),
+  });
+}
+
 function useTerminals(client: Client | null, chatId: string | undefined) {
   const [terminals, setTerminals] = useState<TerminalInfo[] | null>(null);
   const refresh = useRef<() => Promise<void>>(async () => {});
@@ -192,7 +201,7 @@ export function TerminalSheet({
   const insets = useSafeAreaInsets();
   const source = client && (!hostId || hostId === client.url) ? client : null;
   const { terminals, setTerminals, refresh } = useTerminals(source, chatId);
-  const [active, setActive, beginOpen] = useSelectedTerminal(`${hostId}|${chatId}`);
+  const [active, setActive, openShell] = useSelectedTerminal(`${hostId ?? source?.url}|${chatId}`);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   const [ctrl, setCtrl] = useState(false);
@@ -228,17 +237,15 @@ export function TerminalSheet({
 
   const lastOpen = useRef({ pending: false, at: 0 });
   const open = useCallback(
-    async (cwd?: string, command?: string) => {
+    async (cwd?: string, command?: string, initial = false) => {
       if (!source || !chatId) return;
       if (command === undefined && (lastOpen.current.pending || Date.now() - lastOpen.current.at < DOUBLE_TAP_MS)) return;
       lastOpen.current = { pending: true, at: Date.now() };
       setOpening(true);
       setError("");
       try {
-        const selectOpened = beginOpen();
-        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }]);
+        const terminal = await openShell(source, chatId, cwd, command, initial);
         setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
-        selectOpened(terminal.id);
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : "Couldn't open a Terminal.");
       } finally {
@@ -246,19 +253,9 @@ export function TerminalSheet({
         setOpening(false);
       }
     },
-    [source, chatId, setTerminals, beginOpen],
+    [source, chatId, setTerminals, openShell],
   );
-  const add = useCallback(() => {
-    if (!multiple || !places) {
-      void open(places?.[0]?.path);
-      return;
-    }
-    showActions({
-      title: "New Terminal in",
-      actions: places.map((place, index) => ({ id: String(index), title: place.label })),
-      onSelect: (id) => void open(places[Number(id)]?.path),
-    });
-  }, [multiple, places, open]);
+  const add = useCallback((initial = false) => chooseTerminalPlace(places, (cwd) => void open(cwd, undefined, initial)), [places, open]);
 
   const count = terminals?.length;
   useEffect(() => {
@@ -277,7 +274,7 @@ export function TerminalSheet({
   useEffect(() => {
     if (openedFirst.current || !terminals || terminals.length) return;
     openedFirst.current = true;
-    add();
+    add(true);
   }, [terminals, add]);
 
   function close(terminal: TerminalInfo) {
@@ -305,7 +302,7 @@ export function TerminalSheet({
         subtitle={terminalSubtitle(shown?.cwd, docked)}
         docked={docked}
         onClose={docked ? onClose : () => router.back()}
-        onAdd={opening ? undefined : add}
+        onAdd={opening ? undefined : () => add()}
       />
       {profiles && !docked && (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>
@@ -403,7 +400,7 @@ export function TerminalSheet({
             <Text style={[styles.muted, { padding: 16 }]}>Reconnect to this computer to open its Terminals.</Text>
           ) : error ? (
             <View style={{ padding: 16 }}>
-              <ErrorNotice message={error} retryTitle="Try again" retry={add} />
+              <ErrorNotice message={error} retryTitle="Try again" retry={() => add()} />
             </View>
           ) : paused ? (
             <View style={{ padding: 16, gap: 16 }}>

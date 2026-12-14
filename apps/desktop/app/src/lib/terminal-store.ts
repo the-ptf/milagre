@@ -31,11 +31,12 @@ function set(next: State) {
 let recent: string[] = [];
 function patchChat(chatId: string, patch: Partial<ChatTerminals>) {
   const current = state.chats[chatId] ?? EMPTY;
-  if (patch.open === true || (patch.terminals?.length === 0 && !current.picking)) {
+  const next = { ...current, ...patch };
+  if (patch.open === true || (!next.terminals.length && !next.picking)) {
     recent = recent.filter((key) => key !== chatId);
     if (patch.open) recent.unshift(chatId);
   }
-  set({ ...state, chats: { ...state.chats, [chatId]: { ...current, ...patch } } });
+  set({ ...state, chats: { ...state.chats, [chatId]: next } });
 }
 
 export function chatTerminals(chatId: string | null): ChatTerminals {

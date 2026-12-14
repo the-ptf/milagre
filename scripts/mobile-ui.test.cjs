@@ -497,7 +497,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useNotePhoneTab() {},
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
-      if (base === "workspace-terminal" && !(id in modules)) return load("workspace-terminal.ts", { react: modules.react }, "", cache);
+      if (base === "workspace-terminal" && !(id in modules))
+        return load("workspace-terminal.ts", { react: modules.react, "react-native": modules["react-native"] }, "", cache);
       if (base === "workspace-tabs-panel" && !(id in modules))
         return {
           NewTabPage: "NewTabPage",
@@ -26578,9 +26579,41 @@ function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
   });
 }
 
+test("Chat and Browser share the pending first Terminal and keep a later selection", async () => {
+  const react = hookHost();
+  const { useSelectedTerminal } = load("workspace-terminal.ts", { react, "react-native": {} });
+  const sheet = () => {
+    react.begin();
+    return useSelectedTerminal("mac|/p#1");
+  };
+  const result = deferred();
+  let opens = 0;
+  const client = {
+    call: (method) => {
+      assert.equal(method, "terminal:open");
+      opens++;
+      return result.promise;
+    },
+  };
+  const [, , openFromChat] = sheet();
+  const chat = openFromChat(client, "/p#1", undefined, undefined, true);
+  const [, select, openFromBrowser] = sheet();
+  const browser = openFromBrowser(client, "/p#1", undefined, undefined, true);
+  select("other");
+  result.resolve({ id: "shared" });
+  assert.equal((await chat).id, "shared");
+  assert.equal((await browser).id, "shared");
+  assert.equal(opens, 1);
+  assert.equal(sheet()[0], "other");
+});
+
 test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
   const react = hookHost();
-  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", { react });
+  const alerts = [];
+  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
   const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
   const project = { path: "/p", state: { sessions } };
   const render = (id, hostId = "mac") => {
@@ -26612,10 +26645,12 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   delete sessions[2].done_at;
   const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
   let available = true;
+  let offline = false;
   const client = {
     url: "mac",
     call: async (method, [{ chatId }]) => {
       assert.equal(method, "terminal:list");
+      if (offline) throw new Error("Disconnected");
       return { terminals: available ? [{ id: chatId }] : [] };
     },
   };
@@ -26645,6 +26680,19 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   const second = linked(2).showTerminal();
   await Promise.all([first, second]);
   assert.equal(linked(1).terminalChatId, "/p#2");
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  offline = true;
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalShown, false);
+  offline = false;
+  alerts
+    .at(-1)[2]
+    .find((button) => button.text === "Try again")
+    .onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).terminalShown, true);
   await linked(3).showTerminal();
   linked(3).hideTerminal();
   available = false;

@@ -1,6 +1,7 @@
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
-import type { TerminalList } from "@milagre/shared/terminal";
+import type { TerminalInfo, TerminalList } from "@milagre/shared/terminal";
 import { useCallback, useState, useSyncExternalStore } from "react";
+import { Alert } from "react-native";
 import type { Client, OpenProject } from "./client";
 import { inScope, phoneWorkspace } from "./workspace-tabs-kinds";
 import type { Where } from "./workspace-tabs-panel";
@@ -14,6 +15,7 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
+const opening = new Map<string, Promise<TerminalInfo>>();
 const selectedTerminals = new Map<string, { id?: string }>();
 export function useSelectedTerminal(key: string) {
   const active = useSyncExternalStore(subscribe, () => selectedTerminals.get(key)?.id);
@@ -25,14 +27,27 @@ export function useSelectedTerminal(key: string) {
     },
     [key],
   );
-  const beginOpen = useCallback(() => {
-    const pending = { id: selectedTerminals.get(key)?.id };
-    selectedTerminals.set(key, pending);
-    return (id: string) => {
-      if (selectedTerminals.get(key) === pending) select(id);
-    };
-  }, [key, select]);
-  return [active, select, beginOpen] as const;
+  const open = useCallback(
+    (client: Client, chatId: string, cwd?: string, command?: string, initial = false) => {
+      const pending = opening.get(key);
+      if (initial && pending) return pending;
+      const selection = { id: selectedTerminals.get(key)?.id };
+      selectedTerminals.set(key, selection);
+      const request = client
+        .call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }])
+        .then((terminal) => {
+          if (selectedTerminals.get(key) === selection) select(terminal.id);
+          return terminal;
+        })
+        .finally(() => {
+          if (opening.get(key) === request) opening.delete(key);
+        });
+      opening.set(key, request);
+      return request;
+    },
+    [key, select],
+  );
+  return [active, select, open] as const;
 }
 
 function update(key: string, value: Drawer) {
@@ -55,8 +70,21 @@ export async function showWorkspaceTerminal(where: Where, project: OpenProject |
     const launch = Symbol();
     launches.set(drawer, launch);
     const list = await client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${chatId}` }]).catch(() => null);
-    if (drawers.get(key) !== drawer || launches.get(drawer) !== launch) return;
-    if (list?.terminals.length) owner = chatId;
+    const current = () => drawers.get(key) === drawer && launches.get(drawer) === launch;
+    if (!current()) return;
+    if (!list) {
+      Alert.alert("Couldn't list Terminals", "Check the connection to your computer and try again.", [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Try again",
+          onPress: () => {
+            if (current()) void showWorkspaceTerminal(where, project, chatId, client);
+          },
+        },
+      ]);
+      return;
+    }
+    if (list.terminals.length) owner = chatId;
   }
   update(key, { owner, open: true });
 }

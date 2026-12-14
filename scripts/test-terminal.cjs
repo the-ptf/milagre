@@ -22,7 +22,7 @@ import { PanelToggles } from "/src/components/agents/PanelToggles";
 import { updateSettings } from "/src/lib/settings";
 import { hostTabs, setStage } from "/src/lib/workspace-stage";
 import { applyTerminalList, chatTerminals, useTerminalOwner } from "/src/lib/terminal-store";
-import { openTerminal, useTerminalSync } from "/src/lib/terminal-actions";
+import { newTerminal, openTerminal, useTerminalSync } from "/src/lib/terminal-actions";
 import { terminalHasFocus } from "/src/lib/terminal-registry";
 import "/src/styles.css";
 import { Terminal } from "@xterm/xterm";
@@ -59,6 +59,7 @@ function Fixture() {
   const { terminalChatId, newTerminalChatId } = useTerminalOwner("/fixture", sessions, chat, { id: chat.worktree_id, path: "/wt" }, true);
   useTerminalSync(terminalChatId);
   window.newTerminalChatId = newTerminalChatId;
+  window.owner = terminalChatId;
   window.runFromSecond = () => openTerminal("/fixture#2", undefined, "echo second-$((7+8))");
   window.runFromDone = async () => {
     const first = chatTerminals("/fixture#1").terminals;
@@ -74,6 +75,7 @@ function Fixture() {
   const [model] = useState(MODEL_CATALOG[0]);
   const [places, setPlaces] = useState();
   window.setPlaces = setPlaces;
+  window.pickNew = () => newTerminal(newTerminalChatId, places, (message) => window.notices.push(message));
   // The chat pane as App lays it out: the Chat, then its Terminals, in one column.
   return <div data-chat-pane data-selected-chat={selected} style={{ display: "flex", flexDirection: "column", height: "100vh", padding: 12, paddingTop: 48, boxSizing: "border-box", overflow: "hidden" }}>
     <ChatComposer messages={messages}
@@ -148,7 +150,8 @@ async function electronChecks() {
   let resizes = [];
   const initialList = Promise.withResolvers();
   const releaseList = Promise.withResolvers();
-  const listing = Promise.withResolvers();
+  let holdSelected = false;
+  let listing = false;
   const releaseSelected = Promise.withResolvers();
   let firstList = true;
   for (const method of ["profiles", "setShell", "list", "open", "read", "input", "resize", "close"])
@@ -158,8 +161,8 @@ async function electronChecks() {
         initialList.resolve(terminals.list(request));
         return releaseList.promise;
       }
-      if (method === "list" && request.chatId === "/fixture#5") {
-        listing.resolve();
+      if (method === "list" && holdSelected && request.chatId === "/fixture#5") {
+        listing = true;
         return releaseSelected.promise.then(() => terminals.list(request));
       }
       if (method === "resize") resizes.push(`${request.cols}x${request.rows}`);
@@ -185,7 +188,7 @@ async function electronChecks() {
   }
   async function waitFor(source, what = source) {
     for (let attempt = 0; attempt < 400; attempt++) {
-      if (await evaluate(source)) return;
+      if (typeof source === "function" ? source() : await evaluate(source)) return;
       await delay(25);
     }
     throw new Error(`Timed out: ${what}`);
@@ -274,11 +277,17 @@ async function electronChecks() {
     press("J", ["meta"]);
     await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the shared drawer");
     assert.equal(await evaluate("window.newTerminalChatId"), CHAT, "New Terminal targets the selected Chat even with another Chat's drawer hidden");
+    await evaluate('window.selectChat(5); window.setPlaces([{path: "/one", label: "One"}, {path: "/two", label: "Two"}])');
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "the Chat with no shells");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the selected Chat's empty picker");
+    press("Escape");
+    await waitFor('window.owner === "/fixture#2" && !document.querySelector("[data-terminal-panel]")', "canceling restores the previous drawer owner");
+    await evaluate("window.setPlaces(undefined)");
+    holdSelected = true;
     const existing = await terminals.open({ chatId: "/fixture#5" });
-    await evaluate("window.selectChat(5)");
-    await waitFor('window.newTerminalChatId === "/fixture#5"', "a Chat with a shell only known to the host");
     press("J", ["meta"]);
-    await listing.promise;
+    await waitFor(() => listing, "the selected Chat’s list request");
     assert.equal(await evaluate('!!document.querySelector("[data-terminal-panel]")'), false);
     releaseSelected.resolve();
     await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "the host shell after a delayed list");
