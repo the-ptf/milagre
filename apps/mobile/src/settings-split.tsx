@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { SettingsView } from "./app/(tabs)/(settings)/settings";
 import { useTheme } from "./theme";
 import { lineHeight, type } from "./design-tokens";
+import { useTabBarInset } from "./tab-bar-inset";
 import { narrowSettingsRoutes, selectedSettingsRow, wideSettingsRoutes, type SettingsStackRoute } from "./settings-split-routes";
 
 const SETTINGS_SPLIT_MIN = 700;
@@ -67,8 +68,9 @@ function SettingsPanes({ state, navigation, children }: Props) {
 
 function SettingsSidebar({ selected, onOpen }: { selected?: string; onOpen: (page: string, params?: object) => void }) {
   const { colors } = useTheme();
+  const tabBar = useTabBarInset();
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32, gap: 16 }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32 + tabBar, gap: 16 }}>
       <Text accessibilityRole="header" style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>
         Settings
       </Text>
