@@ -958,6 +958,51 @@ test("a follow-up the router sends to a task that hasn't started joins its promp
   assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
 });
 
+test("photos sent with a follow-up reach the task's Chat, whether it started or still waits", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const screen = { id: "a", name: "Screen.png", dataUrl: PNG };
+  await orchestrator.send("still broken, see", { images: [screen] });
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.read().tasks.length, 1, "no new task");
+  assert.deepEqual(calls.sent[1].images, [screen], "the started task's Chat gets the photos with the words");
+
+  store.update((current) => ({ ...current, settings: { ...current.settings, autoStart: false } }));
+  reply = BRIEFED;
+  const waiting = await orchestrator.send("dark mode on the onboarding", { images: [screen] });
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  reply = { intent: "followup", task: waiting.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const more = { id: "b", name: "More.png", dataUrl: PNG };
+  await orchestrator.send("and this one", { images: [more] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("Added that to"));
+  assert.equal(store.task(waiting.id).images, 2);
+  await orchestrator.startNow(waiting.id);
+  assert.deepEqual(calls.sent.at(-1).images, [screen, more], "the waiting task starts with its own photos and the follow-up's");
+
+  store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const elsewhere = await orchestrator.send("this too", { images: [screen] });
+  await settled(orchestrator, elsewhere.id);
+  assert.equal(store.task(elsewhere.id)?.images, 1, "photos for a task on another computer start a new task that keeps them");
+});
+
+test("photos reach the Project's own Chat when Angelo runs the message there", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Running it in rdfood.", project: "/p/rdfood" });
+  const sent = [];
+  const { orchestrator } = setup(t, {
+    extraPorts: { routerCall: () => call, chatExists: async () => false, send: async (request) => sent.push(request), replyAfter: async () => null },
+  });
+  const screen = { id: "a", name: "Screen.png", dataUrl: PNG };
+  await orchestrator.send("run this in rdfood", { images: [screen] });
+  await until(() => sent.length === 1);
+  assert.deepEqual(sent[0].images, [screen]);
+});
+
 test("a task whose start fails says so in the conversation", async (t) => {
   const { orchestrator, store } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },

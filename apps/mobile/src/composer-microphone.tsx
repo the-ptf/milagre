@@ -1,6 +1,6 @@
 import { Linking, View } from "react-native";
 import { DictationNotice } from "./dictation-notice";
-import { DictationCapsule, MIC_SIZE, VoiceMicButton } from "./voice-mic-button";
+import { DictationCapsule, MIC_SIZE, showsCapsule, VoiceMicButton } from "./voice-mic-button";
 import type { useVoiceDictation } from "./voice-dictation-hook";
 
 export function ComposerMicrophone({
@@ -17,7 +17,6 @@ export function ComposerMicrophone({
   openMenu(): void;
 }) {
   const { error: dictationError, dismiss: dismissDictationError } = dictation;
-  const dictating = dictation.phase !== "idle";
   return dictation.available ? (
     <View>
       {dictationError ? (
@@ -31,7 +30,7 @@ export function ComposerMicrophone({
           }}
         />
       ) : null}
-      {dictating ? (
+      {showsCapsule(dictation) ? (
         <DictationCapsule
           phase={dictation.phase}
           level={dictation.level}

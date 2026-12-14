@@ -102,6 +102,9 @@ function DictationDownload({ progress, onCancel }: { progress: number; onCancel:
   );
 }
 
+/** The capsule stands in for the mic during a take, and while a speech model downloads even with no take running. */
+export const showsCapsule = (dictation: { phase: DictationPhase; download: number | null }) => dictation.phase !== "idle" || dictation.download !== null;
+
 export function DictationCapsule({
   phase,
   level,
@@ -115,7 +118,7 @@ export function DictationCapsule({
   onDiscard: () => void;
   onStop: () => void;
 }) {
-  if (phase === "downloading") return <DictationDownload progress={download ?? 0} onCancel={onDiscard} />;
+  if (phase === "downloading" || download !== null) return <DictationDownload progress={download ?? 0} onCancel={onDiscard} />;
   return <Capsule phase={phase} level={level} onDiscard={onDiscard} onStop={onStop} />;
 }
 

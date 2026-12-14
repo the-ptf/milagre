@@ -15,7 +15,7 @@ import { Icon } from "./icons";
 import { InboxPage, InboxPager } from "./inbox-motion";
 import { DictationNotice } from "./dictation-notice";
 import { useVoiceDictation, type DictationChat } from "./voice-dictation-hook";
-import { DictationCapsule, MIC_SIZE, VoiceMicButton } from "./voice-mic-button";
+import { DictationCapsule, MIC_SIZE, showsCapsule, VoiceMicButton } from "./voice-mic-button";
 import { IconButton, InlineError, PillButton, pressStyle, PullDown, Tag, useStyles } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
@@ -380,7 +380,7 @@ export function Questions({
                     }}
                   />
                 ) : null}
-                {dictating ? (
+                {showsCapsule(dictation) ? (
                   <DictationCapsule
                     phase={dictation.phase}
                     level={dictation.level}

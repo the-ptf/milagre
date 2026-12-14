@@ -25,6 +25,17 @@ function savedImages(port, task) {
   return images;
 }
 
+/** The photos a message brought, read before its placeholder task and their file go. */
+const attachedImages = (port, task) => (task?.images ? (port.load(task.id) ?? []) : []);
+
+/** A follow-up's photos join the task it continues, so its Chat gets them when it starts. */
+function joinImages(port, store, taskId, images) {
+  if (!images.length) return;
+  const joined = [...attachedImages(port, store.task(taskId)), ...images].slice(0, MAX_TASK_IMAGES);
+  port.save(taskId, joined);
+  store.updateTask(taskId, () => ({ images: joined.length }));
+}
+
 /** The photos the owner sent stay with their message, so the thread can show them, until the message leaves the conversation. */
 function keepMessageImages(port, store, messageId, images) {
   if (!port) return;
@@ -76,4 +87,4 @@ function createTaskImages({ dir }) {
   };
 }
 
-module.exports = { checkedImages, createTaskImages, keepMessageImages, savedImages };
+module.exports = { attachedImages, checkedImages, createTaskImages, joinImages, keepMessageImages, savedImages };

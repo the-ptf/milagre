@@ -72,6 +72,11 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
   const [replyFocus, setReplyFocus] = useState(0);
   const [atEnd, setAtEnd] = useState(true);
   const threadPane = useRef<HTMLDivElement>(null);
+  const [dropZone, setDropZone] = useState<HTMLDivElement | null>(null);
+  const paneRef = useCallback((node: HTMLDivElement | null) => {
+    threadPane.current = node;
+    setDropZone(node);
+  }, []);
   const dockRef = useDockHeight(threadPane, messages.length > 0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
   const voices = useMemo(
@@ -115,6 +120,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
       onShow={() => setHiddenFor(null)}
       onOpen={onOpenTask}
       onTalk={() => void call.start()}
+      dropZone={dropZone}
     />
   );
   return (
@@ -159,7 +165,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div ref={threadPane} className="relative flex min-w-0 flex-1 flex-col">
+          <div ref={paneRef} data-orchestrator-drop-zone className="relative flex min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
               <VoiceCallPill call={call} name={settings.name} color={settings.mascotColor} />
             </div>
