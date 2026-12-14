@@ -28,6 +28,8 @@ export function PillButton({
   tone = "ink",
   accessibilityLabel,
   style,
+  onFocus,
+  onBlur,
 }: {
   title: string;
   onPress: () => void;
@@ -43,6 +45,8 @@ export function PillButton({
   tone?: "ink" | "orange";
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const { colors } = useTheme();
   const { hovered, ...pointer } = useHover();
@@ -75,6 +79,8 @@ export function PillButton({
       hitSlop={size === "small" ? 6 : undefined}
       disabled={disabled || loading}
       onPressIn={onPressIn}
+      onFocus={onFocus}
+      onBlur={onBlur}
       onPress={() => {
         tap();
         onPress();

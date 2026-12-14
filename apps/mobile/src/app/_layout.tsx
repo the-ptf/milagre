@@ -30,6 +30,7 @@ import { rootScreenLayout } from "../screen-layout";
 import { SHEET_CORNER_ANDROID } from "../android-sheet-frame";
 import { popoverPresentation, usePopover } from "../popover-frame";
 import { FleetRequests } from "../fleet-requests";
+import { notePointerDown } from "../primitives/hover";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
 setChoicePresenter((presentation) => router.push({ pathname: "/choice-sheet", params: presentation ? { presentation } : {} }));
@@ -79,7 +80,7 @@ export default function Layout() {
   };
   const titled = { headerShown: true, headerBackVisible: false } as const;
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1 }} onPointerDownCapture={notePointerDown}>
       <KeyboardProvider>
         <SessionProvider>
           <OutboxService />
