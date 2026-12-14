@@ -1,14 +1,11 @@
 import ActivityKit
 import Expo
 import ExpoModulesCore
-import EXUpdates
 import UIKit
 
 // Owned by the app process. Widget state contains only presentation and routing IDs.
 @MainActor public enum ActivityAnswers {
   private static var root: UIView?
-  private static var launcher: ActivityBundleLauncher?
-  private static var starting = false
   private static var pending: [String: [String: Any]] = [:]
   private static var completions: [String: CheckedContinuation<String, Never>] = [:]
   static var emit: (([String: Any]) -> Void)?
@@ -43,23 +40,12 @@ import UIKit
     await activity.update(ActivityContent(state: failed, staleDate: activity.content.staleDate))
   }
   private static func startRuntime() {
-    guard root == nil, !starting else { return }
+    guard root == nil else { return }
     // A normal scene already starting owns its bundle launch and event listener.
     guard UIApplication.shared.connectedScenes.isEmpty else { return }
-    starting = true
-    AppController.initializeWithoutStarting()
-    let controller = AppController.sharedInstance
-    if !controller.isActiveController { mount(bundleURL: nil); return }
-    if controller.isStarted { mount(bundleURL: controller.launchAssetUrl()); return }
-    let delegate = ActivityBundleLauncher()
-    launcher = delegate
-    controller.delegate = delegate
-    controller.start()
-  }
-  fileprivate static func mount(bundleURL: URL?) {
     guard let provider = UIApplication.shared.delegate as? ExpoReactNativeFactoryProvider,
       let factory = provider.reactNativeFactory as? ExpoReactNativeFactory else { return }
-    root = factory.recreateRootView(withBundleURL: bundleURL, moduleName: "MilagreLiveActivityTask", initialProps: [:], launchOptions: [:])
+    root = factory.recreateRootView(withBundleURL: nil, moduleName: "MilagreLiveActivityTask", initialProps: [:], launchOptions: [:])
   }
   static func drain() -> [[String: Any]] { Array(pending.values) }
   static func finish(id: String, status: String) {
@@ -130,11 +116,3 @@ public class MilagreLiveActivityModule: Module {
   }
 }
 private enum ActivityError: Error { case invalidContent }
-
-private final class ActivityBundleLauncher: NSObject, AppControllerDelegate {
-  func appController(_ appController: AppControllerInterface, didStartWithSuccess success: Bool) {
-    let url = appController.launchAssetUrl()
-    guard let url else { return }
-    Task { @MainActor in ActivityAnswers.mount(bundleURL: url) }
-  }
-}
