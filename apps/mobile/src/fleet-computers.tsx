@@ -14,12 +14,12 @@ import { FLEET_EMPTY, FLEET_HIDDEN, thisDevice } from "./fleet-copy";
 import { EmptyState, ErrorNotice, Group, HeaderButton, ListRow, PageScroll, PillButton, useStyles } from "./ui";
 import { space } from "./design-tokens";
 
-export const scanFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1" } });
-export const pasteFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
+const scanFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1" } });
+const pasteFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
 const addDevice = () => router.push("/fleet-invite");
 
 /** Not in a fleet, waiting to get in, or removed from one: centred like the other empty screens, with the way in. */
-export function FleetJoinState({ removed, waiting }: { removed: boolean; waiting: boolean }) {
+function FleetJoinState({ removed, waiting }: { removed: boolean; waiting: boolean }) {
   const device = thisDevice();
   if (waiting)
     return (

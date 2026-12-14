@@ -34,7 +34,7 @@ const LEGEND: { label: string; state: MapLineState }[] = [
 ];
 const DASH: Partial<Record<MapLineState, string>> = { offline: "4 4" };
 const CONNECTING_DASH = "3 5";
-export const FLEET_LEGEND: { label: string; state: MapLineState }[] = [
+const FLEET_LEGEND: { label: string; state: MapLineState }[] = [
   { label: "In use", state: "active" },
   { label: "Standby", state: "standby" },
   { label: "Offline", state: "offline" },
@@ -333,7 +333,7 @@ export function ComputerMap({
                           backgroundColor: colors.field,
                         }}
                       >
-                        <SpinnerRing size={10} stroke={1.5} />
+                        <SpinnerRing size={12} stroke={1.5} />
                       </View>
                     ) : (
                       <Text

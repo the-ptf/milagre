@@ -59,7 +59,7 @@ function Mark({ icon, tone = "ink2", tint = "field", round = false }: { icon: Ic
         marginBottom: space.xl,
       }}
     >
-      <Icon icon={icon} tone={tone} size={32} />
+      <Icon icon={icon} tone={tone} size={24} />
     </View>
   );
 }
