@@ -3,7 +3,6 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
-const { once } = require("node:events");
 const { parseArgs } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
 const { connect, until, round } = require("./run.cjs");
@@ -226,9 +225,15 @@ async function workload(name, page) {
  */
 async function stopAll(browser, app, work, owned) {
   void browser?.call("Browser.close").catch(() => {});
-  if (app?.pid) for (const row of tree(app.pid, work)) owned.set(row.pid, row.command);
-  if (app && app.exitCode === null) await Promise.race([once(app, "exit"), delay(5000)]);
-  const alive = () => table().filter((row) => owned.get(row.pid) === row.command);
+  const alive = () => {
+    if (app?.pid) for (const row of tree(app.pid, work)) owned.set(row.pid, row.command);
+    return table().filter((row) => owned.get(row.pid) === row.command);
+  };
+  const running = () => app?.exitCode === null;
+  for (let wait = 0; wait < 50 && running(); wait++) {
+    alive();
+    await delay(100);
+  }
   for (const signal of ["SIGTERM", "SIGKILL"]) {
     for (const row of alive()) {
       try {
@@ -249,7 +254,9 @@ async function runOnce(name, options) {
   let browser;
   let sampler;
   const owned = new Map();
-  const cleanup = async () => {
+  let cleaning;
+  const cleanup = () => (cleaning ??= stopRun());
+  const stopRun = async () => {
     await sampler?.stop();
     const left = await stopAll(browser, app, work, owned);
     browser?.close();
@@ -257,9 +264,17 @@ async function runOnce(name, options) {
     else if (options.keepWork) console.log(`Kept ${work}`);
     else fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
   };
-  const interrupted = (signal) => void cleanup().finally(() => process.kill(process.pid, signal));
-  process.once("SIGINT", interrupted);
-  process.once("SIGTERM", interrupted);
+  const release = () => {
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+  };
+  const interrupted = (signal) =>
+    void cleanup().finally(() => {
+      release();
+      process.kill(process.pid, signal);
+    });
+  process.on("SIGINT", interrupted);
+  process.on("SIGTERM", interrupted);
   try {
     const fixture = writeFixture(name, work);
     for (const dir of ["home", "profile", "chats", "tmp", "bin"]) fs.mkdirSync(path.join(work, dir));
@@ -347,9 +362,8 @@ async function runOnce(name, options) {
       samples: options.keepSamples ? sampler.samples : undefined,
     };
   } finally {
-    process.off("SIGINT", interrupted);
-    process.off("SIGTERM", interrupted);
     await cleanup();
+    release();
   }
 }
 
