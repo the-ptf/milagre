@@ -486,13 +486,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useNotePhoneTab() {},
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
+      if (base === "workspace-terminal" && !(id in modules)) return load("workspace-terminal.ts", { react: modules.react }, "", cache);
       if (base === "workspace-tabs-panel" && !(id in modules))
         return {
           NewTabPage: "NewTabPage",
           TabCountAction: "TabCountAction",
           WorkspaceTabStrip: "WorkspaceTabStrip",
           WorkspaceTabsView: "WorkspaceTabsView",
-          terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
           useWorkspaceTabSync: () => ({ tabsWhere: null, shownTabs: null, tabCount: 0 }),
         };
@@ -26533,6 +26533,28 @@ function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
     "expo-file-system": { Directory, File, Paths: { document: "/document" } },
   });
 }
+
+test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", () => {
+  const react = hookHost();
+  const { useChatTerminal } = load("workspace-terminal.ts", { react });
+  const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
+  const project = { path: "/p", state: { sessions } };
+  const render = (id, hostId = "mac") => {
+    react.begin();
+    return useChatTerminal({ hostId, projectPath: project.path, worktreeId: sessions[id].worktree_id }, project, `/p#${id}`, false);
+  };
+  render(1).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(render(2).terminalChatId, "/p#1");
+  assert.equal(render(3).terminalShown, false);
+  assert.equal(render(2, "other").terminalShown, false);
+  render(2).hideTerminal();
+  assert.equal(render(1).terminalShown, false);
+  render(2).showTerminal();
+  assert.equal(render(1).terminalChatId, "/p#1");
+  sessions[1].archived = true;
+  assert.equal(render(2).terminalShown, false);
+});
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
