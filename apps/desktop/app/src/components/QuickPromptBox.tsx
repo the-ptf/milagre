@@ -41,7 +41,7 @@ function dropFiles(event: DragEvent<HTMLElement>, take: (files: File[]) => void)
   take(Array.from(event.dataTransfer.files));
 }
 
-/** Grows a textarea with its text, and whether the pill's field has wrapped onto a line of its own. */
+/** Grows a textarea with its text, and whether the pill's field runs past one line, which rounds the pill into a box. */
 function useWrapped(text: string, fieldNode: () => HTMLElement | null) {
   const [wrapped, setWrapped] = useState(false);
   const wrapAt = useRef<number | null>(null);
@@ -119,18 +119,16 @@ function PillSend({
   talk,
   mic,
   disabled,
-  wrapped,
   onSend,
 }: {
   voice: { label: string; color: string } | null;
   talk: () => void;
   mic: ReactNode;
   disabled: boolean;
-  wrapped: boolean;
   onSend: (withMod: boolean) => void;
 }) {
   return (
-    <div className={`flex items-end gap-2 ${wrapped ? "ml-auto" : ""}`}>
+    <div className="flex items-end gap-2">
       {mic}
       {voice ? (
         <Tooltip label={voice.label} align="end">
@@ -159,8 +157,8 @@ function PillSend({
   );
 }
 
-function fieldClassFor(shape: "box" | "pill", wrapped: boolean, large: boolean) {
-  if (shape === "pill") return `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`;
+function fieldClassFor(shape: "box" | "pill", large: boolean) {
+  if (shape === "pill") return "min-h-[22px] py-[3px] text-15 leading-[22px]";
   return large ? "min-h-8 text-15" : "min-h-5 text-13";
 }
 
@@ -296,7 +294,7 @@ export function QuickPromptBox<Result>({
     }
   }
 
-  const fieldClass = fieldClassFor(shape, wrapped, large);
+  const fieldClass = fieldClassFor(shape, large);
   const textarea = angelo ? (
     <AngeloPromptField
       ref={editor}
@@ -316,7 +314,6 @@ export function QuickPromptBox<Result>({
       label={label}
       placeholder={placeholder}
       disabled={sending}
-      wrapperClassName={shape === "pill" && wrapped ? "order-first basis-full" : ""}
       className={`border-0 bg-transparent p-0 text-ink outline-none ${fieldClass}`}
     />
   ) : (
@@ -360,7 +357,7 @@ export function QuickPromptBox<Result>({
             </div>
           )}
           {videos.strip}
-          <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
+          <div className="flex items-end gap-1.5 px-2 py-1.5">
             <PillAttach videos={videos.enabled} disabled={sending} onFiles={take} />
             {textarea}
             <PillSend
@@ -368,7 +365,6 @@ export function QuickPromptBox<Result>({
               talk={voice?.onTalk ?? pill.start}
               mic={<PillMic pill={pill} />}
               disabled={empty || sending || videos.uploading || attached.reading}
-              wrapped={wrapped}
               onSend={(withMod) => void send(withMod)}
             />
           </div>
