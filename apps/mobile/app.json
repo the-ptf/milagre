@@ -81,6 +81,7 @@
       ],
       "./plugins/with-live-activity.cjs",
       "./plugins/with-parakeet.cjs",
+      "./plugins/with-abi-split-apks.cjs",
       "expo-font",
       "expo-status-bar",
       [
