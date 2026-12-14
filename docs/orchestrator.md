@@ -275,8 +275,10 @@ one sentence that names the task, PR, Project or service and says Angelo will te
 the message's draft and saved as its reply once the call's hold passes, so the call stops waiting and its thinking
 music stops. The message stays `pending`, and the router then routes it as before, told what the call promised, with
 no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading.
-A typed message, a reply to a message, photos, videos, a Routine Run, an execution handoff or an analysis skip it, and
-a fast model that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
+A part of the board it couldn't read (the read timed out, or the PR list came back with errors) is "not known right
+now", never empty, and with no board at all it can only hand off. A typed message, a reply to a message, photos,
+videos, a Routine Run, an execution handoff, an analysis or a message over 2,000 characters skip it, and a fast model
+that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
 Both apps wait for the first bot message that `answers` the caller's message, so neither changed for it.
 
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands

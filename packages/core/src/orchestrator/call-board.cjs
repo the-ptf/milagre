@@ -17,9 +17,12 @@ function liveChats({ busy, runs, sessionOf, projectName }) {
   return chats.toSorted((a, b) => needsYou(a) - needsYou(b));
 }
 
-/** Open pull requests in the owner's Projects, newest first, each with what stands between it and merging. */
+/**
+ * Open pull requests in the owner's Projects, newest first, each with what stands between it and merging. Null when
+ * the list isn't known: no answer, or a read that failed, which can come back with no items and only `errors`.
+ */
 function openPullRequests(list) {
-  if (!Array.isArray(list?.items)) return null;
+  if (!Array.isArray(list?.items) || (Array.isArray(list.errors) && list.errors.length)) return null;
   const items = list.items
     .filter((item) => item.state === "OPEN")
     .toSorted((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))

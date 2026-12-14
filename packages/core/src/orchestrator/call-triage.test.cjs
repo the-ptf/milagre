@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { triageTurn, triageModel } = require("./call-triage.cjs");
+const { triageTurn, triageModel, MESSAGE_LIMIT } = require("./call-triage.cjs");
 const { liveChats, openPullRequests, readBoard } = require("./call-board.cjs");
 
 const CONTEXT = {
@@ -112,4 +112,46 @@ test("the board lists running Chats outside Angelo's own, the ones that need the
     withTimeout: () => Promise.reject(new Error("timed out")),
   });
   assert.deepEqual(slow, { chats: [], pullRequests: null }, "PRs that don't come in time never hold back the Chats");
+});
+
+test("a board that couldn't be read is unknown, not empty, and can only hand off", async () => {
+  const seen = [];
+  const sure = answering({ action: "answer", reply: "Nothing is running right now.", confidence: 0.95 }, seen);
+  assert.equal(await triageTurn({ ...CONTEXT, board: null, call: sure }), null, "no answer settles the turn from an unread board");
+  assert.match(seen[0].prompt, /Other Chats running or waiting on them: not known right now\./);
+  assert.match(seen[0].prompt, /Open pull requests: not known right now\./);
+  assert.doesNotMatch(seen[0].prompt, /Other Chats running or waiting on them now/);
+  assert.match(seen[0].system, /"not known right now" is not empty/);
+  const ack = "I'll check what is running in milagre-ade and tell you in the chat.";
+  assert.deepEqual(await triageTurn({ ...CONTEXT, board: null, call: answering({ action: "handoff", reply: ack, confidence: 0.3 }) }), { handoff: ack });
+
+  const empty = [];
+  await triageTurn({
+    ...CONTEXT,
+    board: { chats: [], pullRequests: { total: 0, items: [] } },
+    call: answering({ action: "answer", reply: "None.", confidence: 1 }, empty),
+  });
+  assert.match(empty[0].prompt, /Other Chats running or waiting on them now \(title \| Project \| what it is doing\): none\./);
+  assert.match(empty[0].prompt, /Open pull requests in their Projects, newest first: none\./);
+});
+
+test("a pull request list that failed to read is unknown, while a read with no open PRs is a real zero", () => {
+  assert.equal(openPullRequests({ items: [], errors: ["GitHub timed out"] }), null);
+  assert.equal(openPullRequests(null), null);
+  assert.deepEqual(openPullRequests({ items: [], errors: [] }), { total: 0, items: [] });
+});
+
+test("a message longer than the fast model reads whole goes the usual way, never to the fast model", async () => {
+  let called = 0;
+  const call = async () => {
+    called += 1;
+    return JSON.stringify({ action: "answer", reply: "Two PRs are open.", confidence: 1 });
+  };
+  const long = `how many PRs are open? ${"and then ".repeat(MESSAGE_LIMIT / 9)}merge them all`;
+  assert.ok(long.length > MESSAGE_LIMIT);
+  assert.equal(await triageTurn({ ...CONTEXT, message: long, call }), null);
+  assert.equal(called, 0);
+  const seen = [];
+  await triageTurn({ ...CONTEXT, message: "x".repeat(MESSAGE_LIMIT), call: answering({ action: "answer", reply: "Okay.", confidence: 1 }, seen) });
+  assert.match(seen[0].prompt, new RegExp(`<message>\\nx{${MESSAGE_LIMIT}}\\n</message>`), "a message at the limit is read whole");
 });
