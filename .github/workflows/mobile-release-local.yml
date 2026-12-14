@@ -109,11 +109,12 @@ jobs:
         run: |
           aapt2=$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/aapt2 2> /dev/null | sort -V | tail -1)
           if [ -z "$aapt2" ]; then echo "::error::No aapt2 in the runner's Android SDK (ANDROID_HOME)."; exit 1; fi
-          asset=
-          for tag in $(gh release list --exclude-drafts --limit 20 --json tagName --jq '.[].tagName'); do
-            asset=$(gh release view "$tag" --json assets --jq '[.assets[].name | select(test("^Milagre-.*-android(-beta)?\\.apk$"))][0] // empty')
-            [ -n "$asset" ] && break
-          done
+          jq='.[] | select(.draft | not) | .tag_name as $tag | ([.assets[].name | select(test("^Milagre-.*-android(-beta)?\\.apk$"))][0] // empty) | "\($tag) \(.)"'
+          if ! found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "$jq"); then
+            echo "::error::Could not list the releases to find the published Android APK."
+            exit 1
+          fi
+          read -r tag asset <<< "$(head -n 1 <<< "$found")"
           if [ -z "$asset" ]; then echo "No published Android APK to stay above; build $BUILD_NUMBER." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
           gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP/mobile-build/published" --clobber
           published=$("$aapt2" dump badging "$RUNNER_TEMP/mobile-build/published/$asset" | sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p")
