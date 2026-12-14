@@ -16,7 +16,10 @@ const notePointer = (next: boolean) => {
   for (const listener of listeners) listener();
 };
 
-/** Whether the last pointer seen over a hoverable view was a trackpad, mouse or pencil rather than a finger. */
+/** Records the kind of pointer pressing anywhere below the view that takes it, so a finger on any control brings touch layouts back. */
+export const notePointerDown = (event: PointerEvent) => notePointer(hovers(event));
+
+/** Whether the last pointer seen (pressing anywhere, or over a hoverable view) was a trackpad, mouse or pencil rather than a finger. */
 export function usePointing() {
   return useSyncExternalStore(subscribe, () => pointing);
 }

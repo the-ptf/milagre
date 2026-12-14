@@ -341,7 +341,8 @@ export function WorkingLine({ color, since, status, messageId, onStop }: Working
   const gaze = reduced ? null : LOOK[Math.floor(gazeAt / GAZE_MS) % LOOK.length];
   const style = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
   const { hovered, ...pointer } = useHover();
-  const stopShown = !usePointing() || hovered;
+  const [focused, setFocused] = useState(false);
+  const stopShown = !usePointing() || hovered || focused;
   const stopStyle = useAnimatedStyle(() => ({ opacity: withTiming(stopShown ? 1 : 0, { duration: duration.fast * motionScale }) }), [stopShown, motionScale]);
   return (
     <View
@@ -375,7 +376,14 @@ export function WorkingLine({ color, since, status, messageId, onStop }: Working
       <Elapsed since={since} />
       {messageId && onStop ? (
         <Animated.View style={stopStyle}>
-          <PillButton title="Stop" size="small" variant="plain" onPress={() => onStop(messageId)} />
+          <PillButton
+            title="Stop"
+            size="small"
+            variant="plain"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onPress={() => onStop(messageId)}
+          />
         </Animated.View>
       ) : null}
     </View>
