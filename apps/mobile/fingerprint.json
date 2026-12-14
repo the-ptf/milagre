@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "2dccceeeff303f2dabc1fe5e49758ee7973c39c9c47472fbc1ecaf2f1c97ea64",
+    "hash": "6c93c3613c5b62bd15e26cfef82b6644008fa4dbbc0c40c24cd3bbd11e016b40",
     "sources": [
       {
         "type": "contents",
@@ -464,7 +464,7 @@
       },
       {
         "type": "file",
-        "filePath": "keys/hot-updater-public-key.pem",
+        "filePath": "keys/hot-updater-public-key.txt",
         "reasons": [
           "extra-source"
         ],
@@ -634,7 +634,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "305e4a9c95cb75ea472122360d278fe7d86e77f73c4ba953af128d1e72bb3ca8",
+    "hash": "63128fb8bd1540a78492e2bdda22e516f53e1e6b51283b59e306689f9c0aea6a",
     "sources": [
       {
         "type": "contents",
@@ -1043,7 +1043,7 @@
       },
       {
         "type": "file",
-        "filePath": "keys/hot-updater-public-key.pem",
+        "filePath": "keys/hot-updater-public-key.txt",
         "reasons": [
           "extra-source"
         ],
@@ -1095,7 +1095,7 @@
     "adapter": "expo",
     "fingerprintPackage": "@hot-updater/expo",
     "extraSources": [
-      "./keys/hot-updater-public-key.pem"
+      "./keys/hot-updater-public-key.txt"
     ]
   }
 }

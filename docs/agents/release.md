@@ -35,7 +35,7 @@ Every bundle is signed with an RSA key, and builds from 56 on reject a bundle wh
 
 | What               | Where                                                                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Public key         | `apps/mobile/keys/hot-updater-public-key.pem`, committed and embedded by the `@hot-updater/expo` plugin                                |
+| Public key         | `apps/mobile/keys/hot-updater-public-key.txt`, committed and embedded by the `@hot-updater/expo` plugin                                |
 | Private key, CI    | GitHub Actions secret `HOT_UPDATER_BUNDLE_SIGNING_KEY` on the `mobile-ota` environment                                                 |
 | Private key, local | `~/.private_keys/hot-updater/bundle-signing-key.json` (a PEM), the store `localSecrets()` reads in `apps/mobile/hot-updater.config.ts` |
 
@@ -43,7 +43,7 @@ The deploy credentials live in the same two places. On the maintainer's computer
 
 Mobile OTA hands the key and credentials only to its credential check, which runs before `npm ci`, and to the publish step. `hot-updater deploy` runs the checkout's bundler and config while it signs, so the key is as safe as `main` and `release/native-*`, the only branches the workflow runs from.
 
-Never commit a private key. `apps/mobile/.gitignore` ignores `*.pem`; the public key was added with `git add -f`, because changing that `.gitignore` changes the native app.
+Never commit a private key. `apps/mobile/.gitignore` ignores `*.pem`, and EAS leaves ignored files out of the project it builds, so the public key is a `.txt` file: as a `.pem` it never reaches the build and prebuild fails with `Failed to load publicKeyPath`.
 
 ## Desktop packages
 

@@ -141,7 +141,7 @@
           }
         ]
       ],
-      ["@hot-updater/expo", { "channel": "testflight", "publicKeyPath": "./keys/hot-updater-public-key.pem" }]
+      ["@hot-updater/expo", { "channel": "testflight", "publicKeyPath": "./keys/hot-updater-public-key.txt" }]
     ],
     "ios": {
       "supportsTablet": true,
