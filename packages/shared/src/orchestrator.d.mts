@@ -342,6 +342,8 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+/** The longest prompt a task keeps; words past it are cut. */
+export const ORCHESTRATOR_MAX_PROMPT: number;
 export const ORCHESTRATOR_MAX_VIDEOS: number;
 export const ANGELO_UPLOAD_SCOPE: string;
 export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];

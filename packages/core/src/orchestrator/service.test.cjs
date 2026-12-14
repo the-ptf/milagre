@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createOrchestrator } = require("./service.cjs");
-const { createTaskImages } = require("./images.cjs");
+const { createTaskImages, joinImages } = require("./images.cjs");
 const { routeTask } = require("./router.cjs");
 const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator");
 
@@ -1126,6 +1126,79 @@ test("a follow-up whose photos are gone while Angelo decided says so instead of 
   await until(() => store.task(late.id)?.state === "failed");
   assert.match(store.task(late.id).error, /images are gone/);
   assert.equal(calls.sent.length, before, "the started task gets nothing, not the words without their photos");
+});
+
+const followUpTo = (taskId) =>
+  JSON.stringify({ intent: "followup", task: taskId, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] });
+
+test("a follow-up waits for the owner when its task is still being rerouted as Angelo decides", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, whenUnsure: "guess" } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  const before = calls.sent.length;
+  let release;
+  ports.stop = () => new Promise((resolve) => (release = resolve));
+  const moving = orchestrator.reroute(first.id, { role: "security" });
+  await until(() => release);
+  reply = () => followUpTo(first.id);
+  const late = await orchestrator.send("still broken, see", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(late.id)?.state, "needs-project", "the Chat it would reach is on its way out");
+  assert.equal(calls.sent.slice(before).filter((request) => request.images?.length).length, 0, "no photos reach it");
+  release();
+  await moving;
+});
+
+test("a photo follow-up whose words its waiting task can't keep starts a task of its own", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, autoStart: false, whenUnsure: "guess" } }));
+  const waiting = await orchestrator.send("dark mode on the onboarding");
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  store.updateTask(waiting.id, () => ({ prompt: "x".repeat(19_990) }));
+  reply = () => followUpTo(waiting.id);
+  const late = await orchestrator.send("and match this screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(waiting.id).images, 0, "the waiting task gets no photos it has no words for");
+  assert.equal(store.task(late.id)?.images, 1);
+  assert.match(store.task(late.id).prompt, /match this screen/);
+});
+
+test("a follow-up's photos its task can't record are taken back, so sending them again adds them once", (t) => {
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-join-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const port = createTaskImages({ dir });
+  const first = { id: "a", name: "A.png", dataUrl: PNG };
+  const failing = (task) => ({
+    task: () => task,
+    updateTask: () => {
+      throw new Error("disk full");
+    },
+  });
+  port.save("kept", [first]);
+  assert.throws(() => joinImages(port, failing({ id: "kept", images: 1 }), "kept", [{ ...first, id: "b" }]), /disk full/);
+  assert.deepEqual(port.load("kept"), [first]);
+  assert.throws(() => joinImages(port, failing({ id: "empty", images: 0 }), "empty", [first]), /disk full/);
+  assert.equal(port.load("empty"), null);
+});
+
+test("a reroute whose count can't be saved lets a later reroute through", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  const task = await orchestrator.send("fix happiergym timer");
+  await settled(orchestrator, task.id);
+  const update = store.updateTask;
+  store.updateTask = () => {
+    store.updateTask = update;
+    throw new Error("disk full");
+  };
+  await assert.rejects(orchestrator.reroute(task.id, { role: "security" }), /disk full/);
+  await orchestrator.reroute(task.id, { role: "security" });
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.task(task.id).role, "security");
 });
 
 test("photos reach the Project's own Chat when Angelo runs the message there", async (t) => {

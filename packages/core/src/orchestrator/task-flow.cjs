@@ -5,7 +5,7 @@ const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
-const { ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
+const { ORCHESTRATOR_MAX_PROMPT, ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -195,12 +195,12 @@ function restoreTasks(store, schedule, settle) {
 }
 
 /**
- * Words and photos only reach a Chat the owner chose. A follow-up whose task was rerouted (even back to the same place)
- * while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer
- * or past a waiting task's cap, starts a task of its own, and so does a photo message the router would run in a Project
- * the owner didn't name with `@project:`.
+ * Words and photos only reach a Chat the owner chose. A follow-up whose task is being rerouted, or was (even back to the
+ * same place) while the router read it, waits for the owner to pick a Project; one whose photos can't go, to another
+ * computer, past a waiting task's cap or with words its prompt can't keep, starts a task of its own, and so does a photo
+ * message the router would run in a Project the owner didn't name with `@project:`.
  */
-function standAlone(store, task, routed, others, projects) {
+function standAlone({ store, others, rerouting }, task, routed, projects) {
   if (routed.intent === "run" && task.images && mentionedProject(task.request ?? task.prompt, projects)?.path !== routed.projectPath)
     return { ...routed, intent: "task", reply: null };
   if (routed.intent !== "followup") return routed;
@@ -209,14 +209,16 @@ function standAlone(store, task, routed, others, projects) {
   const changed = (key) => seen?.[key] && seen[key] !== target?.[key];
   const moved =
     target &&
-    seen &&
-    (changed("projectPath") ||
-      changed("role") ||
-      changed("sessionId") ||
-      (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null) ||
-      (seen.reroutes ?? 0) !== (target.reroutes ?? 0));
+    (rerouting.has(target.id) ||
+      (seen &&
+        (changed("projectPath") ||
+          changed("role") ||
+          changed("sessionId") ||
+          (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null) ||
+          (seen.reroutes ?? 0) !== (target.reroutes ?? 0))));
   if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
-  const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
+  const words = `${target?.prompt}\n\n${task.request ?? task.prompt}`.length > ORCHESTRATOR_MAX_PROMPT;
+  const full = task.images && JOINS_IMAGES.includes(target?.state) && ((target.images ?? 0) + task.images > MAX_TASK_IMAGES || words);
   return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
 }
 
@@ -265,7 +267,7 @@ function routerRequest({ store, ports, config, task, taskId, said, asked, histor
   };
 }
 
-function routeForTask(task, routed, projects, computer, store, others) {
+function routeForTask(task, routed, projects, computer, seen) {
   const route = task.analysis
     ? {
         ...routed,
@@ -276,7 +278,7 @@ function routeForTask(task, routed, projects, computer, store, others) {
         question: null,
         reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
       }
-    : placeableRoute(requiredTask(standAlone(store, task, routed, others, projects), task), task.request ?? task.prompt, computer);
+    : placeableRoute(requiredTask(standAlone(seen, task, routed, projects), task), task.request ?? task.prompt, computer);
   const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
   if (sourceProject) route.projectPath = sourceProject.path;
   return route;
@@ -387,7 +389,22 @@ function createRouteContext({ store, ports, settings, now, projectList, statuses
   return { warmCall, routingContext };
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
+function createTaskFlow({
+  store,
+  ports,
+  settings,
+  now,
+  starting,
+  rerouting,
+  timings,
+  projectList,
+  access,
+  start,
+  placeElsewhere,
+  messageTask,
+  statuses,
+  assistant,
+}) {
   const timers = new Map();
   const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
 
@@ -510,7 +527,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId) || stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
-      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, store, others);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, { store, others, rerouting });
       if (await answered(route, { taskId, messageId, task, said, drafting: voiced, history, reply, config, projects, decided })) return null;
       if (!store.task(taskId)) return null;
       settle(messageId);

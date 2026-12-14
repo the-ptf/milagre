@@ -66,6 +66,7 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_PROMPT = 20000;
 export const ORCHESTRATOR_MAX_VIDEOS = 3;
 /** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
 export const ANGELO_UPLOAD_SCOPE = "angelo";
@@ -304,9 +305,9 @@ export function normalizeOrchestratorTask(raw) {
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
-    prompt: raw.prompt.slice(0, 20000),
+    prompt: raw.prompt.slice(0, ORCHESTRATOR_MAX_PROMPT),
     ...sourceChat(raw),
-    request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    request: typeof raw.request === "string" ? raw.request.slice(0, ORCHESTRATOR_MAX_PROMPT) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
     execution: raw.execution === true,
