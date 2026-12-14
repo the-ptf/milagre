@@ -1,18 +1,23 @@
 import { AudioModule, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { FRAME } from "@milagre/shared/voice-turns";
+import { holdAudioSession } from "./orchestrator-call-audio";
 import { createPcmRecorder } from "./voice-stream-recorder";
 
-export async function setGlassesAudioMode() {
-  await setAudioModeAsync({
-    allowsRecording: true,
-    playsInSilentMode: true,
-    interruptionMode: "doNotMix",
-    shouldPlayInBackground: true,
-  });
+const IDLE_MODE = { allowsRecording: false, playsInSilentMode: true, interruptionMode: "doNotMix", shouldPlayInBackground: true } as const;
+const LISTENING_MODE = { ...IDLE_MODE, allowsRecording: true } as const;
+
+/**
+ * Glasses mode waits as a media app: playback only, so the glasses stay on their media link and send temple taps as
+ * play/pause. The hands-free link, which opens the glasses' microphone, is only up while a turn listens.
+ */
+export async function holdGlassesAudio() {
+  await setAudioModeAsync(IDLE_MODE);
   await setIsAudioActiveAsync(true);
+  return holdAudioSession();
 }
 
 export async function openGlassesMic(onFrame: (frame: Float32Array) => void) {
+  await setAudioModeAsync(LISTENING_MODE);
   let rest = new Float32Array(0);
   const recorder = createPcmRecorder(
     (pcm) => {
@@ -29,12 +34,14 @@ export async function openGlassesMic(onFrame: (frame: Float32Array) => void) {
     await recorder.prepareToRecordAsync();
   } catch (cause) {
     recorder.release();
+    await setAudioModeAsync(IDLE_MODE).catch(() => {});
     throw cause;
   }
   recorder.record({ forDuration: 60 * 60 });
   const close = async () => {
     await recorder.stop().catch(() => {});
     recorder.release();
+    await setAudioModeAsync(IDLE_MODE).catch(() => {});
   };
   return { close };
 }

@@ -327,4 +327,23 @@ export async function playThinkingCue(signal: AbortSignal) {
   }
 }
 
+let silenceFile: File | null = null;
+
+/**
+ * expo-audio deactivates the shared audio session 100 ms after any of its players finishes or a stream stops, unless
+ * one of its players is still playing. Deactivating stops every other player and drops the Bluetooth route. A silent
+ * loop holds the session until the returned release is called.
+ */
+export async function holdAudioSession() {
+  if (!silenceFile?.exists) silenceFile = await soundFile(new Uint8Array(16_000), 8_000);
+  const player = createAudioPlayer({ uri: silenceFile.uri }, { keepAudioSessionActive: true });
+  player.loop = true;
+  player.volume = 0;
+  player.play();
+  return () => {
+    player.pause();
+    player.remove();
+  };
+}
+
 export type CallMic = Awaited<ReturnType<typeof openCallMic>>;
