@@ -235,6 +235,12 @@ test("while commenting, touches a design hands back pin and mark like the canvas
   p.fromFrame(win, { t: "up", id: 6, live: true, ...at(100, 260) });
   assert.equal(presses().length, before + 1, "a swipe on a page that scrolls stays with the design");
   assert.deepEqual(told, []);
+  p.fromFrame(win, { t: "down", id: 8, live: true, page: true, ...at(100, 200) });
+  p.fromFrame(win, { t: "down", id: 9, live: true, ...at(200, 300) });
+  p.wait();
+  assert.deepEqual(told, [], "a finger resting on the page while another drags the slider stays with the design");
+  p.fromFrame(win, { t: "up", id: 9, live: true, ...at(260, 300) });
+  p.fromFrame(win, { t: "up", id: 8, live: true, ...at(100, 200) });
   p.fromFrame(win, { t: "down", id: 7, live: true, page: true, ...at(100, 200) });
   p.wait();
   assert.deepEqual(told, [JSON.stringify({ milagreCanvas: 1, t: "seize", id: 7 })], "a hold on a page that scrolls takes the touch back to mark");

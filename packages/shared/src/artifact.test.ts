@@ -545,6 +545,12 @@ test("while commenting, a drag on a design's slider, list or draggable stays wit
     frame.sent.slice(-1).map(({ t, live, sx }) => ({ t, live, sx })),
     [{ t: "move", live: false, sx: 300 }],
   );
+  assert.equal(press(plain, 17), true, "a second finger after a hold pinches the canvas");
+  assert.deepEqual(
+    frame.sent.slice(-1).map(({ t, id, live }) => ({ t, id, live })),
+    [{ t: "down", id: 17, live: false }],
+  );
+  frame.fire("pointerup", { target: plain, pointerId: 17 });
   frame.fire("pointerup", { target: plain, pointerId: 15 });
   frame.fire("touchend", { changedTouches: [{ identifier: 16 }] });
   assert.equal(
