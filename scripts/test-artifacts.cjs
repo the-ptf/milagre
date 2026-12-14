@@ -1166,6 +1166,14 @@ async function browserChecks() {
     await screenshot("comment-long");
     await typeComment("Make the button bigger");
     await waitFor(`${commentBox}.clientHeight === ${oneLine.height}`);
+    const hintKey = process.platform === "darwin" ? "Meta" : "Control";
+    const arrow = `${frame("login")}.querySelector("[data-slot=artifact-comment-keep] svg")`;
+    const rotation = `getComputedStyle(${arrow}).rotate`;
+    assert.equal(await evaluate(rotation), "none");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: hintKey, modifiers: [hintKey.toLowerCase()] });
+    await waitFor(`${rotation} === "90deg"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
+    await waitFor(`${rotation} === "none"`);
     // An image pasted into the comment rides with it.
     await evaluate(`(() => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
@@ -1324,7 +1332,7 @@ async function browserChecks() {
     })()`);
     await screenshot("comment-area");
     await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-keep]").click()`);
-    assert.equal(await evaluate("window.sent.length"), 3, "the check keeps it as a draft");
+    assert.equal(await evaluate("window.sent.length"), 3, "the arrow keeps it as a draft");
     await evaluate(`${dock}.querySelector("[data-slot=artifact-send-comments]").click()`);
     await waitFor("window.sent.length === 4");
     assert.match(await evaluate("window.sent[3]"), /25% across and 50% down, 25% wide and 20% tall: Tighter spacing in this block/);
@@ -1348,7 +1356,6 @@ async function browserChecks() {
     await waitFor(`!${dock} && ${toggle}.getAttribute("aria-pressed") === "false"`);
     // Holding ⌘ (Control off the Mac) shows each corner button's shortcut under it, short enough not to run into its
     // neighbour's.
-    const hintKey = process.platform === "darwin" ? "Meta" : "Control";
     window.webContents.sendInputEvent({
       type: "keyDown",
       keyCode: hintKey,

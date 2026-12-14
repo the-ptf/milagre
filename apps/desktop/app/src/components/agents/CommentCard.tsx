@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { ArrowTurnBackwardIcon, ArrowUp02Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { activityAgo } from "@milagre/shared/chat-row";
+import { shortcutCommand } from "../../lib/keybindings";
+import { useShortcutHints } from "../../lib/shortcut-hints";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
@@ -16,8 +18,7 @@ export type CommentCapture = { captureError?: string };
 
 /**
  * An open comment: a sent one shows its text, its thread and its actions (resolve, edit, delete, close) with a reply
- * row under it that sends at once; a draft is the row alone, kept by Enter or its check and sent with the others by
- * Cmd/Ctrl+Enter.
+ * row under it that sends at once. Enter or the arrow keeps a draft. The composer shortcut sends the batch.
  */
 export function CommentCard({
   pin,
@@ -40,6 +41,7 @@ export function CommentCard({
   const attached = useCommentImages(pin.images, !sent && onImages ? (images) => onImages(pin.key, images) : undefined);
   const value = sent ? reply : pin.text;
   const ready = !!value.trim() || (!sent && !!pin.images?.length);
+  const showShortcut = useShortcutHints() && ready && (sent || !!comments.onSend);
   const canReply = !sent || !!comments.onReply;
   const sendReply = async () => {
     if (ready && (await comments.onReply?.(pin.key, reply))) setReply("");
@@ -117,10 +119,11 @@ export function CommentCard({
             onChange={(event) => (sent ? setReply(event.target.value) : comments.onText(pin.key, event.target.value))}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter" && !event.shiftKey) {
+              const quickSend = shortcutCommand(event.nativeEvent) === "chat.sendStay";
+              if (quickSend || (event.key === "Enter" && !event.shiftKey)) {
                 event.preventDefault();
                 if (sent) void sendReply();
-                else if (event.metaKey || event.ctrlKey) comments.onSend?.();
+                else if (quickSend) comments.onSend?.();
                 else keep();
               } else if (event.key === "Escape") {
                 event.preventDefault();
@@ -138,7 +141,11 @@ export function CommentCard({
             onClick={() => (sent ? void sendReply() : keep())}
             className={`mb-px grid size-5 shrink-0 place-items-center rounded-full transition-colors duration-fast ${ready ? "bg-ink text-on-ink active:scale-press" : "bg-field text-ink-4"}`}
           >
-            <Icon icon={sent ? ArrowUp02Icon : Tick02Icon} size={12} />
+            <Icon
+              icon={ArrowUp02Icon}
+              size={12}
+              className={`transition-transform duration-base ease-enter motion-reduce:transition-none ${showShortcut ? "rotate-90" : ""}`}
+            />
           </button>
         </div>
       )}

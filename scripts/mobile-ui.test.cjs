@@ -25452,12 +25452,13 @@ test("a comment pill opens under its pin or box, inside the viewer and above the
   const keep = () => find(frame().pill, (node) => node.type?.name === "RoundButton" && node.props.label === "Keep comment");
   assert.equal(keep().type.name, "RoundButton");
   const round = () => keep().type(keep().props);
+  assert.equal(find(round(), (node) => node.type === "Icon").props.icon, "ArrowUp01Icon");
   assert.equal(round().props.style.backgroundColor, "field");
   field.props.onChangeText("Bigger title");
-  assert.equal(round().props.style.backgroundColor, "ink", "the check fills once there is text");
+  assert.equal(round().props.style.backgroundColor, "ink", "the arrow button fills once there is text");
   round().props.onPress();
   field.props.onSubmitEditing();
-  assert.deepEqual(kept, [1, 1], "the check and Return both keep the draft");
+  assert.deepEqual(kept, [1, 1], "the arrow and Return both keep the draft");
   assert.equal(
     find(frame().pill, (node) => node.props.label === "Add a photo"),
     undefined,
