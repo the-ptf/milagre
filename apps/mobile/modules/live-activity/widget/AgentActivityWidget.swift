@@ -79,7 +79,7 @@ struct ActivityPanel: View {
   }
 }
 
-@main struct AgentActivityWidget: Widget {
+struct AgentActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: AgentActivityAttributes.self) { context in
       ActivityPanel(context: context)
@@ -99,7 +99,7 @@ struct ActivityPanel: View {
   }
 }
 
-private struct MilagreMark: Shape {
+struct MilagreMark: Shape {
   func path(in rect: CGRect) -> Path {
     var path = Path()
     path.move(to: CGPoint(x: 69.528, y: 1.96636))

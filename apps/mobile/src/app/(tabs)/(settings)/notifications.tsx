@@ -3,6 +3,7 @@ import { Stack, router } from "expo-router";
 import { Notification01Icon } from "../../../icon-data";
 import { notificationChimeLabel } from "@milagre/shared/notification-chimes";
 import { useActivity } from "../../../live-activity";
+import { useWidgets } from "../../../widgets";
 import { usePush } from "../../../push";
 import { useSession } from "../../../session";
 import { Icon } from "../../../icons";
@@ -27,6 +28,7 @@ export function NotificationsView() {
   const styles = useStyles();
   const push = usePush();
   const activity = useActivity();
+  const widgets = useWidgets();
   const session = useSession();
   const state = push.state;
   return (
@@ -118,6 +120,13 @@ export function NotificationsView() {
         {!activity.available ? <Text style={styles.muted}>Live Activities are unavailable in this build or disabled in system settings.</Text> : null}
         <InlineError message={activity.error} />
       </View>
+      {widgets.available ? (
+        <View style={styles.card}>
+          <Toggle title="Hide Chat titles in widgets" selected={widgets.hideTitles} onPress={() => void widgets.setHideTitles(!widgets.hideTitles)} />
+          <Text style={styles.muted}>Home Screen and Lock Screen widgets show the Project and branch instead.</Text>
+          <InlineError message={widgets.error} />
+        </View>
+      ) : null}
       {push.error ? <ErrorNotice message={push.error} /> : null}
       {state?.pending.length ? (
         <Text style={styles.muted}>
