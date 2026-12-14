@@ -203,6 +203,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/attachment-picker$/.test(id) && !(id in modules)) return { pickAttachments: async () => [] };
       if (/^\.\.?\/attachments$/.test(id) && !(id in modules)) return require("../apps/mobile/src/attachments.ts");
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
+      if (id === "react-native-reanimated" && file === "primitives/glass-surface.tsx")
+        return {
+          __esModule: true,
+          default: { View: "AnimatedView" },
+          createAnimatedComponent: (component) => component,
+          useAnimatedStyle: (style) => style(),
+          useAnimatedProps: (props) => props(),
+        };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
       // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
@@ -24557,6 +24565,24 @@ function panelHost(width = 390) {
     },
   };
 }
+
+test("the phone tab backdrop follows a partial swipe back to clear, blurring only on iOS", () => {
+  for (const OS of ["ios", "android"]) {
+    const { PickerBackdrop } = load("primitives/glass-surface.tsx", {
+      ...primitiveModules,
+      "react-native": { ...primitiveModules["react-native"], Platform: { OS } },
+    });
+    const draw = (value) => PickerBackdrop({ progress: { get: () => value } });
+    const strength = (node) => (OS === "ios" ? node.props.animatedProps.blurAmount : Object.assign({}, ...node.props.style).opacity);
+    const open = draw(-1);
+    assert.equal(open.type, OS === "ios" ? "BlurView" : "AnimatedView");
+    assert.equal(open.props.pointerEvents, "none");
+    assert.ok(strength(draw(-0.5)) > 0 && strength(draw(-0.5)) < strength(open));
+    assert.equal(strength(draw(0)), 0);
+    assert.equal(strength(draw(0.1)), 0);
+    assert.equal(strength(draw(-1.1)), strength(open));
+  }
+});
 
 test("a new iPad Chat clears docked Changes through attachment and in-place updates", () => {
   for (const transition of ["attach", "update"]) {
