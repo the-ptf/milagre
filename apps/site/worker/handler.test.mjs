@@ -169,12 +169,20 @@ test("sends Windows to the latest release page until a Windows installer is publ
   assert.equal(await latestDownload("windows", github(withExe).fetchImpl), "https://example.test/x64.exe");
 });
 
-test("finds the Android APK in the newest recent release that has one, skipping drafts", async () => {
+test("finds the arm64 Android APK in the newest recent release that has one, skipping drafts and other ABIs", async () => {
   const apk = (version) => ({ name: `Milagre-${version}-android-beta.apk`, browser_download_url: `https://example.test/${version}.apk` });
   const releases = [
     { draft: true, assets: [apk("draft")] },
     { draft: false, assets: release.assets },
-    { draft: false, assets: [...release.assets, apk("0.91.0")] },
+    {
+      draft: false,
+      assets: [
+        ...release.assets,
+        { name: "Milagre-0.91.0-armeabi-v7a-beta.apk", browser_download_url: "https://example.test/v7a.apk" },
+        { name: "Milagre-0.91.0-x86_64-beta.apk", browser_download_url: "https://example.test/x86_64.apk" },
+        apk("0.91.0"),
+      ],
+    },
     { draft: false, assets: [apk("0.90.0")] },
   ];
   const { fetchImpl, calls } = github(releases);

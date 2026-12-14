@@ -14,10 +14,12 @@
         "expo-build-properties",
         {
           "ios": {
-            "buildReactNativeFromSource": true
+            "buildReactNativeFromSource": true,
+            "deploymentTarget": "17.0"
           },
           "android": {
             "usesCleartextTraffic": true,
+            "packagingOptions": { "exclude": ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so"] },
             "extraProguardRules": "-keepnames class com.swmansion.rnscreens.Screen\n-keepnames class com.facebook.react.ReactRootView"
           }
         }
@@ -78,6 +80,8 @@
         }
       ],
       "./plugins/with-live-activity.cjs",
+      "./plugins/with-parakeet.cjs",
+      "./plugins/with-abi-split-apks.cjs",
       "expo-font",
       "expo-status-bar",
       [

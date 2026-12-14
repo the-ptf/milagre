@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { ActionSheetIOS, Alert, Platform, Pressable, Text, View } from "react-native";
 import { Cancel01Icon, MoreHorizontalIcon, Tick02Icon } from "../../../icon-data";
-import { SPEECH_MODELS, type WhisperModel } from "@milagre/shared/dictation";
+import type { SpeechModel } from "@milagre/shared/dictation";
 import { useDictationModel } from "../../../chat-display-setting";
 import { lineHeight, radius, space, type } from "../../../design-tokens";
 import { Icon } from "../../../icons";
@@ -9,11 +9,15 @@ import { useTheme } from "../../../theme";
 import { PillButton, pressStyle, tap, useStyles } from "../../../ui";
 import { SettingsScroll } from "../../../settings-find";
 import { ProgressRing } from "../../../primitives/progress-ring";
-import { cancelWhisperModel, deleteWhisperModel, downloadWhisperModel, useWhisperModels, type WhisperModelState } from "../../../voice-transcription-whisper";
+import { cancelSpeechModel, deleteSpeechModel, fetchSpeechModel, megabytes, PHONE_MODELS, useSpeechModels, type SpeechModelState } from "../../../voice-models";
 
-const megabytes = (bytes: number) => Math.round(bytes / 1e6);
+function get(model: SpeechModel) {
+  fetchSpeechModel(model.id).catch((error: unknown) => {
+    if (error instanceof Error && error.name !== "AbortError") Alert.alert(`Couldn't download ${model.name}`, error.message);
+  });
+}
 
-function detail(model: WhisperModel, state: WhisperModelState | undefined, selected: boolean) {
+function detail(model: SpeechModel, state: SpeechModelState | undefined, selected: boolean) {
   if (state?.received != null) return `${model.purpose} · ${megabytes(state.received)} of ${megabytes(model.size)} MB`;
   if (state?.ready) return `${model.purpose} · ${megabytes(model.size)} MB · Downloaded`;
   return `${model.purpose} · ${megabytes(model.size)} MB${selected ? " · Downloads on your next take" : ""}`;
@@ -33,9 +37,9 @@ function Dots({ label, value }: { label: string; value: number }) {
   );
 }
 
-function confirmDelete(model: WhisperModel) {
+function confirmDelete(model: SpeechModel) {
   const title = `Delete download · ${megabytes(model.size)} MB`;
-  const remove = () => void deleteWhisperModel(model.id);
+  const remove = () => void deleteSpeechModel(model.id);
   if (Platform.OS === "ios")
     ActionSheetIOS.showActionSheetWithOptions({ title: model.name, options: [title, "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 }, (index) => {
       if (index === 0) remove();
@@ -47,7 +51,7 @@ function confirmDelete(model: WhisperModel) {
     ]);
 }
 
-function ModelRow({ model, state, selected, onPick }: { model: WhisperModel; state: WhisperModelState | undefined; selected: boolean; onPick: () => void }) {
+function ModelRow({ model, state, selected, onPick }: { model: SpeechModel; state: SpeechModelState | undefined; selected: boolean; onPick: () => void }) {
   const { colors } = useTheme();
   const downloading = state?.received != null;
   return (
@@ -75,7 +79,7 @@ function ModelRow({ model, state, selected, onPick }: { model: WhisperModel; sta
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Cancel the ${model.name} download`}
-          onPress={() => cancelWhisperModel(model.id)}
+          onPress={() => cancelSpeechModel(model.id)}
           style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
         >
           <ProgressRing size={28} stroke={2.5} progress={(state.received ?? 0) / model.size}>
@@ -97,7 +101,7 @@ function ModelRow({ model, state, selected, onPick }: { model: WhisperModel; sta
           size="small"
           variant="tinted"
           accessibilityLabel={`Download ${model.name}, ${megabytes(model.size)} MB`}
-          onPress={() => void downloadWhisperModel(model.id).catch(() => {})}
+          onPress={() => get(model)}
         />
       )}
       <View style={{ width: 28, alignItems: "center" }}>{selected ? <Icon icon={Tick02Icon} tone="ink" size={20} /> : null}</View>
@@ -109,18 +113,18 @@ export default function DictationModelScreen() {
   const styles = useStyles();
   const { colors } = useTheme();
   const [selected, setSelected] = useDictationModel();
-  const states = useWhisperModels();
+  const states = useSpeechModels();
   return (
     <>
       <Stack.Screen options={{ title: "Speech model" }} />
       <SettingsScroll>
         <Text style={styles.muted}>
           {Platform.OS === "ios"
-            ? "Whisper transcribes on this iPhone when Dictation language is Automatic. A picked language uses Apple's built-in recognizer, no download."
-            : "Whisper transcribes on this phone, so your voice never leaves it. Picking a model downloads it once."}
+            ? "These models transcribe on this iPhone when Dictation language is Automatic. A picked language uses Apple's built-in recognizer, no download."
+            : "These models transcribe on this phone, so your voice never leaves it. Picking a model downloads it once."}
         </Text>
         <View style={[styles.card, { padding: 0, gap: 0, borderRadius: radius.card }]} accessibilityRole="radiogroup">
-          {SPEECH_MODELS.phone.map((model, index) => (
+          {PHONE_MODELS.map((model, index) => (
             <View key={model.id}>
               {index > 0 ? <View style={[styles.separator, { marginLeft: 16 }]} /> : null}
               <ModelRow
@@ -129,7 +133,7 @@ export default function DictationModelScreen() {
                 selected={model.id === selected}
                 onPick={() => {
                   setSelected(model.id);
-                  void downloadWhisperModel(model.id).catch(() => {});
+                  get(model);
                 }}
               />
             </View>

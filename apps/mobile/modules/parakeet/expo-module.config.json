@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["MilagreParakeetModule"] },
+  "android": { "modules": ["cloud.milagre.parakeet.MilagreParakeetModule"] }
+}

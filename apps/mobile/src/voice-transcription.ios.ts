@@ -3,7 +3,7 @@ import { appleLocale, dictationLanguage } from "@milagre/shared/dictation";
 import { dictationWav, joinSegments } from "@milagre/shared/voice-dictation";
 import type { Transcriber } from "./voice-transcription";
 import { serializeTranscription } from "./voice-transcription-queue";
-import { getTranscriber as getWhisperTranscriber } from "./voice-transcription-whisper";
+import { getTranscriber as getWhisperTranscriber } from "./voice-models";
 
 type Native = {
   isAvailable(language: string): boolean;
