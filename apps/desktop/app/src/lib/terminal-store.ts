@@ -67,8 +67,8 @@ export function useTerminalOwner<T extends TerminalOwner>(
     return selected;
   });
   const terminalChatId = terminalOwner && project ? chatKey(project, terminalOwner.id) : null;
-  const newTerminalChatId = terminalChatId && project && selected ? chatKey(project, selected.id) : null;
-  return { newTerminalChat: selected ?? terminalOwner, terminalChatId, newTerminalChatId, terminalOpen: useChatTerminals(terminalChatId).open };
+  const newTerminalChatId = terminalChatId && project && selected && selected.id > 0 ? chatKey(project, selected.id) : null;
+  return { terminalChatId, newTerminalChatId, terminalOpen: useChatTerminals(terminalChatId).open };
 }
 
 export function useChatTerminals(chatId: string | null) {

@@ -86,7 +86,7 @@ function Fixture() {
       fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
       onRecommendationSelect={noop} worktrees={[]} onWorktreeChange={noop}
       isolation="local" onIsolationChange={noop} branches={[]} baseBranch="main" onBaseBranchChange={noop} newChatError={null} />
-    <TerminalPanel chatId={terminalChatId} selectedChatId={"/fixture#" + selected} places={places} notify={(message) => window.notices.push(message)} />
+    <TerminalPanel chatId={terminalChatId} selectedChatId={newTerminalChatId} places={places} notify={(message) => window.notices.push(message)} />
     <PanelToggles right={12} />
   </div>;
 }
@@ -442,7 +442,11 @@ async function electronChecks() {
     press("Escape");
     await waitFor('!document.querySelector("[data-picker-panel]")', "Escape to dismiss the picker");
     assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
-    await evaluate("window.tabsOn(); window.selectChat(5)");
+    await evaluate("window.tabsOn(); window.selectChat(null)");
+    await waitFor('window.newTerminalChatId === null && window.owner === "/fixture#1"', "a New Chat draft above the shared shell");
+    assert.equal(await evaluate(`document.querySelector('[aria-label="New Terminal"]').disabled`), true, "a draft cannot create a shell for the previous Chat");
+    assert.equal(await evaluate(`${tabs}.length`), 2);
+    await evaluate("window.selectChat(5)");
     await waitFor('window.newTerminalChatId === "/fixture#5"', "a different Chat above the Link drawer");
     await evaluate(`document.querySelector('[aria-label="New Terminal"]').click()`);
     await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the foreground Chat's folder choices");

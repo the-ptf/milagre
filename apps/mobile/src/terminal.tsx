@@ -41,7 +41,7 @@ export function terminalPlaces(chat: object): TerminalPlace[] | undefined {
 }
 
 function useTerminalPicker(
-  selectedChatId: string | undefined,
+  selectedChatId: string | null | undefined,
   places: TerminalPlace[] | undefined,
   open: (cwd?: string, command?: string, initial?: boolean) => Promise<void>,
   foreground?: object,
@@ -53,8 +53,9 @@ function useTerminalPicker(
       pending.current = null;
     };
   }, [selectedChatId]);
-  return useCallback(
+  const pick = useCallback(
     (initial = false) => {
+      if (!selectedChatId || (initial && foreground)) return;
       const folders = !initial && foreground ? terminalPlaces(foreground) : places;
       if (!folders || folders.length < 2) return void open(folders?.[0]?.path, undefined, initial);
       const choice = Symbol();
@@ -67,8 +68,9 @@ function useTerminalPicker(
         },
       });
     },
-    [places, open, foreground],
+    [selectedChatId, places, open, foreground],
   );
+  return { add: selectedChatId ? () => pick() : undefined, openFirst: useCallback(() => pick(true), [pick]) };
 }
 
 function useTerminals(client: Client | null, chatId: string | undefined, onList?: (items: TerminalInfo[]) => void) {
@@ -206,7 +208,7 @@ const terminalSubtitle = (cwd: string | undefined, docked: boolean) => (docked ?
 type TerminalSheetProps = {
   hostId?: string;
   chatId?: string;
-  selectedChatId?: string;
+  selectedChatId?: string | null;
   newTerminal?: { chat: object; open(cwd?: string): Promise<void> };
   places?: TerminalPlace[];
   run?: TerminalRun;
@@ -286,7 +288,7 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerm
     },
     [source, chatId, setTerminals, openShell, newTerminal],
   );
-  const add = useTerminalPicker(selectedChatId, places, open, newTerminal?.chat);
+  const { add, openFirst } = useTerminalPicker(selectedChatId, places, open, newTerminal?.chat);
 
   useTerminalCount(terminals?.length, { onCount, onClose, opening, active, error });
 
@@ -302,8 +304,8 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerm
   useEffect(() => {
     if (openedFirst.current || !terminals) return;
     openedFirst.current = true;
-    if (!terminals.length && !active && !error) add(true);
-  }, [terminals, active, error, add]);
+    if (!terminals.length && !active && !error) openFirst();
+  }, [terminals, active, error, openFirst]);
 
   function close(terminal: TerminalInfo) {
     const end = async () => {
@@ -330,7 +332,7 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerm
         subtitle={terminalSubtitle(shown?.cwd, docked)}
         docked={docked}
         onClose={docked ? onClose : () => router.back()}
-        onAdd={opening ? undefined : () => add()}
+        onAdd={opening ? undefined : add}
       />
       {profiles && !docked && (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>
@@ -428,7 +430,7 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerm
             <Text style={[styles.muted, { padding: 16 }]}>Reconnect to this computer to open its Terminals.</Text>
           ) : error ? (
             <View style={{ padding: 16 }}>
-              <ErrorNotice message={error} retryTitle="Try again" retry={() => add()} />
+              <ErrorNotice message={error} retryTitle="Try again" retry={add} />
             </View>
           ) : paused ? (
             <View style={{ padding: 16, gap: 16 }}>
@@ -785,7 +787,7 @@ export function TerminalDock({
   onClosed,
 }: {
   chatId: string;
-  selectedChatId?: string;
+  selectedChatId: string | null;
   newTerminal?: TerminalSheetProps["newTerminal"];
   open: boolean;
   places?: TerminalPlace[];

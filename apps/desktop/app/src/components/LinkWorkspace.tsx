@@ -242,8 +242,8 @@ export function LinkWorkspace({
   const [gitDialog, setGitDialog] = useState<{ sessionId: number; member: WorktreeBinding } | null>(null);
   const [commandsOpen, setCommandsOpen] = useState<false | "commands" | "messages">(false);
   const [canvasOpen, setCanvasOpen] = useState(false);
-  const { newTerminalChat, terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
-  const terminalPlaces = linkTerminalPlaces(newTerminalChat);
+  const { terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
+  const terminalPlaces = linkTerminalPlaces(session);
   useTerminalSync(terminalChatId);
   const chosen = session?.worktrees.find((member) => member.projectId === memberId);
   const members = session?.worktrees ?? NO_MEMBERS;
@@ -854,7 +854,7 @@ export function LinkWorkspace({
                       />
                     </EditorLinks>
                   </div>
-                  <TerminalPanel chatId={terminalChatId} selectedChatId={chatId} places={terminalPlaces} notify={setError} />
+                  <TerminalPanel chatId={terminalChatId} selectedChatId={newTerminalChatId} places={terminalPlaces} notify={setError} />
                 </>
               )}
             </main>

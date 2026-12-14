@@ -1723,10 +1723,14 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   const drawerReact = hookHost();
   const drawers = load("workspace-terminal.ts", { react: drawerReact, "react-native": {} });
   await drawers.showWorkspaceTerminal(where, project, 1, client);
-  const drawer = () => {
+  const drawer = (draft = false) => {
     drawerReact.begin();
-    return drawers.useChatTerminal(where, project, "/p#2", false, client);
+    return drawers.useChatTerminal(where, project, draft ? undefined : "/p#2", false, client);
   };
+  const draft = drawer(true);
+  const draftSheet = render(draft.hideTerminal, draft.creation.selectedChatId, places, draft.creation.newTerminal);
+  assert.equal(find(draftSheet, (node) => node.props?.terminal).props.terminal.id, "browser");
+  assert.equal(find(draftSheet, (node) => node.type?.name === "TerminalHeader").props.onAdd, undefined, "a draft cannot add a shell to another Chat");
   const { selectedChatId, newTerminal } = drawer().creation;
   t.mock.timers.tick(1000);
   find(
@@ -1743,6 +1747,43 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   another.hideTerminal();
   await opening;
   assert.equal(drawer().terminalShown, false, "a late open cannot undo a dismissal");
+});
+
+test("a phone drawer keeps its shell after a failed open or a newer selection in the owning Chat", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, useSelectedTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const where = { hostId: "mac", projectPath: "/p", worktreeId: "link" };
+  const project = { path: "/p", state: { sessions: { 1: { id: 1 }, 2: { id: 2 } } } };
+  const delayed = deferred();
+  const client = { url: "mac", call: () => delayed.promise };
+  const render = (id) => {
+    react.begin();
+    const drawer = useChatTerminal(where, project, `/p#${id}`, false, client);
+    const shell = useSelectedTerminal(`mac|${drawer.terminalChatId}`);
+    return { ...drawer, shell };
+  };
+  await render(1).showTerminal();
+  const opening = render(2).creation.newTerminal.open();
+  render(2).shell.select("chosen");
+  delayed.resolve({ id: "created" });
+  await opening;
+  assert.equal(render(2).terminalChatId, "/p#1", "a later explicit choice wins across Chats");
+  assert.equal(render(2).shell.active, "chosen");
+  client.call = async () => {
+    throw new Error("Folder unavailable");
+  };
+  await render(2).creation.newTerminal.open();
+  assert.equal(render(2).terminalChatId, "/p#1", "a host refusal leaves the attached Chat in place");
+  assert.equal(render(2).shell.active, "chosen");
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(alerts.at(-1)[1], "Folder unavailable");
+  render(2).run.dock("/p#2");
+  assert.equal(render(2).shell.active, "created", "the earlier successful shell remains available in its Chat");
+  assert.equal(render(2).shell.error, undefined);
 });
 
 function planPanelHost(initial) {

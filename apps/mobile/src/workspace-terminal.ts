@@ -45,7 +45,7 @@ export function useSelectedTerminal(key: string) {
 
 function useOpenTerminal(key: string) {
   return useCallback(
-    (client: Client, chatId: string, cwd?: string, command?: string, initial = false) => {
+    (client: Client, chatId: string, cwd?: string, command?: string, initial = false, onFailure?: (message: string) => void) => {
       const pending = opening.get(key);
       if (initial && pending && pending.cwd === cwd) return pending.request;
       const selection = { id: selectedTerminals.get(key)?.id };
@@ -58,7 +58,9 @@ function useOpenTerminal(key: string) {
         })
         .catch((failure) => {
           if (selectedTerminals.get(key) === selection) {
-            publish(key, { ...selection, error: failure instanceof Error ? failure.message : "Couldn't open a Terminal." });
+            const error = failure instanceof Error ? failure.message : "Couldn't open a Terminal.";
+            if (onFailure) onFailure(error);
+            else publish(key, { ...selection, error });
           }
           return null;
         })
@@ -84,10 +86,13 @@ function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawe
 }
 
 const launches = new WeakMap<Drawer, symbol>();
-function beginLaunch(key: string, drawer: Drawer) {
+function beginLaunch(where: Where, drawer: Drawer) {
+  const key = phoneWorkspace(where);
+  const ownerKey = `${where.hostId}|${where.projectPath}#${drawer.owner}`;
+  const selection = selectedTerminals.get(ownerKey);
   const launch = Symbol();
   launches.set(drawer, launch);
-  return () => drawers.get(key) === drawer && launches.get(drawer) === launch;
+  return () => drawers.get(key) === drawer && launches.get(drawer) === launch && selectedTerminals.get(ownerKey) === selection;
 }
 
 export async function showWorkspaceTerminal(where: Where, project: OpenProject | undefined, chatId: number, client: Client | null) {
@@ -95,7 +100,7 @@ export async function showWorkspaceTerminal(where: Where, project: OpenProject |
   const drawer = drawers.get(key);
   let owner = liveOwner(where, project, drawer, chatId)?.id ?? chatId;
   if (drawer && owner !== chatId && client?.url === where.hostId) {
-    const current = beginLaunch(key, drawer);
+    const current = beginLaunch(where, drawer);
     const list = (id: number) => client.call<TerminalList>("terminal:list", [{ chatId: `${where.projectPath}#${id}` }]);
     try {
       const selected = await list(chatId);
@@ -136,16 +141,19 @@ export function useChatTerminal(
   const terminalDocks = !!where || wide;
   const foreground = selected === undefined ? undefined : project?.state.sessions[selected];
   const chat = shared ?? foreground;
+  const savedChatId = foreground && !foreground.archived && foreground.id > 0 ? chatId : null;
   const open = useOpenTerminal(`${where?.hostId}|${chatId}`);
   const newTerminal =
-    key && drawer && chatId && foreground && !foreground.archived && terminalChatId !== chatId && client && client.url === where?.hostId
+    where && key && drawer && savedChatId && foreground && terminalChatId !== savedChatId && client?.url === where.hostId
       ? {
           chat: foreground,
           async open(cwd?: string) {
             if (!drawer.open || drawers.get(key) !== drawer) return;
-            const current = beginLaunch(key, drawer);
-            await open(client, chatId, cwd);
-            if (current()) update(key, { owner: foreground.id, open: true });
+            const current = beginLaunch(where, drawer);
+            const terminal = await open(client, savedChatId, cwd, undefined, false, (message) => {
+              if (current()) Alert.alert("Couldn't open a Terminal", message);
+            });
+            if (terminal && current()) update(key, { owner: foreground.id, open: true });
           },
         }
       : undefined;
@@ -160,7 +168,7 @@ export function useChatTerminal(
     else if (drawer && drawers.get(key) === drawer) update(key, { ...drawer, open: false });
   };
   return {
-    creation: { selectedChatId: chatId, newTerminal },
+    creation: { selectedChatId: savedChatId && (terminalChatId === savedChatId || newTerminal) ? savedChatId : null, newTerminal },
     run: { chatId: chatId ?? "", docked: terminalDocks, dock },
     terminalChatId,
     terminalDocks,

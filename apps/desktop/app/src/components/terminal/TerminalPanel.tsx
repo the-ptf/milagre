@@ -58,7 +58,7 @@ function useTerminalToggle({ chatId, selectedChatId = chatId, places, notify }: 
   useSidePanel("terminal", chatId ? { open, toggle } : null);
 }
 
-export function TerminalPanel({ chatId, selectedChatId, places, notify }: TerminalPanelProps) {
+export function TerminalPanel({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps) {
   const { rules } = useKeybindings();
   const { terminals, active, open, picking } = useChatTerminals(chatId);
   const height = useTerminalHeight();
@@ -190,13 +190,10 @@ export function TerminalPanel({ chatId, selectedChatId, places, notify }: Termin
   );
 
   function add(place?: TerminalPlace) {
-    if (!chatId) return;
-    if (!place) {
-      newTerminal(selectedChatId ?? chatId, places, notify);
-      return;
-    }
-    void openTerminal(chatId, place.path).catch((error) => {
-      setTerminalPicking(chatId, false);
+    if (!selectedChatId) return;
+    if (!place) return newTerminal(selectedChatId, places, notify);
+    void openTerminal(selectedChatId, place.path).catch((error) => {
+      setTerminalPicking(selectedChatId, false);
       notify(`Couldn't open a Terminal: ${ipcErrorMessage(error)}`);
     });
   }
@@ -265,6 +262,7 @@ export function TerminalPanel({ chatId, selectedChatId, places, notify }: Termin
                 <IconButton
                   label="New Terminal"
                   icon={Add01Icon}
+                  disabled={!selectedChatId}
                   aria-expanded={multiple ? picking : undefined}
                   onClick={() => (picking ? setTerminalPicking(chatId, false) : add())}
                 />
