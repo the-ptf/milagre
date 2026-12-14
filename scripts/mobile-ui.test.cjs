@@ -8047,7 +8047,7 @@ test("on an iPad the PR opens in the right panel, beside Changes", () => {
   globalThis.chatPullRequest = { number: 91, title: "Fix it", url: "https://github.com/o/r/pull/91", state: "OPEN", readyToMerge: true };
   globalThis.openedPullRequests = [];
   try {
-    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194 });
+    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194, split: { ...phoneSplit, widthClass: "wide" } });
     screen.params.id = "42";
     screen.session.snapshot.project.state.sessions[42] = { id: 42, provider: "codex", worktree_id: 1 };
     find(screen.render(), (node) => node.type === "PullRequestMerge").props.onOpen();

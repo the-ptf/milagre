@@ -1,4 +1,4 @@
 {
   "platforms": ["apple"],
-  "apple": { "appDelegateSubscribers": ["MilagreFoldOrientation"] }
+  "apple": { "modules": ["MilagreFoldOrientationModule"], "appDelegateSubscribers": ["MilagreFoldOrientation"] }
 }

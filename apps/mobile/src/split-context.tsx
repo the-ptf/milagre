@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useMemo } from "react";
 import { Dimensions, useWindowDimensions } from "react-native";
 import { useFrame } from "./safe-frame";
+import { useFoldable } from "./foldable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePathname } from "expo-router";
 import { useSession } from "./session";
@@ -18,7 +19,7 @@ export function SplitProvider({ children }: { children: React.ReactNode }) {
   const { width, height } = useFrame();
   const session = useSession();
   const pathname = usePathname();
-  const kind = widthClass(width, height);
+  const kind = widthClass(width, height, useFoldable());
   const available = !!session.client && pathname !== "/" && pathname !== "/pair";
   const dockable = kind === "wide" && available;
   const layout = useMemo(() => ({ widthClass: kind, available, dockable }), [kind, available, dockable]);

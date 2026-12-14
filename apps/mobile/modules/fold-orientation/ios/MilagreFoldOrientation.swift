@@ -1,10 +1,15 @@
 import ExpoModulesCore
 import UIKit
+import os
+
+extension Notification.Name {
+  static let milagreFoldable = Notification.Name("MilagreFoldable")
+}
 
 /// A phone turns with the device only once its window reports a hinge, so the iPhone Duo takes every orientation and
 /// another iPhone stays in portrait from its first frame. An iPad takes every orientation, as its Info.plist says.
 public final class MilagreFoldOrientation: ExpoAppDelegateSubscriber {
-  private var foldable = false
+  static let foldable = OSAllocatedUnfairLock(initialState: false)
   private var keyWindows: NSObjectProtocol?
 
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -17,17 +22,18 @@ public final class MilagreFoldOrientation: ExpoAppDelegateSubscriber {
   }
 
   public func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-    foldable || UIDevice.current.userInterfaceIdiom == .pad ? .all : [.portrait, .portraitUpsideDown]
+    Self.foldable.withLock { $0 } || UIDevice.current.userInterfaceIdiom == .pad ? .all : [.portrait, .portraitUpsideDown]
   }
 
   @available(iOS 27.1, *)
   @MainActor
   private func watchHinge(of window: UIWindow) {
     guard !window.interactions.contains(where: { $0 is UIHingeInteraction }) else { return }
-    window.addInteraction(UIHingeInteraction { [weak self, weak window] _, update in
-      guard let self, !self.foldable, update.hinge != nil else { return }
-      self.foldable = true
+    window.addInteraction(UIHingeInteraction { [weak window] _, update in
+      guard update.hinge != nil, !Self.foldable.withLock({ $0 }) else { return }
+      Self.foldable.withLock { $0 = true }
       window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+      NotificationCenter.default.post(name: .milagreFoldable, object: nil)
     })
   }
 }
