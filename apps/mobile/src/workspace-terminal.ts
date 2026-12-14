@@ -60,8 +60,8 @@ export function useChatTerminal(where: Where | null, project: OpenProject | unde
     else setLocal(target);
   };
   const hideTerminal = () => {
-    if (key && drawer) update(key, { ...drawer, open: false });
-    else setLocal(undefined);
+    if (!key) setLocal(undefined);
+    else if (drawer && drawers.get(key) === drawer) update(key, { ...drawer, open: false });
   };
   return {
     run: { chatId: chatId ?? "", docked: terminalDocks, dock },

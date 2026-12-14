@@ -26548,8 +26548,14 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
   assert.equal(render(2).terminalChatId, "/p#1");
   assert.equal(render(3).terminalShown, false);
   assert.equal(render(2, "other").terminalShown, false);
+  render(3).showTerminal();
+  render(2, "other").showTerminal();
   render(2).hideTerminal();
   assert.equal(render(1).terminalShown, false);
+  assert.equal(render(3).terminalShown, true);
+  assert.equal(render(3).terminalChatId, "/p#3");
+  assert.equal(render(2, "other").terminalShown, true);
+  assert.equal(render(2, "other").terminalChatId, "/p#2");
   render(2).showTerminal();
   assert.equal(render(1).terminalChatId, "/p#1");
   sessions[1].archived = true;
@@ -26565,10 +26571,12 @@ test("the phone keeps the Terminal with its original Chat across tabs and isolat
     return useChatTerminal(link, project, `/p#${id}`, false);
   };
   linked(1).showTerminal();
-  const { run, terminalChatId } = linked(3);
+  const { run, terminalChatId, hideTerminal: finishEarlierClose } = linked(3);
   assert.equal(terminalChatId, "/p#1");
   assert.equal(run.chatId, "/p#3");
   run.dock(run.chatId);
+  finishEarlierClose();
+  assert.equal(linked(1).terminalShown, true);
   assert.equal(linked(1).terminalChatId, "/p#3");
 });
 

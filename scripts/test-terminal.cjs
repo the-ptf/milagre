@@ -71,7 +71,7 @@ function Fixture() {
   const [places, setPlaces] = useState();
   window.setPlaces = setPlaces;
   // The chat pane as App lays it out: the Chat, then its Terminals, in one column.
-  return <div data-chat-pane style={{ display: "flex", flexDirection: "column", height: "100vh", padding: 12, paddingTop: 48, boxSizing: "border-box", overflow: "hidden" }}>
+  return <div data-chat-pane data-selected-chat={selected} style={{ display: "flex", flexDirection: "column", height: "100vh", padding: 12, paddingTop: 48, boxSizing: "border-box", overflow: "hidden" }}>
     <ChatComposer messages={messages}
       imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
       projectPath="/fixture" store={draftStore} onSend={noop} isSending={false} sendBlocked={false} subagents={[]}
@@ -237,8 +237,14 @@ async function electronChecks() {
     const terminalId = await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab');
     await evaluate("window.tabsOn(); window.page(true)");
     await evaluate("window.selectChat(2)");
-    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "the shared drawer below the second Chat");
+    await waitFor(
+      `!!document.querySelector('[data-selected-chat="2"] [data-terminal-slot]:not([data-sliding]) .xterm')`,
+      "the shared drawer below the second Chat",
+    );
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the second Chat displays the original shell output");
     await evaluate("window.page(false); window.selectChat(1)");
+    await waitFor(`!!document.querySelector('[data-selected-chat="1"]')`, "return to the first Chat");
     assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
     assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the same shell output survives switching tabs");
     await evaluate("window.selectChat(4); window.runFromDone()");
