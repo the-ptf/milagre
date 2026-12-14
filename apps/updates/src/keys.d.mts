@@ -8,6 +8,8 @@ export function validSegment(value: unknown): value is string;
 export function pointerKey(channel: string, platform: string, runtimeVersion: string): string;
 /** Where one published update's signed manifest and its publish details live, kept for republishing. */
 export function updateKey(id: string): string;
+/** The highest build number registered on either platform, so an Android-only release still numbers past it. */
+export const HIGHEST_BUILD_KEY: "builds/highest.json";
 /** Where a shipped native build records that it runs this runtime version. Publishing checks it exists. */
 export function buildKey(platform: string, runtimeVersion: string): string;
 /** Content-addressed: an asset's key is the hex SHA-256 of its bytes, so its URL never changes what it serves. */

@@ -1,8 +1,9 @@
 # Builds a new native phone app on the MacBook Pro runner instead of EAS (scripts/mobile-build-local.mjs): iOS to
-# TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. Each build
-# registers its runtime with updates.milagre.cloud so "Mobile OTA (local)" can publish to it. It builds from main or a
-# release/native-* branch and waits for Victor's approval on the mobile-release environment. Runs on the MBP share one
-# concurrency group, so two builds never overlap there.
+# TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. Each platform
+# registers its runtime with updates.milagre.cloud as soon as it has shipped, so "Mobile OTA (local)" can publish to it.
+# It builds from main or a release/native-* branch whose app.json asks updates.milagre.cloud for signed updates, and
+# waits for Victor's approval on the mobile-release environment. Runs on the MBP share one concurrency group, so two
+# builds never overlap there.
 name: Mobile release (local)
 on:
   workflow_dispatch:
@@ -12,6 +13,10 @@ on:
         type: choice
         options: [ios, android, both]
         default: ios
+      build_number:
+        description: Build number (empty = one past the highest on App Store Connect and the update server)
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -26,8 +31,11 @@ jobs:
     permissions:
       contents: write
     env:
-      PLATFORMS: ${{ inputs.platform == 'both' && 'ios android' || inputs.platform }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Only from main or a native release branch
         if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
@@ -36,60 +44,78 @@ jobs:
           exit 1
       - name: Check credentials
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
           ANDROID_KEYSTORE_PATH: ${{ vars.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PLATFORM: ${{ inputs.platform }}
         run: |
           names="ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY CLOUDFLARE_UPDATES_API_TOKEN CLOUDFLARE_ACCOUNT_ID"
-          [[ " $PLATFORMS " == *" android "* ]] && names="$names ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD"
+          [ "$PLATFORM" != ios ] && names="$names ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD"
           for name in $names; do
             if [ -z "${!name}" ]; then echo "::error::Set $name for the mobile-release environment."; exit 1; fi
           done
-          if [[ " $PLATFORMS " == *" android "* ]] && [ ! -f "$ANDROID_KEYSTORE_PATH" ]; then
+          if [ "$PLATFORM" != ios ] && [ ! -f "$ANDROID_KEYSTORE_PATH" ]; then
             echo "::error::ANDROID_KEYSTORE_PATH points at no file on this runner."
+            exit 1
+          fi
+          if [ -n "$BUILD_NUMBER" ] && ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::build_number must be a positive whole number."
             exit 1
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
+      - name: Check the build asks our update server for signed updates
+        working-directory: apps/mobile
+        run: |
+          read -r url certificate <<< "$(node -p 'const u = require("./app.json").expo.updates ?? {}; `${u.url ?? "-"} ${u.codeSigningCertificate ?? "-"}`')"
+          if [ "$url" != https://updates.milagre.cloud/manifest ]; then
+            echo "::error::app.json's updates.url on $GITHUB_REF_NAME is $url. Local builds take OTA updates from https://updates.milagre.cloud/manifest; builds on EAS Update ship with Mobile release."
+            exit 1
+          fi
+          if [ "$certificate" = - ] || [ ! -f "$certificate" ]; then
+            echo "::error::app.json on $GITHUB_REF_NAME embeds no update signing certificate, so its phones would run unsigned updates from R2."
+            exit 1
+          fi
       - run: npm ci --no-audit --no-fund
-      - name: Build
+      - name: Number the build
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+        run: |
+          highest=$(CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs highest-build)
+          echo "The update server's highest registered build is $highest."
+          echo "AFTER=$highest" >> "$GITHUB_ENV"
+      - name: Write the App Store Connect key
+        env:
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mobile-build"
+          (umask 077 && printf '%s\n' "$ASC_API_KEY" > "$RUNNER_TEMP/mobile-build/AuthKey.p8")
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/mobile-build/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Build iOS and upload it to TestFlight
+        if: inputs.platform != 'android'
+        run: |
+          node scripts/mobile-build-local.mjs --platform ios --output "$RUNNER_TEMP/mobile-build/ios" --summary "$RUNNER_TEMP/mobile-build/ios.json" --upload --after "$AFTER" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
+          echo "BUILD_NUMBER=$(node -p 'require(process.argv[1]).buildNumber' "$RUNNER_TEMP/mobile-build/ios.json")" >> "$GITHUB_ENV"
+      - name: Register the iOS build with the update server
+        if: inputs.platform != 'android'
+        env:
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+        run: |
+          read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/ios.json")"
+          CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs register-build --platform ios --runtime-version "$runtime" --build-number "$number"
+      - name: Build Android
+        if: inputs.platform != 'ios'
+        env:
           ANDROID_KEYSTORE_PATH: ${{ vars.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/mobile-build"
-          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          trap 'rm -f "$ASC_KEY_PATH"' EXIT
-          (umask 077 && printf '%s\n' "$ASC_API_KEY" > "$ASC_KEY_PATH")
-          unset ASC_API_KEY
-          number=""
-          for platform in $PLATFORMS; do
-            node scripts/mobile-build-local.mjs --platform "$platform" --output "$RUNNER_TEMP/mobile-build/$platform" --summary "$RUNNER_TEMP/mobile-build/$platform.json" --upload ${number:+--build-number "$number"}
-            number=$(node -p 'require(process.argv[1]).buildNumber' "$RUNNER_TEMP/mobile-build/$platform.json")
-          done
-      - name: Register the builds' runtimes with the update server
-        env:
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          export CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN
-          for platform in $PLATFORMS; do
-            read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/$platform.json")"
-            node scripts/ota-publish.mjs register-build --platform "$platform" --runtime-version "$runtime" --build-number "$number"
-          done
+        run: node scripts/mobile-build-local.mjs --platform android --output "$RUNNER_TEMP/mobile-build/android" --summary "$RUNNER_TEMP/mobile-build/android.json" --after "$AFTER" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
       # The arm64-v8a APK is the one every current phone takes and the one /download/android serves; the others leave
       # "android" out of their names so the site's pattern never picks them. Without ABI splits there is one universal APK.
       - name: Attach the APKs to the newest release
@@ -113,6 +139,13 @@ jobs:
             echo "Attached $name to $tag." >> "$GITHUB_STEP_SUMMARY"
           done
           gh release upload "$tag" "${files[@]}" --clobber
+      - name: Register the Android build with the update server
+        if: inputs.platform != 'ios'
+        env:
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+        run: |
+          read -r runtime number <<< "$(node -p 'const s = require(process.argv[1]); `${s.runtimeVersion} ${s.buildNumber}`' "$RUNNER_TEMP/mobile-build/android.json")"
+          CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs register-build --platform android --runtime-version "$runtime" --build-number "$number"
       - name: Keep the Android app bundle
         if: inputs.platform != 'ios'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

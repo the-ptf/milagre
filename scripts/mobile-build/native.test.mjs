@@ -50,5 +50,13 @@ test("the next build number follows the highest one App Store Connect has, not t
   assert.match(requests[0].url, /filter\[app\]=6818804252/);
   assert.equal(requests[0].init.headers.authorization, "Bearer t");
   assert.equal(await latestBuildNumber({ token: "t", fetch: async () => Response.json({ data: [] }) }), 0);
+  const pages = {
+    first: { data: [{ attributes: { version: "40" } }], links: { next: "https://api.appstoreconnect.apple.com/v1/builds?cursor=2" } },
+    "https://api.appstoreconnect.apple.com/v1/builds?cursor=2": { data: [{ attributes: { version: "61" } }], links: {} },
+  };
+  const paged = async (url) => Response.json(pages[url] ?? pages.first);
+  assert.equal(await latestBuildNumber({ token: "t", fetch: paged }), 61, "older uploads on later pages can hold a higher number");
+  const endless = async () => Response.json({ data: [], links: { next: "https://api.appstoreconnect.apple.com/v1/builds?cursor=again" } });
+  await assert.rejects(latestBuildNumber({ token: "t", fetch: endless, maxPages: 3 }), /more than 3 pages/);
   await assert.rejects(latestBuildNumber({ token: "t", fetch: async () => new Response("no", { status: 401 }) }), /HTTP 401/);
 });

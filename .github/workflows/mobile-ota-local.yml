@@ -1,7 +1,7 @@
 # Publishes an over-the-air update to updates.milagre.cloud (our Expo Updates server: apps/updates) from main or a
 # release/native-* branch, on the MacBook Pro runner. It serves the builds made by "Mobile release (local)", which
 # point updates.url at that server; builds still on EAS Update keep taking "Mobile OTA". scripts/ota-publish.mjs
-# refuses an update no registered build's runtime takes. Runs on the MBP share one concurrency group, so an OTA and a
+# refuses an update no registered build's runtime takes, and every update it serves is signed. Runs on the MBP share one concurrency group, so an OTA and a
 # native build never overlap there.
 name: Mobile OTA (local)
 on:
@@ -55,8 +55,8 @@ jobs:
         run: |
           certificate=$(node -p 'require("./app.json").expo.updates?.codeSigningCertificate ?? ""')
           if [ -z "$certificate" ]; then
-            echo "app.json sets no updates.codeSigningCertificate on $GITHUB_REF_NAME; publishing unsigned."
-            exit 0
+            echo "::error::app.json sets no updates.codeSigningCertificate on $GITHUB_REF_NAME. Our update server serves signed updates only."
+            exit 1
           fi
           if [ ! -f "$certificate" ]; then
             echo "::error::app.json signs updates with $certificate, but that file is not in $GITHUB_REF_NAME."
@@ -66,7 +66,6 @@ jobs:
             echo "::error::app.json signs updates with $certificate, but EXPO_UPDATES_PRIVATE_KEY is not set in the mobile-ota environment."
             exit 1
           fi
-          echo "CODE_SIGNING_CERTIFICATE=$certificate" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - name: Publish
         env:
@@ -84,11 +83,7 @@ jobs:
             exit 1
           fi
           for platform in $PLATFORMS; do
-            if [ -n "${CODE_SIGNING_CERTIFICATE:-}" ]; then
-              printf '%s\n' "$private_key" | node scripts/ota-publish.mjs publish --platform "$platform" --channel testflight --message "$MESSAGE" --private-key-path /dev/stdin
-            else
-              node scripts/ota-publish.mjs publish --platform "$platform" --channel testflight --message "$MESSAGE" < /dev/null
-            fi
+            printf '%s\n' "$private_key" | node scripts/ota-publish.mjs publish --platform "$platform" --channel testflight --message "$MESSAGE" --private-key-path /dev/stdin
           done
       - name: Remove build output
         if: always()

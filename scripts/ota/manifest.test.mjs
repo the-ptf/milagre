@@ -182,6 +182,7 @@ test("republishing keeps the assets and gets a new id and creation time, so phon
     expoClient: { name: "changed" },
   });
   assert.ok(!sameContent(manifest, other.manifest), "a config change is new content");
+  assert.ok(!sameContent(manifest, build({ baseUrl: "https://updates.example.test/" }).manifest), "a new host serves different URLs");
 });
 
 test("directives serialize to the exact bodies the client verifies", () => {
@@ -220,7 +221,7 @@ test("the R2 client talks to the Cloudflare API, retries server errors and never
   const bucket = cloudflareBucket({ accountId: "acct", token: "secret-token", bucket: "milagre-updates", fetch, wait: async () => {} });
   await bucket.put("channels/testflight/ios/abc.json", "{}", "application/json");
   assert.equal(calls.length, 2, "the 503 was retried");
-  assert.equal(calls[1].url, "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/milagre-updates/objects/channels%2Ftestflight%2Fios%2Fabc.json");
+  assert.equal(calls[1].url, "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/milagre-updates/objects/channels/testflight/ios/abc.json");
   assert.equal(calls[1].init.method, "PUT");
   assert.equal(calls[1].init.headers.authorization, "Bearer secret-token");
   assert.equal(calls[1].init.headers["content-type"], "application/json");

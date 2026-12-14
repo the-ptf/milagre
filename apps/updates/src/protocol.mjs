@@ -39,7 +39,10 @@ export function negotiate(accept) {
   });
   let best = null;
   for (const offer of OFFERS) {
-    const q = Math.max(0, ...ranges.filter(({ type }) => type === offer || type === "*/*" || type === `${offer.split("/")[0]}/*`).map((range) => range.q));
+    const specificity = ({ type }) => (type === offer ? 2 : type === `${offer.split("/")[0]}/*` ? 1 : type === "*/*" ? 0 : -1);
+    const matching = ranges.filter((range) => specificity(range) >= 0);
+    const closest = Math.max(-1, ...matching.map(specificity));
+    const q = Math.max(0, ...matching.filter((range) => specificity(range) === closest).map((range) => range.q));
     if (q > 0 && (!best || q > best.q)) best = { offer, q };
   }
   return best?.offer ?? null;

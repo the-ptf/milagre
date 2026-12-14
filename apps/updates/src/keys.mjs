@@ -22,6 +22,8 @@ export const pointerKey = (channel, platformName, runtimeVersion) =>
 
 export const updateKey = (id) => `updates/${segment("update id", id)}.json`;
 
+export const HIGHEST_BUILD_KEY = "builds/highest.json";
+
 export const buildKey = (platformName, runtimeVersion) => `builds/${platform(platformName)}/${segment("runtime version", runtimeVersion)}.json`;
 
 export function assetKey(sha256Hex) {

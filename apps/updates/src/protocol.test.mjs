@@ -196,6 +196,8 @@ test("Accept negotiation honours q-values and wildcards, preferring multipart on
   assert.equal(negotiate("multipart/mixed;q=0, application/expo+json"), "application/expo+json");
   assert.equal(negotiate("*/*"), "multipart/mixed");
   assert.equal(negotiate("text/plain"), null);
+  assert.equal(negotiate("multipart/mixed;q=0, */*;q=1"), "application/expo+json", "an explicit exclusion beats a wildcard");
+  assert.equal(negotiate("application/*;q=0.2, application/json;q=0.8, multipart/*;q=0.5"), "application/json");
 });
 
 test("signature headers are structured-field dictionaries that parse back to what was signed", () => {

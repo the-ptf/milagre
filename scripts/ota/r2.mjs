@@ -15,7 +15,8 @@ async function failure(response, what) {
 
 export function cloudflareBucket({ accountId, token, bucket, fetch = globalThis.fetch, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   if (!accountId || !token) throw new Error("Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers R2 Storage Write on the updates bucket).");
-  const url = (key) => `${API}/accounts/${encodeURIComponent(accountId)}/r2/buckets/${encodeURIComponent(bucket)}/objects/${encodeURIComponent(key)}`;
+  const url = (key) =>
+    `${API}/accounts/${encodeURIComponent(accountId)}/r2/buckets/${encodeURIComponent(bucket)}/objects/${key.split("/").map(encodeURIComponent).join("/")}`;
   const authorization = `Bearer ${token}`;
 
   async function request(key, init, what) {

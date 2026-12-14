@@ -80,10 +80,14 @@ export function republishManifest(previousText, { id = randomUUID(), createdAt =
   return { manifest, text: JSON.stringify(manifest) };
 }
 
-export const sameContent = (a, b) =>
-  a.launchAsset.hash === b.launchAsset.hash &&
-  JSON.stringify(a.assets.map((asset) => asset.hash).sort()) === JSON.stringify(b.assets.map((asset) => asset.hash).sort()) &&
-  JSON.stringify(a.extra) === JSON.stringify(b.extra);
+const publication = ({ launchAsset, assets, extra }) =>
+  JSON.stringify({
+    launchAsset: [launchAsset.hash, launchAsset.url],
+    assets: assets.map((asset) => `${asset.hash} ${asset.url} ${asset.key} ${asset.contentType}`).sort(),
+    extra,
+  });
+
+export const sameContent = (a, b) => publication(a) === publication(b);
 
 export const directiveText = (type, parameters) => JSON.stringify(parameters ? { type, parameters } : { type });
 

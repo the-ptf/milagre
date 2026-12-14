@@ -4,16 +4,17 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { PLATFORMS, assetKey, buildKey, pointerKey, updateKey, validSegment } from "../apps/updates/src/keys.mjs";
-import { buildManifest, directiveText, keyMatchesCertificate, nextPointer, republishManifest, sameContent, signText } from "./ota/manifest.mjs";
+import { HIGHEST_BUILD_KEY, PLATFORMS, assetKey, buildKey, pointerKey, updateKey, validSegment } from "../apps/updates/src/keys.mjs";
+import { buildManifest, directiveText, keyMatchesCertificate, nextPointer, republishManifest, sameContent, signText, verifyText } from "./ota/manifest.mjs";
 import { cloudflareBucket } from "./ota/r2.mjs";
 
-const USAGE = `Usage: node scripts/ota-publish.mjs <command> --platform <ios|android> [options]
+const USAGE = `Usage: node scripts/ota-publish.mjs <command> [--platform <ios|android>] [options]
 
   publish         export apps/mobile, sign the manifest and make it the channel's latest update
   republish       --update <id>: publish an earlier update again as the newest one (roll back to it)
   rollback        point phones on this runtime back at the update embedded in their build
   register-build  --runtime-version <hash> --build-number <n>: record a shipped build so publish accepts its runtime
+  highest-build   print the highest build number registered on either platform
   status          print what the channel serves for this checkout's runtime
 
   --channel <name>            default testflight
@@ -59,15 +60,24 @@ const fingerprint = (platform) => JSON.parse(output("npx", ["expo-updates", "fin
 
 function signing() {
   const updates = JSON.parse(readFileSync(join(mobile, "app.json"), "utf8")).expo.updates ?? {};
-  if (!updates.codeSigningCertificate) return { keyId: null, sign: () => null, note: "unsigned: app.json sets no updates.codeSigningCertificate" };
+  if (!updates.codeSigningCertificate) {
+    if (!args["dry-run"])
+      fail("app.json sets no updates.codeSigningCertificate. updates.milagre.cloud serves signed updates only, to builds that embed the certificate.");
+    return { keyId: null, sign: () => null, verify: () => true, note: "unsigned dry run" };
+  }
   const path = args["private-key-path"] ?? process.env.EXPO_UPDATES_PRIVATE_KEY_PATH;
   delete process.env.EXPO_UPDATES_PRIVATE_KEY_PATH;
   if (!path) fail(`app.json signs updates with ${updates.codeSigningCertificate}: pass --private-key-path or set EXPO_UPDATES_PRIVATE_KEY_PATH.`);
   const key = readFileSync(path, "utf8");
-  if (!keyMatchesCertificate(key, readFileSync(resolve(mobile, updates.codeSigningCertificate), "utf8")))
-    fail(`The private key at ${path} does not match ${updates.codeSigningCertificate}.`);
+  const certificate = readFileSync(resolve(mobile, updates.codeSigningCertificate), "utf8");
+  if (!keyMatchesCertificate(key, certificate)) fail(`The private key at ${path} does not match ${updates.codeSigningCertificate}.`);
   const keyId = updates.codeSigningMetadata?.keyid ?? "root";
-  return { keyId, sign: (text) => signText(text, key), note: `signed with key ${keyId}` };
+  return {
+    keyId,
+    sign: (text) => signText(text, key),
+    verify: (text, signature) => Boolean(signature) && verifyText(text, signature, certificate),
+    note: `signed with key ${keyId}`,
+  };
 }
 
 function bucket() {
@@ -126,10 +136,12 @@ function report(line) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 
-async function flip(store, { platform, runtimeVersion, keyId, sign, current, entry }) {
+async function flip(store, { platform, runtimeVersion, keyId, sign, current, entry, before }) {
   const key = pointerKey(args.channel, platform, runtimeVersion);
+  const latest = await store.getText(key);
+  if (latest !== before) fail(`Another publish changed ${key} while this one ran; nothing was flipped. Run it again.`);
   const noUpdate = directiveText("noUpdateAvailable");
-  const pointer = nextPointer(await readJson(store, key), {
+  const pointer = nextPointer(latest ? JSON.parse(latest) : null, {
     channel: args.channel,
     platform,
     runtimeVersion,
@@ -153,7 +165,8 @@ async function publish(store, platform, signer) {
     });
     const expoClient = JSON.parse(output("npx", ["expo", "config", "--type", "public", "--json"]));
     const built = buildManifest({ distDir: dist, platform, runtimeVersion, baseUrl: args["base-url"], expoClient });
-    const previous = await readJson(store, pointerKey(args.channel, platform, runtimeVersion));
+    const before = await store.getText(pointerKey(args.channel, platform, runtimeVersion));
+    const previous = before ? JSON.parse(before) : null;
     if (previous?.current?.type === "update" && sameContent(JSON.parse(previous.current.manifest), built.manifest))
       return report(`${platform}: ${args.channel} already serves this bundle as update ${previous.current.id}; nothing to publish.`);
     await putAll(store, built.uploads);
@@ -179,6 +192,7 @@ async function publish(store, platform, signer) {
       ...signer,
       current: { type: "update", id, createdAt, manifest: built.text, signature },
       entry: { type: "update", id },
+      before,
     });
     report(`${platform} OTA update ${id}, runtime ${runtimeVersion}, ${gitRef()} ${commit.slice(0, 8)}, ${built.uploads.length} assets, ${signer.note}`);
   } finally {
@@ -191,7 +205,10 @@ async function republish(store, platform, signer) {
   const record = await readJson(store, updateKey(args.update));
   if (!record) fail(`No update ${args.update} in ${args.bucket}.`);
   if (record.platform !== platform || record.channel !== args.channel) fail(`Update ${args.update} is a ${record.platform} update on ${record.channel}.`);
+  if (JSON.parse(record.manifest).id !== record.id || !signer.verify(record.manifest, record.signature))
+    fail(`Update ${record.id}'s stored manifest does not carry a valid signature from ${signer.keyId}; refusing to sign it again.`);
   await requireBuild(store, platform, record.runtimeVersion);
+  const before = await store.getText(pointerKey(args.channel, platform, record.runtimeVersion));
   const { manifest, text } = republishManifest(record.manifest);
   const signature = signer.sign(text);
   const copy = {
@@ -211,6 +228,7 @@ async function republish(store, platform, signer) {
     ...signer,
     current: { type: "update", id: manifest.id, createdAt: manifest.createdAt, manifest: text, signature },
     entry: { type: "update", id: manifest.id, republishedFrom: record.id },
+    before,
   });
   report(`${platform}: republished ${record.id} as ${manifest.id} on runtime ${record.runtimeVersion}, ${signer.note}`);
 }
@@ -219,12 +237,14 @@ async function rollback(store, platform, signer) {
   const runtimeVersion = args["runtime-version"] ?? fingerprint(platform);
   const createdAt = new Date().toISOString();
   const directive = directiveText("rollBackToEmbedded", { commitTime: createdAt });
+  const before = await store.getText(pointerKey(args.channel, platform, runtimeVersion));
   await flip(store, {
     platform,
     runtimeVersion,
     ...signer,
     current: { type: "rollBackToEmbedded", createdAt, directive, signature: signer.sign(directive) },
     entry: { type: "rollBackToEmbedded" },
+    before,
   });
   report(`${platform}: runtime ${runtimeVersion} on ${args.channel} rolls back to the embedded update, ${signer.note}`);
 }
@@ -242,7 +262,13 @@ async function registerBuild(store, platform) {
     JSON.stringify({ platform, runtimeVersion, builds: [build, ...previous.filter((entry) => entry.buildNumber !== buildNumber)].slice(0, 20) }),
     JSON_TYPE,
   );
+  const highest = (await readJson(store, HIGHEST_BUILD_KEY))?.buildNumber ?? 0;
+  if (buildNumber > highest) await store.put(HIGHEST_BUILD_KEY, JSON.stringify({ buildNumber, platform }), JSON_TYPE);
   report(`${platform} build ${buildNumber} registered for runtime ${runtimeVersion}; OTA updates for it can publish now.`);
+}
+
+async function highestBuild(store) {
+  console.log((await readJson(store, HIGHEST_BUILD_KEY))?.buildNumber ?? 0);
 }
 
 async function status(store, platform) {
@@ -259,7 +285,7 @@ async function status(store, platform) {
     );
 }
 
-const COMMANDS = { publish, republish, rollback, "register-build": registerBuild, status };
+const COMMANDS = { publish, republish, rollback, "register-build": registerBuild, "highest-build": highestBuild, status };
 
 async function main() {
   const command = COMMANDS[positionals[0]];
@@ -267,7 +293,7 @@ async function main() {
     console.log(USAGE);
     process.exit(args.help ? 0 : 2);
   }
-  if (!PLATFORMS.includes(args.platform)) fail("--platform must be ios or android.");
+  if (command !== highestBuild && !PLATFORMS.includes(args.platform)) fail("--platform must be ios or android.");
   if (!validSegment(args.channel)) fail("--channel must be letters, digits, dots, dashes or underscores.");
   const store = bucket();
   const signer = ["publish", "republish", "rollback"].includes(positionals[0]) ? signing() : null;
