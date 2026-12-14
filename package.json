@@ -45,7 +45,6 @@
     "mobile:host": "node scripts/mobile-host.cjs",
     "mobile:cloudflare": "node scripts/mobile-cloudflare.cjs",
     "typecheck:relay": "npm run typecheck --workspace @milagre/relay",
-    "typecheck:updates": "npm run typecheck --workspace @milagre/updates",
     "typecheck:mobile": "npm run typecheck --workspace @milagre/mobile",
     "package:repositories": "node scripts/generate-linux-repository.cjs",
     "lint": "oxlint",

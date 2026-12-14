@@ -52,17 +52,13 @@
       "entry": ["src/*.ts", "src/*.mjs"],
       "project": ["src/**"]
     },
-    "apps/updates": {
-      "entry": ["src/worker.ts", "src/*.test.mjs"],
-      "project": ["src/**"]
-    },
     "apps/design-share": {
       "entry": ["src/worker.ts", "src/*.test.mjs"],
       "project": ["src/**"]
     }
   },
   "ignoreDependencies": [],
-  "ignoreBinaries": ["say", "afconvert", "swiftc", "openssl"],
+  "ignoreBinaries": ["say", "afconvert", "swiftc"],
   "ignoreIssues": {
     "apps/desktop/app/src/components/FloatingInbox.tsx": ["exports"],
     "apps/mobile/src/update-sheet.tsx": ["exports"],
