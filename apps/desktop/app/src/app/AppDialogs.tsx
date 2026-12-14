@@ -23,7 +23,7 @@ export function AppSettingsModal({
   notice,
   onDismissNotice,
   models,
-  capabilities,
+  newChat,
   update,
   onOpenUsageChat,
 }: {
@@ -35,7 +35,7 @@ export function AppSettingsModal({
   notice: ReactNode;
   onDismissNotice: () => void;
   models: PanelProps["models"];
-  capabilities: PanelProps["capabilities"];
+  newChat: PanelProps["newChat"];
   update: PanelProps["update"];
   onOpenUsageChat: PanelProps["onOpenUsageChat"];
 }) {
@@ -75,7 +75,7 @@ export function AppSettingsModal({
           project={shownProject}
           computerId={settingsComputer ?? undefined}
           models={models}
-          capabilities={capabilities}
+          newChat={newChat}
           update={update}
           onSectionChange={setSettingsSection}
           onAddComputer={dialogs.openAddComputer}

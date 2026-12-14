@@ -2206,7 +2206,7 @@ function App() {
       notice={notice}
       onDismissNotice={() => setNotice(null)}
       models={models}
-      capabilities={capabilities}
+      newChat={{ capabilities, key: draftKey(accountScope, null) }}
       update={update}
       onOpenUsageChat={openUsageChat}
     />

@@ -33,8 +33,8 @@ export function useComposerPreferences(chatKey: string) {
   const isNew = chatKey.endsWith("#new");
 
   const startedWith = useTaskTurn(chatKey).effort as EffortLevel | null;
-  const effort = current.effort ?? startedWith ?? (localStorage.getItem("milagre.effort") as EffortLevel | null) ?? "high";
-  const ultracode = current.ultracode ?? localStorage.getItem("milagre.ultracode") === "on";
+  const effort = current.effort ?? startedWith ?? newChatEffort();
+  const ultracode = current.ultracode ?? newChatUltracode();
   const fastMode = current.fastMode ?? localStorage.getItem("milagre.fastMode") === "on";
   const permissionMode = current.permissionMode ?? getSettings().defaultPermissionMode;
 
@@ -83,9 +83,18 @@ export function useComposerPreferences(chatKey: string) {
   };
 }
 
-/** What the model button of a new Chat on this model shows after its name: "Ultra", the effort it runs at, or nothing. */
-export function newChatEffortLabel(capability: ModelCapability): string | undefined {
-  if (capability.ultracode && localStorage.getItem("milagre.ultracode") === "on") return "Ultra";
-  const level = effortFor(capability, (localStorage.getItem("milagre.effort") as EffortLevel | null) ?? "high");
+function newChatEffort(): EffortLevel {
+  return (localStorage.getItem("milagre.effort") as EffortLevel | null) ?? "high";
+}
+
+function newChatUltracode(): boolean {
+  return localStorage.getItem("milagre.ultracode") === "on";
+}
+
+/** What the model button of the new Chat at `chatKey` shows after the model's name: "Ultra", the effort it runs at, or nothing. */
+export function newChatEffortLabel(capability: ModelCapability, chatKey: string): string | undefined {
+  const saved = readComposerPreferences(localStorage)[chatKey] ?? {};
+  if (capability.ultracode && (saved.ultracode ?? newChatUltracode())) return "Ultra";
+  const level = effortFor(capability, saved.effort ?? newChatEffort());
   return level ? effortCopy(level).name : undefined;
 }

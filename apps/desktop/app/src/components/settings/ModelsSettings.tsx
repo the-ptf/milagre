@@ -14,10 +14,12 @@ import { ProviderLogo } from "../ProviderLogo";
 import { Icon, ChoiceGroup } from "./settings-parts";
 
 /** What new Chats start with and how agents write and compact: defaults, context, replies. */
-export function ModelsSettings({ models, capabilities }: { models: ModelOption[]; capabilities: ModelCapabilities | null }) {
+export type NewChatScope = { capabilities: ModelCapabilities | null; key: string };
+
+export function ModelsSettings({ models, newChat }: { models: ModelOption[]; newChat: NewChatScope }) {
   const settings = useSettings();
   const defaultModel = resolveModel(models, settings.defaultModelId, providerForId(settings.defaultModelId));
-  const effortLabel = newChatEffortLabel(capabilityFor(defaultModel, capabilities));
+  const effortLabel = newChatEffortLabel(capabilityFor(defaultModel, newChat.capabilities), newChat.key);
   return (
     <>
       <Group title="New chats">
