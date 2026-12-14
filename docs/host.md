@@ -89,6 +89,10 @@ The guides agents follow for Milagre's own features (artifacts, designs, browser
 
 However it is loaded (Skill tool, `skill_read`, or a file read or `cat` of the `SKILL.md`), the step is recorded as `skill_read` from `milagre`, and every Milagre tool row shows the Milagre icon with a plain title: "Milagre design skill", "Milagre show artifact".
 
+## Context added to a turn
+
+`startAgentTurn` (`runtime.cjs`) appends the blocks an agent needs next to the user's message: branch rules, the linked summary, Documents, invoked skills and the note on where the user typed. The agent keeps each one in its conversation, so `turn-digests.cjs` sends it again only when its text changed. A block is recorded only once its turn starts. Compaction, a new native session or an account switch clears the record for that Chat, so the next turn carries everything again. Delegation reports, mentions and Milagre notes are one-off and always go out.
+
 ## Window decoration
 
 macOS draws traffic lights inside the content; Linux and Windows use an external native frame by default. The sidebar reserves space only when controls sit in the content. A Linux window manager that hides the frame doesn't move controls into the content, so no reservation is needed there.

@@ -38,6 +38,7 @@ const { SetupReview } = require("./setup-review.cjs");
 const { readDiffStat } = require("./diffstat.cjs");
 const { registerCheckpoints } = require("./checkpoint-runtime.cjs");
 const { createSentFromNotes } = require("./sent-from.cjs");
+const { createTurnDigests } = require("./turn-digests.cjs");
 const { registerGitHandlers } = require("./git-ipc.cjs");
 const { readPullRequestState } = require("./pull-request.cjs");
 const { registerPullRequests } = require("./runtime/pull-requests.cjs");
@@ -439,7 +440,7 @@ function createRuntime(options) {
       return;
     }
     const origin = routines?.observe(chatId, event);
-    for (const watcher of [babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
+    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
@@ -509,6 +510,7 @@ function createRuntime(options) {
 
   const agentNotes = new Map();
   const sentFromNotes = createSentFromNotes();
+  const turnDigests = createTurnDigests(() => [turnContext.documents, sentFromNotes]);
   const turnDefaults = require("./turn-defaults.cjs").createTurnDefaults({ file: path.join(dataDir, "turn-defaults.json") });
   async function startAgentTurn(request) {
     const cancelled = () =>
@@ -520,15 +522,13 @@ function createRuntime(options) {
     await advisors?.setMode(request.chatId, permissionMode);
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
-    const prompt =
-      options.expandSkills === false ? request.prompt : await expandSkillPrompt(await folderSkillRoots(request.cwd).catch(() => request.cwd), request.prompt);
+    const turn = turnDigests.turn(request.chatId, { provider: request.provider, rewind: !!request.rewind, prompt: request.prompt });
+    const roots = options.expandSkills === false ? null : await folderSkillRoots(request.cwd).catch(() => request.cwd);
+    const prompt = roots ? await expandSkillPrompt(roots, request.prompt, undefined, turn.skills) : request.prompt;
     const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskRuntime.taskAccounts.cli(request.chatId, request.provider));
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };
-    if (cli.problem) {
-      await chats.receive(request.chatId, failedWith(cli.problem));
-      return { turnId: null, steered: false };
-    }
+    if (cli.problem) return chats.receive(request.chatId, failedWith(cli.problem)).then(() => ({ turnId: null, steered: false }));
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
@@ -544,13 +544,13 @@ function createRuntime(options) {
       }
       if (setup.note) setupNotes.push(setup.note);
     }
-    const context = agents.isTurnActive(request.chatId) ? "" : await linkedContext;
+    const linkedNote = turn.take("linked", agents.isTurnActive(request.chatId) ? "" : await linkedContext, { keepOnEmpty: true });
     const reports = agents.isTurnActive(request.chatId) ? null : await linked.reportsForTurn(request.chatId);
     const milagreNotes = agentNotes.get(request.chatId) ?? [];
     agentNotes.delete(request.chatId);
     const extras = await turnContext.build(request, { accountId: cli.accountId, active: agents.isTurnActive(request.chatId) });
-    const branchNotes = await branchPolicyNotes(request.projectRoots ?? [projectOfKey(request.chatId)], readProjectGit);
-    const text = [prompt, ...branchNotes, ...setupNotes, ...milagreNotes, context, extras.text, reports?.text].filter(Boolean).join("\n\n");
+    const branchNotes = turn.take("branch-rules", await branchPolicyNotes(request.projectRoots ?? [projectOfKey(request.chatId)], readProjectGit));
+    const text = [prompt, branchNotes, ...setupNotes, ...milagreNotes, linkedNote, extras.text, reports?.text].filter(Boolean).join("\n\n");
     try {
       if (cancelled()) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
@@ -568,7 +568,7 @@ function createRuntime(options) {
         accountId: cli.accountId,
         ...(request.expectedAccountId !== undefined ? { canStart: () => !cancelled() } : {}),
       });
-      if (started?.turnId) await Promise.all([extras.commit(), reports?.delivered()]);
+      if (started?.turnId) await Promise.all([turn.commit(), extras.commit(), reports?.delivered()]);
       else if (milagreNotes.length) agentNotes.set(request.chatId, [...milagreNotes, ...(agentNotes.get(request.chatId) ?? [])]);
       return started;
     } catch (error) {
@@ -603,7 +603,7 @@ function createRuntime(options) {
             if (agent.source !== "milagre-advisor" && ["running", "initializing", "waiting"].includes(agent.status))
               await chats.receive(chatId, { type: "subagent-update", agent: { ...agent, status: "cancelled", endedAt: Date.now(), updatedAt: Date.now() } });
           }
-          turnContext.documents.reset(chatId);
+          turnDigests.reset(chatId);
           agentNotes.set(chatId, [
             ...(agentNotes.get(chatId) ?? []),
             "The previous account hit its usage limit. Its background tasks were stopped to switch accounts or providers. Check their saved progress and restart unfinished work as needed.",
