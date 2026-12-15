@@ -418,11 +418,17 @@ function chunkedUpload(request: PartRequest, carrier: () => Promise<RelayTranspo
     );
 }
 
+/** The address a client for `host` talks to: what the phone keys a computer by once connected. */
+export function hostUrl(host: ClientHost): string {
+  const relay = host.relay ? validRelay(host.relay) : undefined;
+  return relay ? relayAddress(relay.hostId) : localEndpoint(host.address);
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
   const access = relay ? undefined : host.access;
-  const url = relay ? relayAddress(relay.hostId) : localEndpoint(host.address);
+  const url = hostUrl(host);
   if (access && !url.startsWith("https:")) throw new Error("A Cloudflare access token needs an HTTPS address.");
   const token = host.token.trim();
   const cached = new Map<string, { etag: string; value: unknown }>();

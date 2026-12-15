@@ -13,6 +13,7 @@ import {
   pcm16,
   speakReply,
   reportsBefore,
+  announceWhenQuiet,
   replyTimeout,
   callPlayback,
   voiceTiming,
@@ -338,7 +339,9 @@ export function useVoiceCall(
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
   useEffect(() => {
-    if (phase !== "off" && phase !== "setup") response().announce(messages, heardReports.current);
+    if (phase === "off" || phase === "setup") return;
+    const quiet = () => !tracker.current.speaking && !request.current.busy;
+    return announceWhenQuiet(() => response().announce(messages, heardReports.current, quiet));
   }, [messages, phase, response]);
 
   useEffect(() => {

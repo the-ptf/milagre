@@ -1,4 +1,4 @@
-const { createActivityTracker } = require("@milagre/shared/chat-activity");
+const { createActivityTracker, outlivesTurn } = require("@milagre/shared/chat-activity");
 const { plainAnswer } = require("./assistant.cjs");
 
 const REPORT_MAX = 400;
@@ -34,23 +34,43 @@ function reportText(task, { failed, body }) {
   return said ? cut(`${task.title} finished: ${said}`) : `${task.title} finished its turn.`;
 }
 
+/** The background work of a turn that failed after it ended (the agent's process quit under it), named for the report. */
+function failedWork(event) {
+  const agent = event?.type === "subagent-update" ? event.agent : null;
+  return agent && outlivesTurn(agent) && agent.status === "failed" ? agent.title || "its background work" : null;
+}
+
 /**
  * A task Angelo runs on this computer reports back in the conversation once its work for the owner's request ends: what
- * its agent said, or why its turn failed, as the reply to that request. One report per request, so the owner's own turns
- * in the task's Chat and the checks' fix rounds don't post again. A turn stopped by a usage limit is moved, not reported.
+ * its agent said, or why its turn or its background work failed, as the reply to that request. The request is the one
+ * that had reached the agent when that work started (a follow-up a provider that can't steer queued behind it gets its
+ * own report later). One report per request, so the owner's own turns in the task's Chat and the checks' fix rounds
+ * don't post again. A turn stopped by a usage limit is moved, not reported.
  */
 function createTaskReports({ store, chatKeyOf, say }) {
   const activity = createActivityTracker();
+  const running = new Map();
+  const taskOf = (chatKey) => store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey) ?? null;
   return {
     observe(chatKey, event) {
+      if (event?.type === "message-sent" || event?.type === "turn-started") {
+        const task = taskOf(chatKey);
+        const asked = task && requestOf(store.read().messages, task.id);
+        if (event.type === "message-sent" || !running.get(chatKey)?.id) running.set(chatKey, { id: asked?.id ?? null, failed: null });
+      }
+      const failed = failedWork(event);
+      if (failed && running.has(chatKey)) running.get(chatKey).failed ??= failed;
       const { completion } = activity.observe(chatKey, event);
       if (!completion || (completion.failed && completion.event?.limit)) return;
-      const task = store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey);
+      const turn = running.get(chatKey);
+      running.delete(chatKey);
+      const task = taskOf(chatKey);
       if (!task) return;
       const { messages } = store.read();
-      const asked = requestOf(messages, task.id);
+      const asked = (turn?.id && messages.find((message) => message.id === turn.id)) || requestOf(messages, task.id);
       if (!asked || messages.some((message) => message.answers === asked.id && message.report)) return;
-      say({ role: "bot", taskId: task.id, text: reportText(task, completion), answers: asked.id, report: true });
+      const outcome = !completion.failed && turn?.failed ? { failed: true, body: `${turn.failed} failed` } : completion;
+      say({ role: "bot", taskId: task.id, text: reportText(task, outcome), answers: asked.id, report: true }, { source: chatKey, urgent: outcome.failed });
     },
   };
 }

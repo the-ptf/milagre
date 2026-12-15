@@ -56,9 +56,11 @@ export const SHEETS_OVER_CHAT = new Set([
 export function viewedAngelo(path: string, hostId: string | undefined): PushView {
   return path === "/orchestrator" && hostId ? { hostId, chatId: ANGELO_NOTICE_CHAT } : null;
 }
-export function viewedChat(path: string, chat: PushView, previous: PushView, connected: string | undefined): PushView {
+/** What the phone shows, kept under a sheet over it. Angelo's conversation belongs to Angelo's computer (`angelo`), not the open Chat's. */
+export function viewedChat(path: string, chat: PushView, previous: PushView, connected: string | undefined, angelo: string | null = null): PushView {
   if (path === "/chat" || path === "/orchestrator") return chat;
-  return previous && previous.hostId === connected && SHEETS_OVER_CHAT.has(path.slice(1)) ? previous : null;
+  const owner = previous?.chatId === ANGELO_NOTICE_CHAT ? angelo : connected;
+  return previous && previous.hostId === owner && SHEETS_OVER_CHAT.has(path.slice(1)) ? previous : null;
 }
 export function shouldPresentNotification(value: unknown, view: PushView) {
   const data = value as Record<string, unknown> | null;

@@ -180,6 +180,12 @@ test("an Angelo reply opens the conversation on its computer and shows unless th
   assert.equal(shouldPresentNotification(angelo, { hostId: host.id, chatId: "/project#1" }), true);
   assert.equal(shouldPresentNotification(angelo, null), true);
   assert.equal(shouldPresentNotification(data, conversation), true);
+  const home = "https://studio.example";
+  const shown = viewedAngelo("/orchestrator", home);
+  assert.equal(shouldPresentNotification({ ...angelo, hostId: home }, shown), false, "Angelo shows its home's conversation");
+  assert.equal(shouldPresentNotification(angelo, shown), true, "a Chat open on the Mac doesn't show the Mac's Angelo");
+  assert.deepEqual(viewedChat("/confirm-sheet", null, shown, host.id, home), shown, "a sheet over Angelo keeps it viewed");
+  assert.equal(viewedChat("/confirm-sheet", null, shown, host.id, host.id), null);
 });
 
 test("a sheet over the Chat keeps it viewed; other pages and another computer do not", () => {

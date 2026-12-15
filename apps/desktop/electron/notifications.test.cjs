@@ -524,8 +524,12 @@ test("a reply Angelo posts after working in the background notifies like a finis
   shown[0].emit("click");
   assert.deepEqual(opened, ["milagre-angelo"]);
   state.focused = true;
-  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m2" }), false, "not while Milagre is in front");
+  notifier.sync({ activeChatId: "/p#2" });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m2" }), true, "Milagre is in front on another Chat");
+  notifier.sync({ activeChatId: null, angeloShown: true });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m3" }), false, "not while the conversation is on screen");
   state.focused = false;
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m4" }), true, "on screen in a window in the background");
   notifier.sync({ notifyOnCompletion: false });
-  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m3" }), false, "Notify when done is off");
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m5" }), false, "Notify when done is off");
 });

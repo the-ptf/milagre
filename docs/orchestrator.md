@@ -136,26 +136,35 @@ with `clientMessageId` set to the owner's message id, and the end of the reply a
 Whatever Angelo said it would look into comes back in this conversation, never only in a Chat of its own. The Chat's
 answer is saved as a bot message that `answers` the owner's message. When that message already has a bot reply (the
 router's "Checking your calendar.", or a call's handoff line), the answer carries `report: true` (`answering` in
-`assistant.cjs`). A started task on this computer does the same once its agent's work for the request ends
+`assistant.cjs`). A started task on this computer does the same once its agent's work for a request ends
 (`task-reports.cjs`, from the Chat's completion as `chat-activity.mjs` reads it, background work included): "<title>
 finished: <the agent's first paragraph, as plain text>" (the thread doesn't render markdown; the Chat keeps the rest), or
-"<title> stopped: <why>. Open its Chat to see what happened.", as a `report` that answers the task's latest request
-(the message that made it or a follow-up passed to it), once per request, so the owner's own turns in that Chat and the
-checks' fix rounds don't post again. A turn stopped by a usage limit is moved to
-another account, not reported.
+"<title> stopped: <why>. Open its Chat to see what happened.", also when the turn ended well but background work it left
+running failed afterwards (the tracker alone keeps the turn's outcome). The report answers the request that had reached
+the agent when that work started (the latest at its `message-sent`), not the newest message: a follow-up Kiro or Grok
+queued behind a running turn gets its own report when its turn ends. Once per request, so the owner's own turns in that
+Chat and the checks' fix rounds don't post again. A turn stopped by a usage limit is moved to another account, not
+reported.
 
-Each such message notifies on its own: the wiring's `notify` port sends a waiting notice for `ANGELO_NOTICE_CHAT` with an
-`angelo:<message id>` request id. Desktop shows it as a completion notification (Notify on completion) and opens Angelo
-on click; the daemon pushes it to phones with Notify on completion as `milagre-angelo`, which opens Angelo and stays
-quiet while the phone shows Angelo. The hidden Chats behind it (this one, and a hidden task Chat Angelo started from the
-owner's message on this computer: `reportedByAngelo` in `mobile-push.cjs`) no longer push their own completion, which
-opened a transcript the owner never asked to read. Approvals and questions in those Chats still push, and a visible
-runner Chat still notifies as any Chat.
+Each such message notifies on its own: the wiring's `notify` port (`angeloNotice` in `orchestrator-wiring.cjs`) sends a
+waiting notice for `ANGELO_NOTICE_CHAT` with an `angelo:<message id>` request id and the Chat that did the work as
+`source`. Finished work from a Chat the owner snoozed sends none, as that Chat's own push wouldn't; a failure still
+does. Desktop shows it as a completion notification (Notify on completion), quiet only while Angelo's conversation is on
+screen in the front window (`angeloShown`), and opens Angelo on click. The daemon pushes it to phones with Notify on
+completion as `milagre-angelo`; tapping it makes that computer Angelo's home and opens its conversation, and it stays
+quiet while the phone shows that computer's Angelo (the home, not the open Chat's computer). The hidden Chats behind it
+(this one, and a hidden task Chat Angelo started from the owner's message on this computer: `reportedByAngelo` in
+`mobile-push.cjs`) hold their own completion push for up to 5 s and drop it when Angelo's notice for that `source`
+comes, so a turn the owner started in such a Chat directly, which Angelo doesn't report, still pushes. Approvals and
+questions in those Chats push as before (Angelo's "I need your OK" line doesn't notify again), and a visible runner Chat
+notifies as any Chat.
 
 The thread gives a `report` its own row (`threadRows`), so it shows while a call or glasses session that asked it is
 still live, and a live call speaks it (`announce` in `voice-turns.ts`, desktop `useVoiceCall` and phone
-`orchestrator-call`): only while the call listens, never over an answer it waits for or plays, each report once, and
-not those that came before the call. A task placed on another computer reports nowhere yet (no event stream reaches the
+`orchestrator-call`): only while the call listens, never over an answer it waits for or plays, and never while the
+caller is saying a request or it waits out its hold (the turn tracker's `speaking`, `spokenRequest().busy`), since
+speaking would reset the capture; `announceWhenQuiet` asks again until they settle. Each report is said once, and not
+those that came before the call. A task placed on another computer reports nowhere yet (no event stream reaches the
 origin's Angelo), and a task's approvals and questions stay in the Needs you card and their push, not in the
 conversation. Glasses mode doesn't speak replies yet; it can use the same `announce` and `reportsBefore`.
 

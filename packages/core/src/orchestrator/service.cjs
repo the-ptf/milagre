@@ -299,14 +299,14 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const taskStatuses = createTaskStatuses({ store, ports });
   /** A reply Angelo posts after working on it in the background: the owner hears of it on desktop and phone. */
-  const notify = (message) => ports.notify?.(message);
+  const notify = (message, meta) => ports.notify?.(message, meta);
   const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now, notify });
   const taskReports = createTaskReports({
     store,
     chatKeyOf,
-    say: (message) => {
+    say: (message, meta) => {
       const saved = store.addMessage({ at: now(), ...message });
-      if (saved) notify(saved);
+      if (saved) notify(saved, meta);
     },
   });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });

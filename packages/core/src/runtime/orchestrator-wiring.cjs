@@ -267,6 +267,15 @@ function isTaskChat(store, projectPath, session, taskId) {
   );
 }
 
+/**
+ * The notice for a reply Angelo posted after working on it, or null: the Chat that did the work (`source`) may be snoozed,
+ * which holds back finished work but not a failure (`urgent`), as for that Chat's own push.
+ */
+function angeloNotice(message, { source = null, urgent = false } = {}, { name, sessionOf, now = Date.now() }) {
+  if (!urgent && source && Number(sessionOf(source)?.snoozed_until) > now) return null;
+  return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: name, body: message.text, ...(source && { source }) };
+}
+
 function registerOrchestrator(
   { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
@@ -397,13 +406,11 @@ function registerOrchestrator(
           .map((connector) => connector.name)
           .filter(Boolean),
       speakAhead: (lines, voices) => voice.ahead(lines, voices),
-      notify: (message) =>
-        notifyWaiting?.({
-          chatId: ANGELO_NOTICE_CHAT,
-          requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`,
-          title: store.read().settings.name,
-          body: message.text,
-        }),
+      notify: (message, meta) => {
+        const sessionOf = (key) => heldState(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)];
+        const notice = angeloNotice(message, meta, { name: store.read().settings.name, sessionOf });
+        if (notice) notifyWaiting?.(notice);
+      },
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
@@ -517,6 +524,7 @@ function registerOrchestrator(
 }
 
 module.exports = {
+  angeloNotice,
   claudeSignedIn,
   isTaskChat,
   lookupQueue,

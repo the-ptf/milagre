@@ -44,3 +44,11 @@ export function chooseOrchestratorHome({
   if (!reachable(saved)) return currentOn ? current : saved;
   return enabled(saved) === false && currentOn ? current : saved;
 }
+
+/**
+ * The computer whose conversation Angelo shows right now: the home while the phone can reach it, else the open Chat's
+ * computer. Notifications about a conversation compare against this, not the open Chat's computer.
+ */
+export function shownOrchestratorHost(saved: string | null, current: string | null, reachable: (hostId: string) => boolean): string | null {
+  return saved !== null && (saved === current || reachable(saved)) ? saved : current;
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseOrchestratorHome, lastAngeloBoard, rememberAngeloView, type OrchestratorReading } from "./orchestrator-home.ts";
+import { chooseOrchestratorHome, lastAngeloBoard, rememberAngeloView, shownOrchestratorHost, type OrchestratorReading } from "./orchestrator-home.ts";
 
 test("Angelo restores the Board column by home computer across connections until Chat takes focus", () => {
   const first = { hostId: "mac" };
@@ -41,4 +41,12 @@ test("a home the phone can no longer reach gives way to an open computer that ha
   assert.equal(choose("mac", "santo", { santo: true }, ["santo"]), "santo");
   assert.equal(choose("mac", "santo", { santo: false }, ["santo"]), "mac");
   assert.equal(choose("mac", null, {}, []), "mac");
+});
+
+test("Angelo shows its home's conversation whatever Chat is open, and the open computer's only when the home is out of reach", () => {
+  const reachable = (hostId: string) => hostId !== "gone";
+  assert.equal(shownOrchestratorHost("home", "other", reachable), "home", "a Chat open on another computer doesn't move Angelo");
+  assert.equal(shownOrchestratorHost("gone", "other", reachable), "other");
+  assert.equal(shownOrchestratorHost(null, "other", reachable), "other");
+  assert.equal(shownOrchestratorHost(null, null, reachable), null);
 });

@@ -612,19 +612,34 @@ test("an Angelo reply notifies devices that want completions, opens the conversa
   assert.equal(messages.length, 1);
 });
 
-test("a hidden Angelo Chat whose result Angelo posts in its conversation sends no completion push, but still asks for approvals", async (t) => {
+test("a hidden Angelo Chat's completion push gives way to Angelo's notice about it, but not when Angelo says nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { push, messages } = await fixture(t, { context: async () => ({ chatTitle: "Angelo", provider: "claude", reportedByAngelo: true }) });
   await push.register(registration());
   push.observe(chatId, { type: "turn-started", turnId: "turn-1" });
   push.observe(chatId, { type: "text-delta", text: "Three open issues are yours." });
   push.observe(chatId, { type: "turn-completed" });
+  push.notice("milagre-angelo", { requestId: "angelo:r1", title: "Angelo", body: "Three open issues are yours.", source: chatId });
   await push.settled();
-  assert.equal(messages.length, 0);
+  assert.deepEqual(
+    messages.map((message) => message.data.kind),
+    ["milagre-angelo"],
+    "one notice, from Angelo's conversation",
+  );
+
   push.observe(chatId, { type: "turn-started", turnId: "turn-2" });
   push.observe(chatId, approval);
   await push.settled();
-  assert.equal(messages.length, 1);
-  assert.match(messages[0].body, /needs approval/);
+  assert.equal(messages.length, 2);
+  assert.match(messages[1].body, /needs approval/);
+
+  push.observe(chatId, { type: "turn-started", turnId: "turn-3" });
+  push.observe(chatId, { type: "turn-failed", message: "gh: authentication required" });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(5000);
+  await push.settled();
+  assert.equal(messages.length, 3, "a turn the owner started in the Chat itself, which Angelo doesn't report, still pushes");
+  assert.equal(messages[2].data.kind, "milagre-chat");
 });
 
 test("Angelo posts the results of its hidden assistant Chat and of task Chats it started here for the owner, not of others", () => {

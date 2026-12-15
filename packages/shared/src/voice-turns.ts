@@ -285,6 +285,10 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
     get holding() {
       return held !== null;
     },
+    /** Whether a request is being said in pieces or waits out its hold: nothing else should talk over it yet. */
+    get busy() {
+      return held !== null || pending !== null;
+    },
     clear() {
       held = null;
       pending = null;
@@ -556,6 +560,18 @@ function unheardReports(messages: readonly CallMessage[], heard: ReadonlySet<str
 /** The reports already in the conversation when a call begins: it only says the ones that land during it. */
 export const reportsBefore = (messages: readonly CallMessage[]) => new Set(unheardReports(messages, new Set()).map((message) => message.id));
 
+/** Runs `announce` now and again every `everyMs` while a report waits only for the caller to settle; returns the cancel. */
+export function announceWhenQuiet(announce: () => "said" | "busy" | null, everyMs = 400): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const attempt = () => {
+    timer = announce() === "busy" ? setTimeout(attempt, everyMs) : null;
+  };
+  attempt();
+  return () => {
+    if (timer) clearTimeout(timer);
+  };
+}
+
 const answered = (messages: readonly CallMessage[], id: string) =>
   messages.some((message) => message.answers === id && (message.role === "bot" || message.kind === "failed"));
 
@@ -778,20 +794,23 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   }
 
   /**
-   * Says the next result Angelo reported back while the call only listens: nothing waits on an answer and nothing plays.
-   * The rest wait for the call to be free again.
+   * Says the next result Angelo reported back while the call only listens: nothing waits on an answer, nothing plays and
+   * the caller isn't saying or finishing a request (`quiet`), since speaking resets the capture. `"busy"` means a report
+   * waits only for the caller, so the client asks again once they settle; the rest wait for the call's next phase.
    */
-  function announce(messages: readonly CallMessage[], heard: Set<string>) {
+  function announce(messages: readonly CallMessage[], heard: Set<string>, quiet: () => boolean = () => true): "said" | "busy" | null {
     const now = refs.live.current;
-    if ((now !== "listening" && now !== "muted") || refs.waiting.current || refs.held.current || (playback.current && !playback.current.stopped)) return;
+    if ((now !== "listening" && now !== "muted") || refs.waiting.current || refs.held.current || (playback.current && !playback.current.stopped)) return null;
     const next = unheardReports(messages, heard)[0];
-    if (!next) return;
+    if (!next) return null;
+    if (!quiet()) return "busy";
     heard.add(next.id);
     move("speaking");
     refs.spokenText.current = next.text;
     const current = make(undefined, false);
     current.add(spokenAnswer(next.text));
     current.finish();
+    return "said";
   }
 
   return {

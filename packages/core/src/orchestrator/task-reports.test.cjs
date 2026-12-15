@@ -89,3 +89,37 @@ test("a report is the agent's first paragraph as plain text, since the thread do
     ["Merge the approved PR finished: Done. I appended hello to notes.txt and committed it."],
   );
 });
+
+test("a follow-up a provider queued behind the running turn gets its own report, not the running request's", (t) => {
+  const { store, reports, asked, said } = setup(t);
+  reports.observe(CHAT, { type: "message-sent" });
+  reports.observe(CHAT, { type: "turn-started" });
+  const followUp = store.addMessage({ role: "user", text: "and rebase it first", taskId: "t1" });
+  reports.observe(CHAT, { type: "text-delta", text: "Merged #1642.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  reports.observe(CHAT, { type: "message-sent" });
+  reports.observe(CHAT, { type: "turn-started" });
+  reports.observe(CHAT, { type: "text-delta", text: "Rebased onto main.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  assert.deepEqual(
+    said.map((message) => [message.answers, message.text]),
+    [
+      [asked.id, "Merge the approved PR finished: Merged #1642."],
+      [followUp.id, "Merge the approved PR finished: Rebased onto main."],
+    ],
+  );
+});
+
+test("background work that fails after the turn ended reports the failure, not the turn's last words", (t) => {
+  const { reports, said } = setup(t);
+  reports.observe(CHAT, { type: "message-sent" });
+  reports.observe(CHAT, { type: "turn-started" });
+  reports.observe(CHAT, { type: "subagent-update", agent: { id: "a1", title: "CI watcher", background: true, status: "running" } });
+  reports.observe(CHAT, { type: "text-delta", text: "Waiting for CI.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  reports.observe(CHAT, { type: "subagent-update", agent: { id: "a1", title: "CI watcher", background: true, status: "failed" } });
+  assert.deepEqual(
+    said.map((message) => message.text),
+    ["Merge the approved PR stopped: CI watcher failed. Open its Chat to see what happened."],
+  );
+});

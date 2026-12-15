@@ -53,15 +53,17 @@ class AttentionNotifier {
     this.unread = new Set();
     /** @type {string | null} */
     this.activeChatId = null;
+    this.angeloShown = false;
     this.notifyOnCompletion = true;
     this.showDockBadge = true;
     this.open = new Map();
     this.asked = new Map();
   }
 
-  /** @param {{ projectPath?: string; activeChatId?: string | null; unread?: string[]; notifyOnCompletion?: boolean; showDockBadge?: boolean }} [state] */
-  sync({ projectPath, activeChatId = null, unread = [], notifyOnCompletion = true, showDockBadge = true } = {}) {
+  /** @param {{ projectPath?: string; activeChatId?: string | null; angeloShown?: boolean; unread?: string[]; notifyOnCompletion?: boolean; showDockBadge?: boolean }} [state] */
+  sync({ projectPath, activeChatId = null, angeloShown = false, unread = [], notifyOnCompletion = true, showDockBadge = true } = {}) {
     this.activeChatId = typeof activeChatId === "string" ? activeChatId : null;
+    this.angeloShown = angeloShown === true;
     this.notifyOnCompletion = notifyOnCompletion === true;
     this.showDockBadge = showDockBadge === true;
     if (typeof projectPath === "string") {
@@ -142,7 +144,7 @@ class AttentionNotifier {
       this.open.get(key) ||
       this.readyNotifications.has(key) ||
       this.isHidden(String(chatId)) ||
-      this.isAppFocused() ||
+      (this.isAppFocused() && (!angelo || this.angeloShown)) ||
       !notificationAllowed(this.schedule, this.now())
     )
       return false;

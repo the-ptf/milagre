@@ -135,12 +135,16 @@ function settleMessage(store, callTimings, messageId) {
     store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
 }
 
-/** Every answer comes back from work in the background, so it notifies; after a first reply (a call's handoff) it is a report. */
+/**
+ * Every answer comes back from work in the background, so it notifies, naming the Chat that did it (`source`) so that
+ * Chat's own push gives way; after a first reply (a call's handoff) it is a report. `quiet` skips the notice for a line
+ * the Chat's own approval or question push already covers.
+ */
 function answering(store, now, notify) {
-  return (message) => {
+  return (message, { source = null, quiet = false } = {}) => {
     const report = store.read().messages.some((entry) => entry.answers === message.answers && entry.role === "bot");
     const saved = store.addMessage({ at: now(), ...message, ...(report && { report: true }) });
-    if (saved) notify(saved);
+    if (saved && !quiet) notify(saved, { source });
     return saved;
   };
 }
@@ -194,7 +198,7 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
       (!entry.duplicate || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text))
     ) {
       entry.rest?.(text);
-      say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+      say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra }, { source: entry.chat ?? null });
     }
     waiting.splice(index, 1);
     entry.completion?.resolve();
@@ -343,7 +347,7 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
     settle(entry.messageId);
     entry.rest?.(text);
     entry.rest = null;
-    say({ role: "bot", text, answers: entry.messageId });
+    say({ role: "bot", text, answers: entry.messageId }, { quiet: true });
   }
 
   /** What the waiting message's working line says: the Chat's latest step, then that it is writing the answer. */
