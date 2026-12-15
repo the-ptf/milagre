@@ -600,7 +600,7 @@ class AcpSession {
       this.reply(id, outcome(pickOption(options, decided.decision, once)));
       return;
     }
-    const roots = [this.cwd, ...(this.access.roots ?? [])];
+    const roots = [this.cwd, ...(this.access.writable() ?? [])];
     // Resolved through symlinks: the agent names files by their real path (/private/var/… on macOS).
     const inWorkspace = request.kind === "edit" && request.files.length > 0 && insideWorkspace(roots, request.files, this.cwd);
     // Auto allows changes inside the worktree. An agent whose own mode can't say so (Kiro asks before every edit)

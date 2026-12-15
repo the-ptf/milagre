@@ -330,7 +330,7 @@ class CodexSession {
   }
 
   policyFor(mode) {
-    return codexPolicy(mode, this.cwd, this.access.roots, { guarded: Boolean(this.guard), readOnly: Boolean(this.escalation) });
+    return codexPolicy(mode, this.cwd, this.access.writable(), { guarded: Boolean(this.guard), readOnly: Boolean(this.escalation) });
   }
 
   wantsNewPolicy() {
