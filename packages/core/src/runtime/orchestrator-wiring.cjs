@@ -70,7 +70,7 @@ function routerAccount(snapshot, provider) {
 
 function claudeSignedIn(snapshot) {
   const group = snapshot?.providers?.find((entry) => entry.provider === "claude");
-  return Boolean(group && routerAccount(snapshot, "claude") !== null);
+  return Boolean(group && group.installed !== false && routerAccount(snapshot, "claude") !== null);
 }
 
 const ACCOUNT_RECHECK_MS = 60_000;
@@ -507,7 +507,17 @@ function registerOrchestrator(
   };
 }
 
-module.exports = { isTaskChat, lookupQueue, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = {
+  claudeSignedIn,
+  isTaskChat,
+  lookupQueue,
+  readAssistantReply,
+  registerOrchestrator,
+  routerAccount,
+  routerModels,
+  signedInAccountUsage,
+  withTaskChat,
+};
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {
