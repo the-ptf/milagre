@@ -20,7 +20,7 @@ export function SettingsNavRow({
   ...data
 }: {
   title: string;
-  description: string;
+  description?: string;
   status?: ReactNode;
   ChevronIcon?: typeof PrimitiveIcon;
   iconSize?: IconSize;
@@ -38,7 +38,7 @@ export function SettingsNavRow({
     >
       <span className="grid min-w-0 gap-0.5">
         <span className="text-13 font-medium text-ink">{title}</span>
-        <span className="text-12 text-ink-3">{description}</span>
+        {description && <span className="text-12 text-ink-3">{description}</span>}
       </span>
       {status === undefined ? (
         <span className="flex shrink-0 text-ink-3">{chevron}</span>

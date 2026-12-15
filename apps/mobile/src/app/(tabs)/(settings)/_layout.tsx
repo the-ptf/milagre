@@ -56,7 +56,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="experimental" options={{ title: "Church" }} />
       <Stack.Screen name="babysit-prs" options={{ title: "Babysit PRs" }} />
       <Stack.Screen name="orchestrator-settings" options={{ title: "Angelo" }} />
-      <Stack.Screen name="orchestrator-memory" options={{ title: "Memory" }} />
+      <Stack.Screen name="orchestrator-settings/[page]" options={{ title: "" }} />
       <Stack.Screen name="simlock" options={{ title: "Simlock devices" }} />
       <Stack.Screen name="computer-use" options={{ title: "Computer use" }} />
       <Stack.Screen name="project-settings" options={{ title: "Project" }} />

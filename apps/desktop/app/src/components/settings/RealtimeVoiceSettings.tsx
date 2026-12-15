@@ -10,6 +10,9 @@ import { InlineError } from "../primitives/InlineError";
 import { Select } from "../primitives/Select";
 import { Row } from "./SettingsGroup";
 
+/** One width for every dropdown on the Voice calls page, trigger and list, so their edges line up. */
+export const VOICE_SELECT = { width: 220, triggerClassName: "w-55" };
+
 /** This computer's secrets, kept current: the key row reads whether the realtime key is saved and what reach it has. */
 function useSecrets() {
   const [secrets, setSecrets] = useState<{ list: SecretSummary[] | null; error: string }>({ list: null, error: "" });
@@ -51,7 +54,7 @@ export function RealtimeVoiceSettings({ settings, save }: { settings: Orchestrat
           <Row label={REALTIME_COPY.model}>
             <Select<string>
               label={REALTIME_COPY.model}
-              width={220}
+              {...VOICE_SELECT}
               value={settings.realtimeModel}
               options={REALTIME_MODELS.map((model) => ({ value: model.id, label: model.name, description: model.description }))}
               onChange={(realtimeModel) => save({ realtimeModel })}
@@ -59,7 +62,7 @@ export function RealtimeVoiceSettings({ settings, save }: { settings: Orchestrat
           </Row>
           <Row label={REALTIME_COPY.key} description={`${realtimeKeyStatus(secrets)}. ${REALTIME_COPY.keyDescription}.`}>
             <form
-              className="flex items-center gap-1.5"
+              className="flex w-55 items-center gap-1.5"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (key.trim() && secrets && !saving) saveKey();
@@ -72,7 +75,7 @@ export function RealtimeVoiceSettings({ settings, save }: { settings: Orchestrat
                 autoComplete="off"
                 placeholder={REALTIME_COPY.keyPlaceholder}
                 value={key}
-                className="w-44"
+                className="min-w-0 flex-1"
                 onChange={(event) => setKey(event.target.value)}
               />
               <Button type="submit" variant="secondary" disabled={!key.trim() || saving || !secrets}>
