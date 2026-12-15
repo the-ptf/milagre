@@ -108,7 +108,7 @@ export function createGlassesEngine(input: {
     current.done();
   };
 
-  const speak = async (line: string) => {
+  const speak = async (line: string, onStart?: () => void) => {
     const { client, voices } = context();
     if (!ready || !client || !voices || !line.trim()) return;
     stopSpeaker();
@@ -122,7 +122,11 @@ export function createGlassesEngine(input: {
         if (speaker?.done === done) speaker = null;
         resolve();
       };
-      const playback = createPhoneSpeaker({ synthesize, onStart: touch, onDone: done, onSkipped: done, level });
+      const started = () => {
+        touch();
+        onStart?.();
+      };
+      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: done, onSkipped: done, level });
       speaker = { playback, done };
       playback.add(line);
       playback.finish();
