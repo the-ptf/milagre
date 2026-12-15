@@ -5,11 +5,11 @@ its work, runs builds, tests, deploys, analyzers and commands in any Project on 
 changes into task Chats, picking the Project, role, model, account and computer for each. Each
 computer's host owns its own Angelo in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
-gets the `orchestrator` signal). The Chat | Board switch is visible by default. Settings › Church › Angelo › Show the board controls its visibility.
+gets the `orchestrator` signal). The Chat | Board switch is visible by default. Settings › Church › Angelo › Sidebar and notifications › Show the board controls its visibility.
 
 ## Suggestions in other Chats
 
-Settings › Church › Angelo › Suggest separate work in Chats is off by default on each host. With Angelo and this preference enabled, the Chat agent can call
+Settings › Church › Angelo › Stepping into Chats › Suggest separate work in Chats is off by default on each host. With Angelo and this preference enabled, the Chat agent can call
 `orchestrator_suggest_work` with a title and brief. The host binds the suggestion to the calling Chat. “Chats I work in” excludes Routine Runs, task Chats and
 Subchats. “Every Chat” includes them. Angelo's own assistant and runner Chats always stay out.
 
@@ -427,6 +427,34 @@ the call (its brief, Started, failed, cancelled) and each `report` a row of its 
 card with its countdown and Start now shows the moment the router places it, and a late answer the moment it lands, on
 desktop and phone, while the call's transcript still holds every line.
 
+## Realtime voice
+
+Settings › Angelo › Voice calls › Realtime voice (Experimental, off by default, desktop and phone) sends calls through
+an OpenAI Realtime model instead of Whisper, the router and Kokoro: about a second to an answer instead of several. It
+takes a model (`REALTIME_MODELS`, GPT Realtime 2.1 mini by default) and an OpenAI API key, saved as the
+`REALTIME_VOICE_KEY` secret on the host. The key never leaves the host: `vault.hostValue` reads it for the host's own
+use and logs it with delivery `host`, and both apps only write it.
+
+`orchestrator:realtime:start` (`realtime.cjs`) mints a 120-second client secret whose session carries the call persona,
+the board as the call's triage reads it (`callBoard`, `boardText`), the call language and speed, and two tools:
+`read_board` and `handoff`. Desktop sends its WebRTC offer and gets the answer back, because the renderer's CSP allows
+no connection to OpenAI; the host posts the offer with the client secret. The phone has no WebRTC without a native
+dependency, so it takes the client secret and opens a WebSocket itself (React Native's takes headers), streams its
+16 kHz call microphone resampled to 24 kHz, and plays the reply's PCM as short WAV files (`createPcmPlayer`). Frames
+that are only Angelo's own voice go as silence (`createEchoGate`), or the server's voice detection would cut the reply.
+
+Both transports share one state machine, `createRealtimeCall` in `realtime-voice.ts`: phases, tool calls answered by
+`orchestrator:realtime:tool`, talking over a reply (WebSocket truncates the item at what was heard; WebRTC cancels and
+clears the output buffer), and each answered turn saved through `orchestrator:realtime:turn` (`recordCallTurn`) as a
+user line with `call` and a bot line that answers it, so it folds into the "Call with Angelo" row. `handoff` sends the
+request with `{ call, promised }`: the message goes to the router like a call turn, but `flow.promise` makes the
+promise the model just said its first reply (`createPromises`), with no triage and no draft, and the router is told it.
+Later bot replies to a handed-off message, and a task that failed to start from it (`lateAnswers`), are said on the
+call once it is quiet. If the call can't start (off, no key, OpenAI refuses it, no network) the app shows why and starts
+the local call instead; End during setup cancels that attempt (an attempt counter, checked after each await), so it
+neither adopts a later call's state nor falls back. Saving the key from Settings waits for the secret list and sends the
+saved secret's scope and use rules back with the new value, because `secrets:set` replaces the whole record.
+
 ## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
@@ -702,7 +730,7 @@ task. `scripts/orchestrator-eval --learn` grades what it keeps; change the learn
 
 Babysit PRs (`babysit-watch.cjs`) gives a Chat that runs `gh pr create` a pull-request Routine. A task Chat still on the board gets one even with Babysit PRs off, unless Settings › Angelo › Babysitting › Babysit PRs from Angelo's tasks is off; its passes run in the task Chat as before.
 
-With Settings › Angelo › Babysit PRs from sidebar Chats on (off by default), a sidebar Chat's PR goes to Angelo instead (`routines/angelo-babysit.cjs`). This setting applies when the watch is created. Turning it off leaves each existing watch, its runner and any saved retry in place. The runner still uses the origin Chat’s permission mode and the Project’s memory if Use my memory is on. To hold a watch, open the tray above the composer and choose Pause. While paused, the tray keeps any pending question or approval visible alongside Resume and Stop watching. To end it and cancel the runner’s saved retries, choose Stop watching while Angelo is asking for permission, after pausing or when the PR is ready. Dismiss only hides a finished watch.
+With Settings › Angelo › Stepping into Chats › Babysit PRs from sidebar Chats on (off by default), a sidebar Chat's PR goes to Angelo instead (`routines/angelo-babysit.cjs`). This setting applies when the watch is created. Turning it off leaves each existing watch, its runner and any saved retry in place. The runner still uses the origin Chat’s permission mode and the Project’s memory if Use my memory is on. To hold a watch, open the tray above the composer and choose Pause. While paused, the tray keeps any pending question or approval visible alongside Resume and Stop watching. To end it and cancel the runner’s saved retries, choose Stop watching while Angelo is asking for permission, after pausing or when the PR is ready. Dismiss only hides a finished watch.
 
 The scheduler asks Angelo for a plan on each pass and sends the pass to Angelo's own runner Chat: a hidden Routine-run Chat in the same Worktree, made on the first pass with the origin's provider, model and permission mode, so the Chat that opened the PR stays quiet. Take over decides when: When the Chat is idle defers a pass while the origin is busy, Ask once per PR holds the first pass until the owner accepts for that PR (Not now hands the PR back to the Chat for good), and Right away reports the PR update directly under Left alone while the owner works in the origin. The host does this without starting an agent because a report-only prompt cannot prevent local edits. An origin send blocks new passes during preparation. The host validates and saves a new send, then checks that any continuation is still valid before asking a running pass to stop. The watch, consent and runner belong to one Chat and one PR. Watches that share a Worktree wait for the current pass to finish, including while its runner waits for an answer. Changing either requires a new watch. Pause holds new passes and saved usage-limit continuations. It lets a running turn finish. After Resume, a saved continuation can run at the next reset check if it is still eligible. A completed watch still allows a manual follow-up in its runner. Only guarded runner turns contribute to pass history. When a runner asks a question, requests approval or fails, the host wakes the origin and its snoozed ancestors. Removing the watch blocks new passes and checks the Project's Chat records for every runner owned by the watch, even if the tray lost its binding. It waits for any runner creation already committing, stops the runners, holds their ordinary queues and cancels their usage-limit continuations before releasing them. If a new runner never received a message, Stop watching archives it before removing the watch unless the owner kept it. A restart cannot start the held messages without an owner action. Handing the PR back holds passes until the owner resumes or finishes a turn in the origin. While the runner stops, the latest hand-back or resume takes effect once the stop finishes. Left alone shows the update from an interrupted pass so the owner can check for partial work before trying again. Link Chats and hosts with Angelo off keep the old behaviour.
 

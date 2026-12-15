@@ -243,8 +243,32 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
   };
 }
 
-function createOrchestrator({ store, ports, now = () => Date.now() }) {
+/** The Projects Angelo may route to, and every Project as Settings lists it, each with its hints. */
+function createProjectLists({ ports, settings }) {
   const hints = new Map();
+  const hintsOf = (projectPath) => {
+    if (!hints.has(projectPath)) hints.set(projectPath, readHints(projectPath));
+    return hints.get(projectPath);
+  };
+  return {
+    async projectList() {
+      const config = settings();
+      const listed = await ports.projects();
+      return listed
+        .filter((project) => config.projects[project.path]?.included !== false)
+        .map((project) => ({ path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hintsOf(project.path) }));
+    },
+    async projects() {
+      const config = settings();
+      return (await ports.projects()).map((project) => {
+        const own = config.projects[project.path];
+        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hintsOf(project.path) };
+      });
+    },
+  };
+}
+
+function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const starting = new Set();
   const rerouting = new Set();
   const timings = createStartTimings({ now });
@@ -258,16 +282,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const accounts = createAccounts({ ports, settings, now });
 
-  async function projectList() {
-    const config = settings();
-    const listed = await ports.projects();
-    return listed
-      .filter((project) => config.projects[project.path]?.included !== false)
-      .map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        return { path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hints.get(project.path) };
-      });
-  }
+  const { projectList, projects } = createProjectLists({ ports, settings });
 
   function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, { receipt, message, ...details } = {}) {
     const task = {
@@ -436,14 +451,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     settings: () => settings(),
     memoryFor: (projectPath) => memoryForTask(store.read().memory.notes, projectPath),
     learnFromBabysitting: (text, project, source) => learning.fromBabysitting(text, project, source),
-    async projects() {
-      const config = settings();
-      return (await ports.projects()).map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        const own = config.projects[project.path];
-        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hints.get(project.path) };
-      });
-    },
+    projects,
     computers: () => placement.computers(),
     saveSettings(patch) {
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("Orchestrator settings must be an object");
@@ -495,6 +503,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     statuses: () => taskStatuses.here(),
     warmCall: (options) => flow.warmCall(callOptions(options)),
+    callBoard: () => flow.callBoard(),
+    /** A turn a realtime call answered itself: what the caller said and the answer, folded into the call's row. */
+    recordCallTurn(call, heard, said) {
+      const id = typeof call === "string" ? call.slice(0, 64) : "";
+      const words = typeof heard === "string" ? heard.trim().slice(0, 4000) : "";
+      const answer = typeof said === "string" ? said.trim().slice(0, 4000) : "";
+      if (!id || !words || !answer) return;
+      const asked = say({ role: "user", text: words, call: id });
+      if (asked) say({ role: "bot", text: answer, answers: asked.id });
+    },
     capacity: () => placement.capacity(),
     heldFiles: (request) => placement.heldFiles(request),
     startHere: (request) => placement.startHere(request),

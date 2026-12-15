@@ -34,8 +34,9 @@ import type { Client } from "./client";
 import { readDictationModel } from "./hosts-native";
 import { createPhoneSpeaker, openCallMic, playCallChime, playThinkingCue, type CallMic, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
+import { useRealtimeCall } from "./orchestrator-realtime-call";
 import { askForMicrophone } from "./voice-recorder";
-import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whisper";
+import { fetchSpeechModel, getTranscriber } from "./voice-models";
 
 export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
 
@@ -150,7 +151,7 @@ async function prepareCall(client: Client, language: Language, silero: PhoneSile
   if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
   const whisper = CALL_LANGUAGES.find((entry) => entry.value === language)?.whisper ?? "en";
   const model = await readDictationModel();
-  if (transcriber.missingModel(whisper, model)) await downloadWhisperModel(model);
+  if (transcriber.missingModel(whisper, model)) await fetchSpeechModel(model);
   const voice = client.call("voice:prepare", []);
   await transcriber.prepare(whisper, model);
   const detector = silero ?? (await createPhoneSilero().catch(() => null));
@@ -483,7 +484,10 @@ export function useOrchestratorCall(
   return { phase, muted: mute.muted, callId, error, level, setup, start, end, toggleMute, interrupt };
 }
 
-/** The call for the Orchestrator conversation, with the voice, speed and language from its settings. */
+/**
+ * The call for the Orchestrator conversation, with the voice, speed and language from its settings: through an OpenAI
+ * Realtime model when Realtime voice is on, else (and whenever that can't start) the phone's own call.
+ */
 export function useConversationCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
@@ -496,5 +500,31 @@ export function useConversationCall(
   const { projects, tasks } = hints;
   const terms = useMemo(() => callTerms({ name, projects, tasks }), [name, projects, tasks]);
   const stop = useCallback((messageId: string) => store.act("orchestrator:message:stop", [messageId]), [store]);
-  return useOrchestratorCall(client, messages, (text, id, holdMs) => store.send(text, { call: id, ...(holdMs ? { holdMs } : {}) }), voices, terms, stop);
+  const local = useOrchestratorCall(client, messages, (text, id, holdMs) => store.send(text, { call: id, ...(holdMs ? { holdMs } : {}) }), voices, terms, stop);
+  const remote = useRealtimeCall(client, messages);
+  const realtime = settings.realtimeVoice;
+  const request = useRef(0);
+  const { start: startLocal, phase: localPhase } = local;
+  const { start: startRemote, phase: remotePhase } = remote;
+  const idle = localPhase === "off" && remotePhase === "off";
+  const start = useCallback(async () => {
+    if (!idle) return;
+    const mine = ++request.current;
+    if (realtime && (await startRemote())) return;
+    if (request.current === mine) await startLocal();
+  }, [idle, realtime, startLocal, startRemote]);
+  const error = [local.error, remote.error].filter((entry) => entry !== null).sort((a, b) => b.at - a.at)[0] ?? null;
+  const current = remotePhase !== "off" ? remote : local;
+  const { end: endCurrent } = current;
+  const end = useCallback(() => {
+    request.current += 1;
+    endCurrent();
+  }, [endCurrent]);
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
+  return useMemo(() => ({ ...current, start, end, error }), [current, start, end, error]);
 }

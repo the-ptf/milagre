@@ -47,6 +47,10 @@ export interface OrchestratorSettings extends IdeaSettings {
   callSpeed: number;
   /** The one language a call is held in. */
   callLanguage: "en" | "pt";
+  /** Calls talk through an OpenAI Realtime model, with the key in REALTIME_KEY_SECRET on the host, instead of Whisper, the router and Kokoro. */
+  realtimeVoice: boolean;
+  /** Which Realtime model, an id from REALTIME_MODELS. */
+  realtimeModel: string;
   name: string;
   boardHidden: boolean;
   /** Offer independent work above the Chat composer for the owner to accept. */

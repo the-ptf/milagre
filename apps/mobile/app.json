@@ -14,10 +14,12 @@
         "expo-build-properties",
         {
           "ios": {
-            "buildReactNativeFromSource": true
+            "buildReactNativeFromSource": true,
+            "deploymentTarget": "17.0"
           },
           "android": {
             "usesCleartextTraffic": true,
+            "packagingOptions": { "exclude": ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so"] },
             "extraProguardRules": "-keepnames class com.swmansion.rnscreens.Screen\n-keepnames class com.facebook.react.ReactRootView"
           }
         }
@@ -78,6 +80,8 @@
         }
       ],
       "./plugins/with-live-activity.cjs",
+      "./plugins/with-parakeet.cjs",
+      "./plugins/with-abi-split-apks.cjs",
       "expo-font",
       "expo-status-bar",
       [
@@ -140,7 +144,8 @@
             }
           }
         ]
-      ]
+      ],
+      ["@hot-updater/expo", { "channel": "testflight", "publicKeyPath": "./keys/hot-updater-public-key.txt" }]
     ],
     "ios": {
       "supportsTablet": true,
@@ -167,11 +172,6 @@
       }
     },
     "owner": "the-ptf",
-    "updates": {
-      "url": "https://u.expo.dev/53a87eea-769e-4d7c-a818-b9e2440cc065"
-    },
-    "runtimeVersion": {
-      "policy": "fingerprint"
-    }
+    "updates": { "enabled": false }
   }
 }

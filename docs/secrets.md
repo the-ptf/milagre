@@ -107,7 +107,7 @@ Settings › Browser › Imported sign-ins brings every sign-in of one browser p
 
 ## Use log
 
-`<dataDir>/secrets-log.jsonl`, 0600: time, names, Chat, computer, the program's file name only, sent apart from its arguments (they arrive expanded and may hold a credential), delivery. Kept 30 days. Ambient secrets are logged once per Chat per host run.
+`<dataDir>/secrets-log.jsonl`, 0600: time, names, Chat, computer, the program's file name only, sent apart from its arguments (they arrive expanded and may hold a credential), delivery. The host's own reads (`vault.hostValue`, such as the realtime voice key for Angelo's calls) have no Chat, the use as the program and delivery `host`. Kept 30 days. Ambient secrets are logged once per Chat per host run.
 
 ## Redaction
 

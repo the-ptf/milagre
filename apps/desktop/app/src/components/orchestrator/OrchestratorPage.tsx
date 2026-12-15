@@ -28,7 +28,7 @@ import { OrchestratorBoard } from "./OrchestratorBoard";
 import { OrchestratorToday } from "./OrchestratorToday";
 import { OrchestratorComposer } from "./OrchestratorComposer";
 import { OrchestratorThread } from "./OrchestratorThread";
-import { useVoiceCall } from "./useVoiceCall";
+import { useAngeloCall } from "./useAngeloCall";
 import { VoiceCallPill } from "./VoiceCallPill";
 import { RoutinesPage } from "../routines/RoutinesPage";
 import type { ModelOption } from "@milagre/shared/model";
@@ -95,7 +95,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     () => callTerms({ name: settings.name, projects: names.projects.map((project) => project.name), tasks: orchestrator.tasks.map((task) => task.title) }),
     [settings.name, names.projects, orchestrator.tasks],
   );
-  const call = useVoiceCall(messages, (text, id, holdMs) => sendOrchestratorTask(text, [], undefined, id, [], holdMs), voices, terms);
+  const call = useAngeloCall(messages, (text, id, holdMs) => sendOrchestratorTask(text, [], undefined, id, [], holdMs), voices, terms, settings.realtimeVoice);
   useEffect(() => {
     if (call.error) undoHistory.notify(call.error.text);
   }, [call.error]);

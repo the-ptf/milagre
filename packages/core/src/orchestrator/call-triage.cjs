@@ -52,7 +52,8 @@ function section(lines, title, entries, total = entries.length) {
   for (const entry of entries) lines.push(`- ${entry}`);
 }
 
-function triagePrompt({ message, spoken, projects, tasks, board, conversation }) {
+/** The board as a call reads it: Projects, Angelo's tasks, other live Chats, open PRs and the last lines of the conversation. */
+function boardText({ projects, tasks, board, conversation }) {
   const lines = [`Projects (${projects.length}): ${projects.map((project) => project.name).join(", ") || "none"}.`];
   section(lines, "Tasks you started, newest last (id | title | what its Chat is doing | Project | provider)", tasks.slice(-20), tasks.length);
   const chats = board?.chats;
@@ -74,9 +75,13 @@ function triagePrompt({ message, spoken, projects, tasks, board, conversation })
     );
   else lines.push("", "Open pull requests: not known right now.");
   if (conversation.length) lines.push("", "<conversation>", ...conversation.slice(-CONVERSATION_LINES), "</conversation>");
-  lines.push("", `<message>\n${message}\n</message>`);
-  lines.push("", `Reply in ${CALL_LANGUAGES.find((language) => language.value === spoken)?.reply ?? "English"}.`);
   return lines.join("\n");
+}
+
+const replyLanguage = (spoken) => CALL_LANGUAGES.find((language) => language.value === spoken)?.reply ?? "English";
+
+function triagePrompt({ message, spoken, ...context }) {
+  return [boardText(context), "", `<message>\n${message}\n</message>`, "", `Reply in ${replyLanguage(spoken)}.`].join("\n");
 }
 
 /** The fast model's verdict: an answer it is sure of, a handoff with the words that say what happens next, or null. */
@@ -154,4 +159,15 @@ function prepareTriage(call, name = "Angelo") {
   call?.prepare?.(triageSystem(name));
 }
 
-module.exports = { triageTurn, prepareTriage, triageModel, createFirstReply, quickEligible, TRIAGE_SCHEMA, FAST_MODELS, MESSAGE_LIMIT };
+module.exports = {
+  triageTurn,
+  prepareTriage,
+  triageModel,
+  createFirstReply,
+  quickEligible,
+  boardText,
+  replyLanguage,
+  TRIAGE_SCHEMA,
+  FAST_MODELS,
+  MESSAGE_LIMIT,
+};

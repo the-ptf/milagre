@@ -317,7 +317,9 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase & import("./computer-updates-bridge").ComputerUpdatesBridge;
+type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase &
+  import("./computer-updates-bridge").ComputerUpdatesBridge &
+  import("./realtime-call-bridge").RealtimeCallBridge;
 
 export type MilagreBridge = DesktopBridgeBase & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */

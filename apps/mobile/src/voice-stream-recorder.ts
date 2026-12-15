@@ -2,7 +2,10 @@ import type { AudioStream } from "expo-audio";
 import { createDictationResampler } from "@milagre/shared/voice-dictation";
 import type { RecorderLike, RecorderStatus } from "./voice-take";
 
-export function createPcmRecorder(onPcm: (pcm: Int16Array) => void, createStream: () => AudioStream): RecorderLike {
+/** `started` resolves to whether the microphone really began: `record` itself only reports a refusal as a status. */
+export type PcmRecorder = RecorderLike & { started(): Promise<boolean> };
+
+export function createPcmRecorder(onPcm: (pcm: Int16Array) => void, createStream: () => AudioStream): PcmRecorder {
   let stream: AudioStream | null = null;
   let recording = false;
   let stopping = false;
@@ -55,6 +58,10 @@ export function createPcmRecorder(onPcm: (pcm: Int16Array) => void, createStream
           if (recording) emit({ hasError: true });
         });
     },
+    async started() {
+      await starting;
+      return !!stream?.isStreaming;
+    },
     getStatus: () => ({ metering }),
     async stop() {
       stopping = true;
@@ -62,7 +69,14 @@ export function createPcmRecorder(onPcm: (pcm: Int16Array) => void, createStream
       limit = null;
       await starting;
       const current = stream;
-      if (!current?.isStreaming) {
+      if (!current) {
+        recording = false;
+        return;
+      }
+      if (!current.isStreaming) {
+        try {
+          current.stop();
+        } catch {}
         recording = false;
         return;
       }
