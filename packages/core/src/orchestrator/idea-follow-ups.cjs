@@ -1,11 +1,20 @@
 const { z } = require("zod");
-const { IDEA_TOOL } = require("@milagre/shared/orchestrator-ideas");
+const { IDEA_TOOL, takesIdeas } = require("@milagre/shared/orchestrator-ideas");
 
 const FOLLOW_UP_PROMPT = [
   "Angelo here. Before this task wraps up, look once for related work worth doing next: the same bug elsewhere, a missing test, the same fix needed in another place, or a loose end this change left.",
   "You can only read here: change nothing and start nothing.",
   `If you find something clearly worth doing, call ${IDEA_TOOL} once with the best one. If nothing is, say "Nothing to add." Either way, reply in one line.`,
 ].join("\n\n");
+
+/** The look's prompt, with the ideas Angelo already proposed in the Project so it doesn't reword one. */
+function followUpPrompt(titles) {
+  if (!titles.length) return FOLLOW_UP_PROMPT;
+  return [
+    FOLLOW_UP_PROMPT,
+    `Angelo already proposed these here. Don't propose any of them again, even in other words:\n${titles.map((title) => `- ${title}`).join("\n")}`,
+  ].join("\n\n");
+}
 
 /** What the "Idea · after …" label names: the task's newest PR as #number, else its title. */
 function afterLabel(task, session) {
@@ -19,10 +28,7 @@ function afterLabel(task, session) {
  * conversation; nothing runs until the owner says Do it.
  */
 function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, aside, ideas }) {
-  const wanted = () => {
-    const config = settings();
-    return config.enabled && config.ideasFollowUps;
-  };
+  const wanted = () => takesIdeas(settings(), "follow-up");
   const eligible = (task) => task && task.state === "started" && !task.remoteTaskId && !task.analysis && !task.review && !task.routine;
 
   function observe(chatId, event) {
@@ -30,10 +36,10 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, asid
     const task = taskOfChat(chatId);
     if (!eligible(task) || task.followUpAt) return;
     const session = sessionOf(chatId);
-    if (!session || session.archived || session.orchestrator?.blocked || session.queued?.length || aside.running(chatId)) return;
+    if (!session || session.archived || session.orchestrator?.blocked || session.queued?.length || aside.shown(chatId)) return;
     store.updateTask(task.id, () => ({ followUpAt: now() }));
     void Promise.resolve()
-      .then(() => aside.ask(chatId, FOLLOW_UP_PROMPT, [proposeTool(chatId)]))
+      .then(() => aside.ask(chatId, followUpPrompt(ideas.titles(task.projectPath)), [proposeTool(chatId)]))
       .catch((error) => console.warn("[orchestrator] couldn't ask a task for follow-up ideas:", error.message));
   }
 

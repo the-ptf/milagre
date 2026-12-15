@@ -115,7 +115,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
   }
   /**
    * `tools` are extra read-only host tools for this side session; clients over IPC can't pass them. `idle` asks only when the
-   * Chat has no side question running, resolving null instead of replacing the owner's.
+   * Chat shows no side question, running or answered, resolving null instead of replacing the owner's.
    */
   function ask(request = {}, { tools = [], idle = false } = {}) {
     const chatId = typeof request.chatId === "string" ? request.chatId : "";
@@ -124,7 +124,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
     if (!question) return Promise.reject(new Error("Type a question after /btw."));
     return serial(chatId, async () => {
       if (closed) throw new Error("Milagre runtime is closing.");
-      if (idle && entries.get(chatId)?.status === "running") return null;
+      if (idle && entries.has(chatId)) return null;
       const ctx = await contextFor(chatId, request);
       if (closed) throw new Error("Milagre runtime is closing.");
       await stopNow(chatId);

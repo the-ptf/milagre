@@ -3,6 +3,8 @@ const test = require("node:test");
 const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator");
 const { setup, until } = require("./service-test-helpers.cjs");
 const { createIdeaFollowUps, FOLLOW_UP_PROMPT } = require("./idea-follow-ups.cjs");
+const { orchestratorMcpMethods } = require("./mcp.cjs");
+const { registerTaskCommands } = require("../runtime/orchestrator-wiring.cjs");
 
 const at = (day, hour) => new Date(2026, 11, day, hour).getTime();
 
@@ -30,10 +32,11 @@ const IDEA = {
 function ideasSetup(t, { clock = { now: at(14, 12) }, settings = {}, reply = BRIEFED } = {}) {
   const notices = [];
   const context = setup(t, { reply, now: () => clock.now, extraPorts: { notify: (message, meta) => notices.push({ id: message.id, ...meta }) } });
-  context.store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...settings }) }));
+  context.store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: true, ...settings }) }));
   const ideaMessages = () => context.store.read().messages.filter((message) => message.kind === "idea");
   const propose = (idea = IDEA) => context.orchestrator.proposeIdea(idea, { source: "follow-up", projectPath: "/p/rdfood", fromTaskId: null });
-  return { ...context, clock, notices, ideaMessages, propose };
+  const type = (words, options = {}) => context.orchestrator.send(words, options, null, null, { typed: true });
+  return { ...context, clock, notices, ideaMessages, propose, type };
 }
 
 test("an idea is Angelo's own message with a notification, and Do it starts a task in the idea's Project", async (t) => {
@@ -199,28 +202,113 @@ test("Not now, Ask me tomorrow and Don't suggest like this each undo, and the la
   assert.equal(ideaMessages().length, 1, "it moves to the end of the conversation");
 });
 
-test("a typed yes starts the newest idea with what else was said, and a quoted no drops it", async (t) => {
-  const { orchestrator, store, ideaMessages, propose } = ideasSetup(t);
+test("a typed yes starts the newest idea, and a quoted reply starts it with what else it says or drops it", async (t) => {
+  const { store, type, ideaMessages, propose } = ideasSetup(t);
   propose();
-  const task = await orchestrator.send("yes, only on desktop", { sentAs: "shown-1" });
+  const task = await type("yes", { sentAs: "shown-1" });
   const [message] = ideaMessages();
   assert.equal(message.idea.status, "accepted");
   assert.equal(task.id, message.idea.taskId);
-  assert.match(task.request, /The owner added: only on desktop$/);
   assert.equal(store.read().messages.find((entry) => entry.taskId === task.id && entry.role === "user").sentAs, "shown-1");
 
   propose({ ...IDEA, title: "Add a smoke test for sign-in" });
-  const second = ideaMessages().at(-1);
-  assert.equal(await orchestrator.send("not now", { replyTo: second.id }), null);
+  const added = await type("yes, only on desktop", { replyTo: ideaMessages().at(-1).id });
+  assert.equal(added.id, ideaMessages().at(-1).idea.taskId);
+  assert.match(added.request, /The owner added: only on desktop$/);
+
+  propose({ ...IDEA, title: "Log failed sign-ins" });
+  assert.equal(await type("not now", { replyTo: ideaMessages().at(-1).id }), null);
   assert.equal(ideaMessages().at(-1).idea.status, "dismissed");
   assert.equal(store.read().messages.at(-1).text, "not now");
 });
 
-test("an agent's yes through Angelo never answers the owner's idea", async (t) => {
-  const { orchestrator, ideaMessages, propose } = ideasSetup(t);
+test("a new request typed after an idea reaches Angelo whole and leaves the idea open", async (t) => {
+  for (const words of ["Ok now fix the login bug in rdfood", "yes but not now", "No desktop, o botão de enviar sumiu, conserta"]) {
+    const { store, type, ideaMessages, propose } = ideasSetup(t);
+    propose();
+    const task = await type(words);
+    assert.equal(ideaMessages()[0].idea.status, "open", words);
+    assert.equal(task.request, words);
+    assert.equal(store.read().messages.find((message) => message.taskId === task.id && message.role === "user").replyTo ?? null, null);
+  }
+});
+
+test("a yes meant for what Angelo asked before the idea doesn't start the idea", async (t) => {
+  const asked = [
+    { choices: ["Yes", "No"], text: "Only PRs from my tasks" },
+    { text: "Want me to look at the older ones too?" },
+    { text: "Which sheet do you mean.", taskId: "t9" },
+  ];
+  for (const question of asked) {
+    const { store, type, ideaMessages, propose } = ideasSetup(t);
+    store.update((current) => ({ ...current, tasks: [...current.tasks, { id: "t9", prompt: "Fix a sheet", title: "Fix a sheet", state: "needs-answer" }] }));
+    store.addMessage({ role: "bot", ...question });
+    propose();
+    await type("yes");
+    assert.equal(ideaMessages()[0].idea.status, "open", question.text);
+  }
+});
+
+test("only what the owner types answers an idea: an MCP connection's or an agent's yes never does", async (t) => {
+  const { orchestrator, store, ideaMessages, propose } = ideasSetup(t);
+  const commands = new Map();
+  registerTaskCommands({ handle: (name, run) => commands.set(name, run) }, orchestrator, {}, store, () => null);
+  const send = commands.get("orchestrator:send");
+  const mcp = orchestratorMcpMethods({
+    send: (prompt, options, executionGrant, handoff) => send({ localMcp: { executionGrant, handoff } }, prompt, options),
+    callerMode: () => "ask",
+  });
+  const agent = { caller: "/p/rdfood#2", currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }) };
   propose();
-  await orchestrator.send("yes", {}, { projectPaths: ["/p/rdfood"], permissionMode: "ask" });
-  assert.equal(ideaMessages()[0].idea.status, "open");
+  const [{ id }] = ideaMessages();
+  for (const context of [undefined, { connectionId: "outside" }, agent]) {
+    await mcp.orchestratorSend({ prompt: "yes", replyTo: id }, () => {}, context);
+    await mcp.orchestratorSend({ prompt: "no", replyTo: id }, () => {}, context);
+    assert.equal(ideaMessages()[0].idea.status, "open");
+  }
+  await send({}, "yes", { replyTo: id });
+  assert.equal(ideaMessages()[0].idea.status, "accepted");
+});
+
+test("turning ideas off also holds the ones already waiting", (t) => {
+  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { clock: { now: at(14, 23) } });
+  const turn = (ideasFollowUps) =>
+    store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps }) }));
+  assert.equal(propose().status, "held");
+  turn(false);
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.equal(ideaMessages().length, 0);
+  assert.equal(propose({ ...IDEA, title: "Another" }).status, "disabled");
+  turn(true);
+  orchestrator.ideasTick();
+  assert.equal(ideaMessages().length, 1);
+});
+
+test("Undo refuses once the idea's task ran and left the board, but takes back one cancelled before it started", async (t) => {
+  const { orchestrator, store, ideaMessages, propose } = ideasSetup(t);
+  propose();
+  const [{ id }] = ideaMessages();
+  const { taskId } = orchestrator.resolveIdea(id, "accept");
+  await until(() => store.task(taskId)?.state === "waiting");
+  orchestrator.cancel(taskId);
+  assert.equal(store.task(taskId), null);
+  assert.equal(orchestrator.resolveIdea(id, "undo").status, "open");
+
+  const again = orchestrator.resolveIdea(id, "accept");
+  await until(() => store.task(again.taskId)?.state === "waiting");
+  store.update((current) => ({ ...current, tasks: current.tasks.filter((task) => task.id !== again.taskId) }));
+  assert.throws(() => orchestrator.resolveIdea(id, "undo"), /may have run/);
+  assert.equal(ideaMessages()[0].idea.status, "accepted");
+});
+
+test("the same title in another Project is another idea", (t) => {
+  const { orchestrator, propose } = ideasSetup(t);
+  const there = () => orchestrator.proposeIdea(IDEA, { source: "follow-up", projectPath: "/p/happiergym", fromTaskId: null });
+  assert.equal(propose().status, "posted");
+  assert.equal(there().status, "posted");
+  assert.equal(there().status, "duplicate");
+  assert.equal(propose().status, "duplicate");
 });
 
 test("a finished task looks once for follow-ups in a read-only side question, and only while they're on", async (t) => {
@@ -244,14 +332,16 @@ test("a finished task looks once for follow-ups in a read-only side question, an
   const asked = [];
   let session = { id: 3 };
   let sideQuestion = false;
+  orchestrator.proposeIdea({ ...IDEA, title: "Turned down here" }, { source: "follow-up", projectPath: "/p/rdfood" });
+  orchestrator.proposeIdea({ ...IDEA, title: "Elsewhere" }, { source: "follow-up", projectPath: "/p/happiergym" });
   const followUps = createIdeaFollowUps({
     store,
     settings: () => store.read().settings,
     now: () => 5,
     taskOfChat: (chatId) => (chatId === "/p/rdfood#3" ? store.task("t1") : null),
     sessionOf: () => session,
-    aside: { ask: async (chatId, prompt, tools) => asked.push([chatId, prompt, tools]), running: () => sideQuestion },
-    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin) },
+    aside: { ask: async (chatId, prompt, tools) => asked.push([chatId, prompt, tools]), shown: () => sideQuestion },
+    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin), titles: orchestrator.ideaTitles },
   });
   session = { id: 3, orchestrator: { blocked: { reason: "Sign in" } } };
   followUps.observe("/p/rdfood#3", { type: "turn-completed" });
@@ -267,15 +357,17 @@ test("a finished task looks once for follow-ups in a read-only side question, an
   followUps.observe("/p/rdfood#3", { type: "turn-completed" });
   await until(() => asked.length === 1);
   const [[chatId, prompt, [tool, ...more]]] = asked;
-  assert.deepEqual([chatId, prompt, more.length], ["/p/rdfood#3", FOLLOW_UP_PROMPT, 0]);
+  assert.deepEqual([chatId, more.length], ["/p/rdfood#3", 0]);
+  assert.ok(prompt.startsWith(FOLLOW_UP_PROMPT));
+  assert.match(prompt, /even in other words:\n- Turned down here$/, "the look knows what Angelo already proposed in this Project");
   assert.equal(store.task("t1").followUpAt, 5);
   assert.deepEqual([tool.name, tool.readOnly], ["orchestrator_propose_idea", true]);
 
   session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702", "push:the-ptf/milagre:fix/sign-in"] } };
   await tool.run(IDEA);
   assert.match(await tool.run({ ...IDEA, title: "A second idea" }), /already proposed/);
-  assert.equal(ideaMessages().length, 1, "one look proposes one idea");
-  const [{ text, idea }] = ideaMessages();
+  assert.equal(ideaMessages().length, 3, "one look proposes one idea");
+  const { text, idea } = ideaMessages().at(-1);
   assert.equal(text, IDEA.text);
   assert.deepEqual([idea.fromTaskId, idea.projectPath, idea.detail, idea.after], ["t1", "/p/rdfood", "SignInSheet.tsx:88", "#1702"]);
 

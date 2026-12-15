@@ -35,6 +35,7 @@ export interface HeldIdea extends OrchestratorIdea {
 /** An idea Angelo posted: the day's count and the titles it won't propose again. */
 export interface RecentIdea {
   title: string;
+  projectPath: string | null;
   at: number;
 }
 
@@ -76,5 +77,6 @@ export function inQuietHours(quiet: IdeaQuietHours | null, at: number): boolean;
 export function ideaShowAt(quiet: IdeaQuietHours | null, at: number): number;
 export function ideaTomorrow(quiet: IdeaQuietHours | null, at: number): number;
 export function startOfDay(at: number, days?: number): number;
-export function ideaReply(said: string): { action: "accept"; rest: string } | { action: "dismiss"; rest: "" } | null;
-export function sameIdea(a: string, b: string): boolean;
+export function ideaReply(said: string, options?: { quoted?: boolean }): { action: "accept"; rest: string } | { action: "dismiss"; rest: "" } | null;
+export function sameIdea(a: Pick<RecentIdea, "title" | "projectPath">, b: Pick<RecentIdea, "title" | "projectPath">): boolean;
+export function takesIdeas(settings: IdeaSettings & { enabled: boolean }, source: IdeaSource): boolean;
