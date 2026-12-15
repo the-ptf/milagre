@@ -5,13 +5,14 @@ import WidgetKit
 struct SnapshotEntry: TimelineEntry {
   let date: Date
   let snapshot: WidgetSnapshot
+  var accounts: [WidgetSnapshot.Account] = []
   var worktrees: [WidgetSnapshot.Worktree] { Array(snapshot.worktrees.prefix(3)) }
 }
 
-private func refreshing(_ snapshot: WidgetSnapshot) -> Timeline<SnapshotEntry> {
+private func refreshing(_ snapshot: WidgetSnapshot, accounts: [WidgetSnapshot.Account] = []) -> Timeline<SnapshotEntry> {
   let now = Date()
   let minutes = Array(0..<15) + Array(stride(from: 15, through: 120, by: 5))
-  return Timeline(entries: minutes.map { SnapshotEntry(date: now.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }, policy: .atEnd)
+  return Timeline(entries: minutes.map { SnapshotEntry(date: now.addingTimeInterval(Double($0) * 60), snapshot: snapshot, accounts: accounts) }, policy: .atEnd)
 }
 
 private func sample() -> WidgetSnapshot {
@@ -51,6 +52,27 @@ struct ComputerProvider: AppIntentTimelineProvider {
   }
   func timeline(for configuration: ComputerConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
     refreshing(WidgetSnapshot.load().scoped(to: configuration.computer?.id))
+  }
+}
+
+struct AccountsProvider: AppIntentTimelineProvider {
+  func placeholder(in context: Context) -> SnapshotEntry { example() }
+  func snapshot(for configuration: AccountsConfiguration, in context: Context) async -> SnapshotEntry {
+    let loaded = WidgetSnapshot.load()
+    if context.isPreview && loaded.accounts?.isEmpty ?? true { return example() }
+    let picked = pick(loaded, configuration)
+    return SnapshotEntry(date: Date(), snapshot: picked.snapshot, accounts: picked.accounts)
+  }
+  func timeline(for configuration: AccountsConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
+    let picked = pick(WidgetSnapshot.load(), configuration)
+    return refreshing(picked.snapshot, accounts: picked.accounts)
+  }
+  private func example() -> SnapshotEntry {
+    let snapshot = sample()
+    return SnapshotEntry(date: Date(), snapshot: snapshot, accounts: snapshot.accounts ?? [])
+  }
+  private func pick(_ snapshot: WidgetSnapshot, _ configuration: AccountsConfiguration) -> (snapshot: WidgetSnapshot, accounts: [WidgetSnapshot.Account]) {
+    snapshot.picking(accounts: (configuration.accounts ?? []).map(\.id), on: configuration.computer?.id)
   }
 }
 

@@ -71,7 +71,7 @@ export type WidgetSourceProject = {
 export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[]; accounts?: WidgetAccount[] };
 
 const MINUTE = 60_000;
-const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 6 } as const;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 24 } as const;
 const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 
 /** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */

@@ -63,6 +63,18 @@ struct WidgetSnapshot: Codable {
     scoped.accounts = accounts?.filter { $0.computerId == computer.id }
     return scoped
   }
+
+  func picking(accounts ids: [String], on computer: String?) -> (snapshot: WidgetSnapshot, accounts: [Account]) {
+    let chosen = ids.compactMap { id in accounts?.first { $0.id == id } }
+    guard let first = chosen.first else {
+      let scoped = scoped(to: computer)
+      return (scoped, scoped.accounts ?? [])
+    }
+    var picked = self
+    let shown = Set(chosen.map(\.computerId))
+    picked.computers = computers.filter { $0.id == first.computerId } + computers.filter { $0.id != first.computerId && shown.contains($0.id) }
+    return (picked, chosen)
+  }
 }
 
 enum WidgetLink {

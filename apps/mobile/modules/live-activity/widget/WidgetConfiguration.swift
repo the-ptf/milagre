@@ -44,6 +44,29 @@ struct WorktreeQuery: EntityQuery {
   }
 }
 
+struct AccountEntity: AppEntity {
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Account"
+  static var defaultQuery = AccountQuery()
+  var id: String
+  var name: String
+  var place: String
+  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "\(place)") }
+}
+
+struct AccountQuery: EntityQuery {
+  func entities(for identifiers: [String]) async throws -> [AccountEntity] {
+    let all = try await suggestedEntities()
+    return identifiers.compactMap { id in all.first { $0.id == id } }
+  }
+  func suggestedEntities() async throws -> [AccountEntity] {
+    let snapshot = WidgetSnapshot.load()
+    return (snapshot.accounts ?? []).map { account in
+      let computer = snapshot.computers.first { $0.id == account.computerId }?.name ?? ""
+      return AccountEntity(id: account.id, name: account.name, place: [account.label == account.name ? "" : account.label, computer].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+  }
+}
+
 struct ComputerConfiguration: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Computer"
   static var description = IntentDescription("Shows the computer you pick, or the one that was active most recently.")
@@ -55,4 +78,11 @@ struct WorktreesConfiguration: WidgetConfigurationIntent {
   static var description = IntentDescription("Shows the Worktrees you pick, or the three that were active most recently.")
   @Parameter(title: "Computer") var computer: ComputerEntity?
   @Parameter(title: "Worktrees") var worktrees: [WorktreeEntity]?
+}
+
+struct AccountsConfiguration: WidgetConfigurationIntent {
+  static var title: LocalizedStringResource = "Accounts"
+  static var description = IntentDescription("Shows the accounts you pick, or the ones of the computer that was active most recently.")
+  @Parameter(title: "Computer") var computer: ComputerEntity?
+  @Parameter(title: "Accounts") var accounts: [AccountEntity]?
 }

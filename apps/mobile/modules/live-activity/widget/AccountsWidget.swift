@@ -4,14 +4,14 @@ import WidgetKit
 
 private struct AccountReading {
   let account: WidgetSnapshot.Account
-  let alone: Bool
+  let place: [String]
   let online: Bool
   let date: Date
 
   var limit: WidgetSnapshot.Account.Limit? { account.limit(at: date) }
   var stale: Bool { account.isStale(at: date, online: online) }
-  var name: String { alone ? account.name : "\(account.name) · \(account.label)" }
-  var shortName: String { alone ? account.name : account.label }
+  var name: String { ([account.name] + place).joined(separator: " · ") }
+  var shortName: String { place.first ?? account.name }
   var percent: String? { limit.map { "\(Int($0.used))%" } }
 
   var color: Color {
@@ -171,17 +171,12 @@ struct AccountsView: View {
   @Environment(\.widgetFamily) private var family
 
   var body: some View {
-    let computer = entry.snapshot.computers.first
-    let online = computer?.online ?? true
-    let accounts = entry.snapshot.accounts ?? []
-    let readings = accounts.map { account in
-      AccountReading(account: account, alone: accounts.filter { $0.provider == account.provider }.count == 1, online: online, date: entry.date)
-    }
+    let readings = entry.accounts.prefix(family == .systemLarge ? 6 : 4).map(reading)
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         Text("Accounts").font(.footnote.weight(.semibold)).foregroundStyle(Ink.ink)
         Spacer(minLength: 0)
-        if let note = note(readings, online: online) { Text(note).font(.caption2).foregroundStyle(Ink.ink3) }
+        if let note = note(readings) { Text(note).font(.caption2).foregroundStyle(Ink.ink3) }
       }
       .lineLimit(1)
       if readings.isEmpty {
@@ -194,13 +189,20 @@ struct AccountsView: View {
         }
       }
     }
-    .widgetURL(WidgetLink.planUsage(computer: computer?.id))
+    .widgetURL(WidgetLink.planUsage(computer: entry.snapshot.computers.first?.id))
   }
 
-  private func note(_ readings: [AccountReading], online: Bool) -> String? {
+  private func reading(_ account: WidgetSnapshot.Account) -> AccountReading {
+    let computer = entry.snapshot.computers.first { $0.id == account.computerId }
+    let twins = (entry.snapshot.accounts ?? []).filter { $0.computerId == account.computerId && $0.provider == account.provider }
+    let place = [twins.count > 1 ? account.label : nil, entry.snapshot.computers.count > 1 ? computer?.name : nil].compactMap { $0 }
+    return AccountReading(account: account, place: place, online: computer?.online ?? true, date: entry.date)
+  }
+
+  private func note(_ readings: [AccountReading]) -> String? {
     let limited = readings.filter { !$0.account.limits.isEmpty }
     guard !limited.isEmpty else { return nil }
-    if !online { return "Offline" }
+    if limited.allSatisfy({ !$0.online }) { return "Offline" }
     if limited.allSatisfy(\.stale) { return limited.map(\.account.readAt).max().map { Clock.ago($0, at: entry.date) } }
     return family == .systemSmall ? nil : "Used"
   }
@@ -208,7 +210,7 @@ struct AccountsView: View {
 
 struct AccountsWidget: Widget {
   var body: some WidgetConfiguration {
-    AppIntentConfiguration(kind: "MilagreAccounts", intent: ComputerConfiguration.self, provider: ComputerProvider()) { entry in
+    AppIntentConfiguration(kind: "MilagreAccounts", intent: AccountsConfiguration.self, provider: AccountsProvider()) { entry in
       AccountsView(entry: entry).containerBackground(Ink.page, for: .widget)
     }
     .configurationDisplayName("Accounts")

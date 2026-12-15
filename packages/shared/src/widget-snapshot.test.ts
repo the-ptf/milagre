@@ -170,7 +170,7 @@ test("an account carries every limit with its tone and reset, read by the phone'
   });
 });
 
-test("the six shown are default accounts with a limit, then other accounts with one, then accounts without", () => {
+test("accounts are ordered default ones with a limit, then others with one, then ones without, up to 24", () => {
   const main = (item: ProviderUsage) => ({ ...item, account: { ...item.account!, default: true as const } });
   const accounts = widgetAccounts(
     "host-a",
@@ -194,8 +194,11 @@ test("the six shown are default accounts with a limit, then other accounts with 
       ["host-a|claude|personal", 1],
       ["host-a|grok|grok", 0],
       ["host-a|kiro|kiro", 0],
+      ["host-a|pi|pi", 0],
     ],
   );
+  const many = Array.from({ length: 30 }, (_, at) => usage("claude", `account-${at}`, [10]));
+  assert.equal(widgetAccounts("host-a", usageOf(...many), { now: NOW }).length, 24);
 });
 
 test("a failed check keeps the account's last limits and their age, marked as failed", () => {
