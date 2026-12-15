@@ -16,6 +16,7 @@ android {
     versionName '1.0.0'
   }
   buildFeatures { compose true }
+  sourceSets.main.res.srcDirs += "${projectDir}/../../../assets/android/widgets"
 }
 dependencies {
   implementation 'androidx.glance:glance-appwidget:1.2.0'

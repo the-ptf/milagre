@@ -272,6 +272,8 @@ Android has **Usage** and **Call Angelo**, in the local module `apps/mobile/modu
 
 The launcher switches between light and dark without asking the app. Rings and the calendar are therefore white pictures that Glance tints with a light and a dark color, never pictures with the color drawn in; before Android 12 they change at the next redraw.
 
+The provider logos and the picker previews live in `apps/mobile/assets/android/widgets`, which the module's Gradle file adds as a resource folder.
+
 **Call Angelo** starts `CallAngeloActivity`, which saves the route and opens the app. The activity isn't exported, so no other app can start a call.
 
 Anything that removes a permission in `app.json` removes it from the whole Android app. `expo-image-picker` with `microphonePermission: false` took `RECORD_AUDIO` away from calls and dictation, so it names the same reason as `expo-audio` instead.

@@ -716,7 +716,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "bbe63ce95ae0fd3ef8aa4f5989750c9294c2c984ac2af52aa55ee282dea3e045",
+    "hash": "6080cb3db42c946146ae9890656e315b4c59b0042bda1ea750b7dae15aa2d978",
     "sources": [
       {
         "type": "contents",
@@ -1155,7 +1155,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "d4c85fee5d90838bb1971c5426ed111a3f1e45563f8f8328016986ca5de1b29f"
+        "hash": "2417447f94a3352a712b3f9e988fcae1195d322e0fb06f860926fe47f7d1eef3"
       },
       {
         "type": "file",
