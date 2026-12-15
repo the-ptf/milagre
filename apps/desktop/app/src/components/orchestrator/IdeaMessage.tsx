@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
+import { ideaLabel, type IdeaAction, type OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import { resolveIdea } from "../../lib/orchestrator-store";
 import { undoHistory } from "../../lib/undo-history";
 import { Button, IconButton } from "../primitives/Button";
@@ -88,7 +88,7 @@ export function IdeaMessage({
         <div data-idea={idea.id} className={`${ANGELO_COLUMN} min-w-0 bg-surface px-4 pt-2.5 pb-3 text-ink transition-shadow ${className}`} style={BUBBLE}>
           {quote}
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-12 text-ink-3">{idea.after ? `Idea · after ${idea.after}` : "Idea"}</span>
+            <span className="min-w-0 flex-1 truncate text-12 text-ink-3">{ideaLabel(idea)}</span>
             {open && <MoreMenu busy={busy} act={act} />}
           </div>
           <div className="mt-1.5 flex items-start gap-2.5 text-[length:var(--chat-size)] leading-[1.6]">

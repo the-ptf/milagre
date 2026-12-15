@@ -11,7 +11,7 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), la
 const OFF = "off";
 const FROM = [{ value: OFF, label: "Off" }, ...HOURS];
 
-/** What Angelo may suggest unasked: follow-ups, how many a day, quiet hours and whether they notify. */
+/** What Angelo may suggest unasked: follow-ups, the morning scout, how many a day, quiet hours and whether they notify. */
 export function IdeasGroup({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
   const quiet = settings.ideasQuiet;
   return (
@@ -21,6 +21,12 @@ export function IdeasGroup({ settings, save }: { settings: OrchestratorSettings;
         description="When a task finishes, Angelo looks once for related work: the same bug elsewhere, a missing test. It only reads until you say Do it."
       >
         <SettingCheckbox label="Suggest follow-ups after my tasks" checked={settings.ideasFollowUps} onChange={(ideasFollowUps) => save({ ideasFollowUps })} />
+      </Row>
+      <Row
+        label="Scout my Projects every morning"
+        description="At 9:00 Angelo reads failing checks, stuck pull requests and issues assigned to you, and suggests up to 3 things. Change the time in Angelo's Routines."
+      >
+        <SettingCheckbox label="Scout my Projects every morning" checked={settings.ideasScout} onChange={(ideasScout) => save({ ideasScout })} />
       </Row>
       <Row label="At most" description="A noise guard. Past it, ideas wait for tomorrow.">
         <span className="flex items-center gap-2 text-13 text-ink-2">

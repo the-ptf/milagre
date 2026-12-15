@@ -169,6 +169,78 @@ test("turning quiet hours off posts the ideas they held at the next tick", (t) =
   assert.deepEqual(store.read().ideas.held, []);
 });
 
+const scoutIdea = (title) => ({ ...IDEA, title, source: "scout", projectPath: "/p/rdfood", fromTaskId: null, after: null });
+const introOf = (posted) => `Morning scout: ${posted.length} from rdfood.`;
+
+test("a scout batch posts the intro and its ideas in one write, notifies once, and drops duplicates", (t) => {
+  const { orchestrator, store, notices, ideaMessages, propose, events } = ideasSetup(t);
+  propose({ ...IDEA, title: "Already here" });
+  notices.length = 0;
+  const before = events.length;
+  const result = orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("already  here"), scoutIdea("Two"), scoutIdea("one")], { intro: introOf });
+  assert.deepEqual(result, { posted: 2, held: 0, dropped: 2 });
+  assert.equal(events.length - before, 1, "one write");
+  const [existing, intro, one, two] = store.read().messages;
+  assert.equal(existing.kind, "idea");
+  assert.deepEqual([intro.role, intro.kind, intro.text], ["bot", "text", "Morning scout: 2 from rdfood."]);
+  assert.deepEqual(
+    [one, two].map((message) => [message.idea.title, message.idea.source, message.idea.after, message.idea.status]),
+    [
+      ["One", "scout", null, "open"],
+      ["Two", "scout", null, "open"],
+    ],
+  );
+  assert.equal(ideaMessages().length, 3);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(notices, [{ id: intro.id, title: "Angelo has 2 ideas" }], "the notice is the intro message's");
+});
+
+test("a one-idea scout batch notifies like a single idea", (t) => {
+  const { orchestrator, notices } = ideasSetup(t);
+  orchestrator.proposeIdeas([scoutIdea("One")], { intro: introOf });
+  assert.deepEqual(
+    notices.map((notice) => notice.title),
+    ["Angelo has an idea"],
+  );
+});
+
+test("a scout batch in quiet hours holds its ideas without an intro, and they post one by one later", (t) => {
+  const { orchestrator, store, notices, ideaMessages, clock } = ideasSetup(t, { clock: { now: at(14, 23) } });
+  assert.deepEqual(orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("Two")], { intro: introOf }), { posted: 0, held: 2, dropped: 0 });
+  assert.deepEqual(store.read().messages, []);
+  assert.deepEqual(notices, []);
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.deepEqual(
+    ideaMessages().map((message) => message.idea.title),
+    ["One", "Two"],
+  );
+  assert.ok(store.read().messages.every((message) => message.kind === "idea"));
+});
+
+test("a scout batch posts what the day's count allows and holds the rest for tomorrow", (t) => {
+  const { orchestrator, store, ideaMessages } = ideasSetup(t, { settings: { ideasPerDay: 3 } });
+  orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("Two")], { intro: introOf });
+  const result = orchestrator.proposeIdeas([scoutIdea("Three"), scoutIdea("Four")], { intro: introOf });
+  assert.deepEqual(result, { posted: 1, held: 1, dropped: 0 });
+  assert.equal(ideaMessages().length, 3);
+  assert.deepEqual(
+    store.read().ideas.held.map((entry) => [entry.title, entry.showAt]),
+    [["Four", at(15, 8)]],
+  );
+});
+
+test("nothing posts in a scout batch while Angelo is off, and the scout's Routine id survives posting", (t) => {
+  const { orchestrator, store, ideaMessages } = ideasSetup(t);
+  store.update((current) => ({ ...current, ideas: { ...current.ideas, scoutRoutineId: "r1" } }));
+  orchestrator.proposeIdeas([scoutIdea("One")], { intro: introOf });
+  orchestrator.ideasTick();
+  assert.equal(store.read().ideas.scoutRoutineId, "r1");
+  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled: false }) }));
+  assert.deepEqual(orchestrator.proposeIdeas([scoutIdea("Two")], { intro: introOf }), { posted: 0, held: 0, dropped: 1 });
+  assert.equal(ideaMessages().length, 1);
+});
+
 test("Not now, Ask me tomorrow and Don't suggest like this each undo, and the last one teaches memory", (t) => {
   const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t);
   propose();

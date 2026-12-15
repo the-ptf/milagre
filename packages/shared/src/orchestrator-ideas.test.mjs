@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ideaLabel,
   ideaReply,
   ideaShowAt,
   ideaTomorrow,
@@ -17,9 +18,21 @@ const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getT
 test("ideas are off until the owner turns them on, ten a day, quiet from ten to eight", () => {
   const settings = normalizeOrchestratorSettings(null);
   assert.equal(settings.ideasFollowUps, false);
+  assert.equal(settings.ideasScout, false);
   assert.equal(settings.ideasPerDay, 10);
   assert.deepEqual(settings.ideasQuiet, { from: 22, to: 8 });
   assert.equal(settings.ideasNotify, true);
+});
+
+test("the daily scout is on only when the owner turned it on", () => {
+  assert.equal(normalizeOrchestratorSettings({ ideasScout: true }).ideasScout, true);
+  assert.equal(normalizeOrchestratorSettings({ ideasScout: "yes" }).ideasScout, false);
+});
+
+test("the label says where an idea came from", () => {
+  assert.equal(ideaLabel({ source: "scout", after: null }), "Idea · from the morning scout");
+  assert.equal(ideaLabel({ source: "follow-up", after: "#1702" }), "Idea · after #1702");
+  assert.equal(ideaLabel({ source: "follow-up", after: null }), "Idea");
 });
 
 test("quiet hours can be off, and a day cap outside the choices falls back", () => {
@@ -88,7 +101,9 @@ test("held ideas need their text and when to show; recent ones their title and t
     ["a"],
   );
   assert.deepEqual(ideas.recent, [{ title: "Guard the request", at: 7 }]);
-  assert.deepEqual(normalizeOrchestratorIdeas(null), { held: [], recent: [] });
+  assert.deepEqual(normalizeOrchestratorIdeas(null), { held: [], recent: [], scoutRoutineId: null });
+  assert.equal(normalizeOrchestratorIdeas({ scoutRoutineId: "r1" }).scoutRoutineId, "r1");
+  assert.equal(normalizeOrchestratorIdeas({ scoutRoutineId: 4 }).scoutRoutineId, null);
 });
 
 test("tomorrow is the next calendar day, also across a clock change", () => {
