@@ -1,6 +1,5 @@
 const { randomUUID } = require("node:crypto");
 const { canRetractSuggestion } = require("@milagre/shared/orchestrator");
-const { normalizeReplySources } = require("@milagre/shared/orchestrator-cards");
 const { IDEA_NOTICE, ideaReply, ideaShowAt, ideaTomorrow, sameIdea, startOfDay } = require("@milagre/shared/orchestrator-ideas");
 
 const { LEARNED_SOURCE } = require("./memory-learn.cjs");
@@ -39,9 +38,9 @@ function createIdeas({ store, settings, now, startTask, notify }) {
 
   function post(entry) {
     const config = settings();
-    const { id, title, brief, source, projectPath, fromTaskId, text, sources } = entry;
-    const idea = { id, title, brief, source, projectPath, fromTaskId, status: "open", taskId: null, askAt: null };
-    const message = store.addMessage({ role: "bot", kind: "idea", at: now(), text, sources, idea });
+    const { id, title, brief, detail, after, source, projectPath, fromTaskId, text } = entry;
+    const idea = { id, title, brief, detail, after, source, projectPath, fromTaskId, status: "open", taskId: null, askAt: null };
+    const message = store.addMessage({ role: "bot", kind: "idea", at: now(), text, idea });
     if (message && config.ideasNotify) notify({ requestId: `${IDEA_NOTICE}${id}`, title: `${config.name} has an idea`, body: text });
     return message;
   }
@@ -51,10 +50,10 @@ function createIdeas({ store, settings, now, startTask, notify }) {
   }
 
   /** Posts the idea, or holds it for the end of quiet hours or for tomorrow once today's are used up. */
-  function propose({ text, title, brief, sources = [] }, { source, projectPath = null, fromTaskId = null }) {
+  function propose({ text, title, brief, detail = null }, { source, projectPath = null, fromTaskId = null, after = null }) {
     if (!settings().enabled) return { status: "disabled" };
     if (known(title)) return { status: "duplicate" };
-    const entry = { id: randomUUID(), title, brief, text, sources: normalizeReplySources(sources), source, projectPath, fromTaskId };
+    const entry = { id: randomUUID(), title, brief, detail, after, text, source, projectPath, fromTaskId };
     const at = now();
     const showAt = whenToShow(at);
     if (showAt > at) {
@@ -82,7 +81,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     for (const message of messages.filter((entry) => entry.kind === "idea" && entry.idea?.status === "later" && entry.idea.askAt <= at)) {
       if (whenToShow(at) > at) continue;
       store.update((current) => ({ ...current, messages: current.messages.filter((entry) => entry.id !== message.id) }));
-      post({ ...message.idea, text: message.text, sources: message.sources ?? [] });
+      post({ ...message.idea, text: message.text });
     }
   }
 

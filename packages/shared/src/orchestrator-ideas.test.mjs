@@ -52,7 +52,15 @@ test("an idea message keeps its idea; other messages carry none", () => {
   const idea = { id: "i1", title: "Fix the sign-in race on desktop", brief: "Same race as #1702 in SignInSheet.tsx:88.", projectPath: "/p" };
   const message = normalizeOrchestratorMessage({ id: "m1", role: "bot", kind: "idea", text: "Want me to fix it there too?", idea });
   assert.equal(message.kind, "idea");
-  assert.deepEqual(message.idea, { ...idea, status: "open", source: "follow-up", fromTaskId: null, taskId: null, askAt: null });
+  assert.deepEqual(message.idea, { ...idea, detail: null, after: null, status: "open", source: "follow-up", fromTaskId: null, taskId: null, askAt: null });
+  const labelled = normalizeOrchestratorMessage({
+    id: "m3",
+    role: "bot",
+    kind: "idea",
+    text: "x",
+    idea: { ...idea, detail: " failing\nsince 07:12 ", after: "#1702" },
+  });
+  assert.deepEqual([labelled.idea.detail, labelled.idea.after], ["failing since 07:12", "#1702"]);
   assert.equal("idea" in normalizeOrchestratorMessage({ id: "m2", role: "bot", text: "hi", idea }), false);
 });
 

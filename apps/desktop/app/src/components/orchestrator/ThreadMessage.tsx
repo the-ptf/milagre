@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { leadingSkill, startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
@@ -9,13 +9,14 @@ import { readMessageImages } from "../../lib/orchestrator-store";
 import { Attachments } from "../Attachments";
 import { PromptText } from "../PromptText";
 import { modelName } from "../../lib/orchestrator-names";
-import { Button, IconButton } from "../primitives/Button";
+import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { ANGELO_COLUMN, BUBBLE, BriefCard } from "./BriefCard";
 import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
-import { IdeaActions } from "./IdeaActions";
+import { IdeaMessage } from "./IdeaMessage";
+import { Replyable } from "./Replyable";
 import { VideoChips } from "./ComposerVideos";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
@@ -230,26 +231,6 @@ function EventLine({ message, card, env, inline = false }: { message: Orchestrat
 
 const RING = "ring-2 ring-accent";
 
-/** A bubble with its Reply button beside it, shown on hover and when focused. */
-function Replyable({ end = false, onReply, children }: { end?: boolean; onReply: () => void; children: ReactNode }) {
-  const button = (
-    <IconButton
-      label="Reply"
-      icon={ArrowTurnBackwardIcon}
-      size={24}
-      onClick={onReply}
-      className="shrink-0 opacity-0 transition-opacity group-hover/reply:opacity-100 focus-visible:opacity-100"
-    />
-  );
-  return (
-    <div className={`group/reply flex max-w-full items-center gap-1 ${end ? "justify-end" : "justify-start"}`}>
-      {end && button}
-      {children}
-      {!end && button}
-    </div>
-  );
-}
-
 function Quote({
   quote,
   quoted,
@@ -353,7 +334,10 @@ export function ThreadMessage({
     );
   return (
     <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
-      {message.text && (
+      {message.kind === "idea" && message.idea ? (
+        <IdeaMessage message={message} idea={message.idea} env={env} quote={quote} className={ring} onReply={() => onReply(message)} />
+      ) : null}
+      {message.text && message.kind !== "idea" && (
         <Replyable onReply={() => onReply(message)}>
           <div className={`${ANGELO_COLUMN} min-w-0 bg-surface px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`} style={BUBBLE}>
             {quote}
@@ -371,7 +355,6 @@ export function ThreadMessage({
       {listed.length > 1 && <BulkActions cards={listed} />}
       {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
-      {message.kind === "idea" && message.idea ? <IdeaActions messageId={message.id} idea={message.idea} /> : null}
       {onChoose && message.choices?.length ? (
         <div data-reply-choices className={`flex ${ANGELO_COLUMN} flex-wrap gap-1.5 self-start`}>
           {message.choices.map((choice) => (

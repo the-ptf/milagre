@@ -24,7 +24,10 @@ before task execution starts. Turning suggestions off clears the trays and prese
 ## Ideas
 
 Angelo proposes work on its own as **ideas**: an ordinary Angelo message in the conversation (`kind: "idea"`, the proposal in
-`message.idea`) with Do it, Not now and ⋯ (Ask me tomorrow, Don't suggest like this) under it. Nothing an idea names runs until the
+`message.idea`). The bubble reads "Idea · after #1702" (the `after` label: the task's newest PR, else its title) with ⋯ (Ask me tomorrow,
+Don't suggest like this) in its top right, then the Project's icon level with the title, the problem in one short line (`message.text`)
+and a short detail line (the Project's name and `detail`, such as "failing since 07:12"). Do it and Not now sit under it. Ideas carry
+no file or PR chips. Nothing an idea names runs until the
 owner says Do it; the agents that find ideas only read. `ideas.cjs` owns them: `orchestrator:idea:resolve(messageId, action)` with
 `accept`, `dismiss`, `later`, `never` or `undo` is the apps' only way to decide one, and it is denied to folder-confined phones and to
 agents, so no agent can approve an idea for the owner.
@@ -42,8 +45,8 @@ agents, so no agent can approve an idea for the owner.
   usual. Answering several ideas in one free-form reply needs a router intent, which arrives with the daily scout.
 - **Follow-ups.** Settings › Church › Angelo › Ideas › Suggest follow-ups after my tasks (off by default): after a task Chat's first
   completed turn that isn't blocked or queued, the host sends it one review turn (`FOLLOW_UP_PROMPT` in `idea-follow-ups.cjs`) and marks the
-  task `followUpAt` so it happens once. The task's agent gets `orchestrator_propose_idea` (text in Angelo's voice, title, brief,
-  sources) and calls it at most once, or says "Nothing to add." Remote, analysis, review and Routine tasks are skipped.
+  task `followUpAt` so it happens once. The task's agent gets `orchestrator_propose_idea` (title, a one-line text naming the
+  problem so the owner recognises it, an optional detail, and the brief the task would get) and calls it at most once, or says "Nothing to add." Remote, analysis, review and Routine tasks are skipped.
 - **Noise guards.** At most `ideasPerDay` ideas post per local day (10 by default); past it, and during quiet hours (`ideasQuiet`, 22:00
   to 8:00 by default), an idea waits in `orchestrator.json`'s `ideas.held` and posts when its time comes (a one-minute tick in the
   wiring). An idea whose title matches one already in the conversation or held, whatever the owner said to it, is a duplicate and isn't posted.

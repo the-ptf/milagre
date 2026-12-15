@@ -21,8 +21,9 @@ const BRIEFED = {
 };
 
 const IDEA = {
-  text: "Desktop's sign-in sheet has the same race as #1702 in SignInSheet.tsx:88. Want me to fix it there too?",
+  text: "Desktop sign-in shows the passkey prompt twice too.",
   title: "Fix the sign-in race on desktop",
+  detail: "SignInSheet.tsx:88",
   brief: "SignInSheet.tsx:88 submits twice when Enter and the button fire together, like #1702 on the phone.",
 };
 
@@ -184,9 +185,11 @@ test("a finished task looks once for follow-ups, and only while they're on", asy
 
   const [tool] = followUps.tools("/p/rdfood#3");
   assert.equal(tool.name, "orchestrator_propose_idea");
+  session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702"] } };
   await tool.run(IDEA);
-  assert.equal(ideaMessages()[0].idea.fromTaskId, "t1");
-  assert.equal(ideaMessages()[0].idea.projectPath, "/p/rdfood");
+  const [{ text, idea }] = ideaMessages();
+  assert.equal(text, IDEA.text);
+  assert.deepEqual([idea.fromTaskId, idea.projectPath, idea.detail, idea.after], ["t1", "/p/rdfood", "SignInSheet.tsx:88", "#1702"]);
 
   store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: false }) }));
   assert.deepEqual(followUps.tools("/p/rdfood#3"), []);

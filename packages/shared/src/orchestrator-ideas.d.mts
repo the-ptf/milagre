@@ -1,5 +1,3 @@
-import type { ReplySource } from "./orchestrator-cards.mjs";
-
 export type IdeaStatus = "open" | "accepted" | "dismissed" | "later" | "never";
 export type IdeaSource = "follow-up" | "scout";
 /** What the owner does to an idea: Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo. */
@@ -12,6 +10,10 @@ export interface OrchestratorIdea {
   title: string;
   /** What the task is told when the owner says Do it. */
   brief: string;
+  /** A few words after the Project's name: where it is or since when, such as "failing since 07:12". */
+  detail: string | null;
+  /** What it came after, for the "Idea · after …" label: the PR (#1702) or the task's title. */
+  after: string | null;
   status: IdeaStatus;
   source: IdeaSource;
   projectPath: string | null;
@@ -25,7 +27,6 @@ export interface OrchestratorIdea {
 
 export interface HeldIdea extends OrchestratorIdea {
   text: string;
-  sources: ReplySource[];
   showAt: number;
 }
 

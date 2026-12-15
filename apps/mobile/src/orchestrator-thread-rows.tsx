@@ -12,7 +12,7 @@ import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, type Cheer } from "./orchestrator-cheers";
 import type { Projects } from "./orchestrator-cards";
 import { OrchestratorCallDivider } from "./orchestrator-call-divider";
-import { IdeaActions } from "./orchestrator-idea-actions";
+import { IdeaMessage } from "./orchestrator-idea-message";
 import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
 import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
@@ -83,18 +83,27 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
           <OrchestratorVideoStrip videos={message.videos} />
         </View>
       ) : null}
-      {message.text
-        ? swipe(
-            <Bubble
-              message={message}
-              fill={context.fill}
-              name={context.name}
-              quoteBar={quoted === "bot" ? context.color : undefined}
-              onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
-              onReply={onReply}
-            />,
-          )
-        : null}
+      {message.role === "bot" && message.kind === "idea" && message.idea ? (
+        <IdeaMessage
+          message={message}
+          idea={message.idea}
+          client={client}
+          projects={projects}
+          resolve={(action) => context.resolveIdea(message.id, action)}
+          onReply={onReply}
+        />
+      ) : message.text ? (
+        swipe(
+          <Bubble
+            message={message}
+            fill={context.fill}
+            name={context.name}
+            quoteBar={quoted === "bot" ? context.color : undefined}
+            onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
+            onReply={onReply}
+          />,
+        )
+      ) : null}
       {message.role === "bot" && message.brief
         ? swipe(
             <BriefCard
@@ -117,9 +126,6 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
       {mentioned.length > 1 ? <BulkActions items={mentioned} start={context.startTask} /> : null}
       {message.role === "bot" && message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.role === "bot" && message.sources?.length ? <SourceChips sources={message.sources} /> : null}
-      {message.role === "bot" && message.kind === "idea" && message.idea ? (
-        <IdeaActions idea={message.idea} resolve={(action) => context.resolveIdea(message.id, action)} />
-      ) : null}
       {message.role === "bot" && entry.open && message.choices?.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: ANGELO_COLUMN }}>
           {message.choices.map((choice) => (

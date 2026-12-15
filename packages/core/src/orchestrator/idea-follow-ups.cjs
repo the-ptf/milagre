@@ -7,6 +7,12 @@ const FOLLOW_UP_PROMPT = [
   `If you find something clearly worth doing, call ${IDEA_TOOL} once with the best one. If nothing is, say "Nothing to add." Either way, reply in one line.`,
 ].join("\n\n");
 
+/** What the "Idea · after …" label names: the task's newest PR as #number, else its title. */
+function afterLabel(task, session) {
+  const number = session?.summary?.pullRequests?.at(-1)?.match(/\/pull\/(\d+)/)?.[1];
+  return number ? `#${number}` : task.title || null;
+}
+
 /**
  * After an Angelo task's first completed turn, its agent looks once for related work and proposes it with
  * orchestrator_propose_idea. The idea shows in Angelo's conversation; nothing runs until the owner says Do it.
@@ -39,27 +45,29 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, mess
         description:
           "This Chat is an Angelo task. Propose one piece of related work for the owner to approve: Angelo posts it in its conversation with Do it and Not now, and starts it as a new task only if they say Do it. Call it at most once per turn, only for something clearly worth doing.",
         input: {
+          title: z.string().trim().min(1).max(80).describe("The work in a few words, as a task title, e.g. 'Guard the passkey request'"),
           text: z
             .string()
             .trim()
             .min(1)
-            .max(600)
+            .max(160)
             .describe(
-              "The message to the owner, in Angelo's voice and in the owner's language: what you found, where (file:line, PR or issue), and a short question. E.g. 'Desktop's sign-in sheet has the same race as #1702 in SignInSheet.tsx:88. Want me to fix it there too?'",
+              "One short line in the owner's language that names the problem so they recognise it, not its cause, e.g. 'Desktop sign-in shows the passkey prompt twice too.'",
             ),
-          title: z.string().trim().min(1).max(120).describe("The work in one line, as a task title"),
-          brief: z.string().trim().min(1).max(4000).describe("What the task should do and why, with the files and evidence you read"),
-          sources: z
-            .array(z.object({ title: z.string().max(80), url: z.string().url() }))
-            .max(6)
+          detail: z
+            .string()
+            .trim()
+            .max(60)
             .optional()
-            .describe("Links to the PR, issue, CI run or page the idea comes from"),
+            .describe("A few words on where or since when, without the Project's name, e.g. 'failing since 07:12' or 'SignInSheet.tsx:88'"),
+          brief: z.string().trim().min(1).max(4000).describe("What the task should do and why, with the files and evidence you read"),
         },
         readOnly: false,
         run: async (input) => {
           const current = taskOfChat(chatId);
           if (!eligible(current)) throw new Error("This Chat is no longer an Angelo task.");
-          const result = ideas.propose(input, { source: "follow-up", projectPath: current.projectPath, fromTaskId: current.id });
+          const origin = { source: "follow-up", projectPath: current.projectPath, fromTaskId: current.id, after: afterLabel(current, sessionOf(chatId)) };
+          const result = ideas.propose(input, origin);
           if (result.status === "duplicate") return "Angelo already has this idea. End your turn.";
           if (result.status === "disabled") return "Angelo isn't taking ideas right now. End your turn.";
           return "Angelo will ask the owner. Don't start the work; end your turn with one line saying what you proposed.";

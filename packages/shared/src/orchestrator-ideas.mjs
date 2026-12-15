@@ -14,6 +14,8 @@ export const IDEA_DEFAULTS = Object.freeze({
 
 const TEXT_MAX = 1200;
 const TITLE_MAX = 120;
+const DETAIL_MAX = 80;
+const AFTER_MAX = 60;
 const BRIEF_MAX = 4000;
 const HELD_MAX = 30;
 const MORNING = 9;
@@ -34,6 +36,8 @@ export function normalizeIdea(raw) {
     id: raw.id.slice(0, 64),
     title,
     brief,
+    detail: line(raw.detail, DETAIL_MAX),
+    after: line(raw.after, AFTER_MAX),
     status: IDEA_STATUSES.includes(raw.status) ? raw.status : "open",
     source: IDEA_SOURCES.includes(raw.source) ? raw.source : "follow-up",
     projectPath: optionalString(raw.projectPath),
@@ -49,7 +53,7 @@ export function normalizeHeldIdea(raw) {
   const idea = normalizeIdea({ ...raw, status: "open" });
   const said = text(raw.text, TEXT_MAX);
   if (!idea || !said || !Number.isFinite(raw.showAt)) return null;
-  return { ...idea, text: said, sources: Array.isArray(raw.sources) ? raw.sources.slice(0, 6) : [], showAt: raw.showAt };
+  return { ...idea, text: said, showAt: raw.showAt };
 }
 
 export function normalizeOrchestratorIdeas(raw) {
