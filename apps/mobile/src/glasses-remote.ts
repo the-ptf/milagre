@@ -8,6 +8,8 @@ type GlassesRemoteModule = {
   updateNowPlayingAsync(title: string, artist: string, rate: number): Promise<void>;
   holdMicrophoneAsync(): Promise<void>;
   releaseMicrophoneAsync(): Promise<void>;
+  openCallLinkAsync(): Promise<void>;
+  trace(message: string): void;
   stopSessionAsync(): Promise<void>;
 };
 

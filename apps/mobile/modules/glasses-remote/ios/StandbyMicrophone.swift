@@ -11,16 +11,25 @@ final class StandbyMicrophone {
   private var recorder: AVAudioRecorder?
   private var interruptionObserver: NSObjectProtocol?
 
-  /// Without the hands-free option the glasses stay on their media link, where a temple tap is play/pause, and iOS
-  /// records from the phone.
-  static func waitOnMediaLink() throws {
+  /// After a call the recording starts on the call's link, before its microphone closes: iOS may refuse to start one
+  /// in the background once nothing is recording.
+  func hold() throws {
     let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
-    try session.setActive(true)
+    let onCallLink = session.category == .playAndRecord && session.categoryOptions.contains(.allowBluetoothHFP)
+    if onCallLink { try? record() }
+    try GlassesLink.waitOnMediaLink()
+    try record()
+    observeInterruptions()
   }
 
-  func hold() throws {
-    try Self.waitOnMediaLink()
+  func release() {
+    if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+    interruptionObserver = nil
+    recorder?.stop()
+    recorder = nil
+  }
+
+  private func record() throws {
     if recorder?.isRecording == true { return }
     recorder?.stop()
     let next = try AVAudioRecorder(
@@ -32,16 +41,12 @@ final class StandbyMicrophone {
         AVEncoderAudioQualityKey: AVAudioQuality.min.rawValue
       ]
     )
-    guard next.record() else { throw StandbyMicrophoneError() }
+    guard next.record() else {
+      GlassesLink.trace("standby microphone refused")
+      throw StandbyMicrophoneError()
+    }
     recorder = next
-    observeInterruptions()
-  }
-
-  func release() {
-    if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
-    interruptionObserver = nil
-    recorder?.stop()
-    recorder = nil
+    GlassesLink.trace("standby microphone recording")
   }
 
   private func observeInterruptions() {

@@ -1,5 +1,4 @@
-import { AudioModule, RecordingPresets, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
-import { createRecordingOptions } from "expo-audio/build/utils/options";
+import { AudioModule, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { FRAME } from "@milagre/shared/voice-turns";
 import { holdAudioSession } from "./orchestrator-call-audio";
 import { glassesRemote } from "./glasses-remote";
@@ -7,7 +6,6 @@ import { createPcmRecorder } from "./voice-stream-recorder";
 
 const IDLE_MODE = { allowsRecording: false, playsInSilentMode: true, interruptionMode: "doNotMix", shouldPlayInBackground: true } as const;
 const STREAM_SETTLE_MS = 300;
-const LISTENING_MODE = { ...IDLE_MODE, allowsRecording: true } as const;
 
 /**
  * Glasses mode waits as a media app, so the glasses stay on their media link and send temple taps as play/pause. The
@@ -27,25 +25,10 @@ export async function releaseStandbyMic() {
   await setAudioModeAsync(IDLE_MODE);
 }
 
-/**
- * iOS keeps the phone's own microphone and speaker for a call unless the glasses are the preferred input, so the
- * start chime and Angelo's answers would play on the phone.
- */
-function preferGlasses() {
-  let probe: InstanceType<typeof AudioModule.AudioRecorder> | null = null;
-  try {
-    probe = new AudioModule.AudioRecorder(createRecordingOptions(RecordingPresets.LOW_QUALITY));
-    const glasses = probe.getAvailableInputs().find((input) => /bluetooth/i.test(input.type));
-    if (glasses) probe.setInput(glasses.uid);
-  } catch {
-    return;
-  } finally {
-    probe?.release();
-  }
-}
-
-export async function openGlassesMic(onFrame: (frame: Float32Array) => void) {
-  await setAudioModeAsync(LISTENING_MODE);
+/** `onLink` runs once the session is on the glasses' hands-free link: opening it stops every sound that was playing. */
+export async function openGlassesMic(onFrame: (frame: Float32Array) => void, onLink: () => Promise<void>) {
+  await glassesRemote?.openCallLinkAsync();
+  await onLink();
   let rest = new Float32Array(0);
   const recorder = createPcmRecorder(
     (pcm) => {
@@ -64,7 +47,6 @@ export async function openGlassesMic(onFrame: (frame: Float32Array) => void) {
     recorder.release();
     throw cause;
   }
-  preferGlasses();
   recorder.record({ forDuration: 60 * 60 });
   if (!(await recorder.started())) {
     recorder.release();

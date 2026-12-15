@@ -3,7 +3,7 @@ import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { snapCallTerms } from "@milagre/shared/dictation";
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
-import { createPhoneSpeaker, playCallChime, playThinkingCue, type PhoneSpeaker } from "./orchestrator-call-audio";
+import { createPhoneSpeaker, holdAudioSession, playCallChime, playThinkingCue, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
 import { holdGlassesAudio, holdStandbyMic, openGlassesMic, releaseStandbyMic, type GlassesMic } from "./glasses-mode-audio";
 import { glassesRemote } from "./glasses-remote";
@@ -40,6 +40,34 @@ export type GlassesContext = {
 };
 
 const whisperLanguage = (language: GlassesLanguage) => CALL_LANGUAGES.find((entry) => entry.value === language)?.whisper ?? "en";
+
+const trace = (message: string) => glassesRemote?.trace(message);
+
+const traced = ({ onPtt, onError }: { onPtt: (phase: GlassesPttPhase) => void; onError: (message: string) => void }) => ({
+  onPhase: (phase: GlassesPttPhase) => {
+    trace(`call ${phase}`);
+    onPtt(phase);
+  },
+  onError: (message: string) => {
+    trace(`problem: ${message}`);
+    onError(message);
+  },
+});
+
+/** The sound that holds the audio session. A new one starts before the old one ends, so the session is never let go. */
+function createSessionHold() {
+  let release: (() => void) | null = null;
+  const end = () => {
+    release?.();
+    release = null;
+  };
+  const replace = async (hold: () => Promise<() => void>) => {
+    const next = await hold();
+    end();
+    release = next;
+  };
+  return { end, replace };
+}
 
 function trackOwnAudio() {
   let at = Number.NEGATIVE_INFINITY;
@@ -79,13 +107,14 @@ export function createGlassesEngine(input: {
   const loudness = createLoudnessSpeech();
   const level = { current: 0 };
   let mic: GlassesMic | null = null;
-  let releaseAudio: (() => void) | null = null;
+  const sessionHold = createSessionHold();
   let speaker: { playback: PhoneSpeaker; done: () => void } | null = null;
   let ready = false;
   let vad: PhoneSilero | null = null;
   let speechModel = "";
   let language: GlassesLanguage = "en";
   let quiet: ReturnType<typeof setTimeout> | null = null;
+  let loudest = 0;
   const { touch, ownAudio, touchedAt } = trackOwnAudio();
   const standby = createPhoneStandby(ownAudio);
 
@@ -107,7 +136,11 @@ export function createGlassesEngine(input: {
 
   const armQuiet = () => {
     clearQuiet();
-    quiet = setTimeout(() => void ptt.end(new Float32Array(0)), NO_SPEECH_MS);
+    loudest = 0;
+    quiet = setTimeout(() => {
+      trace(`no speech, loudest ${loudest.toFixed(5)}`);
+      void ptt.end(new Float32Array(0));
+    }, NO_SPEECH_MS);
   };
 
   const stopMic = async () => {
@@ -115,8 +148,8 @@ export function createGlassesEngine(input: {
     const current = mic;
     mic = null;
     if (!current) return;
-    await ownAudio(() => current.close().catch(() => {}));
     await standby.callEnded();
+    await ownAudio(() => current.close().catch(() => {}));
     nowPlaying(IDLE_LABEL, 0);
   };
 
@@ -186,7 +219,7 @@ export function createGlassesEngine(input: {
       await standby.callStarted();
       touch();
       try {
-        mic = await openGlassesMic(onFrame);
+        mic = await openGlassesMic(onFrame, () => sessionHold.replace(holdAudioSession));
       } catch (cause) {
         await standby.callEnded();
         throw cause;
@@ -203,8 +236,7 @@ export function createGlassesEngine(input: {
     transcribe,
     respond: (text) => context().heard(text),
     apologize: (problem) => speak(spokenGlassesProblem(problem, language)),
-    onPhase: input.onPtt,
-    onError: input.onError,
+    ...traced(input),
   });
 
   let deadFrames = 0;
@@ -220,7 +252,7 @@ export function createGlassesEngine(input: {
       await new Promise((resolve) => setTimeout(resolve, REVIVE_SETTLE_MS));
       if (ptt.phase !== "listening") return;
       touch();
-      const reopened = await openGlassesMic(onFrame);
+      const reopened = await openGlassesMic(onFrame, () => sessionHold.replace(holdAudioSession));
       touch();
       if (ptt.phase !== "listening") {
         await reopened.close().catch(() => {});
@@ -241,15 +273,20 @@ export function createGlassesEngine(input: {
     deadFrames = frame.some((sample) => sample !== 0) ? 0 : deadFrames + 1;
     if (deadFrames >= DEAD_MIC_FRAMES && revives < MAX_REVIVES) {
       revives += 1;
+      trace("the microphone is silent, opening it again");
       void reviveMic().catch(() => {});
       return;
     }
     const loud = loudness(frame);
+    loudest = Math.max(loudest, loud.power);
     const chance = vad ? vad.feed(frame) : loud.chance;
     const event = tracker.feed(frame, chance);
     if (event?.type === "start") clearQuiet();
     if (event?.type === "misfire") armQuiet();
-    if (event?.type === "timeout") void ptt.end(event.audio);
+    if (event?.type === "timeout") {
+      trace(`heard ${(event.audio.length / 16_000).toFixed(1)} s, loudest ${loudest.toFixed(5)}`);
+      void ptt.end(event.audio);
+    }
   }
 
   const lifecycle = createGlassesSession<PhoneSilero>({
@@ -275,14 +312,13 @@ export function createGlassesEngine(input: {
     },
     stopRemote: async () => {
       standby.stop();
-      releaseAudio?.();
-      releaseAudio = null;
+      sessionHold.end();
       await glassesRemote?.stopSessionAsync();
     },
     setAudioMode: () =>
       ownAudio(async () => {
-        releaseAudio?.();
-        releaseAudio = await holdGlassesAudio();
+        sessionHold.end();
+        await sessionHold.replace(holdGlassesAudio);
         await standby.start();
       }),
     onReady: (session) => {
