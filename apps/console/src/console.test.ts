@@ -153,6 +153,16 @@ test("the Runners page joins each computer's runner, job, load and finished buil
   );
 });
 
+test("a queued run counts as running once one of its jobs has started", async () => {
+  const { call, answers } = setup();
+  answers["runs?per_page=50&status=queued"] = { workflow_runs: [run(4, { status: "queued" }), run(5, { status: "queued" })] };
+  answers["runs/4/jobs?per_page=100"] = { jobs: [job({}), job({ status: "queued", conclusion: null })] };
+  answers["runs/5/jobs?per_page=100"] = { jobs: [job({ status: "queued", conclusion: null })] };
+  const { runs } = await (await call("GET", "/api/runners")).json();
+  const states = new Map(runs.map((item: { id: number; state: string }) => [item.id, item.state]));
+  assert.deepEqual([states.get(4), states.get(5)], ["running", "waiting"]);
+});
+
 test("open pages share one read of GitHub until it is old, and a failed read is tried again", async () => {
   const { call, asked, pass, answers } = setup();
   await Promise.all([call("GET", "/api/runners"), call("GET", "/api/runners")]);

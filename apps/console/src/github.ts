@@ -81,13 +81,19 @@ const toJob = (job: ApiJob): Job => ({
   url: job.html_url,
 });
 
+function runState(run: ApiRun, jobs: Job[]): Run["state"] {
+  if (run.status === "waiting") return "approval";
+  const state = stateOf(run.status, run.conclusion);
+  return state === "waiting" && jobs.some((job) => job.state !== "waiting") ? "running" : state;
+}
+
 const toRun = (run: ApiRun, jobs: Job[]): Run => ({
   id: run.id,
   title: run.display_title,
   workflow: run.name,
   branch: run.head_branch ?? "",
   pullRequest: run.pull_requests?.[0]?.number ?? null,
-  state: run.status === "waiting" ? "approval" : stateOf(run.status, run.conclusion),
+  state: runState(run, jobs),
   createdAt: run.created_at,
   url: run.html_url,
   jobs: jobs.filter((job) => job.state !== "stopped"),
