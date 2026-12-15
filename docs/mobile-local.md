@@ -276,6 +276,8 @@ The provider logos and the picker previews live in `apps/mobile/assets/android/w
 
 **Call Angelo** starts `CallAngeloActivity`, which saves the route and opens the app. The activity isn't exported, so no other app can start a call.
 
+Test a change to the widgets in a minified build (`./gradlew app:assembleRelease`), because a debug build hides what R8 strips. Glance, WorkManager and Room create classes by name, and their own rules keep those classes without their constructors, which crashed the app on every launch. `consumer-rules.pro` in the module keeps the constructors.
+
 Anything that removes a permission in `app.json` removes it from the whole Android app. `expo-image-picker` with `microphonePermission: false` took `RECORD_AUDIO` away from calls and dictation, so it names the same reason as `expo-audio` instead.
 
 ## Images
