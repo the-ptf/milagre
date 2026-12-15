@@ -28,7 +28,7 @@ function wav(pcm: Uint8Array, sampleRate: number) {
   return bytes;
 }
 
-async function soundFile(pcm: Uint8Array, sampleRate: number) {
+export async function soundFile(pcm: Uint8Array, sampleRate: number) {
   if (!folder.exists) folder.create({ intermediates: true });
   const file = new File(folder, `line-${(made += 1)}.wav`);
   if (file.exists) file.delete();
@@ -38,7 +38,7 @@ async function soundFile(pcm: Uint8Array, sampleRate: number) {
 }
 
 /** The RMS of each 50 ms of a line: the waveform follows it, and the call compares the microphone against it. */
-function envelope(pcm: Int16Array, sampleRate: number) {
+export function envelope(pcm: Int16Array, sampleRate: number) {
   const step = Math.round(sampleRate / 20);
   const out: number[] = [];
   for (let start = 0; start < pcm.length; start += step) {

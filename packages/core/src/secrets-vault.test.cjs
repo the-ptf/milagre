@@ -53,6 +53,20 @@ test("locked: nothing is read or written, and redaction gets no values", async (
   assert.deepEqual(await vault.status(), { unlocked: true });
 });
 
+test("a host value is a text secret read on this computer, logged as the host's use, and null while locked", async (t) => {
+  const { vault, holder } = fixture(t);
+  await vault.set({ name: "REALTIME_VOICE_KEY", value: "sk-realtime-123456", projects: "all" });
+  await vault.set({ name: "CERT", value: "pem", kind: "file", fileName: "cert.pem", projects: "all" });
+  assert.equal(await vault.hostValue("REALTIME_VOICE_KEY", "realtime voice"), "sk-realtime-123456");
+  assert.equal(await vault.hostValue("CERT", "realtime voice"), null);
+  assert.equal(await vault.hostValue("MISSING", "realtime voice"), null);
+  const [used] = await vault.log("REALTIME_VOICE_KEY");
+  assert.equal(used.delivery, "host");
+  assert.equal(used.command, "realtime voice");
+  holder.key = null;
+  assert.equal(await vault.hostValue("REALTIME_VOICE_KEY", "realtime voice"), null);
+});
+
 test("another key can't open the vault", async (t) => {
   const { vault, holder, make } = fixture(t);
   await vault.set({ name: "A_TOKEN", value: "value-123456", projects: "all" });

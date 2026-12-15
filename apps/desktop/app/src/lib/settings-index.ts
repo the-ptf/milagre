@@ -712,6 +712,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "Autopilot", group: "Angelo", keywords: "answer approvals questions" },
   { page: "experimental", title: "Voice calls", group: "Angelo", keywords: "call talk voice language kokoro speak" },
   { page: "experimental", title: "Speed", group: "Angelo", keywords: "voice call talking speed" },
+  { page: "experimental", title: "Realtime voice", group: "Angelo", keywords: "openai realtime gpt voice call fast api key" },
   { page: "experimental", title: "Answer threads for me", group: "Angelo", keywords: "autopilot approvals" },
   { page: "experimental", title: "Time to veto", group: "Angelo", keywords: "autopilot wait" },
   { page: "experimental", title: "What it knows about you", group: "Angelo", keywords: "memory notes import" },
