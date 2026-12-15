@@ -14,12 +14,22 @@ final class StandbyMicrophone {
   /// After a call the recording starts on the call's link, before its microphone closes: iOS may refuse to start one
   /// in the background once nothing is recording.
   func hold() throws {
-    let session = AVAudioSession.sharedInstance()
-    let onCallLink = session.category == .playAndRecord && session.categoryOptions.contains(.allowBluetoothHFP)
-    if onCallLink { try? record() }
+    if recorder?.isRecording == true, GlassesLink.isOnMediaLink { return }
+    if GlassesLink.isOnCallLink { try? record() }
     try GlassesLink.waitOnMediaLink()
     try record()
     observeInterruptions()
+  }
+
+  /// Handing the session back ends the recording, and iOS lets a microphone start in the background only for a moment
+  /// afterwards. The glasses can take seconds to connect, so the recording starts again at once and waits for them.
+  func moveToCallLink() throws {
+    recorder?.stop()
+    recorder = nil
+    try GlassesLink.openCallLink()
+    try record()
+    try GlassesLink.waitForGlasses()
+    try record()
   }
 
   func release() {

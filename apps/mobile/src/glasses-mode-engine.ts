@@ -23,7 +23,7 @@ const REVIVE_SETTLE_MS = 500;
 /** The route changes of a reopened microphone send play/pause commands for about a second afterwards. */
 const REVIVE_GUARD_MS = 1500;
 const MAX_REVIVES = 2;
-const OPEN_MILAGRE = "Open Milagre to use your glasses again.";
+export const OPEN_MILAGRE = "Open Milagre to use your glasses again.";
 const TITLE = "Milagre";
 const IDLE_LABEL = "Glasses mode";
 const LISTENING_LABEL = "Listening";

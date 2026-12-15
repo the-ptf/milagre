@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "9b944e53d348bff54e950269e02106e4707282da074273dcf55b8f24c3e87a04",
+    "hash": "4b9fd6cc016a20332cbfa269fa8416f28b5a94a0338b36866cdfe89e66027cc6",
     "sources": [
       {
         "type": "contents",
@@ -518,7 +518,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "fabc4eab53381b21061484e9b7d281e84d5cfd68a473e84c6a49149622efb192"
+        "hash": "f055d50459d5b13c5fa61238e6af1c8fd19a94e541a4d0b57f5611ef2c99db4b"
       },
       {
         "type": "file",
@@ -534,7 +534,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "d41422a36368f5057895dbd6a88c9757fee90632df1ec923dced95bc8575456d"
+        "hash": "245f54b158f5c026a6fee0c60470c7f5e879e06606f906e9241cbf872413b001"
       },
       {
         "type": "file",
@@ -542,7 +542,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "7b3b1b523bbde3484bf097eb56506f0e95bfe8e2ee5f27feca152f419cd8134a"
+        "hash": "8e49f2d4fa58eb1791ad7d8b5e5a5b695d704c6062c415e287e2b7a45c99d962"
       },
       {
         "type": "file",

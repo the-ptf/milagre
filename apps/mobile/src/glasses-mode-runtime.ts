@@ -6,7 +6,7 @@ import { columnItems } from "./orchestrator-board";
 import { sentAnswers, waitingKeys, withAnswers } from "./orchestrator-answers";
 import { glassesPromptItems } from "./glasses-board-prompts";
 import { useGlassesDialogVoice } from "./glasses-mode-dialog-voice";
-import { createGlassesEngine, type GlassesVoices } from "./glasses-mode-engine";
+import { createGlassesEngine, OPEN_MILAGRE, type GlassesVoices } from "./glasses-mode-engine";
 import { createGlassesReplies } from "./glasses-reply";
 import { glassesStandbyOption, useGlassesMode, useGlassesStandbyLimit } from "./glasses-mode-setting";
 import type { GlassesPttPhase } from "./glasses-ptt";
@@ -66,7 +66,10 @@ export function useGlassesModeRuntime() {
   const [call] = useState(() => `glasses-${Date.now().toString(36)}`);
   const [engine] = useState(() =>
     createGlassesEngine({
-      onSession: setSessionState,
+      onSession: (state) => {
+        setPttError("");
+        setSessionState(state);
+      },
       onPtt: (phase) => {
         if (phase === "opening") setPttError("");
         setPtt(phase);
@@ -112,6 +115,13 @@ export function useGlassesModeRuntime() {
     const watch = AppState.addEventListener("change", sync);
     return () => watch.remove();
   }, [enabled, engine, planKey, language]);
+
+  useEffect(() => {
+    const opened = AppState.addEventListener("change", (state) => {
+      if (state === "active") setPttError((current) => (current === OPEN_MILAGRE ? "" : current));
+    });
+    return () => opened.remove();
+  }, []);
 
   useEffect(() => engine.setStandbyLimit(limitMs), [engine, limitMs]);
 

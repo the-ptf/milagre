@@ -52,6 +52,7 @@ export async function openGlassesMic(onFrame: (frame: Float32Array) => void, onL
     recorder.release();
     throw new Error("The microphone didn't open.");
   }
+  await glassesRemote?.releaseMicrophoneAsync();
   const close = async () => {
     await recorder.stop().catch(() => {});
     recorder.release();

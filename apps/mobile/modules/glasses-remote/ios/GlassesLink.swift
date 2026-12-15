@@ -1,12 +1,25 @@
 import AVFoundation
 import os
 
+struct GlassesLinkError: LocalizedError {
+  var errorDescription: String? { "The glasses' microphone didn't connect." }
+}
+
 /// The two Bluetooth links of the glasses: the media link, where a temple tap is play/pause, and the hands-free link,
 /// which carries their microphone.
 enum GlassesLink {
   private static let log = Logger(subsystem: "com.victorlucas.milagre", category: "glasses")
-  private static let routeDeadline: TimeInterval = 2
+  private static let routeDeadline: TimeInterval = 6
   private static let routePoll: TimeInterval = 0.05
+
+  static var isOnCallLink: Bool {
+    let session = AVAudioSession.sharedInstance()
+    return session.category == .playAndRecord && session.categoryOptions.contains(.allowBluetoothHFP)
+  }
+
+  static var isOnMediaLink: Bool {
+    AVAudioSession.sharedInstance().category == .playAndRecord && !isOnCallLink
+  }
 
   static func trace(_ message: String) {
     let session = AVAudioSession.sharedInstance()
@@ -46,14 +59,22 @@ enum GlassesLink {
       trace("call link refused: \(error.localizedDescription)")
       try activate(options.union(.mixWithOthers))
     }
+  }
+
+  static func waitForGlasses() throws {
+    let session = AVAudioSession.sharedInstance()
     let deadline = Date().addingTimeInterval(routeDeadline)
-    while !onGlasses(session), Date() < deadline {
+    while !onGlasses(session) {
+      guard Date() < deadline else {
+        trace("the glasses' microphone never connected")
+        throw GlassesLinkError()
+      }
       if let glasses = session.availableInputs?.first(where: isGlasses), session.preferredInput?.uid != glasses.uid {
         try? session.setPreferredInput(glasses)
       }
       Thread.sleep(forTimeInterval: routePoll)
     }
-    trace(onGlasses(session) ? "call link open" : "call link open without the glasses' microphone")
+    trace("call link open")
   }
 
   private static func activate(_ options: AVAudioSession.CategoryOptions) throws {

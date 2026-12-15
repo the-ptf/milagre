@@ -38,10 +38,9 @@ public final class MilagreGlassesRemoteModule: Module {
     }.runOnQueue(standbyQueue)
 
     AsyncFunction("openCallLinkAsync") {
-      self.standby.release()
       DispatchQueue.main.sync { self.player?.pause() }
       defer { DispatchQueue.main.async { self.player?.play() } }
-      try GlassesLink.openCallLink()
+      try self.standby.moveToCallLink()
     }.runOnQueue(standbyQueue)
 
     Function("trace") { (message: String) in
