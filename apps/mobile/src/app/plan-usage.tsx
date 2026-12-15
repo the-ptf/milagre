@@ -5,7 +5,7 @@ import { connectLinkedComputer } from "../linked-computer";
 import { useSession } from "../session";
 import { openSettingsPage } from "../tab-navigation";
 
-/** Opens Settings › Usage for the Accounts and Analytics widgets, on the paired computer they show. */
+/** Opens Settings › Usage for the Usage widget, on the paired computer it shows. */
 export default function PlanUsageLinkScreen() {
   const { computer, show } = useLocalSearchParams<{ computer?: string; show?: string }>();
   const page = show === "tokens" ? "/token-usage" : "/usage";

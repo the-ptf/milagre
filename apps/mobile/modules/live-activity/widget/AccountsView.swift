@@ -202,14 +202,3 @@ struct AccountsView: View {
     return family == .systemSmall ? nil : "Used"
   }
 }
-
-struct AccountsWidget: Widget {
-  var body: some WidgetConfiguration {
-    AppIntentConfiguration(kind: "MilagreAccounts", intent: AccountsConfiguration.self, provider: AccountsProvider()) { entry in
-      UsageView(entry: entry).milagrePage()
-    }
-    .configurationDisplayName("Accounts")
-    .description("How much of each account's usage limit is used.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-  }
-}

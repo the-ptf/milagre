@@ -194,7 +194,7 @@ struct AnalyticsView: View {
     let stale = analytics?.isStale(at: entry.date) ?? false
     VStack(alignment: .leading, spacing: 8) {
       UsageHeader(page: .analytics, widget: entry.usage?.widget, note: note(analytics, stale: stale))
-      if let figures = entry.metric == .tokens ? analytics?.tokens : analytics?.cost {
+      if let figures = entry.tokens ? analytics?.tokens : analytics?.cost {
         switch family {
         case .systemMedium: MediumAnalytics(figures: figures, stale: stale)
         case .systemLarge: LargeAnalytics(figures: figures, stale: stale)
@@ -213,16 +213,5 @@ struct AnalyticsView: View {
     let age = stale ? analytics.map { Clock.ago($0.readAt, at: entry.date) } : nil
     let notes = [family == .systemSmall ? nil : computer, age].compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: " · ")
-  }
-}
-
-struct AnalyticsWidget: Widget {
-  var body: some WidgetConfiguration {
-    AppIntentConfiguration(kind: "MilagreAnalytics", intent: AnalyticsConfiguration.self, provider: AnalyticsProvider()) { entry in
-      UsageView(entry: entry).milagrePage()
-    }
-    .configurationDisplayName("Analytics")
-    .description("What a computer's agents used in the past 7 and 90 days, as cost at API prices or as tokens.")
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }

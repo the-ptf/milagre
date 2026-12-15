@@ -76,7 +76,7 @@ struct SeveralComputers: DynamicOptionsProvider {
 }
 
 struct AccountOptions: DynamicOptionsProvider {
-  @IntentParameterDependency<AccountsConfiguration>(\.$computers) var filter
+  @IntentParameterDependency<UsageConfiguration>(\.$computers) var filter
 
   func results() async throws -> ItemCollection<AccountEntity> {
     let snapshot = WidgetSnapshot.load()
@@ -112,46 +112,44 @@ struct WorktreesConfiguration: WidgetConfigurationIntent {
   }
 }
 
-struct AccountsConfiguration: WidgetConfigurationIntent {
-  static var title: LocalizedStringResource = "Accounts"
-  static var description = IntentDescription("Shows the accounts you pick, or the ones of the computers you choose, or of the computer that was active most recently.")
+enum UsageShow: String, AppEnum {
+  case cost, tokens, accounts
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
+  static var caseDisplayRepresentations: [UsageShow: DisplayRepresentation] = [.cost: "Cost", .tokens: "Tokens", .accounts: "Accounts"]
+}
+
+struct UsageConfiguration: WidgetConfigurationIntent {
+  static var title: LocalizedStringResource = "Usage"
+  static var description = IntentDescription("Shows what the computer you pick used, or its accounts. With nothing picked, it follows the computer that was active most recently.")
   @Parameter(title: "Several computers", optionsProvider: SeveralComputers()) var several: String?
+  @Parameter(title: "Show", default: .cost) var show: UsageShow
+  @Parameter(title: "Computer") var computer: ComputerEntity?
   @Parameter(title: "Computers") var computers: [ComputerEntity]?
   @Parameter(title: "Accounts", optionsProvider: AccountOptions()) var accounts: [AccountEntity]?
 
   static var parameterSummary: some ParameterSummary {
-    When(\.$several, .hasAnyValue) {
-      Summary {
-        \.$computers
-        \.$accounts
+    When(\.$show, .equalTo, .accounts) {
+      When(\.$several, .hasAnyValue) {
+        Summary {
+          \.$show
+          \.$computers
+          \.$accounts
+        }
+      } otherwise: {
+        Summary {
+          \.$show
+          \.$accounts
+        }
       }
     } otherwise: {
-      Summary { \.$accounts }
-    }
-  }
-}
-
-enum UsageMetric: String, AppEnum {
-  case cost, tokens
-  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
-  static var caseDisplayRepresentations: [UsageMetric: DisplayRepresentation] = [.cost: "Cost", .tokens: "Tokens"]
-}
-
-struct AnalyticsConfiguration: WidgetConfigurationIntent {
-  static var title: LocalizedStringResource = "Analytics"
-  static var description = IntentDescription("Shows what the computer you pick used, or the one that was active most recently.")
-  @Parameter(title: "Several computers", optionsProvider: SeveralComputers()) var several: String?
-  @Parameter(title: "Computer") var computer: ComputerEntity?
-  @Parameter(title: "Show", default: .cost) var metric: UsageMetric
-
-  static var parameterSummary: some ParameterSummary {
-    When(\.$several, .hasAnyValue) {
-      Summary {
-        \.$computer
-        \.$metric
+      When(\.$several, .hasAnyValue) {
+        Summary {
+          \.$show
+          \.$computer
+        }
+      } otherwise: {
+        Summary { \.$show }
       }
-    } otherwise: {
-      Summary { \.$metric }
     }
   }
 }

@@ -25648,7 +25648,7 @@ test("calling Angelo from a closed app takes over the launch, and returns to Ang
   assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
 });
 
-test("the Accounts and Analytics widgets open Usage on the computer they show", async () => {
+test("the Usage widget opens Usage on the computer it shows", async () => {
   const open = async ({ computer, show, current = null, forgotten = false, connect = async () => true }) => {
     const react = hookHost({ effects: true });
     const went = [];

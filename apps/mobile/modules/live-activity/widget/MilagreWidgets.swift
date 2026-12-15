@@ -7,7 +7,7 @@ struct SnapshotEntry: TimelineEntry {
   let snapshot: WidgetSnapshot
   var accounts: [WidgetSnapshot.Account] = []
   var usage: UsageChoice?
-  var metric = UsageMetric.cost
+  var tokens = false
   var severalComputers = false
   var worktrees: [WidgetSnapshot.Worktree] { Array(snapshot.worktrees.prefix(3)) }
 }
@@ -58,6 +58,27 @@ private func sample() -> WidgetSnapshot {
   )
 }
 
+struct UsageProvider: AppIntentTimelineProvider {
+  func placeholder(in context: Context) -> SnapshotEntry { entry(UsageConfiguration(), sample(), context.family) }
+  func snapshot(for configuration: UsageConfiguration, in context: Context) async -> SnapshotEntry {
+    let loaded = WidgetSnapshot.load()
+    let empty = configuration.show == .accounts ? loaded.accounts?.isEmpty : loaded.analytics?.isEmpty
+    return entry(configuration, context.isPreview && empty ?? true ? sample() : loaded, context.family)
+  }
+  func timeline(for configuration: UsageConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
+    let loaded = WidgetSnapshot.load()
+    await UsageChoice.forgetGone()
+    return refreshing { entry(configuration, loaded, context.family, at: $0) }
+  }
+  private func entry(_ configuration: UsageConfiguration, _ loaded: WidgetSnapshot, _ family: WidgetFamily, at date: Date = Date()) -> SnapshotEntry {
+    let picked = loaded.picking(accounts: configuration.accountPicks, on: configuration.computerPicks)
+    return SnapshotEntry(
+      date: date, snapshot: picked.snapshot, accounts: picked.accounts,
+      usage: UsageChoice(configuration, family: family),
+      tokens: configuration.show == .tokens, severalComputers: loaded.computers.count > 1)
+  }
+}
+
 struct ComputerProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: Date(), snapshot: sample()) }
   func snapshot(for configuration: ComputerConfiguration, in context: Context) async -> SnapshotEntry {
@@ -66,54 +87,6 @@ struct ComputerProvider: AppIntentTimelineProvider {
   }
   func timeline(for configuration: ComputerConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
     refreshing(WidgetSnapshot.load().scoped(to: configuration.computer?.id))
-  }
-}
-
-private struct UsagePick {
-  let home: UsagePage
-  var accounts: [String] = []
-  var computers: [String] = []
-  var metric = UsageMetric.cost
-
-  func entry(_ loaded: WidgetSnapshot, family: WidgetFamily, at date: Date = Date()) -> SnapshotEntry {
-    let picked = loaded.picking(accounts: accounts, on: computers)
-    return SnapshotEntry(
-      date: date, snapshot: picked.snapshot, accounts: picked.accounts,
-      usage: UsageChoice(home: home, family: "\(family)", choices: computers + accounts + [metric.rawValue]), metric: metric, severalComputers: loaded.computers.count > 1)
-  }
-
-  func example(family: WidgetFamily) -> SnapshotEntry { entry(sample(), family: family) }
-}
-
-struct AccountsProvider: AppIntentTimelineProvider {
-  func placeholder(in context: Context) -> SnapshotEntry { UsagePick(home: .accounts).example(family: context.family) }
-  func snapshot(for configuration: AccountsConfiguration, in context: Context) async -> SnapshotEntry {
-    let loaded = WidgetSnapshot.load()
-    if context.isPreview && loaded.accounts?.isEmpty ?? true { return placeholder(in: context) }
-    return pick(configuration).entry(loaded, family: context.family)
-  }
-  func timeline(for configuration: AccountsConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
-    let loaded = WidgetSnapshot.load()
-    return refreshing { pick(configuration).entry(loaded, family: context.family, at: $0) }
-  }
-  private func pick(_ configuration: AccountsConfiguration) -> UsagePick {
-    UsagePick(home: .accounts, accounts: (configuration.accounts ?? []).map(\.id), computers: (configuration.computers ?? []).map(\.id))
-  }
-}
-
-struct AnalyticsProvider: AppIntentTimelineProvider {
-  func placeholder(in context: Context) -> SnapshotEntry { UsagePick(home: .analytics).example(family: context.family) }
-  func snapshot(for configuration: AnalyticsConfiguration, in context: Context) async -> SnapshotEntry {
-    let loaded = WidgetSnapshot.load()
-    if context.isPreview && loaded.analytics?.isEmpty ?? true { return placeholder(in: context) }
-    return pick(configuration).entry(loaded, family: context.family)
-  }
-  func timeline(for configuration: AnalyticsConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
-    let loaded = WidgetSnapshot.load()
-    return refreshing { pick(configuration).entry(loaded, family: context.family, at: $0) }
-  }
-  private func pick(_ configuration: AnalyticsConfiguration) -> UsagePick {
-    UsagePick(home: .analytics, computers: configuration.computer.map { [$0.id] } ?? [], metric: configuration.metric)
   }
 }
 
@@ -185,8 +158,7 @@ struct LockScreenWidget: Widget {
     WorktreesWidget()
     OverviewWidget()
     LockScreenWidget()
-    AccountsWidget()
-    AnalyticsWidget()
+    UsageWidget()
     CallAngeloWidget()
     if #available(iOS 18.0, *) { CallAngeloControl() }
   }
