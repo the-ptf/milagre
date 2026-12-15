@@ -12,8 +12,8 @@ import { BridgeContext, ScopeContext, bridgeForKey, isRemoteKey } from "../lib/c
 import { EditorLinks } from "./editor-links";
 import { ScrollArea } from "./primitives/ScrollArea";
 import { Button, IconButton } from "./primitives/Button";
-import { ChatMarkDot, ChatMarkDotInline } from "./sidebar/ChatMarks";
-import { chatActivity } from "@milagre/shared/chat-activity";
+import { ChatMarkDot, ChatMarkDotInline, markLabel } from "./sidebar/ChatMarks";
+import { advisorApprovals, chatActivity } from "@milagre/shared/chat-activity";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { ChatTranscript } from "./transcript/ChatTranscript";
@@ -259,13 +259,12 @@ function SplitColumns({ columns, tile }: { columns: string[][]; tile: (key: stri
   );
 }
 
-/** An unfocused tile whose transcript throws shows a note instead, so one Chat can't blank the window. */
-/** A tile's status mark, the one its sidebar row shows. */
+/** A tile's status mark, the one its sidebar row shows: an editing advisor's approval waits on the person too. */
 function tileMark(session: CoordinatorState["sessions"][string] | LinkState["sessions"][string] | undefined, run: AgentRun | undefined, delegated: boolean) {
   const activity = chatActivity(session, run);
   const mark: ChatMark = chatMark({
     asking: Boolean(run && !run.approvals.length && run.questions.length),
-    waiting: Boolean(run && (run.approvals.length || run.questions.length)),
+    waiting: Boolean((run && (run.approvals.length || run.questions.length)) || advisorApprovals(session).length),
     delegated,
     running: Boolean(run),
     background: activity.activity === "background",
@@ -295,12 +294,17 @@ function MinimizedTile({
   const title = session ? chatTitle(session, messages) : "Chat";
   return (
     <Button variant="secondary" size={28} data-minimized-tile={chatKey} title={`Restore ${title}`} onClick={() => onFocus(chatKey)} className="max-w-64">
-      {mark !== "idle" && <ChatMarkDotInline mark={mark} failed={false} background={activity.background} />}
+      {mark !== "idle" && (
+        <span role="img" aria-label={markLabel(mark, activity.background)} className="flex">
+          <ChatMarkDotInline mark={mark} failed={false} background={activity.background} />
+        </span>
+      )}
       <span className="min-w-0 truncate">{title}</span>
     </Button>
   );
 }
 
+/** An unfocused tile whose transcript throws shows a note instead, so one Chat can't blank the window. */
 class TileBoundary extends Component<{ onOpen: () => void; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {

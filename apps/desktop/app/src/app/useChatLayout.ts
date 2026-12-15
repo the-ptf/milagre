@@ -88,8 +88,9 @@ function useGridTiles(state: LayoutState, gridOn: boolean, gridFocusKey: string 
   const nextMinimized = keptMinimized(minimizedTiles, nextGridTiles, gridOn ? gridFocusKey : null);
   if (nextMinimized !== minimizedTiles) setMinimizedTiles(nextMinimized);
   const minimizeTile = useEvent((key: string) => setMinimizedTiles((keys) => (keys.includes(key) ? keys : [...keys, key])));
+  const restoreTile = useEvent((key: string) => setMinimizedTiles((keys) => (keys.includes(key) ? keys.filter((item) => item !== key) : keys)));
   const gridShown = useMemo(() => (minimizedTiles.length ? gridTiles.filter((key) => !minimizedTiles.includes(key)) : gridTiles), [gridTiles, minimizedTiles]);
-  return { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile };
+  return { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile, restoreTile };
 }
 
 function useSplit(state: LayoutState, chatView: boolean, gridFocusKey: string | null, gridStates: States) {
@@ -214,7 +215,7 @@ export function useChatLayout(inputs: ChatLayoutInputs) {
   const toggleLayout = () => setLayout((current) => (current === "grid" ? "single" : "grid"));
   const gridOn = layout === "grid" && view === "chat";
   const gridFocusKey = focusedChatKey ?? (projectPath !== undefined && !linkOpen ? draftTileKey(projectPath) : null);
-  const { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile } = useGridTiles(
+  const { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile, restoreTile } = useGridTiles(
     state,
     gridOn,
     gridFocusKey,
@@ -235,6 +236,8 @@ export function useChatLayout(inputs: ChatLayoutInputs) {
     if (layoutRef.current === "grid") {
       changeGridPins((pins) => [...pins.filter((item) => item !== key), key]);
       setGridTiles((tiles) => placeDropped(tiles, key, target, focused));
+      // A minimized Chat dropped into the grid shows its tile where it landed.
+      restoreTile(key);
       return;
     }
     const placed = placeInSplit({ keys: shownTilesRef.current, stacked: stackedRef.current }, key, target, focused);

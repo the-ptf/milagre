@@ -353,13 +353,17 @@ async function browserChecks() {
     await evaluate("window.setSplit(false)");
     await waitFor(`!!document.querySelector("[data-chat-grid]")`);
 
-    // Minimize: every unfocused grid tile offers it; the tile leaves for a chip above the grid, and the chip focuses its Chat.
+    // Minimize: every unfocused grid tile offers it; the tile leaves for a chip above the grid, with a labelled status mark, and the chip focuses its Chat.
     assert.equal(await evaluate(`document.querySelectorAll("[data-tile-minimize]").length`), 3, "Every unfocused tile offers Minimize");
     assert.equal(await evaluate(`document.querySelector('[data-chat-tile="/fixture#1"] [data-tile-minimize]')`), null, "The focused tile has no Minimize");
     await evaluate(`window.focusedTo = null; document.querySelector('[data-chat-tile="/fixture#2"] [data-tile-minimize]').click()`);
     await waitFor(`!document.querySelector('[data-chat-tile="/fixture#2"]') && !!document.querySelector('[data-minimized-tile="/fixture#2"]')`);
     assert.equal(await evaluate("window.focusedTo"), null, "Minimize does not focus the tile");
     assert.match(await evaluate(`document.querySelector('[data-minimized-tile="/fixture#2"]').textContent`), /Refactor the sidebar/);
+    assert.ok(
+      await evaluate(`document.querySelector('[data-minimized-tile="/fixture#2"] [role=img]')?.getAttribute("aria-label")`),
+      "A chip's status mark has a spoken label",
+    );
     await screenshot("chat-grid-minimized.png");
     await evaluate(`document.querySelector('[data-minimized-tile="/fixture#2"]').click()`);
     assert.equal(await evaluate("window.focusedTo"), "/fixture#2", "A minimized Chat's chip focuses it");
