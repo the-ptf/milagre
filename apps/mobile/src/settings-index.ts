@@ -344,6 +344,12 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     keywords: "babysit pull request heartbeat tray quiet hand off",
   },
   { page: "orchestrator-settings", title: "Suggest follow-ups after my tasks", group: "Ideas", keywords: "angelo ideas related work suggestions" },
+  {
+    page: "orchestrator-settings",
+    title: "Scout my Projects every morning",
+    group: "Ideas",
+    keywords: "angelo ideas daily scout morning ci pull requests issues",
+  },
   { page: "orchestrator-settings", title: "At most", group: "Ideas", keywords: "angelo ideas per day limit noise" },
   { page: "orchestrator-settings", title: "Quiet hours", group: "Ideas", keywords: "angelo ideas night wait notify" },
   { page: "orchestrator-settings", title: "Notify me about ideas", group: "Ideas", keywords: "angelo ideas notification push" },

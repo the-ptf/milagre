@@ -463,6 +463,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls, ideas }),
     proposeIdea: (input, origin) => ideas.propose(input, origin),
+    proposeIdeas: (entries, options) => ideas.proposeBatch(entries, options),
     ideaTitles: (projectPath) => ideas.titles(projectPath),
     resolveIdea: (messageId, action) => ideas.resolve(messageId, action),
     ideasTick: () => ideas.tick(),

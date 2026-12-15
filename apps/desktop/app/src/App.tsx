@@ -747,8 +747,7 @@ function App() {
     stackedTiles,
     shownTilesRef,
     splitOn,
-    pinnedTiles,
-    toggleGridPin,
+    gridTileControls,
     closeSplitTile,
     openBeside,
     showFamily,
@@ -2557,8 +2556,7 @@ function App() {
                     onFocus={openLinkedChat}
                     onOpenRoutine={openRoutine}
                     onDismiss={dismissTile}
-                    pinned={pinnedTiles}
-                    onTogglePin={toggleGridPin}
+                    {...gridTileControls}
                     onClose={splitOn ? closeSplitTile : undefined}
                     menu={splitOn ? tileMenu : undefined}
                     panelMenu={<PanelMenu {...panelButtons} />}

@@ -143,7 +143,7 @@ function createAdvisorsWiring({
       if (executionAdvisor)
         tools.push(...require("../chat-browsers.cjs").browserToolDefinitions(record.chatId, browsers), ...simulatorToolDefinitions(record.chatId, simulators));
       advisorTransports.set(record.id, tools);
-      const sessionOptions = {
+      const baseOptions = {
         cwd: context.cwd,
         workspaceRoots: context.workspaceRoots,
         readOnlyRoots: context.readOnlyRoots,
@@ -158,6 +158,9 @@ function createAdvisorsWiring({
         linked: { tools, url: () => advisorMcp.url(record.id), toolsAvailable: () => {} },
         emit: send,
       };
+      // An execution advisor writes files like the Chat's agent, so it shares the Chat's scratch folder; an analysis
+      // advisor only reads.
+      const sessionOptions = executionAdvisor && agents.withChatScratch ? await agents.withChatScratch(record.chatId, baseOptions) : baseOptions;
       const session = options.createSession
         ? options.createSession(record.provider, sessionOptions)
         : createProviderSession(record.provider, sessionOptions, { version, claudeConfigDir });

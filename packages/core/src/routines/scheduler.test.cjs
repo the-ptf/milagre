@@ -2136,13 +2136,14 @@ test("a Heartbeat's beat that fails at capacity doesn't retry: its Chat runs on 
   assert.equal(ctx.calls.send.length, 1);
 });
 
-function orchestrated({ fail = null } = {}) {
+function orchestrated({ fail = null, answer = null } = {}) {
   const tasks = [];
   const ctx = triggers({
     chatOptions: {
       async startOrchestratorTask({ routine, run }) {
         tasks.push({ routine, run });
         if (fail) throw fail;
+        if (answer) return answer;
         return { id: `task${tasks.length}`, title: "Sort the inbox" };
       },
     },
@@ -2163,6 +2164,22 @@ test("an Angelo Routine's due schedule hands its Run to the Orchestrator and fin
   assert.equal(run.status, "acted");
   assert.equal(run.taskId, "task1");
   assert.equal(ctx.store.get(routine.id).runCount, 1);
+});
+
+test("an Angelo Routine Angelo handles itself finishes with the status and summary it answered, and no task", async () => {
+  for (const answer of [
+    { status: "quiet", summary: "Nothing worth doing today" },
+    { status: "acted", summary: "2 ideas" },
+  ]) {
+    const ctx = orchestrated({ answer });
+    const routine = createSchedule(ctx, { target: { kind: "orchestrator" } });
+    nextSlot(ctx, routine);
+    await tickAndSettle(ctx);
+    const run = ctx.store.runs(routine.id)[0];
+    assert.equal(run.status, answer.status);
+    assert.equal(run.summary, answer.summary);
+    assert.equal(run.taskId, undefined);
+  }
 });
 
 test("a Linear comment for an Angelo Routine becomes a task, without looking up the issue's Chat", async () => {

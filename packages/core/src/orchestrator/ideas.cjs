@@ -73,20 +73,27 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     return Math.max(quiet, ideaShowAt(config.ideasQuiet, startOfDay(at, 1)));
   }
 
-  /** Posts the entries as idea messages and takes them off the waiting list in one write, then notifies. */
-  function publish(entries, at) {
+  /**
+   * Posts the entries as idea messages (after `intro`, a plain message from Angelo, when given) and takes them off the
+   * waiting list in one write, then notifies: once for the whole batch, else per idea.
+   */
+  function publish(entries, at, intro = null) {
     const posts = entries.map((entry) => ideaPost(entry, at));
     const ids = new Set(entries.map((entry) => entry.id));
+    const opening = intro ? [{ id: randomUUID(), at, role: "bot", kind: "text", text: intro, taskId: null, images: 0, pending: false, brief: null }] : [];
     store.update((current) => ({
       ...current,
-      messages: [...current.messages.filter((message) => !(message.kind === "idea" && ids.has(message.idea?.id))), ...posts],
+      messages: [...current.messages.filter((message) => !(message.kind === "idea" && ids.has(message.idea?.id))), ...opening, ...posts],
       ideas: {
+        ...current.ideas,
         held: current.ideas.held.filter((entry) => !ids.has(entry.id)),
         recent: [...current.ideas.recent, ...entries.map(({ title, projectPath }) => ({ title, projectPath, at }))],
       },
     }));
     const config = settings();
-    if (config.ideasNotify) for (const post of posts) notify(post, { title: `${config.name} has an idea` });
+    if (!config.ideasNotify) return posts;
+    if (posts.length > 1) notify(opening[0] ?? posts[0], { title: `${config.name} has ${posts.length} ideas` });
+    else for (const post of posts) notify(post, { title: `${config.name} has an idea` });
     return posts;
   }
 
@@ -101,6 +108,31 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     if (store.read().ideas.held.length >= IDEAS_WAITING_MAX) return { status: "full" };
     store.update((current) => ({ ...current, ideas: { ...current.ideas, held: [...current.ideas.held, { ...entry, showAt }] } }));
     return { status: "held", showAt };
+  }
+
+  /**
+   * The scout's ideas as one batch: duplicates dropped, then as many as today's count and quiet hours allow posted in one
+   * write after `intro(posted)`, the intro's text; the rest wait like any held idea. When none can post now the intro is skipped, since the held
+   * ideas post one by one later without it.
+   */
+  function proposeBatch(entries, { intro }) {
+    const config = settings();
+    const fresh = [];
+    for (const { text, title, brief, detail = null, source, projectPath = null, fromTaskId = null, after = null } of entries)
+      if (takesIdeas(config, source) && !known({ title, projectPath }) && !fresh.some((entry) => sameIdea(entry, { title, projectPath })))
+        fresh.push({ id: randomUUID(), title, brief, detail, after, text, source, projectPath, fromTaskId });
+    const at = now();
+    const quietEnd = ideaShowAt(config.ideasQuiet, at);
+    const room = quietEnd > at ? 0 : Math.max(0, config.ideasPerDay - postedToday(at));
+    const posting = fresh.slice(0, room);
+    const waiting = fresh.slice(room);
+    const showAt = room === 0 ? whenToShow(at) : ideaShowAt(config.ideasQuiet, startOfDay(at, 1));
+    const space = Math.max(0, IDEAS_WAITING_MAX - store.read().ideas.held.length);
+    if (posting.length) publish(posting, at, intro(posting));
+    const held = waiting.slice(0, space);
+    if (held.length)
+      store.update((current) => ({ ...current, ideas: { ...current.ideas, held: [...current.ideas.held, ...held.map((entry) => ({ ...entry, showAt }))] } }));
+    return { posted: posting.length, held: held.length, dropped: entries.length - posting.length - held.length };
   }
 
   /**
@@ -174,7 +206,11 @@ function createIdeas({ store, settings, now, startTask, notify }) {
       const text = neverNote(idea.title);
       store.update((current) => ({
         ...current,
-        memory: { ...current.memory, notes: current.memory.notes.filter((note) => !(note.source === LEARNED_SOURCE && note.text === text)), updatedAt: now() },
+        memory: {
+          ...current.memory,
+          notes: current.memory.notes.filter((note) => !(note.source === LEARNED_SOURCE && note.text === text && note.project === idea.projectPath)),
+          updatedAt: now(),
+        },
       }));
     }
     setIdea(message.id, { status: "open", taskId: null, askAt: null });
@@ -217,7 +253,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     return { taskId: null };
   }
 
-  return { propose, resolve, reply, tick, titles };
+  return { propose, proposeBatch, resolve, reply, tick, titles };
 }
 
 module.exports = { createIdeas, neverNote };

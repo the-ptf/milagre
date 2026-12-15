@@ -10,7 +10,7 @@ const OFF = "off";
 const HOURS = Array.from({ length: 24 }, (_, value) => value);
 const hour = (value: number) => `${value}:00`;
 
-/** Settings › Angelo › Ideas: whether Angelo looks for follow-ups, how many a day, when it stays quiet and whether it notifies. */
+/** Settings › Angelo › Ideas: whether Angelo looks for follow-ups and scouts each morning, how many a day, when it stays quiet and whether it notifies. */
 export function OrchestratorIdeasSection({ settings, save }: { settings: OrchestratorSettings; save: (patch: Partial<OrchestratorSettings>) => void }) {
   const styles = useStyles();
   const quiet = settings.ideasQuiet;
@@ -24,6 +24,13 @@ export function OrchestratorIdeasSection({ settings, save }: { settings: Orchest
         />
         <Text style={styles.caption}>
           When a task finishes, Angelo looks once for related work: the same bug elsewhere, a missing test. It only reads until you say Do it.
+        </Text>
+      </View>
+      <View style={{ gap: space.xs, paddingVertical: space.md }}>
+        <Toggle title="Scout my Projects every morning" selected={settings.ideasScout} onPress={() => save({ ideasScout: !settings.ideasScout })} />
+        <Text style={styles.caption}>
+          At 9:00 Angelo reads failing checks, stuck pull requests and issues assigned to you, and suggests up to 3 things. Change the time in Angelo&apos;s
+          Routines.
         </Text>
       </View>
       <MenuRow

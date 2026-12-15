@@ -677,6 +677,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "Tell me when a PR is ready", group: "Angelo", keywords: "babysit notify merge ready" },
   { page: "experimental", title: "Ideas", group: "Angelo", keywords: "angelo ideas proactive suggestions" },
   { page: "experimental", title: "Suggest follow-ups after my tasks", group: "Angelo", keywords: "angelo ideas related work suggestions" },
+  { page: "experimental", title: "Scout my Projects every morning", group: "Angelo", keywords: "angelo ideas daily scout morning ci pull requests issues" },
   { page: "experimental", title: "At most", group: "Angelo", keywords: "angelo ideas per day limit noise" },
   { page: "experimental", title: "Quiet hours", group: "Angelo", keywords: "angelo ideas night wait notify" },
   { page: "experimental", title: "Notify me about ideas", group: "Angelo", keywords: "angelo ideas notification push" },

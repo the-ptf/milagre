@@ -6441,6 +6441,10 @@
           "enum": [false, true],
           "description": "After a task's turn ends, it looks once for related work and proposes it as an idea."
         },
+        "ideasScout": {
+          "enum": [false, true],
+          "description": "Every morning a read-only scout of the owner's Projects proposes up to three ideas, through a Routine named \"Daily scout\"."
+        },
         "ideasPerDay": {
           "type": "number",
           "description": "At most this many new ideas a day; past it they wait for tomorrow."

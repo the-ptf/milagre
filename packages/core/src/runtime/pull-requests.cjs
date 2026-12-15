@@ -165,6 +165,11 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       await environmentReady;
       return pullRequestList.byUrls?.(urls) ?? [];
     },
+    /** The open PRs of every Project's repository, from the last read when there is one (a read is awaited only the first time). */
+    openList: async () => {
+      await environmentReady;
+      return pullRequestList.list({ projects: await pullRequestProjects(commands), state: "open" });
+    },
     watching: Boolean(pullRequestWatch),
     poke: (folder) => pullRequestWatch?.poke(folder),
     /** What the `git:*` and `pr:*` handlers share with this module: the held PR details and the poke after a write. */

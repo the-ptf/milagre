@@ -6,13 +6,14 @@ export const IDEA_TOOL = "orchestrator_propose_idea";
 export const IDEAS_WAITING_MAX = 30;
 export const IDEA_DEFAULTS = Object.freeze({
   ideasFollowUps: false,
+  ideasScout: false,
   ideasPerDay: 10,
   ideasQuiet: Object.freeze({ from: 22, to: 8 }),
   ideasNotify: true,
 });
 
 /** The setting that looks for each source's ideas. */
-const IDEA_SWITCH = Object.freeze({ "follow-up": "ideasFollowUps" });
+const IDEA_SWITCH = Object.freeze({ "follow-up": "ideasFollowUps", scout: "ideasScout" });
 
 const TEXT_MAX = 1200;
 const TITLE_MAX = 120;
@@ -64,11 +65,11 @@ function normalizeRecentIdea(raw) {
   return title && Number.isFinite(raw.at) ? { title, projectPath: optionalString(raw.projectPath), at: raw.at } : null;
 }
 
-/** Ideas waiting to be posted, and the titles posted lately: the day's count and the ones not to propose again. */
+/** Ideas waiting to be posted, the titles posted lately (the day's count and the ones not to propose again), and the daily scout's Routine. */
 export function normalizeOrchestratorIdeas(raw) {
   const held = Array.isArray(raw?.held) ? raw.held.map(normalizeHeldIdea).filter(Boolean) : [];
   const recent = Array.isArray(raw?.recent) ? raw.recent.map(normalizeRecentIdea).filter(Boolean) : [];
-  return { held: held.slice(-HELD_MAX), recent: recent.slice(-RECENT_MAX) };
+  return { held: held.slice(-HELD_MAX), recent: recent.slice(-RECENT_MAX), scoutRoutineId: optionalString(raw?.scoutRoutineId) };
 }
 
 export function normalizeIdeaSettings(value) {
@@ -77,10 +78,17 @@ export function normalizeIdeaSettings(value) {
   const to = hour(quiet?.to);
   return {
     ideasFollowUps: value.ideasFollowUps === true,
+    ideasScout: value.ideasScout === true,
     ideasPerDay: IDEAS_PER_DAY.includes(value.ideasPerDay) ? value.ideasPerDay : IDEA_DEFAULTS.ideasPerDay,
     ideasQuiet: quiet === null ? null : from !== null && to !== null && from !== to ? { from, to } : { ...IDEA_DEFAULTS.ideasQuiet },
     ideasNotify: value.ideasNotify !== false,
   };
+}
+
+/** The label above an idea: where it came from. */
+export function ideaLabel(idea) {
+  if (idea.source === "scout") return "Idea · from the morning scout";
+  return idea.after ? `Idea · after ${idea.after}` : "Idea";
 }
 
 /** Whether `at` falls in the owner's quiet hours, which may run past midnight. */
