@@ -21,6 +21,7 @@ const DEAD_MIC_FRAMES = 25;
 const REVIVE_SETTLE_MS = 500;
 /** The route changes of a reopened microphone send play/pause commands for about a second afterwards. */
 const REVIVE_GUARD_MS = 1500;
+const MAX_REVIVES = 2;
 const TITLE = "Milagre";
 const IDLE_LABEL = "Glasses mode";
 const LISTENING_LABEL = "Listening";
@@ -165,6 +166,7 @@ export function createGlassesEngine(input: {
     },
     closeMic: stopMic,
     listenAgain: () => {
+      revives = 0;
       tracker.reset();
       armQuiet();
     },
@@ -176,6 +178,7 @@ export function createGlassesEngine(input: {
   });
 
   let deadFrames = 0;
+  let revives = 0;
   let reviving = false;
   let revivedAt = Number.NEGATIVE_INFINITY;
   const reviveMic = async () => {
@@ -206,7 +209,8 @@ export function createGlassesEngine(input: {
   function onFrame(frame: Float32Array) {
     if (ptt.phase !== "listening" || reviving) return;
     deadFrames = frame.some((sample) => sample !== 0) ? 0 : deadFrames + 1;
-    if (deadFrames >= DEAD_MIC_FRAMES) {
+    if (deadFrames >= DEAD_MIC_FRAMES && revives < MAX_REVIVES) {
+      revives += 1;
       void reviveMic().catch(() => {});
       return;
     }
@@ -270,6 +274,7 @@ export function createGlassesEngine(input: {
   });
 
   const subscription = glassesRemote?.addListener("remoteToggle", () => ptt.press()) ?? null;
+  const routeSubscription = glassesRemote?.addListener("routeChange", touch) ?? null;
 
   return {
     sync: (plan: GlassesSessionPlan) => lifecycle.sync(plan),
@@ -282,6 +287,7 @@ export function createGlassesEngine(input: {
     canAnnounce: () => ready && ptt.phase === "idle" && !speaker,
     dispose: () => {
       subscription?.remove();
+      routeSubscription?.remove();
       return lifecycle.sync(null);
     },
   };

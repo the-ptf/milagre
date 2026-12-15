@@ -2,7 +2,8 @@ import { Platform } from "react-native";
 import { requireOptionalNativeModule, type EventSubscription } from "expo-modules-core";
 
 type GlassesRemoteModule = {
-  addListener(event: "remoteToggle", listener: () => void): EventSubscription;
+  addListener(event: "remoteToggle", listener: (event?: { command?: "play" | "pause" | "toggle" }) => void): EventSubscription;
+  addListener(event: "routeChange", listener: (event?: { reason?: number }) => void): EventSubscription;
   startSessionAsync(title: string, artist: string): Promise<void>;
   updateNowPlayingAsync(title: string, artist: string, rate: number): Promise<void>;
   stopSessionAsync(): Promise<void>;

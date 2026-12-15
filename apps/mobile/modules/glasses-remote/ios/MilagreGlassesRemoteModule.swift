@@ -7,16 +7,18 @@ public final class MilagreGlassesRemoteModule: Module {
   private var playTarget: Any?
   private var pauseTarget: Any?
   private var toggleTarget: Any?
+  private var routeObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("MilagreGlassesRemote")
-    Events("remoteToggle")
+    Events("remoteToggle", "routeChange")
 
     AsyncFunction("startSessionAsync") { (title: String, artist: String) in
       try await MainActor.run {
         try self.configureAudio()
         self.startKeepAlive()
         self.bindCommands()
+        self.observeRoute()
         self.updateNowPlaying(title: title, artist: artist, rate: 0)
       }
     }
@@ -57,21 +59,29 @@ public final class MilagreGlassesRemoteModule: Module {
   private func bindCommands() {
     let center = MPRemoteCommandCenter.shared()
     playTarget = center.playCommand.addTarget { [weak self] _ in
-      self?.sendEvent("remoteToggle", [:])
+      self?.sendEvent("remoteToggle", ["command": "play"])
       return .success
     }
     pauseTarget = center.pauseCommand.addTarget { [weak self] _ in
-      self?.sendEvent("remoteToggle", [:])
+      self?.sendEvent("remoteToggle", ["command": "pause"])
       return .success
     }
     center.playCommand.isEnabled = true
     center.pauseCommand.isEnabled = true
     if #available(iOS 9.1, *) {
       toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
-        self?.sendEvent("remoteToggle", [:])
+        self?.sendEvent("remoteToggle", ["command": "toggle"])
         return .success
       }
       center.togglePlayPauseCommand.isEnabled = true
+    }
+  }
+
+  private func observeRoute() {
+    guard routeObserver == nil else { return }
+    routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+      let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0
+      self?.sendEvent("routeChange", ["reason": reason])
     }
   }
 
@@ -92,6 +102,8 @@ public final class MilagreGlassesRemoteModule: Module {
     playTarget = nil
     pauseTarget = nil
     toggleTarget = nil
+    if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+    routeObserver = nil
     player?.stop()
     player = nil
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
