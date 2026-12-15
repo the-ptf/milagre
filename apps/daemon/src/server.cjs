@@ -382,7 +382,7 @@ async function startDaemon({
     isChatSeen: (chatId) => isChatFocused(chatId) || push.viewing(chatId),
     notifyWaiting(notice) {
       broadcast("notification:waiting", notice);
-      if (/^(?:flow|reminder|babysit-ready):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
+      if (/^(?:flow|reminder|babysit-ready|angelo-idea):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
       runtimeOptions.notifyWaiting?.(notice);
     },
     emit(channel, payload) {

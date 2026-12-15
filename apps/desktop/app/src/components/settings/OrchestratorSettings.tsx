@@ -34,6 +34,7 @@ import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
 import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
 import { StartDelayField } from "./StartDelayField";
+import { IdeasGroup } from "./OrchestratorIdeasSettings";
 import { BabysitSidebarRows, BabysittingGroup } from "./OrchestratorBabysitSettings";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
@@ -411,6 +412,7 @@ function OrchestratorForm({
           <BabysitSidebarRows settings={settings} save={save} />
         </Group>
         <BabysittingGroup settings={settings} save={save} />
+        <IdeasGroup settings={settings} save={save} />
         <RoutingGroup settings={settings} models={models} save={save} />
         <AutopilotGroup settings={settings} save={save} />
         <SidebarGroup settings={settings} save={save} />

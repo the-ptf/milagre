@@ -8,7 +8,13 @@ const { createActivityTracker } = require("@milagre/shared/chat-activity");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { notificationChimeChannel, notificationChimeSound, parseNotificationChime } = require("@milagre/shared/notification-chimes");
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
+const { ANGELO_CONVERSATION } = require("@milagre/shared/orchestrator-ideas");
 const validOwner = (owner) => path.isAbsolute(owner) || isLinkScopeKey(owner);
+/** What a tapped notice opens: Angelo's conversation, or the Chat it came from. */
+const noticeData = (device, chatId, eventId) =>
+  chatId === ANGELO_CONVERSATION
+    ? { kind: "milagre-angelo", hostId: device.hostId, eventId }
+    : { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId };
 
 const FOCUS_MS = 15000;
 const MAX_DEVICES = 32;
@@ -162,7 +168,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
               sound: notificationChimeSound(device.chime),
               channelId: notificationChimeChannel(device.chime),
               ttl: 300,
-              data: { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId },
+              data: noticeData(device, chatId, eventId),
             },
             isCurrent,
           ),
@@ -229,6 +235,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       if (!devices.has(deviceId)) throw new Error("Push device is not registered");
       if (
         chatId !== null &&
+        chatId !== ANGELO_CONVERSATION &&
         (typeof chatId !== "string" ||
           chatId.length > 4096 ||
           !Number.isSafeInteger(sessionIdFromKey(chatId)) ||

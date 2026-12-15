@@ -1,0 +1,136 @@
+export const IDEA_STATUSES = Object.freeze(["open", "accepted", "dismissed", "later", "never"]);
+export const IDEA_SOURCES = Object.freeze(["follow-up", "scout"]);
+export const IDEA_ACTIONS = Object.freeze(["accept", "dismiss", "later", "never", "undo"]);
+export const IDEAS_PER_DAY = Object.freeze([3, 5, 10, 20, 30]);
+export const IDEA_TOOL = "orchestrator_propose_idea";
+export const IDEA_NOTICE = "angelo-idea:";
+export const ANGELO_CONVERSATION = "angelo:conversation";
+export const IDEA_DEFAULTS = Object.freeze({
+  ideasFollowUps: false,
+  ideasPerDay: 10,
+  ideasQuiet: Object.freeze({ from: 22, to: 8 }),
+  ideasNotify: true,
+});
+
+const TEXT_MAX = 1200;
+const TITLE_MAX = 120;
+const BRIEF_MAX = 4000;
+const HELD_MAX = 30;
+const MORNING = 9;
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
+const line = (value, max) => (typeof value === "string" ? text(value.replace(/\s+/g, " "), max) : null);
+const hour = (value) => (Number.isInteger(value) && value >= 0 && value <= 23 ? value : null);
+const optionalString = (value) => (typeof value === "string" && value ? value : null);
+
+/** An idea Angelo posted as a message: what it would do, where, and what the owner said to it. */
+export function normalizeIdea(raw) {
+  if (!isObject(raw) || typeof raw.id !== "string" || !raw.id) return null;
+  const title = line(raw.title, TITLE_MAX);
+  const brief = text(raw.brief, BRIEF_MAX);
+  if (!title || !brief) return null;
+  return {
+    id: raw.id.slice(0, 64),
+    title,
+    brief,
+    status: IDEA_STATUSES.includes(raw.status) ? raw.status : "open",
+    source: IDEA_SOURCES.includes(raw.source) ? raw.source : "follow-up",
+    projectPath: optionalString(raw.projectPath),
+    fromTaskId: optionalString(raw.fromTaskId),
+    taskId: optionalString(raw.taskId),
+    askAt: raw.status === "later" && Number.isFinite(raw.askAt) ? raw.askAt : null,
+  };
+}
+
+/** An idea waiting to be posted: during quiet hours, or once the day's ideas are used up. */
+export function normalizeHeldIdea(raw) {
+  if (!isObject(raw)) return null;
+  const idea = normalizeIdea({ ...raw, status: "open" });
+  const said = text(raw.text, TEXT_MAX);
+  if (!idea || !said || !Number.isFinite(raw.showAt)) return null;
+  return { ...idea, text: said, sources: Array.isArray(raw.sources) ? raw.sources.slice(0, 6) : [], showAt: raw.showAt };
+}
+
+export function normalizeOrchestratorIdeas(raw) {
+  const held = Array.isArray(raw?.held) ? raw.held.map(normalizeHeldIdea).filter(Boolean) : [];
+  return { held: held.slice(-HELD_MAX) };
+}
+
+export function normalizeIdeaSettings(value) {
+  const quiet = value.ideasQuiet;
+  const from = hour(quiet?.from);
+  const to = hour(quiet?.to);
+  return {
+    ideasFollowUps: value.ideasFollowUps === true,
+    ideasPerDay: IDEAS_PER_DAY.includes(value.ideasPerDay) ? value.ideasPerDay : IDEA_DEFAULTS.ideasPerDay,
+    ideasQuiet: quiet === null ? null : from !== null && to !== null && from !== to ? { from, to } : { ...IDEA_DEFAULTS.ideasQuiet },
+    ideasNotify: value.ideasNotify !== false,
+  };
+}
+
+/** Whether `at` falls in the owner's quiet hours, which may run past midnight. */
+export function inQuietHours(quiet, at) {
+  if (!quiet) return false;
+  const now = new Date(at).getHours();
+  return quiet.from < quiet.to ? now >= quiet.from && now < quiet.to : now >= quiet.from || now < quiet.to;
+}
+
+const atHour = (at, hourOfDay, days = 0) => {
+  const date = new Date(at);
+  date.setDate(date.getDate() + days);
+  date.setHours(hourOfDay, 0, 0, 0);
+  return date.getTime();
+};
+
+/** When an idea held at `at` may be posted: the end of quiet hours, or now. */
+export function ideaShowAt(quiet, at) {
+  if (!inQuietHours(quiet, at)) return at;
+  const end = atHour(at, quiet.to);
+  return end > at ? end : atHour(at, quiet.to, 1);
+}
+
+/** When "Ask me tomorrow" asks again: tomorrow once quiet hours end, or at nine. */
+export function ideaTomorrow(quiet, at) {
+  return atHour(at, quiet ? quiet.to : MORNING, 1);
+}
+
+export function startOfDay(at) {
+  return atHour(at, 0);
+}
+
+const plain = (value) =>
+  value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const NO = /^(?:no|nope|nah|not now|not yet|skip(?: it)?|pass|don'?t|nao|agora nao|deixa(?: pra la)?|pula|esquece)(?:\s|$)/;
+const YES =
+  /^(?:yes|yeah|yep|yup|sure|ok|okay|go(?: ahead| for it)?|do it|please do|sounds good|sim|claro|pode(?: ser| fazer)?|bora|manda(?: ver)?|faz(?: isso)?|faca|vai|beleza)(?:\s|$)/;
+
+/** What a typed reply to an idea decides: Do it (with what else it said) or Not now; null when it decides neither. */
+export function ideaReply(said) {
+  if (typeof said !== "string") return null;
+  const words = plain(said);
+  if (!words) return null;
+  const no = words.match(NO);
+  if (no) return { action: "dismiss", rest: "" };
+  const yes = words.match(YES);
+  if (!yes) return null;
+  const rest = said
+    .trim()
+    .replace(/^[^\p{L}\p{N}]*/u, "")
+    .slice(yes[0].trimEnd().length)
+    .replace(/^[\s,.;:!-]+/, "")
+    .trim();
+  return { action: "accept", rest };
+}
+
+/** The same idea in other words: titles compared without case, accents or punctuation. */
+export function sameIdea(a, b) {
+  return plain(a) === plain(b);
+}

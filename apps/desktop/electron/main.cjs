@@ -1,4 +1,5 @@
 // @ts-check
+const { ANGELO_CONVERSATION } = require("@milagre/shared/orchestrator-ideas");
 const { createAgentCursor } = require("./agent-cursor.cjs");
 const { createQuitHandler } = require("./quit.cjs");
 const { createEditorOpener } = require("./editor-open.cjs");
@@ -101,6 +102,8 @@ function startPasskeys() {
     passkeys.attach(session);
   };
 }
+const notificationChannel = (chatId) => (chatId === ANGELO_CONVERSATION ? "notification:open-angelo" : "notification:open-chat");
+
 async function startDesktop() {
   const hostOptions = {
     dataDir: app.getPath("userData"),
@@ -420,7 +423,7 @@ async function startDesktop() {
   showMainWindow = () => bringForward(mainWindow, background);
   const openFromNotification = (channel, ...args) => showMainWindow()?.webContents.send(channel, ...args);
   ipcMain.handle("deep-link:ready", (event) => chatLinks.ready(event.sender));
-  const openChatFromNotification = (chatId) => openFromNotification("notification:open-chat", chatId);
+  const openChatFromNotification = (chatId) => openFromNotification(notificationChannel(chatId), chatId);
 
   const notifier = new AttentionNotifier({
     createNotification: ({ title, subtitle, body, silent }) =>

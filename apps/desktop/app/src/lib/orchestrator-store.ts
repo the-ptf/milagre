@@ -48,6 +48,10 @@ function start() {
   if (started) return;
   started = true;
   window.milagre.onOrchestrator?.(apply);
+  window.milagre.onOpenAngelo?.(() => {
+    selectAngeloView("chat");
+    requestOrchestratorPage();
+  });
   void window.milagre
     .readOrchestrator?.()
     .then(apply)
@@ -125,6 +129,7 @@ export async function sendOrchestratorTask(
     ...(call ? { call } : {}),
     ...(holdMs ? { holdMs } : {}),
   });
+  if (!task) return task;
   if (!("id" in task)) {
     requestTaskOpen(chatKey(task.projectPath, task.sessionId));
     return task;

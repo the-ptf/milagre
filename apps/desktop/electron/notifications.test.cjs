@@ -497,6 +497,16 @@ test("notification schedules silence waiting and completion alerts while retaini
   assert.equal(shown.length, 1);
 });
 
+test("an Angelo idea shows once and opens Angelo's conversation", () => {
+  const { notifier, shown, opened } = setup();
+  const idea = { chatId: "angelo:conversation", requestId: "angelo-idea:i1", title: "Angelo has an idea", body: "Want me to fix it there too?" };
+  assert.equal(notifier.notify(idea), true);
+  assert.equal(notifier.notify(idea), false);
+  assert.equal(notifier.open.size, 0);
+  shown[0].emit("click");
+  assert.deepEqual(opened, ["angelo:conversation"]);
+});
+
 test("a ready PR opens its Chat without registering a pending question", () => {
   const { notifier, shown, opened } = setup();
   const ready = { ...notice, requestId: "babysit-ready:r1" };

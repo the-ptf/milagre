@@ -1,11 +1,19 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
+const {
+  normalizeOrchestratorSettings,
+  titleFromPrompt,
+  recordTrust,
+  normalizeTaskOutcome,
+  taskPermissionMode,
+  BOARD_COLUMNS,
+} = require("@milagre/shared/orchestrator");
 const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
+const { createIdeas } = require("./ideas.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
 const { createTaskStart } = require("./task-start.cjs");
@@ -206,6 +214,34 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
   };
 }
 
+/** Do it on an idea: a task in the idea's Project, briefed with it and started like one the owner typed. */
+function ideaStarter({ store, settings, now, addTask, routeAndStart, learning }) {
+  return (message, { said, extra, sentAs }) => {
+    const { idea } = message;
+    const id = randomUUID();
+    const prompt = [idea.title, idea.brief, extra ? `The owner added: ${extra}` : ""].filter(Boolean).join("\n\n");
+    const permissionMode = taskPermissionMode(settings().permissionMode, idea.fromTaskId ? store.task(idea.fromTaskId)?.permissionMode : undefined);
+    const doIt = {
+      id: randomUUID(),
+      at: now(),
+      role: "user",
+      text: said,
+      taskId: id,
+      replyTo: { id: message.id, text: idea.title },
+      pending: true,
+      ...(sentAs && { sentAs }),
+    };
+    addTask(prompt, permissionMode, [], settings().outcome, prompt, null, {
+      id,
+      message: doIt,
+      execution: true,
+      ...(idea.projectPath && { executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
+    });
+    void learning.after(routeAndStart(id, doIt.id), doIt);
+    return id;
+  };
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
@@ -380,6 +416,9 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store.update((current) => ({ ...current, memory: { ...current.memory, trust: recordTrust(current.memory.trust, kind, "corrected"), updatedAt: now() } }));
   }
 
+  const startIdea = ideaStarter({ store, settings, now, addTask, routeAndStart, learning });
+  const ideas = createIdeas({ store, settings, now, startTask: startIdea, notify: (notice) => ports.notify?.(notice) });
+
   return {
     snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
     settings: () => settings(),
@@ -410,7 +449,10 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
       void learning.after(routeAndStart(id, message.id), message);
     },
-    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls }),
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls, ideas }),
+    proposeIdea: (input, origin) => ideas.propose(input, origin),
+    resolveIdea: (messageId, action) => ideas.resolve(messageId, action),
+    ideasTick: () => ideas.tick(),
     ...flow.actions,
     stopMessage: (messageId) => flow.stopMessage(messageId),
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],

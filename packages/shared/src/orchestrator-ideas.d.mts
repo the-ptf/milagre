@@ -1,0 +1,70 @@
+import type { ReplySource } from "./orchestrator-cards.mjs";
+
+export type IdeaStatus = "open" | "accepted" | "dismissed" | "later" | "never";
+export type IdeaSource = "follow-up" | "scout";
+/** What the owner does to an idea: Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo. */
+export type IdeaAction = "accept" | "dismiss" | "later" | "never" | "undo";
+
+/** An idea Angelo posted as one of its messages. */
+export interface OrchestratorIdea {
+  id: string;
+  /** One line: the task's title and the notification's. */
+  title: string;
+  /** What the task is told when the owner says Do it. */
+  brief: string;
+  status: IdeaStatus;
+  source: IdeaSource;
+  projectPath: string | null;
+  /** The task whose follow-up review found it. */
+  fromTaskId: string | null;
+  /** The task Do it started. */
+  taskId: string | null;
+  /** When "Ask me tomorrow" asks again. */
+  askAt: number | null;
+}
+
+export interface HeldIdea extends OrchestratorIdea {
+  text: string;
+  sources: ReplySource[];
+  showAt: number;
+}
+
+export interface OrchestratorIdeas {
+  held: HeldIdea[];
+}
+
+export interface IdeaQuietHours {
+  from: number;
+  to: number;
+}
+
+export interface IdeaSettings {
+  /** After a task's turn ends, it looks once for related work and proposes it as an idea. */
+  ideasFollowUps: boolean;
+  /** At most this many new ideas a day; past it they wait for tomorrow. */
+  ideasPerDay: number;
+  /** Local hours, from and to, when ideas wait and nothing notifies; null when off. */
+  ideasQuiet: IdeaQuietHours | null;
+  ideasNotify: boolean;
+}
+
+export const IDEA_STATUSES: readonly IdeaStatus[];
+export const IDEA_SOURCES: readonly IdeaSource[];
+export const IDEA_ACTIONS: readonly IdeaAction[];
+export const IDEAS_PER_DAY: readonly number[];
+export const IDEA_TOOL: "orchestrator_propose_idea";
+export const IDEA_NOTICE: "angelo-idea:";
+/** The chat id a notification about Angelo's conversation carries; opening it opens Angelo. */
+export const ANGELO_CONVERSATION: "angelo:conversation";
+export const IDEA_DEFAULTS: Readonly<IdeaSettings>;
+
+export function normalizeIdea(raw: unknown): OrchestratorIdea | null;
+export function normalizeHeldIdea(raw: unknown): HeldIdea | null;
+export function normalizeOrchestratorIdeas(raw: unknown): OrchestratorIdeas;
+export function normalizeIdeaSettings(value: Record<string, unknown>): IdeaSettings;
+export function inQuietHours(quiet: IdeaQuietHours | null, at: number): boolean;
+export function ideaShowAt(quiet: IdeaQuietHours | null, at: number): number;
+export function ideaTomorrow(quiet: IdeaQuietHours | null, at: number): number;
+export function startOfDay(at: number): number;
+export function ideaReply(said: string): { action: "accept"; rest: string } | { action: "dismiss"; rest: "" } | null;
+export function sameIdea(a: string, b: string): boolean;

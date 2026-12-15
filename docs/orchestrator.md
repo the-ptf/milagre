@@ -21,6 +21,39 @@ origin reads the peer’s task by that ID. The peer saves a receipt with the tas
 Not now dismisses the suggestion. An accepted confirmation lasts three seconds, with a fresh countdown after the pointer leaves. Undo retracts a handoff
 before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted. A folder-confined phone can read suggestions for its allowed Chats. Decisions require an unrestricted connection. Angelo keeps the source Chat on task messages so the phone can still check access after the board row is dismissed.
 
+## Ideas
+
+Angelo proposes work on its own as **ideas**: an ordinary Angelo message in the conversation (`kind: "idea"`, the proposal in
+`message.idea`) with Do it, Not now and ⋯ (Ask me tomorrow, Don't suggest like this) under it. Nothing an idea names runs until the
+owner says Do it; the agents that find ideas only read. `ideas.cjs` owns them: `orchestrator:idea:resolve(messageId, action)` with
+`accept`, `dismiss`, `later`, `never` or `undo` is the apps' only way to decide one, and it is denied to folder-confined phones and to
+agents, so no agent can approve an idea for the owner.
+
+- **Do it** adds the owner's "Do it" message, quoting the idea, and starts an execution task briefed with the idea's title and brief. It
+  runs in the idea's Project only (an execution grant of that one Project) at the task permission mode, or the mode of the task that
+  found it when the setting is "Same as the Chat". The usual start window, Start now and Cancel apply. Undo retracts it until the task
+  starts.
+- **Not now** drops it. **Ask me tomorrow** asks again when tomorrow's quiet hours end (9:00 with quiet hours off), moving the message to
+  the end of the conversation. **Don't suggest like this** adds an owner memory note ("Don't suggest ideas like …", source
+  Conversation, scoped to the idea's Project), which task Chats read; Undo removes it.
+- **Typed replies.** A yes or no the owner types (`ideaReply` in `@milagre/shared/orchestrator-ideas`, English and Portuguese) decides the
+  idea it quotes, or the newest message when that is an open idea, before the router sees it. What follows a yes ("yes, only on
+  desktop") joins the task's brief. Anything else, an agent's send, a call's speech and messages with attachments go to the router as
+  usual. Answering several ideas in one free-form reply needs a router intent, which arrives with the daily scout.
+- **Follow-ups.** Settings › Church › Angelo › Ideas › Suggest follow-ups after my tasks (off by default): after a task Chat's first
+  completed turn that isn't blocked or queued, the host sends it one review turn (`FOLLOW_UP_PROMPT` in `idea-follow-ups.cjs`) and marks the
+  task `followUpAt` so it happens once. The task's agent gets `orchestrator_propose_idea` (text in Angelo's voice, title, brief,
+  sources) and calls it at most once, or says "Nothing to add." Remote, analysis, review and Routine tasks are skipped.
+- **Noise guards.** At most `ideasPerDay` ideas post per local day (10 by default); past it, and during quiet hours (`ideasQuiet`, 22:00
+  to 8:00 by default), an idea waits in `orchestrator.json`'s `ideas.held` and posts when its time comes (a one-minute tick in the
+  wiring). An idea whose title matches one already in the conversation or held, whatever the owner said to it, is a duplicate and isn't posted.
+- **Notifications.** With `ideasNotify` on, a posted idea notifies with request id `angelo-idea:<id>` and chat id
+  `angelo:conversation`. Desktop shows it like a ready PR and opens Angelo's chat view on click (`notification:open-angelo`); the
+  daemon pushes it to the phone as `kind: "milagre-angelo"`, which opens Angelo on that computer. A phone looking at Angelo reports
+  `angelo:conversation` as its focus, so the push stays quiet.
+
+Older apps show an idea as a plain Angelo message without the buttons; a typed yes or no still decides it.
+
 ## The conversation
 
 Explicit `run on <provider>: <work>` requests take the [direct path](providers.md#direct-requests): a visible Chat,

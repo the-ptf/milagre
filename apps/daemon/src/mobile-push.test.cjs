@@ -583,6 +583,20 @@ test("a Routine flow notice reaches devices that want waiting notices, never one
   assert.equal(messages.length, 1);
 });
 
+test("an Angelo idea opens Angelo on the phone and stays quiet while Angelo is on screen", async (t) => {
+  const { push, messages } = await fixture(t);
+  await push.register(registration());
+  push.notice("angelo:conversation", { requestId: "angelo-idea:i1", title: "Angelo has an idea", body: "Want me to fix it there too?" });
+  await push.settled();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].data.kind, "milagre-angelo");
+  assert.equal("projectPath" in messages[0].data, false);
+  push.focus({ deviceId, chatId: "angelo:conversation" });
+  push.notice("angelo:conversation", { requestId: "angelo-idea:i2", title: "Angelo has an idea", body: "Another" });
+  await push.settled();
+  assert.equal(messages.length, 1);
+});
+
 test("ready pushes respect hidden Projects", async (t) => {
   const { push, messages } = await fixture(t, { context: async () => null });
   await push.register(registration());

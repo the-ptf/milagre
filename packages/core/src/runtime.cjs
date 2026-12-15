@@ -1535,7 +1535,7 @@ function createRuntime(options) {
       git,
       routines,
     },
-    { heldState, loadState: (scope) => scopeStates.loadWithMembers(scope), executionScopeForChat: localMcp.executionScopeForChat },
+    { heldState, scopeStates, executionScopeForChat: localMcp.executionScopeForChat, notifyWaiting: options.notifyWaiting },
   );
   autopilot = taskRuntime.autopilot;
 

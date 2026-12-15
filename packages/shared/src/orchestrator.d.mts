@@ -1,6 +1,7 @@
 import type { DesignOption } from "./design-choice.d.mts";
 export type { DesignOption };
 import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
+import type { IdeaSettings, OrchestratorIdea, OrchestratorIdeas } from "./orchestrator-ideas.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
 export type TaskOutcome = "pull-request" | "merged" | "reply";
@@ -20,7 +21,7 @@ export interface OrchestratorRole {
   instructions: string | null;
 }
 
-export interface OrchestratorSettings {
+export interface OrchestratorSettings extends IdeaSettings {
   enabled: boolean;
   autopilot: AutopilotMode;
   vetoSeconds: number;
@@ -123,6 +124,8 @@ export interface OrchestratorTask {
   handoff?: string | null;
   /** The merged PRs, by URL, that already moved its Chat to Done: reopening the Chat keeps it open until another merges. */
   mergedDone?: string[];
+  /** When Angelo asked the task to look for related work, once. */
+  followUpAt?: number;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -214,7 +217,7 @@ export interface OrchestratorBrief {
   prompt: string;
 }
 
-export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
+export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled" | "idea";
 
 export interface OrchestratorMessage {
   sourceChatId?: string | null;
@@ -251,6 +254,8 @@ export interface OrchestratorMessage {
   answers?: string | null;
   /** A message an Orchestrator Routine's Run sent, in place of the owner. */
   routine?: OrchestratorRoutineRef | null;
+  /** On an idea Angelo proposed: what it would do and what the owner said to it. */
+  idea?: OrchestratorIdea | null;
 }
 
 export interface OrchestratorMemoryNote {
@@ -315,6 +320,8 @@ export interface OrchestratorSnapshot {
   assistant?: OrchestratorAssistant | null;
   /** The hidden Chat Angelo runs commands in, one per Project, by Project path; absent from older computers. */
   runners?: Record<string, OrchestratorAssistant>;
+  /** Ideas waiting for quiet hours to end or for tomorrow; absent from older computers. */
+  ideas?: OrchestratorIdeas;
 }
 
 export interface OrchestratorAssistant {
@@ -485,4 +492,5 @@ export interface DirectRunChat {
   ultracode: boolean;
 }
 
-export type OrchestratorSendResult = OrchestratorTask | DirectRunChat;
+/** null when the message answered one of Angelo's ideas with a no. */
+export type OrchestratorSendResult = OrchestratorTask | DirectRunChat | null;

@@ -18,6 +18,7 @@ import type {
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
+import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import type { DoneSettings } from "@milagre/shared/done";
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import type { ValidationSettings } from "@milagre/shared/validation";
@@ -482,6 +483,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
   resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
+  /** Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo on the idea in Angelo's message `messageId`. */
+  resolveIdea: (messageId: string, action: IdeaAction) => Promise<OrchestratorIdea | null>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
@@ -1037,6 +1040,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   onOpenChat: (callback: (chatId: string) => void) => () => void;
   /** The "phone paired" notification was clicked: the window is back, and Settings → Phone & sharing should open. */
   onOpenPhoneSettings: (callback: () => void) => () => void;
+  /** A notification about Angelo's conversation was clicked, such as a new idea: the window is back, and Angelo should open. */
+  onOpenAngelo: (callback: () => void) => () => void;
 };
 
 declare global {

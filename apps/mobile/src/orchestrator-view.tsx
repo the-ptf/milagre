@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -176,6 +177,17 @@ function useMentionComputers(home: OrchestratorHost) {
   );
 }
 
+function useTaskCalls(store: OrchestratorStore) {
+  return useMemo(
+    () => ({
+      startTask: (taskId: string) => store.act("orchestrator:task:start", [taskId]),
+      answer: (taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]),
+      resolveIdea: (messageId: string, action: IdeaAction) => store.act("orchestrator:idea:resolve", [messageId, action]),
+    }),
+    [store],
+  );
+}
+
 function Conversation({
   readError,
   snapshot,
@@ -248,8 +260,7 @@ function Conversation({
       void store.act(method, args).catch((failure: Error) => setSendError(failure.message || "That didn't work. Try again.")),
     [store],
   );
-  const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
-  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
+  const calls = useTaskCalls(store);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
   const choose = useCallback(
     (message: OrchestratorMessage, choice: string) => {
@@ -274,8 +285,7 @@ function Conversation({
       callId: call.callId,
       cheers,
       act,
-      startTask,
-      answer: answerTask,
+      ...calls,
       openTask,
       reply: replyTo,
       choose,
@@ -294,8 +304,7 @@ function Conversation({
       call.callId,
       cheers,
       act,
-      startTask,
-      answerTask,
+      calls,
       openTask,
       replyTo,
       choose,

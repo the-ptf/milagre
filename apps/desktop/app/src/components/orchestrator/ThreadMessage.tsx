@@ -15,6 +15,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { ANGELO_COLUMN, BUBBLE, BriefCard } from "./BriefCard";
 import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
+import { IdeaActions } from "./IdeaActions";
 import { VideoChips } from "./ComposerVideos";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
@@ -370,6 +371,7 @@ export function ThreadMessage({
       {listed.length > 1 && <BulkActions cards={listed} />}
       {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+      {message.kind === "idea" && message.idea ? <IdeaActions messageId={message.id} idea={message.idea} /> : null}
       {onChoose && message.choices?.length ? (
         <div data-reply-choices className={`flex ${ANGELO_COLUMN} flex-wrap gap-1.5 self-start`}>
           {message.choices.map((choice) => (

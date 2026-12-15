@@ -2,6 +2,7 @@ import type { SavedHost } from "./hosts-store.ts";
 import type { PushPreferences, PushStore } from "./push-store.ts";
 import { isChatScope } from "./chat-scope.ts";
 import { parseNotificationChime } from "@milagre/shared/notification-chimes";
+import { ANGELO_CONVERSATION } from "@milagre/shared/orchestrator-ideas";
 
 export type PushView = { hostId: string; chatId: string } | null;
 export type NotificationTarget = { host: SavedHost; projectPath: string; sessionId: number; eventId: string };
@@ -22,6 +23,13 @@ export function notificationTarget(value: unknown, hosts: SavedHost[]): Notifica
     return null;
   const host = hosts.find((host) => host.id === data.hostId);
   return host ? { host, projectPath: data.projectPath, sessionId: Number(data.sessionId), eventId: data.eventId } : null;
+}
+/** A tapped notice about Angelo's conversation, such as a new idea: the computer whose Angelo to open. */
+export function angeloTarget(value: unknown, hosts: SavedHost[]): { host: SavedHost; eventId: string } | null {
+  const data = value as Record<string, unknown> | null;
+  if (!data || data.kind !== "milagre-angelo" || typeof data.hostId !== "string" || typeof data.eventId !== "string" || data.eventId.length > 128) return null;
+  const host = hosts.find((item) => item.id === data.hostId);
+  return host ? { host, eventId: data.eventId } : null;
 }
 export const SHEETS_OVER_CHAT = new Set([
   "confirm-sheet",
@@ -46,12 +54,14 @@ export const SHEETS_OVER_CHAT = new Set([
   "viewer",
 ]);
 export function viewedChat(path: string, chat: PushView, previous: PushView, connected: string | undefined): PushView {
-  if (path === "/chat") return chat;
+  if (path === "/chat" || path === "/orchestrator") return chat;
   return previous && previous.hostId === connected && SHEETS_OVER_CHAT.has(path.slice(1)) ? previous : null;
 }
 export function shouldPresentNotification(value: unknown, view: PushView) {
   const data = value as Record<string, unknown> | null;
-  return !(view && data?.kind === "milagre-chat" && data.hostId === view.hostId && `${data.projectPath}#${data.sessionId}` === view.chatId);
+  if (!view || data?.hostId !== view.hostId) return true;
+  if (data.kind === "milagre-angelo") return view.chatId !== ANGELO_CONVERSATION;
+  return !(data.kind === "milagre-chat" && `${data.projectPath}#${data.sessionId}` === view.chatId);
 }
 
 type Native = { available(): string; permission(): Promise<boolean>; requestPermission(): Promise<boolean | "settings">; token(): Promise<string> };
