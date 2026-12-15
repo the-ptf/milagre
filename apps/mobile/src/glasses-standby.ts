@@ -91,5 +91,3 @@ export function createGlassesStandby(steps: GlassesStandbySteps, initial: { acti
     },
   };
 }
-
-export type GlassesStandby = ReturnType<typeof createGlassesStandby>;
