@@ -28,7 +28,7 @@ struct WidgetSnapshot: Codable {
   static let empty = WidgetSnapshot(version: 1, updatedAt: 0, hideTitles: false, computers: [], projects: [], worktrees: [], running: [], needsYou: [])
 
   static func load() -> WidgetSnapshot {
-    guard let data = WidgetShare.read(), let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data), snapshot.version == 1 else { return .empty }
+    guard let data = WidgetShare.read(.snapshot), let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data), snapshot.version == 1 else { return .empty }
     return snapshot
   }
 
@@ -55,4 +55,5 @@ enum WidgetLink {
     return parts.url
   }
   static let home = URL(string: "milagre://projects")
+  static let callAngelo = URL(string: "milagre://call-angelo")
 }

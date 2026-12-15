@@ -111,5 +111,7 @@ struct LockScreenWidget: Widget {
     WorktreesWidget()
     OverviewWidget()
     LockScreenWidget()
+    CallAngeloWidget()
+    if #available(iOS 18.0, *) { CallAngeloControl() }
   }
 }

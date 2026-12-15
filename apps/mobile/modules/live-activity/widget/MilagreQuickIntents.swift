@@ -1,7 +1,6 @@
 import AppIntents
 import Foundation
 #if !WIDGET_EXTENSION
-import UIKit
 internal import MilagreLiveActivity
 #endif
 
@@ -39,13 +38,9 @@ enum QuickAction {
     return snapshot.projects.first { $0.id == entity?.id } ?? snapshot.projects.first
   }
 
-  @MainActor static func open(_ url: URL?) async {
+  static func open(_ url: URL?) {
     guard let url = url ?? WidgetLink.home else { return }
-#if WIDGET_EXTENSION
     WidgetShare.saveRoute(url)
-#else
-    _ = await UIApplication.shared.open(url)
-#endif
   }
 }
 
@@ -59,7 +54,7 @@ struct NewChatIntent: AppIntent {
   init() {}
   init(project: ProjectEntity?) { self.project = project }
   func perform() async throws -> some IntentResult {
-    await QuickAction.open(QuickAction.project(project).flatMap { WidgetLink.url($0.url) })
+    QuickAction.open(QuickAction.project(project).flatMap { WidgetLink.url($0.url) })
     return .result()
   }
 }
@@ -74,7 +69,7 @@ struct VoicePromptIntent: AppIntent {
   init() {}
   init(project: ProjectEntity?) { self.project = project }
   func perform() async throws -> some IntentResult {
-    await QuickAction.open(QuickAction.project(project).flatMap { WidgetLink.url($0.url, voice: true) })
+    QuickAction.open(QuickAction.project(project).flatMap { WidgetLink.url($0.url, voice: true) })
     return .result()
   }
 }
@@ -86,7 +81,7 @@ struct OpenNeedsYouIntent: AppIntent {
   static var openAppWhenRun = true
   @available(iOS 26.0, *) static var supportedModes: IntentModes { .foreground }
   func perform() async throws -> some IntentResult {
-    await QuickAction.open(WidgetSnapshot.load().needsYou.first.flatMap { WidgetLink.url($0.url) })
+    QuickAction.open(WidgetSnapshot.load().needsYou.first.flatMap { WidgetLink.url($0.url) })
     return .result()
   }
 }
