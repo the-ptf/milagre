@@ -11,7 +11,7 @@ const { cancelledLines, conversationLines, earlierLines, notesFor } = require(".
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
 const { JOINS_IMAGES, joinImages, MAX_TASK_IMAGES, savedImages } = require("./images.cjs");
-const { reactToMessage } = require("./reactions.cjs");
+const { reactQuietly } = require("./reactions.cjs");
 const { createFirstReply, prepareTriage, quickEligible } = require("./call-triage.cjs");
 
 const ROUTED_TASKS = 20;
@@ -579,7 +579,7 @@ function createTaskFlow({
       const routed = await routeTask(routerRequest({ store, ports, config, task, taskId, said, asked, history, projects, tasks, services, first, voiced }));
       timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId) || stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
-      if (routed.reaction && said) reactToMessage(store, said.id, "bot", routed.reaction, now());
+      if (routed.reaction && said) reactQuietly(store, said.id, routed.reaction, now());
       timings.enter(taskId, "reply");
       const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, { store, others, rerouting });
       if (await answered(route, { taskId, messageId, task, said, drafting: voiced, history, reply, config, projects, decided })) return null;

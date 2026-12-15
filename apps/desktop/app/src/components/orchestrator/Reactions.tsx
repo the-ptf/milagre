@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SmileIcon, SmilePlusIcon } from "@hugeicons/core-free-icons";
 import { MORE_REACTIONS, QUICK_REACTIONS, reactionChips, reactionLabel, toggledReaction, type MessageReaction } from "@milagre/shared/orchestrator-reactions";
 import { useMascotLook } from "../../lib/orchestrator-store";
@@ -32,6 +32,16 @@ export function ReactButton({
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const mine = reactions?.find((entry) => entry.by === "user")?.emoji ?? null;
+  useEffect(() => {
+    const choices = bar.current?.parentElement;
+    if (!open || !choices) return;
+    const target = more
+      ? choices.querySelector<HTMLElement>("[data-reaction-more] [data-reaction-choice]")
+      : (choices.querySelector<HTMLElement>(`[data-reaction-choice="${mine}"]`) ?? choices.querySelector<HTMLElement>("[data-reaction-choice]"));
+    target?.focus({ preventScroll: true });
+  }, [open, more, mine]);
   const close = () => {
     setOpen(false);
     setMore(false);
@@ -40,7 +50,6 @@ export function ReactButton({
     close();
     onReact(toggledReaction(reactions, emoji));
   };
-  const mine = reactions?.find((entry) => entry.by === "user")?.emoji ?? null;
   const choice = (emoji: string) => (
     <button
       key={emoji}
@@ -76,7 +85,7 @@ export function ReactButton({
           data-reaction-bar
           className={`min-w-0! p-1! ${more ? "" : "rounded-full!"}`}
         >
-          <div className="flex items-center gap-0.5" onKeyDown={(event) => rove(event, 0)}>
+          <div ref={bar} className="flex items-center gap-0.5" onKeyDown={(event) => rove(event, 0)}>
             {QUICK_REACTIONS.map(choice)}
             {!more && (
               <button type="button" data-reaction-choice="more" aria-label="More emoji" className={`${EMOJI} text-ink-2`} onClick={() => setMore(true)}>

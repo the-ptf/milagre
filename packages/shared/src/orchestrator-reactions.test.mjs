@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { QUICK_REACTIONS, isReactionEmoji, reactionChips, reactionLabel, toggledReaction, withReaction } from "./orchestrator-reactions.mjs";
+import { MORE_REACTIONS, QUICK_REACTIONS, isReactionEmoji, reactionChips, reactionLabel, toggledReaction, withReaction } from "./orchestrator-reactions.mjs";
 import { normalizeOrchestratorMessage } from "./orchestrator.mjs";
 
 test("the quick set is thumbs up, thumbs down, heart, laugh and party", () => {
@@ -9,8 +9,10 @@ test("the quick set is thumbs up, thumbs down, heart, laugh and party", () => {
 });
 
 test("a reaction is one emoji, never words", () => {
-  for (const emoji of ["🇧🇷", "👍🏽", "⚠️"]) assert.equal(isReactionEmoji(emoji), true, emoji);
-  for (const value of ["", "ok", "1", "👍 nice", null, "👍".repeat(9)]) assert.equal(isReactionEmoji(value), false, String(value));
+  for (const emoji of ["🇧🇷", "👍🏽", "⚠️", "1️⃣", "#⃣", "👨‍👩‍👧‍👦", "🧑🏽‍💻", "🏳️‍🌈", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", ...QUICK_REACTIONS, ...MORE_REACTIONS])
+    assert.equal(isReactionEmoji(emoji), true, emoji);
+  for (const value of ["", "ok", "1", "👍 nice", null, "👍👍", "👍1", "🇧", "🇧🇷🇧", "‍👍", "👍‍", "🏽", "👍".repeat(9)])
+    assert.equal(isReactionEmoji(value), false, String(value));
 });
 
 test("each side keeps one reaction: a new one replaces it, null takes it off", () => {

@@ -30,13 +30,12 @@ export const REACT_TOOL = "orchestrator_react";
 
 const EMOJI_MAX = 16;
 
-/** One emoji and nothing else: no words, no spaces, no more than a family or a flag. */
+const PICTOGRAPH = String.raw`\p{Extended_Pictographic}(?:\u{fe0f}|\p{Emoji_Modifier})?(?:[\u{e0020}-\u{e007e}]+\u{e007f})?`;
+const ONE_EMOJI = new RegExp(String.raw`^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{fe0f}?\u{20e3}|${PICTOGRAPH}(?:\u{200d}${PICTOGRAPH})*)$`, "u");
+
+/** One complete emoji and nothing else: a flag, a keycap, or a pictograph with its skin tone, tags and joined parts. */
 export function isReactionEmoji(value) {
-  if (typeof value !== "string" || !value || value.length > EMOJI_MAX || /\s/.test(value)) return false;
-  return (
-    /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u{200d}|\u{fe0f}|\u{20e3}|\p{Emoji_Modifier}|[#*0-9])+$/u.test(value) &&
-    /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value)
-  );
+  return typeof value === "string" && value.length <= EMOJI_MAX && ONE_EMOJI.test(value);
 }
 
 /** The reactions on one message: at most one from each side, oldest first. */

@@ -56,7 +56,30 @@ test("an agent reacts for the owner through orchestrator_react", async (t) => {
   const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Done." } });
   await orchestrator.send("ship it");
   await until(() => Boolean(botReply(store)));
-  const mcp = orchestratorMcpMethods({ react: orchestrator.react });
-  const reacted = mcp.orchestratorReact({ messageId: botReply(store).id, emoji: "👍" }, () => {});
-  assert.deepEqual(reacted.reactions, [{ emoji: "👍", by: "user", at: 1000 }]);
+  let enabled = true;
+  const mcp = orchestratorMcpMethods({ react: orchestrator.react, read: async () => ({ settings: { enabled } }) });
+  const messageId = botReply(store).id;
+  assert.deepEqual(await mcp.orchestratorReact({ messageId, emoji: "👍" }, () => {}), {
+    messageId,
+    reactions: [{ emoji: "👍", by: "user", at: 1000 }],
+  });
+  enabled = false;
+  await assert.rejects(
+    mcp.orchestratorReact({ messageId, emoji: null }, () => {}),
+    /Angelo is off/,
+  );
+  assert.deepEqual(botReply(store).reactions, [{ emoji: "👍", by: "user", at: 1000 }]);
+});
+
+test("a reaction that fails to save still lets Angelo's reply through", async (t) => {
+  const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Glad it worked.", reaction: "❤️" } });
+  const update = store.updateMessage;
+  store.updateMessage = (id, change) => {
+    if (typeof change === "function" && "reactions" in change({})) throw new Error("disk full");
+    return update(id, change);
+  };
+  t.mock.method(console, "warn", () => {});
+  await orchestrator.send("it works now, thanks");
+  await until(() => botReply(store)?.text === "Glad it worked.");
+  assert.equal(store.read().messages[0].reactions, undefined);
 });

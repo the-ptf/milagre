@@ -40,9 +40,11 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, react, runDi
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorReact: ({ messageId, emoji }, assertActive) => {
+    async orchestratorReact({ messageId, emoji }, assertActive) {
       assertActive();
-      return react(messageId, emoji);
+      if (!(await read()).settings.enabled) throw new Error("Angelo is off.");
+      const { reactions = [] } = react(messageId, emoji);
+      return { messageId, reactions };
     },
     orchestratorSend: async ({ prompt, replyTo, analysis, execution, requestId }, assertActive, context) => {
       assertActive();

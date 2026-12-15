@@ -121,9 +121,10 @@ export function IdeaMessage({
           .filter(Boolean)
           .map((part) => part.replace(/[.\s]+$/, ""))
           .join(". ")}
-        accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }] : undefined}
+        accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }, ...(onPress ? [{ name: "react", label: "React" }] : [])] : undefined}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === "reply") onReply?.();
+          else if (event.nativeEvent.actionName === "react") onPress?.();
         }}
         style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}
       >

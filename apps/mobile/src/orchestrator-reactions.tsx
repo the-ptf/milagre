@@ -217,7 +217,7 @@ export function MessageReactions({
   const onReact = (emoji: string | null) => act("orchestrator:message:react", [message.id, emoji]);
   return (
     <>
-      {message.text || message.idea ? <ReactionChips end={end} reactions={message.reactions} name={name} onReact={onReact} /> : null}
+      <ReactionChips end={end} reactions={message.reactions} name={name} onReact={onReact} />
       {open ? <MessageReactActions end={end} reactions={message.reactions} onReact={onReact} onReply={onReply} onClose={onClose} /> : null}
     </>
   );

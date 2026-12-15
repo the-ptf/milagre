@@ -27,6 +27,20 @@ const CHAT_TEXT = "text-[length:var(--chat-size)] leading-[1.6] whitespace-pre-w
 const ENTER = "fade-up var(--duration-base) var(--ease-enter)";
 
 /** The photos the owner sent, as Chats show them: thumbnails that open full size. The count stands in until they load or once they're gone. */
+/** A sent message's photos and videos, above its text. */
+function SentMedia({ message }: { message: OrchestratorMessage }) {
+  return (
+    <>
+      <SentPhotos message={message} />
+      {message.videos?.length ? (
+        <div className="flex justify-end">
+          <VideoChips videos={message.videos.map((video) => ({ ...video, id: video.path }))} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function SentPhotos({ message }: { message: OrchestratorMessage }) {
   const [images, setImages] = useState<ImageAttachment[] | null>(null);
   const sent = message.images > 0 && !message.id.startsWith("sending-");
@@ -324,12 +338,15 @@ export function ThreadMessage({
             Routine · {message.routine.name}
           </span>
         )}
-        <SentPhotos message={message} />
-        {message.videos?.length ? (
-          <div className="flex justify-end">
-            <VideoChips videos={message.videos.map((video) => ({ ...video, id: video.path }))} />
-          </div>
-        ) : null}
+        {message.text || quote ? (
+          <SentMedia message={message} />
+        ) : (
+          <Replyable end onReply={() => onReply(message)} reactions={message.reactions} onReact={onReact}>
+            <div className="flex min-w-0 flex-col items-end gap-1.5">
+              <SentMedia message={message} />
+            </div>
+          </Replyable>
+        )}
         {(message.text || quote) && (
           <Replyable end onReply={() => onReply(message)} reactions={message.reactions} onReact={onReact}>
             <div

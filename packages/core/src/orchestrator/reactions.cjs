@@ -20,4 +20,13 @@ function ownerReaction(store, messageId, emoji, at) {
   return message;
 }
 
-module.exports = { reactToMessage, ownerReaction };
+/** Angelo's own reaction rides along with its turn: one that fails to save never stops the reply or the task. */
+function reactQuietly(store, messageId, emoji, at) {
+  try {
+    reactToMessage(store, messageId, "bot", emoji, at);
+  } catch (error) {
+    console.warn("[orchestrator] couldn't save Angelo's reaction:", error.message);
+  }
+}
+
+module.exports = { reactToMessage, ownerReaction, reactQuietly };

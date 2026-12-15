@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import type { AgentModels } from "@milagre/shared/model";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
@@ -62,6 +62,27 @@ function Highlight() {
   );
 }
 
+/** A sent message's photos and videos; with no text to tap, a long press on a photo or a tap on a video shows React and Reply. */
+function SentMedia({ message, client, onPress }: { message: OrchestratorMessage; client: Client | null; onPress?: () => void }) {
+  return (
+    <>
+      {message.images ? <SentPhotos message={message} client={client} onLongPress={onPress} /> : null}
+      {message.videos?.length ? (
+        <Pressable
+          accessible={!!onPress}
+          accessibilityLabel={message.videos.map((video) => `Video ${video.name}`).join(", ")}
+          accessibilityActions={onPress ? [{ name: "react", label: "React" }] : undefined}
+          onAccessibilityAction={(event) => event.nativeEvent.actionName === "react" && onPress?.()}
+          onPress={onPress}
+          style={{ alignSelf: "flex-end", maxWidth: "85%" }}
+        >
+          <OrchestratorVideoStrip videos={message.videos} />
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
 function Message({ entry, message, highlighted, context }: { entry: ThreadEntry; message: OrchestratorMessage; highlighted: boolean; context: ThreadContext }) {
   const { before, task, item, mentioned, quoted } = entry;
   const { client, projects, hostName } = context;
@@ -80,12 +101,7 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
   return (
     <View style={[{ gap: space.sm }, turn]} onLayout={(event) => context.place(message.id, event.nativeEvent.layout.y)}>
       {highlighted ? <Highlight /> : null}
-      {message.role === "user" && message.images ? <SentPhotos message={message} client={client} /> : null}
-      {message.role === "user" && message.videos?.length ? (
-        <View style={{ alignSelf: "flex-end", maxWidth: "85%" }}>
-          <OrchestratorVideoStrip videos={message.videos} />
-        </View>
-      ) : null}
+      {message.role === "user" ? <SentMedia message={message} client={client} onPress={message.text ? undefined : toggleActions} /> : null}
       {message.role === "bot" && message.kind === "idea" && message.idea ? (
         <IdeaMessage
           message={message}

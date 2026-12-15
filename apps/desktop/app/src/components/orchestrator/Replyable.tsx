@@ -38,11 +38,10 @@ export function Replyable({
       {!end && reply}
     </div>
   );
-  if (!onReact || !reactions?.length) return row;
   return (
     <div className="flex max-w-full flex-col gap-1">
       {row}
-      <ReactionChips end={end} reactions={reactions} onReact={onReact} />
+      {onReact && <ReactionChips end={end} reactions={reactions} onReact={onReact} />}
     </div>
   );
 }
