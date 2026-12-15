@@ -24358,7 +24358,6 @@ test("phone dictation language opens a checked list and saves the chosen languag
 test("iPhone automatic detection routes to Whisper and individual languages still use Apple", async () => {
   const calls = [];
   const native = {
-    isAvailable: () => true,
     prepare: async (language) => calls.push(["apple", language]),
   };
   const whisper = {
@@ -24369,7 +24368,7 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
     },
   };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: () => native } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: () => native } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
@@ -24390,17 +24389,12 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
 
 test("older iPhones and iPads can use Whisper without an available Apple recognizer", async () => {
   const whisper = { prepare() {}, transcribe() {} };
-  for (const apple of [
-    null,
-    { isAvailable: () => false },
-    {
-      isAvailable() {
-        throw new Error("Unavailable");
-      },
-    },
+  for (const [apple, version] of [
+    [null, "26.0"],
+    [{ prepare() {} }, "18.6"],
   ]) {
     const { getTranscriber } = load("voice-transcription.ios.ts", {
-      "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
+      "react-native": { Platform: { Version: version }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
       "@react-native-ai/apple/src/NativeAppleTranscription": { default: apple },
       "@milagre/shared/dictation": require("@milagre/shared/dictation"),
       "./voice-transcription-queue": { serializeTranscription: (work) => work() },
@@ -24411,9 +24405,9 @@ test("older iPhones and iPads can use Whisper without an available Apple recogni
 });
 
 test("a build without Whisper still offers Apple languages and explains why auto detection is unavailable", async () => {
-  const native = { isAvailable: () => true, prepare: async () => {} };
+  const native = { prepare: async () => {} };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },

@@ -1,4 +1,4 @@
-import { TurboModuleRegistry } from "react-native";
+import { Platform, TurboModuleRegistry } from "react-native";
 import { appleLocale, dictationLanguage } from "@milagre/shared/dictation";
 import { dictationWav, joinSegments } from "@milagre/shared/voice-dictation";
 import type { Transcriber } from "./voice-transcription";
@@ -6,7 +6,6 @@ import { serializeTranscription } from "./voice-transcription-queue";
 import { getTranscriber as getWhisperTranscriber } from "./voice-models";
 
 type Native = {
-  isAvailable(language: string): boolean;
   prepare(language: string): Promise<void>;
   /** `contextualStrings` (Milagre's patch, patches/@react-native-ai+apple): the project's words, one per line. */
   transcribe(data: ArrayBufferLike, language: string, contextualStrings?: string): Promise<{ segments: { text: string }[] }>;
@@ -30,13 +29,7 @@ function loadNative(): Native | null {
 export function getTranscriber(): Transcriber | null {
   const native = loadNative();
   const whisper = TurboModuleRegistry.get("RNWhisper") ? getWhisperTranscriber() : null;
-  let appleAvailable = false;
-  try {
-    appleAvailable = native?.isAvailable("") ?? false;
-  } catch {
-    // Apple dictation needs iOS 26; automatic detection and older devices can use Whisper independently.
-  }
-  if (!native || !appleAvailable) return whisper;
+  if (!native || Number.parseInt(String(Platform.Version), 10) < 26) return whisper;
   const unavailable = () => Promise.reject(new Error("Automatic dictation isn't available in this build. Choose a language or update Milagre."));
   return {
     missingModel: (preference, model) => (dictationLanguage(preference) === "auto" ? (whisper?.missingModel(preference, model) ?? null) : null),
