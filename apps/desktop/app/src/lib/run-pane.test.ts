@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatOnScreen, chatPanelsHidden, keepsRoutinesView, leavesOnEscape, readsOnPick, runPaneRestore, runPaneState } from "./run-pane.ts";
+import { chatOnScreen, chatPanelsHidden, notificationView, keepsRoutinesView, leavesOnEscape, readsOnPick, runPaneRestore, runPaneState } from "./run-pane.ts";
 
 test("keepsRoutinesView holds the view for the Run Chat being opened, by its whole chat key", () => {
   assert.equal(keepsRoutinesView("/code/a#7", "/code/a", 7), true);
@@ -89,4 +89,12 @@ test("the Chat panel buttons hide on the Orchestrator's board and on Pull reques
   assert.equal(chatPanelsHidden("pull-requests", false), true);
   assert.equal(chatPanelsHidden("chat", false), false);
   assert.equal(chatPanelsHidden("routines", true), false);
+});
+
+test("notifications learn when Angelo's conversation is on screen, so its replies stay quiet only then", () => {
+  const at = { projectPath: "/code/a", sessionId: 9 };
+  assert.deepEqual(notificationView({ view: "orchestrator", angeloView: "chat", runPane: null, ...at }), { activeChatId: null, angeloShown: true });
+  assert.equal(notificationView({ view: "orchestrator", angeloView: "board", runPane: null, ...at }).angeloShown, false, "the Board replaces the conversation");
+  assert.equal(notificationView({ view: "orchestrator", angeloView: "routines", runPane: null, ...at }).angeloShown, false);
+  assert.deepEqual(notificationView({ view: "chat", angeloView: "chat", runPane: null, ...at }), { activeChatId: "/code/a#9", angeloShown: false });
 });

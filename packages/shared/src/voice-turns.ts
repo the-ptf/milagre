@@ -285,6 +285,10 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
     get holding() {
       return held !== null;
     },
+    /** Whether a request is being said in pieces or waits out its hold: nothing else should talk over it yet. */
+    get busy() {
+      return held !== null || pending !== null;
+    },
     clear() {
       held = null;
       pending = null;
@@ -413,6 +417,7 @@ export type CallMessage = {
   replyDraft?: string | null;
   answers?: string | null;
   sentAs?: string | null;
+  report?: boolean;
 };
 
 /**
@@ -542,6 +547,29 @@ export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): s
   if (!temporary(said.id)) return said.id;
   refs.unstopped?.current.push(said.id);
   return null;
+}
+
+/**
+ * The results Angelo reported back after the call moved on (a lookup's answer after its handoff, a task that finished or
+ * failed) that this call hasn't said yet, oldest first. `heard` holds the ones said, and the ones there when it began.
+ */
+function unheardReports(messages: readonly CallMessage[], heard: ReadonlySet<string>): CallMessage[] {
+  return messages.filter((message) => message.role === "bot" && message.report === true && !heard.has(message.id) && message.text.trim());
+}
+
+/** The reports already in the conversation when a call begins: it only says the ones that land during it. */
+export const reportsBefore = (messages: readonly CallMessage[]) => new Set(unheardReports(messages, new Set()).map((message) => message.id));
+
+/** Runs `announce` now and again every `everyMs` while a report waits only for the caller to settle; returns the cancel. */
+export function announceWhenQuiet(announce: () => "said" | "busy" | null, everyMs = 400): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const attempt = () => {
+    timer = announce() === "busy" ? setTimeout(attempt, everyMs) : null;
+  };
+  attempt();
+  return () => {
+    if (timer) clearTimeout(timer);
+  };
 }
 
 const answered = (messages: readonly CallMessage[], id: string) =>
@@ -712,8 +740,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     fallback.finish();
   }
 
-  function make(fallback?: T) {
-    const turn = fallback ? null : timing.current;
+  function make(fallback?: T, timed = !fallback) {
+    const turn = timed ? timing.current : null;
     let skipped = false;
     const made = create({
       async synthesize(line) {
@@ -765,8 +793,29 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     if (said.lines.has(word)) speaker().add(word);
   }
 
+  /**
+   * Says the next result Angelo reported back while the call only listens: nothing waits on an answer, nothing plays and
+   * the caller isn't saying or finishing a request (`quiet`), since speaking resets the capture. `"busy"` means a report
+   * waits only for the caller, so the client asks again once they settle; the rest wait for the call's next phase.
+   */
+  function announce(messages: readonly CallMessage[], heard: Set<string>, quiet: () => boolean = () => true): "said" | "busy" | null {
+    const now = refs.live.current;
+    if ((now !== "listening" && now !== "muted") || refs.waiting.current || refs.held.current || (playback.current && !playback.current.stopped)) return null;
+    const next = unheardReports(messages, heard)[0];
+    if (!next) return null;
+    if (!quiet()) return "busy";
+    heard.add(next.id);
+    move("speaking");
+    refs.spokenText.current = next.text;
+    const current = make(undefined, false);
+    current.add(spokenAnswer(next.text));
+    current.finish();
+    return "said";
+  }
+
   return {
     acknowledge,
+    announce,
     prepare(language: "en" | "pt") {
       said.acks = callAcks(language);
       for (const word of said.acks.words)

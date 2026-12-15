@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import captureWorklet from "../../lib/dictation-worklet.js?url&no-inline";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { speechModelFor, whisperLanguage, whisperPrompt } from "@milagre/shared/dictation";
+import { snapCallTerms, speechModelFor, whisperLanguage, whisperPrompt } from "@milagre/shared/dictation";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import {
   FRAME,
@@ -12,6 +12,8 @@ import {
   createTurnTracker,
   pcm16,
   speakReply,
+  reportsBefore,
+  announceWhenQuiet,
   replyTimeout,
   callPlayback,
   voiceTiming,
@@ -181,13 +183,14 @@ export function useVoiceCall(
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.desktop }));
   const spokenText = useRef("");
   const known = useRef(messages);
+  const heardReports = useRef<Set<string>>(new Set());
   const spokenLanguage = whisperLanguage(CALL_LANGUAGES.find((entry) => entry.value === voices.language)?.whisper ?? "en", whisper);
   const config = useRef({ voices, whisper, language: spokenLanguage, send, terms, stopMessage });
   const transcribe = useCallback((audio: Float32Array) => {
     const { whisper: model, language, terms: hints } = config.current;
     return window.milagre.dictation
       .transcribe({ audio: pcm16(audio), language, prompt: whisperPrompt(hints, language), model: model.id })
-      .then((result) => result.text);
+      .then((result) => snapCallTerms(result.text, hints));
   }, []);
   useLayoutEffect(() => {
     known.current = messages;
@@ -335,6 +338,11 @@ export function useVoiceCall(
   }, [fail, mute.micOff, onTurn]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
+  useEffect(() => {
+    if (phase === "off" || phase === "setup") return;
+    const quiet = () => !tracker.current.speaking && !request.current.busy;
+    return announceWhenQuiet(() => response().announce(messages, heardReports.current, quiet));
+  }, [messages, phase, response]);
 
   useEffect(() => {
     if (phase === "thinking") return replyTimeout(refs, { onTimeout: () => response().report("timeout"), cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
@@ -360,6 +368,7 @@ export function useVoiceCall(
     setError(null);
     const id = crypto.randomUUID();
     callRef.current = id;
+    heardReports.current = reportsBefore(known.current);
     const stale = () => callRef.current !== id || live.current !== "setup";
     setCallId(id);
     move("setup");

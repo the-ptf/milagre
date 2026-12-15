@@ -245,3 +245,68 @@ test("on a call, an acknowledgement waits out the continuation hold, and a stop 
   );
   assert.equal(routed, 0);
 });
+
+function lookupPorts(t, extra = {}) {
+  const sent = [];
+  const notified = [];
+  const { orchestrator, store, ports } = setup(t, {
+    extraPorts: {
+      routerCall: () => async () => JSON.stringify({ intent: "assist", reply: "Checking your Linear workspace." }),
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => ({ outcome: "completed", text: "Three open issues are yours, RDP-3214 is urgent." }),
+      notify: (message) => notified.push(message),
+      ...extra,
+    },
+  });
+  return { orchestrator, store, ports, sent, notified };
+}
+
+test("on a call, a lookup handed off is reported back later as a new reply to the question, and the owner is notified", async (t) => {
+  const { orchestrator, store, ports, sent, notified } = lookupPorts(t);
+  const handoff = "I'll check your Linear workspace and tell you in the chat.";
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: handoff, confidence: 0.3 });
+  await orchestrator.send("check my linear for open issues", { call: "call-1", permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  const said = spokenTo(store, "check my linear for open issues");
+  assert.equal(sent[0].clientMessageId, said.id);
+  assert.deepEqual(
+    store
+      .read()
+      .messages.filter((message) => message.answers === said.id)
+      .map((message) => message.text),
+    [handoff],
+    "the call heard the handoff while the lookup runs",
+  );
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.filter((message) => message.answers === said.id).length === 2);
+  const [first, result] = store.read().messages.filter((message) => message.answers === said.id);
+  assert.equal(first.report, undefined);
+  assert.equal(result.text, "Three open issues are yours, RDP-3214 is urgent.");
+  assert.equal(result.report, true, "the result lands as its own reply, shown outside the call's row and spoken on the call");
+  assert.equal(spokenTo(store, "check my linear for open issues").pending, false);
+  assert.deepEqual(
+    notified.map((message) => message.id),
+    [result.id],
+  );
+});
+
+test("a typed question looked up in Angelo's Chat gets the result as its reply, and the owner is notified", async (t) => {
+  const { orchestrator, store, sent, notified } = lookupPorts(t);
+  await orchestrator.send("check my linear for open issues", { permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  const said = spokenTo(store, "check my linear for open issues");
+  assert.equal(said.pending, true, "the working line shows until the result is in");
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  const replies = store.read().messages.filter((message) => message.answers === said.id);
+  assert.deepEqual(
+    replies.map((message) => [message.text, message.report]),
+    [["Three open issues are yours, RDP-3214 is urgent.", undefined]],
+  );
+  assert.deepEqual(
+    notified.map((message) => message.id),
+    [replies[0].id],
+  );
+});

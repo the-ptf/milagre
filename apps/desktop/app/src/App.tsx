@@ -116,6 +116,7 @@ import { usePastedImages } from "./components/usePastedImages";
 import { DotBackground } from "./components/DotBackground";
 import { AppSplash } from "./components/StartupSplash";
 import { settleSplash, useSplash } from "./lib/startup-splash";
+import { useNotificationSync } from "./lib/notification-sync";
 import SidebarNav, { knownLink } from "./components/SidebarNav";
 import { cachedProjectCopy, cachedScopeState, rememberProjectCopy, rowTabSet, runKeys, seedScopeState, useScopeStates } from "./lib/sidebar-scopes";
 import { type AppView, chatOnScreen, chatPanelsHidden, keepsRoutinesView, readsOnPick, runPaneRestore, type RunPaneReturn, runPaneState } from "./lib/run-pane";
@@ -1110,28 +1111,18 @@ function App() {
     void window.milagre.setKeepAwake(keepAwake).catch(() => {});
   }, [keepAwake]);
 
-  const unreadChatIds = useMemo(
-    () =>
-      state && project
-        ? Object.values(state.sessions)
-            .filter((session) => session.unread && !session.archived)
-            .map((session) => chatKey(project.path, session.id))
-        : [],
-    [state?.sessions, project?.path],
-  );
-  useEffect(() => {
-    if (!project || selectedLink) return;
-    void window.milagre
-      .syncNotifications({
-        projectPath: project.path,
-        activeChatId: chatOnScreen({ view, runPane: runPaneOpen ? runPane : null, projectPath: project.path, sessionId: selectedSessionId }),
-        unread: unreadChatIds,
-        notifyOnCompletion,
-        showDockBadge,
-        hidden: [...hiddenProjects],
-      })
-      .catch(() => {});
-  }, [selectedLink?.link.id, project?.path, view, runPaneOpen, selectedSessionId, unreadChatIds.join("\n"), notifyOnCompletion, showDockBadge, hiddenProjects]);
+  useNotificationSync({
+    state,
+    project,
+    link: selectedLink,
+    view,
+    runPane,
+    runPaneOpen,
+    sessionId: selectedSessionId,
+    notifyOnCompletion,
+    showDockBadge,
+    hiddenProjects,
+  });
 
   useEffect(() => {
     void window.milagre.setNotifyWhenWaiting(notifyWhenWaiting).catch(() => {});

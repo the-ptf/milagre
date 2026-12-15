@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClient, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
+import { createClient, hostUrl, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
 import { mergeRunsReply } from "./runs-reply.ts";
 import { RelayTransportError, type RelayResponse, type RelayTransport } from "./relay-transport.ts";
 import { retryKind } from "@milagre/shared/send-retry";
@@ -391,6 +391,7 @@ test("a relay host sends its calls through the relay transport and reads the JSO
     relay.runtime,
   );
   assert.equal(client.url, `relay://${hostId}`);
+  assert.equal(hostUrl(relayHost), client.url, "a notification's computer opens under the address its client uses");
   assert.deepEqual(await client.call("daemon:status"), { running: true });
   assert.ok(relay.sent[0] !== undefined);
   assert.equal(relay.sent[0].method, "POST");

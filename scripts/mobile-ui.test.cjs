@@ -346,6 +346,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
       // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
       // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
       if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
@@ -7368,6 +7370,31 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   return { PullDown, PageScroll, sheets };
 }
 
+test("a row that scrolls sideways fades only the side with more content", () => {
+  const react = hookHost();
+  react.forwardRef = (fn) => fn;
+  const { PageScroll } = pullDownHost(react);
+  const render = () => {
+    react.begin();
+    return PageScroll({ horizontal: true, fadeEdges: true, children: "Tabs" }, null);
+  };
+  const row = () => find(render(), (node) => node.type === "GestureScrollView").props;
+  const faded = () => {
+    const { colors, start, end } = render().props.maskElement.props;
+    assert.deepEqual([start.x, start.y, end.x, end.y], [0, 0, 1, 0], "the fade runs sideways");
+    return [colors[0] !== colors[1], colors.at(-1) !== colors[1]];
+  };
+  row().onLayout({ nativeEvent: { layout: { width: 300, height: 36 } } });
+  row().onContentSizeChange(300, 36);
+  assert.deepEqual(faded(), [false, false], "tabs that fit stay whole");
+  row().onContentSizeChange(700, 36);
+  assert.deepEqual(faded(), [false, true], "more tabs wait on the right");
+  row().onScroll({ nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+  assert.deepEqual(faded(), [true, true]);
+  row().onScroll({ nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+  assert.deepEqual(faded(), [true, false], "the last tab stays clear at the end");
+});
+
 test("shared mobile scrolling fades only the edges with more content and keeps native callbacks and its ref", () => {
   const react = hookHost();
   react.forwardRef = (fn) => fn;
@@ -9506,7 +9533,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -9526,9 +9553,21 @@ function pushHost(t, initial = "index") {
   const opening = deferred(),
     opens = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
+  const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
+  const angeloHomes = [],
+    connects = [],
+    connecting = deferred();
   const session = {
     booted: true,
-    hosts: [host],
+    hosts: [host, hidden],
+    connect: async (link, remember) => {
+      const current = ++generation;
+      connects.push([link.id, remember]);
+      await connecting.promise;
+      if (current !== generation) return false;
+      session.client = { url: link.id };
+      return true;
+    },
     snapshot: snapshot("/project"),
     client: { url: host.id },
     claimAutoOpen() {},
@@ -9550,11 +9589,16 @@ function pushHost(t, initial = "index") {
       "react/jsx-runtime": { jsx },
       "react-native": { Alert: { alert() {} }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-router": { router, usePathname: () => pathname, useGlobalSearchParams: () => params },
-      "./client": {},
+      "./client": { hostUrl: (link) => link.address },
       "./relay-native": { relayRuntime: {} },
       "./routes-native": routesNative(),
-      "./hosts-native": { savedHosts: { list: async () => [host] } },
+      "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
+      "./use-orchestrator-client": {
+        useShownOrchestratorHost: () => host.id,
+        holdsComputer: (id) => id !== hidden.id,
+        showOrchestratorOn: (id) => void angeloHomes.push(id),
+      },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -9586,6 +9630,15 @@ function pushHost(t, initial = "index") {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
       render();
     },
+    tapAngelo: (hostId) => {
+      receive({ kind: "milagre-angelo", hostId, eventId: `angelo:${hostId}` });
+      render();
+    },
+    hidden,
+    angeloHomes,
+    connects,
+    connecting,
+    computer: () => session.client.url,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9602,6 +9655,36 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an Angelo notice opens that computer's Angelo, connecting first to a computer hidden from the phone's list", async (t) => {
+  const screen = pushHost(t);
+  screen.tapAngelo("https://mac.example");
+  await settle();
+  assert.deepEqual(screen.connects, [], "a computer the phone already holds opens without a new connection");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  screen.back();
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example"], "a computer the phone can't reach yet isn't Angelo's home: the home would move off it");
+  screen.connecting.resolve();
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
+  assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
+
+test("leaving the screen while an Angelo notice connects to a hidden computer keeps the open computer and Angelo's home", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.equal(screen.connects.length, 1);
+  screen.switchChat("3");
+  screen.connecting.resolve();
+  await settle();
+  assert.equal(screen.computer(), "https://mac.example");
+  assert.deepEqual(screen.angeloHomes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");
@@ -20312,6 +20395,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   for (const width of [320, 375, 402, 430]) {
     for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 16 + 72 <= width, `${width} pt`);
   }
+});
+
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
 });
 
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {

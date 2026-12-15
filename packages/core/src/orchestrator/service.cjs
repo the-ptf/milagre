@@ -8,6 +8,7 @@ const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cj
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
+const { createTaskReports } = require("./task-reports.cjs");
 const { createTaskStart } = require("./task-start.cjs");
 const { createTaskAccess } = require("./access.cjs");
 const { conversationLines } = require("./recall.cjs");
@@ -297,7 +298,17 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const taskStatuses = createTaskStatuses({ store, ports });
-  const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now });
+  /** A reply Angelo posts after working on it in the background: the owner hears of it on desktop and phone. */
+  const notify = (message, meta) => ports.notify?.(message, meta);
+  const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now, notify });
+  const taskReports = createTaskReports({
+    store,
+    chatKeyOf,
+    say: (message, meta) => {
+      const saved = store.addMessage({ at: now(), ...message });
+      if (saved) notify(saved, meta);
+    },
+  });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });
   const flow = createTaskFlow({
     store,
@@ -444,7 +455,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     startHere: (request) => placement.startHere(request),
     cancelHandoff: (request) => placement.cancelHandoff(request),
     isStarting: (taskId) => starting.has(taskId),
-    observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
+    observe: (chatKey, event) => [limitWatch, assistant, timings, taskReports].forEach((watcher) => watcher.observe(chatKey, event)),
     limitRouting: (chatKey) => limitWatch.routing(chatKey),
     openAssistant: () => assistant.open(),
     queueRemoved: flow.queueRemoved,

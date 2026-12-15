@@ -16,17 +16,17 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
 ) {
   const styles = useStyles();
   const inset = useTabBarInset();
-  const tabBar = props.horizontal ? 0 : inset;
   const contentStyle = [styles.content, contentContainerStyle];
-  const metrics = React.useRef({ offset: props.contentOffset?.y ?? 0, height: 0, content: 0 });
-  const current = React.useRef({ top: false, bottom: false, height: 0 });
-  const [edges, setEdges] = React.useState({ top: false, bottom: false, height: 0 });
-  const fading = fadeEdges && !props.horizontal;
-  const NativeScroll = props.horizontal ? GestureScrollView : ScrollView;
+  const horizontal = !!props.horizontal;
+  const tabBar = horizontal ? 0 : inset;
+  const metrics = React.useRef({ offset: props.contentOffset?.[horizontal ? "x" : "y"] ?? 0, length: 0, content: 0 });
+  const current = React.useRef({ start: false, end: false, length: 0 });
+  const [edges, setEdges] = React.useState({ start: false, end: false, length: 0 });
+  const NativeScroll = horizontal ? GestureScrollView : ScrollView;
   const update = () => {
-    const { offset, height, content } = metrics.current;
-    const next = { top: content > height && offset > 1, bottom: height > 0 && offset + height < content - 1, height };
-    if (next.top === current.current.top && next.bottom === current.current.bottom && next.height === current.current.height) return;
+    const { offset, length, content } = metrics.current;
+    const next = { start: content > length && offset > 1, end: length > 0 && offset + length < content - 1, length };
+    if (next.start === current.current.start && next.end === current.current.end && next.length === current.current.length) return;
     current.current = next;
     setEdges(next);
   };
@@ -42,30 +42,30 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
       contentContainerStyle={
         tabBar ? [...contentStyle, { paddingBottom: (Number(StyleSheet.flatten(contentStyle)?.paddingBottom) || 0) + tabBar }] : contentStyle
       }
-      style={fading ? { flex: 1 } : style}
-      scrollEventThrottle={fading ? 16 : undefined}
+      style={fadeEdges ? { flex: 1 } : style}
+      scrollEventThrottle={fadeEdges ? 16 : undefined}
       onLayout={
-        fading
+        fadeEdges
           ? (event) => {
-              metrics.current.height = event.nativeEvent.layout.height;
+              metrics.current.length = event.nativeEvent.layout[horizontal ? "width" : "height"];
               update();
               onLayout?.(event);
             }
           : onLayout
       }
       onContentSizeChange={
-        fading
+        fadeEdges
           ? (width, height) => {
-              metrics.current.content = height;
+              metrics.current.content = horizontal ? width : height;
               update();
               onContentSizeChange?.(width, height);
             }
           : onContentSizeChange
       }
       onScroll={
-        fading
+        fadeEdges
           ? (event) => {
-              metrics.current.offset = event.nativeEvent.contentOffset.y;
+              metrics.current.offset = event.nativeEvent.contentOffset[horizontal ? "x" : "y"];
               update();
               onScroll?.(event);
             }
@@ -76,15 +76,16 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
       {inset ? <TabBarInset value={0}>{children}</TabBarInset> : children}
     </NativeScroll>
   );
-  if (!fading) return scroll;
-  const edge = Math.min(28 / (edges.height || 1), 0.5);
+  if (!fadeEdges) return scroll;
+  const edge = Math.min(28 / (edges.length || 1), 0.5);
   return (
     <MaskedView
       style={[style, { overflow: "hidden" }]}
       maskElement={
         <LinearGradient
+          {...(horizontal && { start: { x: 0, y: 0 }, end: { x: 1, y: 0 } })}
           // oxlint-disable-next-line milagre-design/no-raw-color -- mask colours: only the alpha channel of a MaskedView mask counts, black is opaque in every theme
-          colors={[edges.top ? "transparent" : "black", "black", "black", edges.bottom ? "transparent" : "black"]}
+          colors={[edges.start ? "transparent" : "black", "black", "black", edges.end ? "transparent" : "black"]}
           locations={[0, edge, 1 - edge, 1]}
           style={{ flex: 1 }}
         />

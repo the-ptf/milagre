@@ -405,7 +405,7 @@ function WorktreesSettings({ title }: { title?: string }) {
   if (babysitting) return <BabysitPrsSettings onBack={() => setBabysitting(false)} />;
   return (
     <>
-      <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       <Group title="Main branch">
         <MainSyncDefaultSetting />
       </Group>
