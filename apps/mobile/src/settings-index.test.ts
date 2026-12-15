@@ -83,6 +83,7 @@ const NOT_INDEXED: Record<string, string> = {
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
   "orchestrator-settings: Instructions": "one per role, inside Roles and models, which search finds",
+  "orchestrator-settings: Until": "the end of Quiet hours, shown only while they're on, which search finds",
   // The page's only switch carries the page's own name.
   "simlock: Simlock devices": "the page's own name",
   "computer-use: Computer use": "the page's own name",

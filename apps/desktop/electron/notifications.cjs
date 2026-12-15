@@ -3,7 +3,7 @@ const { computerOfKey } = require("@milagre/shared/chat-scopes");
 const { completionNotice, notificationText } = require("@milagre/shared/attention");
 const { createActivityTracker } = require("@milagre/shared/chat-activity");
 const { parseNotificationChime } = require("@milagre/shared/notification-chimes");
-const { IDEA_NOTICE } = require("@milagre/shared/orchestrator-ideas");
+const { ANGELO_CONVERSATION, IDEA_NOTICE } = require("@milagre/shared/orchestrator-ideas");
 
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
 const { thisComputer } = require("@milagre/shared/host-computer");
@@ -134,7 +134,7 @@ class AttentionNotifier {
   /** @param {{ chatId?: string; requestId?: string; title?: string; body?: string }} [notice] */
   notify({ chatId, requestId, title, body } = {}) {
     const key = keyOf(String(chatId), String(requestId));
-    const ready = Boolean(chatId && (requestId?.startsWith("babysit-ready:") || requestId?.startsWith(IDEA_NOTICE)));
+    const ready = Boolean(chatId && (requestId?.startsWith("babysit-ready:") || (requestId?.startsWith(IDEA_NOTICE) && chatId === ANGELO_CONVERSATION)));
     if (
       (!ready && !this.open.has(key)) ||
       this.open.get(key) ||

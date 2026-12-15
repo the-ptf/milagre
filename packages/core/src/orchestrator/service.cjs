@@ -216,9 +216,8 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
 
 /** Do it on an idea: a task in the idea's Project, briefed with it and started like one the owner typed. */
 function ideaStarter({ store, settings, now, addTask, routeAndStart, learning }) {
-  return (message, { said, extra, sentAs }) => {
+  return (message, { taskId: id, said, extra, sentAs }) => {
     const { idea } = message;
-    const id = randomUUID();
     const prompt = [idea.title, idea.brief, extra ? `The owner added: ${extra}` : ""].filter(Boolean).join("\n\n");
     const permissionMode = taskPermissionMode(settings().permissionMode, idea.fromTaskId ? store.task(idea.fromTaskId)?.permissionMode : undefined);
     const doIt = {
@@ -235,7 +234,7 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
       id,
       message: doIt,
       execution: true,
-      ...(idea.projectPath && { executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
+      ...(idea.projectPath && { pinnedProjectPath: idea.projectPath, executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
     });
     void learning.after(routeAndStart(id, doIt.id), doIt);
     return id;

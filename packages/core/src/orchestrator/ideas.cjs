@@ -1,13 +1,37 @@
 const { randomUUID } = require("node:crypto");
 const { canRetractSuggestion } = require("@milagre/shared/orchestrator");
-const { IDEA_NOTICE, ideaReply, ideaShowAt, ideaTomorrow, sameIdea, startOfDay } = require("@milagre/shared/orchestrator-ideas");
+const {
+  IDEA_NOTICE,
+  IDEAS_WAITING_MAX,
+  ideaReply,
+  ideaShowAt,
+  ideaTomorrow,
+  inQuietHours,
+  sameIdea,
+  startOfDay,
+} = require("@milagre/shared/orchestrator-ideas");
 
 const { LEARNED_SOURCE } = require("./memory-learn.cjs");
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE = new Set(["open", "later"]);
 
 const neverNote = (title) => `Don't suggest ideas like "${title}".`;
+
+/** The state with the idea in `messageId` changed, and no longer waiting to be asked again. */
+function withIdea(state, messageId, patch) {
+  const id = state.messages.find((message) => message.id === messageId)?.idea?.id;
+  return {
+    ...state,
+    messages: state.messages.map((message) => (message.id === messageId ? { ...message, idea: { ...message.idea, ...patch } } : message)),
+    ideas: { ...state.ideas, held: state.ideas.held.filter((entry) => entry.id !== id) },
+  };
+}
+
+function ideaPost(entry, at) {
+  const { id, title, brief, detail, after, source, projectPath, fromTaskId, text } = entry;
+  const idea = { id, title, brief, detail, after, source, projectPath, fromTaskId, status: "open", taskId: null, askAt: null };
+  return { id: randomUUID(), at, role: "bot", kind: "idea", text, taskId: null, images: 0, pending: false, brief: null, idea };
+}
 
 /**
  * Angelo's ideas: proposals it posts as its own messages, each with Do it and Not now. Nothing here changes code or
@@ -15,38 +39,42 @@ const neverNote = (title) => `Don't suggest ideas like "${title}".`;
  */
 function createIdeas({ store, settings, now, startTask, notify }) {
   const ideaMessage = (messageId) => store.read().messages.find((message) => message.id === messageId && message.kind === "idea" && message.idea) ?? null;
-  const setIdea = (messageId, patch) => store.updateMessage(messageId, (message) => ({ idea: { ...message.idea, ...patch } }));
-
-  function postedSince(at) {
-    return store.read().messages.filter((message) => message.kind === "idea" && message.at >= at).length;
-  }
+  const setIdea = (messageId, patch) => store.update((current) => withIdea(current, messageId, patch));
+  const postedToday = (at) => store.read().ideas.recent.filter((entry) => entry.at >= startOfDay(at)).length;
 
   function known(title) {
     const { messages, ideas } = store.read();
     return (
-      messages.some((message) => message.kind === "idea" && message.idea && sameIdea(message.idea.title, title)) ||
-      ideas.held.some((entry) => sameIdea(entry.title, title))
+      ideas.recent.some((entry) => sameIdea(entry.title, title)) ||
+      ideas.held.some((entry) => sameIdea(entry.title, title)) ||
+      messages.some((message) => message.kind === "idea" && message.idea && sameIdea(message.idea.title, title))
     );
   }
 
+  /** When an idea may be posted: now, the end of quiet hours, or tomorrow once today's are used up. */
   function whenToShow(at) {
     const config = settings();
     const quiet = ideaShowAt(config.ideasQuiet, at);
-    if (postedSince(startOfDay(at)) < config.ideasPerDay) return quiet;
-    return Math.max(quiet, ideaShowAt(config.ideasQuiet, startOfDay(at + DAY_MS)));
+    if (postedToday(at) < config.ideasPerDay) return quiet;
+    return Math.max(quiet, ideaShowAt(config.ideasQuiet, startOfDay(at, 1)));
   }
 
-  function post(entry) {
+  /** Posts the entries as idea messages and takes them off the waiting list in one write, then notifies. */
+  function publish(entries, at) {
+    const posts = entries.map((entry) => ideaPost(entry, at));
+    const ids = new Set(entries.map((entry) => entry.id));
+    store.update((current) => ({
+      ...current,
+      messages: [...current.messages.filter((message) => !(message.kind === "idea" && ids.has(message.idea?.id))), ...posts],
+      ideas: {
+        held: current.ideas.held.filter((entry) => !ids.has(entry.id)),
+        recent: [...current.ideas.recent, ...entries.map((entry) => ({ title: entry.title, at }))],
+      },
+    }));
     const config = settings();
-    const { id, title, brief, detail, after, source, projectPath, fromTaskId, text } = entry;
-    const idea = { id, title, brief, detail, after, source, projectPath, fromTaskId, status: "open", taskId: null, askAt: null };
-    const message = store.addMessage({ role: "bot", kind: "idea", at: now(), text, idea });
-    if (message && config.ideasNotify) notify({ requestId: `${IDEA_NOTICE}${id}`, title: `${config.name} has an idea`, body: text });
-    return message;
-  }
-
-  function hold(entry, showAt) {
-    store.update((current) => ({ ...current, ideas: { held: [...current.ideas.held, { ...entry, showAt }] } }));
+    if (config.ideasNotify)
+      for (const post of posts) notify({ requestId: `${IDEA_NOTICE}${post.idea.id}`, title: `${config.name} has an idea`, body: post.text });
+    return posts;
   }
 
   /** Posts the idea, or holds it for the end of quiet hours or for tomorrow once today's are used up. */
@@ -56,38 +84,44 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     const entry = { id: randomUUID(), title, brief, detail, after, text, source, projectPath, fromTaskId };
     const at = now();
     const showAt = whenToShow(at);
-    if (showAt > at) {
-      hold(entry, showAt);
-      return { status: "held", showAt };
-    }
-    return { status: "posted", messageId: post(entry)?.id ?? null };
+    if (showAt <= at) return { status: "posted", messageId: publish([entry], at)[0].id };
+    if (store.read().ideas.held.length >= IDEAS_WAITING_MAX) return { status: "full" };
+    store.update((current) => ({ ...current, ideas: { ...current.ideas, held: [...current.ideas.held, { ...entry, showAt }] } }));
+    return { status: "held", showAt };
   }
 
-  /** Posts held ideas whose time came and asks again the ones the owner put off until today. */
+  /**
+   * Outside quiet hours, posts waiting ideas as far as today's count allows: new ones at once, the ones the owner put
+   * off once their day comes.
+   */
   function tick() {
+    const config = settings();
+    if (!config.enabled) return;
     const at = now();
-    const { ideas, messages } = store.read();
-    const free = whenToShow(at) <= at;
-    const due = ideas.held.filter((entry) => free || entry.showAt <= at);
-    if (due.length) {
-      const posting = new Set(due.map((entry) => entry.id));
-      store.update((current) => ({ ...current, ideas: { held: current.ideas.held.filter((entry) => !posting.has(entry.id)) } }));
-      for (const entry of due) {
-        const showAt = whenToShow(at);
-        if (showAt > at) hold(entry, showAt);
-        else post(entry);
-      }
-    }
-    for (const message of messages.filter((entry) => entry.kind === "idea" && entry.idea?.status === "later" && entry.idea.askAt <= at)) {
-      if (whenToShow(at) > at) continue;
-      store.update((current) => ({ ...current, messages: current.messages.filter((entry) => entry.id !== message.id) }));
-      post({ ...message.idea, text: message.text });
-    }
+    const room = config.ideasPerDay - postedToday(at);
+    if (room <= 0 || inQuietHours(config.ideasQuiet, at)) return;
+    const due = store.read().ideas.held.filter((entry) => !entry.again || entry.showAt <= at);
+    if (due.length) publish(due.slice(0, room), at);
+  }
+
+  function later(message) {
+    const askAt = ideaTomorrow(settings().ideasQuiet, now());
+    store.update((current) => {
+      const next = withIdea(current, message.id, { status: "later", askAt });
+      return { ...next, ideas: { ...next.ideas, held: [...next.ideas.held, { ...message.idea, text: message.text, showAt: askAt, again: true }] } };
+    });
   }
 
   function accept(message, said = "Do it", extra = "", sentAs = null) {
-    const taskId = startTask(message, { said, extra, sentAs });
+    const taskId = randomUUID();
     setIdea(message.id, { status: "accepted", taskId, askAt: null });
+    try {
+      startTask(message, { taskId, said, extra, sentAs });
+    } catch (error) {
+      if (message.idea.status === "later") later(message);
+      else setIdea(message.id, { status: "open", taskId: null, askAt: null });
+      throw error;
+    }
     return taskId;
   }
 
@@ -102,8 +136,10 @@ function createIdeas({ store, settings, now, startTask, notify }) {
       enabled: true,
       createdAt: at,
     };
-    store.update((current) => ({ ...current, memory: { ...current.memory, notes: [...current.memory.notes, note], updatedAt: at } }));
-    setIdea(message.id, { status: "never", askAt: null });
+    store.update((current) => ({
+      ...withIdea(current, message.id, { status: "never", askAt: null }),
+      memory: { ...current.memory, notes: [...current.memory.notes, note], updatedAt: at },
+    }));
   }
 
   function reopen(message) {
@@ -137,7 +173,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     } else if (!LIVE.has(status)) return message.idea;
     else if (action === "accept") accept(message);
     else if (action === "dismiss") setIdea(message.id, { status: "dismissed", askAt: null });
-    else if (action === "later") setIdea(message.id, { status: "later", askAt: ideaTomorrow(settings().ideasQuiet, now()) });
+    else if (action === "later") later(message);
     else if (action === "never") never(message);
     else throw new Error("Unknown idea action.");
     return ideaMessage(message.id)?.idea ?? null;

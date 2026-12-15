@@ -9,6 +9,7 @@ import { savedHosts } from "./hosts-native";
 import { useSession } from "./session";
 import { angeloTarget, createPushController, notificationTarget, viewedChat, type PushView } from "./push-controller";
 import { ANGELO_CONVERSATION } from "@milagre/shared/orchestrator-ideas";
+import { setOrchestratorHome, useOrchestratorHostId } from "./use-orchestrator-client";
 import { nativeActivity } from "./live-activity-native";
 import { pushNative, pushStore } from "./push-native";
 import type { PushPreferences, PushState } from "./push-store";
@@ -52,13 +53,14 @@ function usePushState() {
       onError: setError,
     }),
   );
+  const angeloHost = useOrchestratorHostId();
   const targetMatches =
     (!params.hostId || params.hostId === session.client?.url) && (!params.projectPath || params.projectPath === session.snapshot?.project.path);
   const chat: PushView =
     path === "/chat" && targetMatches && session.client && session.snapshot && params.id && /^\d+$/.test(String(params.id))
       ? { hostId: session.client.url, chatId: `${session.snapshot.project.path}#${params.id}` }
-      : path === "/orchestrator" && session.client
-        ? { hostId: session.client.url, chatId: ANGELO_CONVERSATION }
+      : path === "/orchestrator" && angeloHost
+        ? { hostId: angeloHost, chatId: ANGELO_CONVERSATION }
         : null;
   const [shown, setShown] = useState<PushView>(null);
   const view = viewedChat(path, chat, shown, session.client?.url);
@@ -165,7 +167,12 @@ function usePushState() {
       if (pending.ticket !== ticket.current || pending.navigationVersion !== sessionRef.current.navigationVersion()) return;
       const angelo = angeloTarget(pending.data, hosts);
       if (angelo) {
-        if ((await sessionRef.current.connect(angelo.host, false)) && pending.ticket === ticket.current) router.push("/orchestrator");
+        const connecting = sessionRef.current.connect(angelo.host, false);
+        targetGeneration.current = sessionRef.current.navigationVersion();
+        if ((await connecting) && pending.ticket === ticket.current) {
+          setOrchestratorHome(angelo.host.id);
+          router.push("/orchestrator");
+        }
         return;
       }
       const target = notificationTarget(pending.data, hosts);

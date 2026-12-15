@@ -9,7 +9,7 @@ const FOLLOW_UP_PROMPT = [
 
 /** What the "Idea · after …" label names: the task's newest PR as #number, else its title. */
 function afterLabel(task, session) {
-  const number = session?.summary?.pullRequests?.at(-1)?.match(/\/pull\/(\d+)/)?.[1];
+  const number = session?.summary?.pullRequests?.map((ref) => ref.match(/\/pull\/(\d+)/)?.[1]).findLast(Boolean);
   return number ? `#${number}` : task.title || null;
 }
 
@@ -70,6 +70,7 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, mess
           const result = ideas.propose(input, origin);
           if (result.status === "duplicate") return "Angelo already has this idea. End your turn.";
           if (result.status === "disabled") return "Angelo isn't taking ideas right now. End your turn.";
+          if (result.status === "full") return "Angelo has too many ideas waiting for the owner. Don't propose more; end your turn.";
           return "Angelo will ask the owner. Don't start the work; end your turn with one line saying what you proposed.";
         },
       },

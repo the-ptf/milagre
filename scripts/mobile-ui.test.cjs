@@ -9534,7 +9534,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -9552,7 +9552,9 @@ function pushHost(t, initial = "index") {
   let generation = 0,
     receive;
   const opening = deferred(),
-    opens = [];
+    opens = [],
+    connects = [],
+    homes = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
   const session = {
     booted: true,
@@ -9570,6 +9572,12 @@ function pushHost(t, initial = "index") {
       await opening.promise;
       return current === generation;
     },
+    connect: async (target) => {
+      const current = ++generation;
+      await opening.promise;
+      connects.push([target.id, current === generation]);
+      return current === generation;
+    },
   };
   const { usePushState } = load(
     "push.tsx",
@@ -9585,6 +9593,7 @@ function pushHost(t, initial = "index") {
       "./session": { useSession: () => session },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
+      "./use-orchestrator-client": { useOrchestratorHostId: () => host.id, setOrchestratorHome: (id) => homes.push(id) },
       "./push-native": {
         pushStore: { read: async () => ({ enabled: false, pending: [] }) },
         pushNative: {
@@ -9610,8 +9619,14 @@ function pushHost(t, initial = "index") {
     render,
     opens,
     opening,
+    connects,
+    homes,
     tap: (eventId = "event") => {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
+      render();
+    },
+    tapIdea: () => {
+      receive({ kind: "milagre-angelo", hostId: host.id, eventId: "idea" });
       render();
     },
     switchChat: (id, projectPath, hostId) => {
@@ -9630,6 +9645,28 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an idea notification opens Angelo on the computer it came from", async (t) => {
+  const screen = pushHost(t);
+  screen.tapIdea();
+  await settle();
+  screen.opening.resolve();
+  await settle();
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  assert.deepEqual(screen.homes, ["https://mac.example"]);
+});
+
+test("moving on while an idea notification connects cancels the connection", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapIdea();
+  await settle();
+  screen.switchChat("3");
+  screen.opening.resolve();
+  await settle();
+  assert.deepEqual(screen.connects, [["https://mac.example", false]]);
+  assert.deepEqual(screen.homes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");

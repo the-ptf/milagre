@@ -301,6 +301,7 @@ function normalizeExecutionGrant(grant) {
   };
 }
 
+const projectField = (raw, key) => (typeof raw[key] === "string" && raw[key] ? { [key]: raw[key] } : {});
 const followUp = (raw) => (Number.isFinite(raw.followUpAt) ? { followUpAt: raw.followUpAt } : {});
 
 export function normalizeOrchestratorTask(raw) {
@@ -312,7 +313,8 @@ export function normalizeOrchestratorTask(raw) {
     ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
-    ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
+    ...projectField(raw, "scopeProjectPath"),
+    ...projectField(raw, "pinnedProjectPath"),
     execution: raw.execution === true,
     ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,

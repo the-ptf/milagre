@@ -59,6 +59,52 @@ test("an idea is Angelo's own message with a notification, and Do it starts a ta
   assert.equal(store.task(idea.taskId), null, "Undo takes the task back before it starts");
 });
 
+test("Do it runs in the idea's Project even when routing would pick another", async (t) => {
+  const { orchestrator, store, ideaMessages, propose } = ideasSetup(t, { reply: { ...BRIEFED, project: "/p/happiergym" } });
+  propose();
+  const idea = orchestrator.resolveIdea(ideaMessages()[0].id, "accept");
+  await until(() => store.task(idea.taskId)?.state === "waiting");
+  assert.equal(store.task(idea.taskId).projectPath, "/p/rdfood");
+});
+
+test("the day's count, dropped ideas and Ask me tomorrow outlast the conversation's history", (t) => {
+  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { settings: { ideasPerDay: 3 } });
+  for (const n of [1, 2]) propose({ ...IDEA, title: `Idea ${n}` });
+  const [first, second] = ideaMessages();
+  orchestrator.resolveIdea(first.id, "dismiss");
+  orchestrator.resolveIdea(second.id, "later");
+  for (let n = 0; n < 160; n += 1) store.addMessage({ role: "bot", text: `Reply ${n}` });
+  assert.deepEqual(ideaMessages(), []);
+
+  assert.equal(propose({ ...IDEA, title: "Idea 1" }).status, "duplicate");
+  assert.equal(propose({ ...IDEA, title: "Idea 3" }).status, "posted");
+  assert.equal(propose({ ...IDEA, title: "Idea 4" }).status, "held");
+
+  clock.now = at(14, 13);
+  orchestrator.ideasTick();
+  assert.deepEqual(
+    ideaMessages().map((message) => message.idea.title),
+    ["Idea 3"],
+    "a put-off idea waits for tomorrow even when there is room",
+  );
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.deepEqual(
+    ideaMessages().map((message) => message.idea.title),
+    ["Idea 3", "Idea 2", "Idea 4"],
+  );
+});
+
+test("ideas wait in line up to a limit, and nothing posts while Angelo is off", (t) => {
+  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { clock: { now: at(14, 23) } });
+  for (let n = 0; n < 30; n += 1) assert.equal(propose({ ...IDEA, title: `Idea ${n}` }).status, "held");
+  assert.deepEqual(propose({ ...IDEA, title: "One more" }), { status: "full" });
+  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled: false }) }));
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.equal(ideaMessages().length, 0);
+});
+
 test("past the day's cap and in quiet hours an idea waits, then posts when its time comes", (t) => {
   const { orchestrator, clock, ideaMessages, propose } = ideasSetup(t, { settings: { ideasPerDay: 3 } });
   for (const n of [1, 2, 3]) assert.equal(propose({ ...IDEA, title: `Idea ${n}` }).status, "posted");
@@ -185,7 +231,7 @@ test("a finished task looks once for follow-ups, and only while they're on", asy
 
   const [tool] = followUps.tools("/p/rdfood#3");
   assert.equal(tool.name, "orchestrator_propose_idea");
-  session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702"] } };
+  session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702", "push:the-ptf/milagre:fix/sign-in"] } };
   await tool.run(IDEA);
   const [{ text, idea }] = ideaMessages();
   assert.equal(text, IDEA.text);

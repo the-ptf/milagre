@@ -5,6 +5,7 @@ export const IDEAS_PER_DAY = Object.freeze([3, 5, 10, 20, 30]);
 export const IDEA_TOOL = "orchestrator_propose_idea";
 export const IDEA_NOTICE = "angelo-idea:";
 export const ANGELO_CONVERSATION = "angelo:conversation";
+export const IDEAS_WAITING_MAX = 30;
 export const IDEA_DEFAULTS = Object.freeze({
   ideasFollowUps: false,
   ideasPerDay: 10,
@@ -17,7 +18,8 @@ const TITLE_MAX = 120;
 const DETAIL_MAX = 80;
 const AFTER_MAX = 60;
 const BRIEF_MAX = 4000;
-const HELD_MAX = 30;
+const HELD_MAX = 60;
+const RECENT_MAX = 300;
 const MORNING = 9;
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -53,12 +55,19 @@ export function normalizeHeldIdea(raw) {
   const idea = normalizeIdea({ ...raw, status: "open" });
   const said = text(raw.text, TEXT_MAX);
   if (!idea || !said || !Number.isFinite(raw.showAt)) return null;
-  return { ...idea, text: said, showAt: raw.showAt };
+  return { ...idea, text: said, showAt: raw.showAt, ...(raw.again === true && { again: true }) };
 }
 
+function normalizeRecentIdea(raw) {
+  const title = isObject(raw) ? line(raw.title, TITLE_MAX) : null;
+  return title && Number.isFinite(raw.at) ? { title, at: raw.at } : null;
+}
+
+/** Ideas waiting to be posted, and the titles posted lately: the day's count and the ones not to propose again. */
 export function normalizeOrchestratorIdeas(raw) {
   const held = Array.isArray(raw?.held) ? raw.held.map(normalizeHeldIdea).filter(Boolean) : [];
-  return { held: held.slice(-HELD_MAX) };
+  const recent = Array.isArray(raw?.recent) ? raw.recent.map(normalizeRecentIdea).filter(Boolean) : [];
+  return { held: held.slice(-HELD_MAX), recent: recent.slice(-RECENT_MAX) };
 }
 
 export function normalizeIdeaSettings(value) {
@@ -99,8 +108,9 @@ export function ideaTomorrow(quiet, at) {
   return atHour(at, quiet ? quiet.to : MORNING, 1);
 }
 
-export function startOfDay(at) {
-  return atHour(at, 0);
+/** Midnight of the day `at` falls in, or of the calendar day `days` later. */
+export function startOfDay(at, days = 0) {
+  return atHour(at, 0, days);
 }
 
 const plain = (value) =>
@@ -116,6 +126,8 @@ const NO = /^(?:no|nope|nah|not now|not yet|skip(?: it)?|pass|don'?t|nao|agora n
 const YES =
   /^(?:yes|yeah|yep|yup|sure|ok|okay|go(?: ahead| for it)?|do it|please do|sounds good|sim|claro|pode(?: ser| fazer)?|bora|manda(?: ver)?|faz(?: isso)?|faca|vai|beleza)(?:\s|$)/;
 
+const leadingWords = (said, count) => said.match(new RegExp(`^(?:[^\\p{L}\\p{N}]*[\\p{L}\\p{N}\\p{M}']+){${count}}`, "u"))?.[0].length ?? 0;
+
 /** What a typed reply to an idea decides: Do it (with what else it said) or Not now; null when it decides neither. */
 export function ideaReply(said) {
   if (typeof said !== "string") return null;
@@ -126,10 +138,8 @@ export function ideaReply(said) {
   const yes = words.match(YES);
   if (!yes) return null;
   const rest = said
-    .trim()
-    .replace(/^[^\p{L}\p{N}]*/u, "")
-    .slice(yes[0].trimEnd().length)
-    .replace(/^[\s,.;:!-]+/, "")
+    .slice(leadingWords(said, yes[0].trim().split(" ").length))
+    .replace(/^[\s,.;:!?\u2026-]+/u, "")
     .trim();
   return { action: "accept", rest };
 }

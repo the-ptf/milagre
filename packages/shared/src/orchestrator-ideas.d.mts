@@ -28,10 +28,20 @@ export interface OrchestratorIdea {
 export interface HeldIdea extends OrchestratorIdea {
   text: string;
   showAt: number;
+  /** Put off with "Ask me tomorrow": asked again at `showAt`, not sooner. */
+  again?: boolean;
+}
+
+/** An idea Angelo posted: the day's count and the titles it won't propose again. */
+export interface RecentIdea {
+  title: string;
+  at: number;
 }
 
 export interface OrchestratorIdeas {
+  /** Ideas waiting for quiet hours to end or for tomorrow, and the ones the owner put off until tomorrow. */
   held: HeldIdea[];
+  recent: RecentIdea[];
 }
 
 export interface IdeaQuietHours {
@@ -57,6 +67,8 @@ export const IDEA_TOOL: "orchestrator_propose_idea";
 export const IDEA_NOTICE: "angelo-idea:";
 /** The chat id a notification about Angelo's conversation carries; opening it opens Angelo. */
 export const ANGELO_CONVERSATION: "angelo:conversation";
+/** New ideas wait in line up to this many; past it Angelo turns new ones away. */
+export const IDEAS_WAITING_MAX: number;
 export const IDEA_DEFAULTS: Readonly<IdeaSettings>;
 
 export function normalizeIdea(raw: unknown): OrchestratorIdea | null;
@@ -66,6 +78,6 @@ export function normalizeIdeaSettings(value: Record<string, unknown>): IdeaSetti
 export function inQuietHours(quiet: IdeaQuietHours | null, at: number): boolean;
 export function ideaShowAt(quiet: IdeaQuietHours | null, at: number): number;
 export function ideaTomorrow(quiet: IdeaQuietHours | null, at: number): number;
-export function startOfDay(at: number): number;
+export function startOfDay(at: number, days?: number): number;
 export function ideaReply(said: string): { action: "accept"; rest: string } | { action: "dismiss"; rest: "" } | null;
 export function sameIdea(a: string, b: string): boolean;

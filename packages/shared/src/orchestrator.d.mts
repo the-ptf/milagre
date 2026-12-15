@@ -149,6 +149,8 @@ export interface OrchestratorTask {
   request: string | null;
   scopeQuestion?: string;
   scopeProjectPath?: string;
+  /** The Project the task runs in whatever routing picks, as for an idea the owner said Do it to. */
+  pinnedProjectPath?: string;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */

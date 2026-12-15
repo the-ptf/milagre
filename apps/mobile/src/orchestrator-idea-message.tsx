@@ -108,7 +108,15 @@ export function IdeaMessage({
         </Text>
         {open ? <MoreMenu busy={busy} run={run} /> : null}
       </View>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
+      <View
+        accessible
+        accessibilityLabel={[idea.title, message.text, where].filter(Boolean).join(". ")}
+        accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "reply") onReply?.();
+        }}
+        style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}
+      >
         {idea.projectPath ? (
           <View style={{ marginTop: Math.max(0, (body.lineHeight - 20) / 2) }}>
             <ProjectIcon client={client} path={idea.projectPath} name={project} size={20} />

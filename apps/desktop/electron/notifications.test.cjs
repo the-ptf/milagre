@@ -505,6 +505,11 @@ test("an Angelo idea shows once and opens Angelo's conversation", () => {
   assert.equal(notifier.open.size, 0);
   shown[0].emit("click");
   assert.deepEqual(opened, ["angelo:conversation"]);
+  assert.equal(
+    notifier.notify({ ...idea, chatId: "mac-2|angelo:conversation", requestId: "angelo-idea:i2" }),
+    false,
+    "another computer's Angelo can't open here",
+  );
 });
 
 test("a ready PR opens its Chat without registering a pending question", () => {

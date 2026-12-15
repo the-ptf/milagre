@@ -6,27 +6,14 @@ import { MenuRow } from "./orchestrator-section";
 import { Group } from "./settings-list";
 import { Toggle, useStyles } from "./ui";
 
-const QUIET_PRESETS = [
-  { id: "off", title: "Off", quiet: null },
-  { id: "22-8", title: "22:00 to 8:00", quiet: { from: 22, to: 8 } },
-  { id: "23-7", title: "23:00 to 7:00", quiet: { from: 23, to: 7 } },
-  { id: "21-9", title: "21:00 to 9:00", quiet: { from: 21, to: 9 } },
-  { id: "0-8", title: "0:00 to 8:00", quiet: { from: 0, to: 8 } },
-] as const;
-
+const OFF = "off";
+const HOURS = Array.from({ length: 24 }, (_, value) => value);
 const hour = (value: number) => `${value}:00`;
-
-function quietId(quiet: OrchestratorSettings["ideasQuiet"]) {
-  if (!quiet) return "off";
-  return QUIET_PRESETS.find((preset) => preset.quiet?.from === quiet.from && preset.quiet.to === quiet.to)?.id ?? "custom";
-}
 
 /** Settings › Angelo › Ideas: whether Angelo looks for follow-ups, how many a day, when it stays quiet and whether it notifies. */
 export function OrchestratorIdeasSection({ settings, save }: { settings: OrchestratorSettings; save: (patch: Partial<OrchestratorSettings>) => void }) {
   const styles = useStyles();
   const quiet = settings.ideasQuiet;
-  const current = quietId(quiet);
-  const custom = current === "custom" && quiet ? [{ id: "custom", title: `${hour(quiet.from)} to ${hour(quiet.to)}` }] : [];
   return (
     <Group title="Ideas" inset={0} footer="Angelo never changes code, opens a pull request or messages anyone from an idea until you say Do it.">
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
@@ -51,14 +38,30 @@ export function OrchestratorIdeasSection({ settings, save }: { settings: Orchest
       />
       <MenuRow
         title="Quiet hours"
-        subtitle="Ideas wait until then, and nothing notifies you."
-        value={quiet ? `${hour(quiet.from)} to ${hour(quiet.to)}` : "Off"}
-        sections={[{ items: [...custom, ...QUIET_PRESETS].map((preset) => ({ id: preset.id, title: preset.title, checked: preset.id === current })) }]}
+        subtitle="From this hour, ideas wait and nothing notifies you."
+        value={quiet ? hour(quiet.from) : "Off"}
+        sections={[
+          { items: [{ id: OFF, title: "Off", checked: !quiet }] },
+          { items: HOURS.map((value) => ({ id: String(value), title: hour(value), checked: quiet?.from === value })) },
+        ]}
         onSelect={(id) => {
-          const preset = QUIET_PRESETS.find((entry) => entry.id === id);
-          if (preset) save({ ideasQuiet: preset.quiet });
+          if (id === OFF) return save({ ideasQuiet: null });
+          const from = Number(id);
+          save({ ideasQuiet: { from, to: quiet && quiet.to !== from ? quiet.to : (from + 1) % 24 } });
         }}
       />
+      {quiet && (
+        <MenuRow
+          title="Until"
+          value={hour(quiet.to)}
+          sections={[
+            {
+              items: HOURS.filter((value) => value !== quiet.from).map((value) => ({ id: String(value), title: hour(value), checked: quiet.to === value })),
+            },
+          ]}
+          onSelect={(id) => save({ ideasQuiet: { from: quiet.from, to: Number(id) } })}
+        />
+      )}
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Notify me about ideas" selected={settings.ideasNotify} onPress={() => save({ ideasNotify: !settings.ideasNotify })} />
         <Text style={styles.caption}>On your computer and this phone, like a task that needs you</Text>

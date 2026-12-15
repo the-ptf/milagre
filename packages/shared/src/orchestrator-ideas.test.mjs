@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ideaReply, ideaShowAt, ideaTomorrow, inQuietHours, normalizeIdeaSettings, normalizeOrchestratorIdeas, sameIdea } from "./orchestrator-ideas.mjs";
+import {
+  ideaReply,
+  ideaShowAt,
+  ideaTomorrow,
+  inQuietHours,
+  normalizeIdeaSettings,
+  normalizeOrchestratorIdeas,
+  sameIdea,
+  startOfDay,
+} from "./orchestrator-ideas.mjs";
 import { normalizeOrchestratorMessage, normalizeOrchestratorSettings } from "./orchestrator.mjs";
 
 const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
@@ -42,6 +51,8 @@ test("a typed yes or no decides an idea, and what follows a yes goes with it", (
   assert.deepEqual(ideaReply("yes, but only on desktop"), { action: "accept", rest: "but only on desktop" });
   assert.deepEqual(ideaReply("Sim, faça só no desktop"), { action: "accept", rest: "faça só no desktop" });
   assert.deepEqual(ideaReply("go ahead"), { action: "accept", rest: "" });
+  assert.deepEqual(ideaReply("Go … ahead, but use staging"), { action: "accept", rest: "but use staging" });
+  assert.deepEqual(ideaReply("Ok!! only the tests"), { action: "accept", rest: "only the tests" });
   assert.deepEqual(ideaReply("not now"), { action: "dismiss", rest: "" });
   assert.deepEqual(ideaReply("Não"), { action: "dismiss", rest: "" });
   assert.equal(ideaReply("what does the race look like?"), null);
@@ -64,17 +75,27 @@ test("an idea message keeps its idea; other messages carry none", () => {
   assert.equal("idea" in normalizeOrchestratorMessage({ id: "m2", role: "bot", text: "hi", idea }), false);
 });
 
-test("held ideas need their text and when to show", () => {
-  const held = normalizeOrchestratorIdeas({
+test("held ideas need their text and when to show; recent ones their title and time", () => {
+  const ideas = normalizeOrchestratorIdeas({
     held: [
       { id: "a", title: "A", brief: "b", text: "Want me to?", showAt: 5 },
       { id: "b", title: "B", brief: "b", showAt: 5 },
     ],
-  }).held;
+    recent: [{ title: " Guard  the request ", at: 7 }, { title: "No time" }],
+  });
   assert.deepEqual(
-    held.map((entry) => entry.id),
+    ideas.held.map((entry) => entry.id),
     ["a"],
   );
+  assert.deepEqual(ideas.recent, [{ title: "Guard the request", at: 7 }]);
+  assert.deepEqual(normalizeOrchestratorIdeas(null), { held: [], recent: [] });
+});
+
+test("tomorrow is the next calendar day, also across a clock change", () => {
+  assert.equal(startOfDay(at(14, 15)), at(14, 0));
+  assert.equal(startOfDay(at(14, 15), 1), at(15, 0));
+  assert.equal(startOfDay(new Date(2026, 2, 7, 23).getTime(), 1), new Date(2026, 2, 8).getTime());
+  assert.equal(startOfDay(new Date(2026, 9, 31, 23).getTime(), 1), new Date(2026, 10, 1).getTime());
 });
 
 test("the same idea matches without case, accents or punctuation", () => {
