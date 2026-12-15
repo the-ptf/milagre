@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "d069c6a3b05d39aa8ef31f7f96ff0d2bee0d61a75634db3f41b51fd4a0667b81",
+    "hash": "f0626b42129304dda1743008d9bce66fbd909d9e423238b04cc83499acb2b5e0",
     "sources": [
       {
         "type": "contents",
@@ -330,29 +330,29 @@
       {
         "type": "contents",
         "id": "dependency:react-native-gesture-handler",
-        "contents": "react-native-gesture-handler@3.5.0",
+        "contents": "react-native-gesture-handler@3.5.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "d0f96569bed330a4227f767d266c09f82bf55f48657d1d8691ebe0653d5128e7"
+        "hash": "18cbf53e4d1ee9af94da816002da96eb361a2d371f5cca346ee07dbf0294821b"
       },
       {
         "type": "contents",
         "id": "dependency:react-native-keyboard-controller",
-        "contents": "react-native-keyboard-controller@1.24.0",
+        "contents": "react-native-keyboard-controller@1.25.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "9e72609f4abff3f9e5bb5966cddc4d4bd2d14b2ba7aabc74c52dbe9d51c599f7"
+        "hash": "98503ab3b05c7acee55a022ba7aae164efa31acc508f8b020cd2dacedf306675"
       },
       {
         "type": "contents",
         "id": "dependency:react-native-reanimated",
-        "contents": "react-native-reanimated@4.8.0",
+        "contents": "react-native-reanimated@4.8.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "3f08ea5d836be356d975b85a9963bf4255e7618db4971547af8a47116d0fb749"
+        "hash": "935387de06e4dea539db01f39f6787d49efb3c440b057853e3537ed04764692b"
       },
       {
         "type": "contents",
@@ -384,11 +384,11 @@
       {
         "type": "contents",
         "id": "dependency:react-native-worklets",
-        "contents": "react-native-worklets@0.14.0",
+        "contents": "react-native-worklets@0.14.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "6fa3e49f77a4554f8985db523b3b580dedf8b31fd1fa763c76b0e7e4d2f8bdda"
+        "hash": "fd548cdb285dc4e20c64451721fad28031fb69dd400ca337083404a65c7103b1"
       },
       {
         "type": "contents",
@@ -700,7 +700,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "eefd972a28000fb3b68b6a9ac63404a9a2021cbc325ca15e9e7f32005e16f3a4",
+    "hash": "fed71eac7409742a7086461a1da7567411747d326f347d3900cf43a38431aca6",
     "sources": [
       {
         "type": "contents",
@@ -1011,29 +1011,29 @@
       {
         "type": "contents",
         "id": "dependency:react-native-gesture-handler",
-        "contents": "react-native-gesture-handler@3.5.0",
+        "contents": "react-native-gesture-handler@3.5.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "d0f96569bed330a4227f767d266c09f82bf55f48657d1d8691ebe0653d5128e7"
+        "hash": "18cbf53e4d1ee9af94da816002da96eb361a2d371f5cca346ee07dbf0294821b"
       },
       {
         "type": "contents",
         "id": "dependency:react-native-keyboard-controller",
-        "contents": "react-native-keyboard-controller@1.24.0",
+        "contents": "react-native-keyboard-controller@1.25.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "9e72609f4abff3f9e5bb5966cddc4d4bd2d14b2ba7aabc74c52dbe9d51c599f7"
+        "hash": "98503ab3b05c7acee55a022ba7aae164efa31acc508f8b020cd2dacedf306675"
       },
       {
         "type": "contents",
         "id": "dependency:react-native-reanimated",
-        "contents": "react-native-reanimated@4.8.0",
+        "contents": "react-native-reanimated@4.8.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "3f08ea5d836be356d975b85a9963bf4255e7618db4971547af8a47116d0fb749"
+        "hash": "935387de06e4dea539db01f39f6787d49efb3c440b057853e3537ed04764692b"
       },
       {
         "type": "contents",
@@ -1065,11 +1065,11 @@
       {
         "type": "contents",
         "id": "dependency:react-native-worklets",
-        "contents": "react-native-worklets@0.14.0",
+        "contents": "react-native-worklets@0.14.1",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "6fa3e49f77a4554f8985db523b3b580dedf8b31fd1fa763c76b0e7e4d2f8bdda"
+        "hash": "fd548cdb285dc4e20c64451721fad28031fb69dd400ca337083404a65c7103b1"
       },
       {
         "type": "contents",
