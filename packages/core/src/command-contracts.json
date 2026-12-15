@@ -6443,7 +6443,7 @@
         },
         "ideasScout": {
           "enum": [false, true],
-          "description": "Every morning a read-only scout of the Projects proposes up to three ideas, through a Routine named Daily scout."
+          "description": "Every morning a read-only scout of the owner's Projects proposes up to three ideas, through a Routine named \"Daily scout\"."
         },
         "ideasPerDay": {
           "type": "number",
