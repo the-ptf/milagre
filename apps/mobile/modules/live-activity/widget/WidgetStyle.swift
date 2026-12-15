@@ -66,6 +66,14 @@ enum Clock {
     ms > 0 ? "Updated \(ago(ms, at: now))" : "Open Milagre to update"
   }
 
+  static func resets(_ ms: Double, at now: Date) -> String {
+    let total = max(1, Int(((ms - now.timeIntervalSince1970 * 1000) / 60_000).rounded(.up)))
+    if total < 60 { return "resets in \(total)m" }
+    if total < 24 * 60 { return "resets in \(total / 60)h \(total % 60)m" }
+    let day = Date(timeIntervalSince1970: ms / 1000)
+    return "resets \(total < 6 * 24 * 60 ? day.formatted(.dateTime.weekday(.abbreviated)) : day.formatted(.dateTime.month(.abbreviated).day()))"
+  }
+
   static func ago(_ ms: Double, at now: Date) -> String {
     let total = minutes(since: ms, at: now)
     if total < 1 { return "just now" }

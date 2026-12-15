@@ -23,10 +23,10 @@ private func sample() -> WidgetSnapshot {
   let worktree = { (branch: String, status: String, added: Int, removed: Int) in
     WidgetSnapshot.Worktree(id: branch, computerId: "sample", project: "app", branch: branch, status: status, added: added, removed: removed, lastAt: now, url: "milagre://projects")
   }
-  let account = { (provider: String, name: String, used: Double?, tone: String) in
+  let account = { (provider: String, name: String, limits: [(String, Double, String, Double)]) in
     WidgetSnapshot.Account(
       id: provider, computerId: "sample", provider: provider, name: name, label: name,
-      limits: used.map { [WidgetSnapshot.Account.Limit(used: $0, tone: tone, resetsAt: nil)] } ?? [], readAt: now, failed: false)
+      limits: limits.map { WidgetSnapshot.Account.Limit(label: $0.0, used: $0.1, tone: $0.2, resetsAt: now + $0.3 * 60 * 60_000) }, readAt: now, failed: false)
   }
   return WidgetSnapshot(
     version: 1, updatedAt: now, hideTitles: false, computers: [computer],
@@ -34,7 +34,12 @@ private func sample() -> WidgetSnapshot {
     worktrees: [worktree("login-redirect", "running", 42, 7), worktree("settings-search", "needs-you", 12, 3), worktree("main", "done", 0, 0)],
     running: [chat("Fix the login redirect", "login-redirect", "running", 12), chat("Index widget settings", "settings-search", "running", 31)],
     needsYou: [chat("Rename the export flag", "settings-search", "needs-you", 4)],
-    accounts: [account("codex", "Codex", 34, "normal"), account("claude", "Claude", 82, "warning"), account("antigravity", "Antigravity", 12, "normal"), account("grok", "Grok", nil, "normal")]
+    accounts: [
+      account("codex", "Codex", [("Session", 12, "normal", 3), ("Weekly", 34, "normal", 60)]),
+      account("claude", "Claude", [("Session", 82, "warning", 2), ("Weekly", 41, "normal", 80)]),
+      account("antigravity", "Antigravity", [("Weekly", 12, "normal", 90)]),
+      account("grok", "Grok", []),
+    ]
   )
 }
 

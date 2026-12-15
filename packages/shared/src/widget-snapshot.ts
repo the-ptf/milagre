@@ -43,7 +43,7 @@ export type WidgetAccount = {
   provider: string;
   name: string;
   label: string;
-  limits: { used: number; tone: UsageTone; resetsAt: number | null }[];
+  limits: { label: string; used: number; tone: UsageTone; resetsAt: number | null }[];
   readAt: number;
   failed: boolean;
 };
@@ -71,7 +71,7 @@ export type WidgetSourceProject = {
 export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[]; accounts?: WidgetAccount[] };
 
 const MINUTE = 60_000;
-const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 4 } as const;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 6 } as const;
 const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 
 /** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */
@@ -157,6 +157,7 @@ export function widgetAccounts(
       limits:
         before?.limits ??
         item.windows.map((window) => ({
+          label: window.label,
           used: Math.round(window.usedPercent),
           tone: usageTone(window.usedPercent),
           resetsAt: (window.resetsAt && Date.parse(window.resetsAt)) || null,

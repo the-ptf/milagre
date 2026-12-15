@@ -162,15 +162,15 @@ test("an account carries every limit with its tone and reset, read by the phone'
     name: "Claude",
     label: "work",
     limits: [
-      { used: 82, tone: "warning", resetsAt: NOW + 60 * MINUTE },
-      { used: 96, tone: "critical", resetsAt: NOW + 120 * MINUTE },
+      { label: "Session", used: 82, tone: "warning", resetsAt: NOW + 60 * MINUTE },
+      { label: "Session", used: 96, tone: "critical", resetsAt: NOW + 120 * MINUTE },
     ],
     readAt: 97 * MINUTE,
     failed: false,
   });
 });
 
-test("the four shown are default accounts with a limit, then other accounts with one, then accounts without", () => {
+test("the six shown are default accounts with a limit, then other accounts with one, then accounts without", () => {
   const main = (item: ProviderUsage) => ({ ...item, account: { ...item.account!, default: true as const } });
   const accounts = widgetAccounts(
     "host-a",
@@ -180,6 +180,8 @@ test("the four shown are default accounts with a limit, then other accounts with
       main(usage("claude", "work", [20])),
       main(usage("codex", "main", [30])),
       usage("pi", "pi", [], { status: "unavailable" }),
+      usage("kiro", "kiro", [], { status: "unavailable" }),
+      main(usage("antigravity", "main", [50])),
     ),
     { now: NOW },
   );
@@ -188,8 +190,10 @@ test("the four shown are default accounts with a limit, then other accounts with
     [
       ["host-a|codex|main", 1],
       ["host-a|claude|work", 1],
+      ["host-a|antigravity|main", 1],
       ["host-a|claude|personal", 1],
       ["host-a|grok|grok", 0],
+      ["host-a|kiro|kiro", 0],
     ],
   );
 });

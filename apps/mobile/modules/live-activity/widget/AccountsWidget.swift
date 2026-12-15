@@ -2,98 +2,202 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-private let columns = 2
-private let slots = 4
-
-struct AccountRing: View {
+private struct AccountReading {
   let account: WidgetSnapshot.Account
+  let alone: Bool
   let online: Bool
   let date: Date
-  @Environment(\.widgetRenderingMode) private var mode
 
-  var body: some View {
-    let stale = account.isStale(at: date, online: online)
-    let limit = account.limit(at: date)
-    ZStack {
-      RingTrack()
-      if let limit {
-        Circle()
-          .trim(from: 0, to: min(1, max(0.001, limit.used / 100)))
-          .stroke(stale ? Ink.ink4 : tone(limit), style: StrokeStyle(lineWidth: RingTrack.width, lineCap: .round))
-          .rotationEffect(.degrees(-90))
-          .opacity(stale && mode != .fullColor ? 0.5 : 1)
-          .widgetAccentable()
-      }
-      ProviderLogo(provider: account.provider, size: 24).grayscale(stale ? 1 : 0).opacity(stale ? 0.5 : 1)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(account.label == account.name ? account.name : "\(account.name), \(account.label)")
-    .accessibilityValue(spoken(limit, stale: stale))
-  }
+  var limit: WidgetSnapshot.Account.Limit? { account.limit(at: date) }
+  var stale: Bool { account.isStale(at: date, online: online) }
+  var name: String { alone ? account.name : "\(account.name) · \(account.label)" }
+  var shortName: String { alone ? account.name : account.label }
+  var percent: String? { limit.map { "\(Int($0.used))%" } }
 
-  private func tone(_ limit: WidgetSnapshot.Account.Limit) -> Color {
-    switch limit.tone {
+  var color: Color {
+    if stale { return Ink.ink4 }
+    switch limit?.tone {
     case "critical": return Ink.red
     case "warning": return Ink.orange
     default: return Ink.ink
     }
   }
 
-  private func spoken(_ limit: WidgetSnapshot.Account.Limit?, stale: Bool) -> String {
+  var ink: Color {
+    if stale || limit == nil { return Ink.ink3 }
+    switch limit?.tone {
+    case "critical": return Ink.redInk
+    case "warning": return Ink.orangeInk
+    default: return Ink.ink
+    }
+  }
+
+  var detail: String {
+    guard let limit else { return account.limits.isEmpty ? "No limit" : "Limit reset \(Clock.ago(account.limits.compactMap(\.resetsAt).max() ?? account.readAt, at: date))" }
+    if stale { return "Checked \(Clock.ago(account.readAt, at: date))" }
+    return [limit.label, limit.resetsAt.map { Clock.resets($0, at: date) }].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  var other: String? {
+    account.openLimits(at: date).dropFirst().first.map { [$0.label, "\(Int($0.used))%"].compactMap { $0 }.joined(separator: " ") }
+  }
+
+  var spoken: String {
     guard let limit else { return account.limits.isEmpty ? "No limit to show" : "Not checked since its limit reset" }
     let used = "\(Int(limit.used)) percent used"
     return stale ? "\(used), last known \(Clock.ago(account.readAt, at: date))" : used
   }
 }
 
-struct RingTrack: View {
+private struct AccountRing: View {
+  let reading: AccountReading
+  var logo: CGFloat = 24
+  @Environment(\.widgetRenderingMode) private var mode
+
+  var body: some View {
+    ZStack {
+      RingTrack()
+      if let limit = reading.limit {
+        Circle()
+          .trim(from: 0, to: min(1, max(0.001, limit.used / 100)))
+          .stroke(reading.color, style: StrokeStyle(lineWidth: RingTrack.width, lineCap: .round))
+          .rotationEffect(.degrees(-90))
+          .opacity(reading.stale && mode != .fullColor ? 0.5 : 1)
+          .widgetAccentable()
+      }
+      ProviderLogo(provider: reading.account.provider, size: logo).grayscale(reading.stale ? 1 : 0).opacity(reading.stale ? 0.5 : 1)
+    }
+    .padding(RingTrack.width / 2)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(reading.name)
+    .accessibilityValue(reading.spoken)
+  }
+}
+
+private struct RingTrack: View {
   static let width: CGFloat = 5
   @Environment(\.widgetRenderingMode) private var mode
   var body: some View { Circle().stroke(mode == .fullColor ? Ink.ink.opacity(0.1) : .white.opacity(0.2), lineWidth: Self.width) }
 }
 
+private struct EmptyRing: View {
+  var body: some View { RingTrack().padding(RingTrack.width / 2).opacity(0.5).accessibilityHidden(true) }
+}
+
+private struct SmallAccounts: View {
+  let readings: [AccountReading]
+
+  var body: some View {
+    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+      ForEach(0..<2, id: \.self) { row in
+        GridRow {
+          ForEach(row * 2..<row * 2 + 2, id: \.self) { index in
+            Group {
+              if index < readings.count { AccountRing(reading: readings[index]) } else { EmptyRing() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        }
+      }
+    }
+  }
+}
+
+private struct MediumAccounts: View {
+  let readings: [AccountReading]
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      ForEach(0..<4, id: \.self) { index in
+        VStack(spacing: 4) {
+          if index < readings.count {
+            let reading = readings[index]
+            AccountRing(reading: reading, logo: 26)
+            VStack(spacing: 0) {
+              Text(reading.percent ?? "–").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(reading.ink)
+              Text(reading.shortName).font(.caption2).foregroundStyle(Ink.ink3)
+            }
+            .lineLimit(1)
+            .accessibilityHidden(true)
+          } else {
+            EmptyRing()
+          }
+        }
+        .frame(maxWidth: .infinity)
+      }
+    }
+    .frame(maxHeight: .infinity)
+  }
+}
+
+private struct LargeAccounts: View {
+  let readings: [AccountReading]
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(readings, id: \.account.id) { reading in
+        HStack(spacing: 12) {
+          AccountRing(reading: reading, logo: 18).frame(width: 42, height: 42)
+          VStack(spacing: 1) {
+            HStack(spacing: 8) {
+              Text(reading.name).font(.subheadline.weight(.medium)).foregroundStyle(Ink.ink)
+              Spacer(minLength: 0)
+              if let percent = reading.percent { Text(percent).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(reading.ink) }
+            }
+            HStack(spacing: 8) {
+              Text(reading.detail)
+              Spacer(minLength: 0)
+              if let other = reading.other { Text(other).monospacedDigit().layoutPriority(1) }
+            }
+            .font(.caption).foregroundStyle(Ink.ink3)
+          }
+          .lineLimit(1)
+          .accessibilityHidden(true)
+        }
+        .frame(maxHeight: 76)
+      }
+      Spacer(minLength: 0)
+    }
+  }
+}
+
 struct AccountsView: View {
   let entry: SnapshotEntry
+  @Environment(\.widgetFamily) private var family
 
   var body: some View {
     let computer = entry.snapshot.computers.first
     let online = computer?.online ?? true
     let accounts = entry.snapshot.accounts ?? []
+    let readings = accounts.map { account in
+      AccountReading(account: account, alone: accounts.filter { $0.provider == account.provider }.count == 1, online: online, date: entry.date)
+    }
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         Text("Accounts").font(.footnote.weight(.semibold)).foregroundStyle(Ink.ink)
         Spacer(minLength: 0)
-        if let note = note(accounts, online: online) { Text(note).font(.caption2).foregroundStyle(Ink.ink3) }
+        if let note = note(readings, online: online) { Text(note).font(.caption2).foregroundStyle(Ink.ink3) }
       }
       .lineLimit(1)
-      if accounts.isEmpty {
+      if readings.isEmpty {
         EmptyNote(text: "Open Milagre to show your accounts here.")
       } else {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-          ForEach(0..<slots / columns, id: \.self) { row in
-            GridRow {
-              ForEach(0..<columns, id: \.self) { column in
-                let index = row * columns + column
-                Group {
-                  if index < accounts.count { AccountRing(account: accounts[index], online: online, date: entry.date) } else { RingTrack().opacity(0.5) }
-                }
-                .padding(RingTrack.width / 2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-              }
-            }
-          }
+        switch family {
+        case .systemMedium: MediumAccounts(readings: readings)
+        case .systemLarge: LargeAccounts(readings: readings)
+        default: SmallAccounts(readings: readings)
         }
       }
     }
     .widgetURL(WidgetLink.planUsage(computer: computer?.id))
   }
 
-  private func note(_ accounts: [WidgetSnapshot.Account], online: Bool) -> String? {
-    let limited = accounts.filter { !$0.limits.isEmpty }
+  private func note(_ readings: [AccountReading], online: Bool) -> String? {
+    let limited = readings.filter { !$0.account.limits.isEmpty }
     guard !limited.isEmpty else { return nil }
     if !online { return "Offline" }
-    guard limited.allSatisfy({ $0.isStale(at: entry.date, online: online) }) else { return nil }
-    return limited.map(\.readAt).max().map { Clock.ago($0, at: entry.date) }
+    if limited.allSatisfy(\.stale) { return limited.map(\.account.readAt).max().map { Clock.ago($0, at: entry.date) } }
+    return family == .systemSmall ? nil : "Used"
   }
 }
 
@@ -104,6 +208,6 @@ struct AccountsWidget: Widget {
     }
     .configurationDisplayName("Accounts")
     .description("How much of each account's usage limit is used.")
-    .supportedFamilies([.systemSmall])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }

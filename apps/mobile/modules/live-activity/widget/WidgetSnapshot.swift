@@ -17,14 +17,15 @@ struct WidgetSnapshot: Codable {
     var detail: String { title.isEmpty ? branch : [project, branch].filter { !$0.isEmpty }.joined(separator: " · ") }
   }
   struct Account: Codable, Hashable {
-    struct Limit: Codable, Hashable { var used: Double; var tone: String; var resetsAt: Double? }
+    struct Limit: Codable, Hashable { var label: String?; var used: Double; var tone: String; var resetsAt: Double? }
     static let staleAfter: Double = 60 * 60_000
     var id: String; var computerId: String; var provider: String; var name: String; var label: String
     var limits: [Limit]; var readAt: Double; var failed: Bool
 
-    func limit(at now: Date) -> Limit? {
-      limits.filter { ($0.resetsAt ?? .infinity) > now.timeIntervalSince1970 * 1000 }.max { $0.used < $1.used }
+    func openLimits(at now: Date) -> [Limit] {
+      limits.filter { ($0.resetsAt ?? .infinity) > now.timeIntervalSince1970 * 1000 }.sorted { $0.used > $1.used }
     }
+    func limit(at now: Date) -> Limit? { openLimits(at: now).first }
     func isStale(at now: Date, online: Bool) -> Bool {
       let reset = !limits.isEmpty && limit(at: now) == nil
       return !online || failed || reset || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter
