@@ -2039,3 +2039,12 @@ test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) =>
   await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn Angelo on/);
   assert.equal(store.read().tasks.length, 0);
 });
+
+test("a typed reply to a started task stays in the conversation and reaches its Chat", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  const task = await orchestrator.send("fix happiergym timer");
+  await settled(orchestrator, task.id);
+  await orchestrator.replyToTask(store.task(task.id), "also the pause button", null);
+  assert.ok(store.read().messages.some((message) => message.role === "user" && message.text === "also the pause button"));
+  assert.ok(calls.sent.some((request) => request.body?.includes?.("also the pause button") || request.prompt?.includes?.("also the pause button")));
+});

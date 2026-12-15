@@ -610,6 +610,7 @@ function createTaskFlow({
         say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);
       }
+      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       await messageTask(task.id, text, files, images).then(
         () => say({ role: "bot", taskId: task.id, text: reply ?? `Sent to ${task.title}.`, answers }),
         (error) =>
