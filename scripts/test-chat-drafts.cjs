@@ -1,3 +1,4 @@
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -24,7 +25,37 @@ state.next_id = 9;
 // A Link that already has a Chat: a new Chat picked for it from the heading must not open that one.
 const link = { id: "f1713d69-569d-405b-a0b2-19bfdf565a76", name: "Shop + API", projectIds: ["p1", "p2"], createdAt: "" };
 const linkState = { next_id: 9, messagesInChats: true, sessions: { 3: { id: 3, agent_name: "Claude", provider: "claude", status: "Idle", title: "Old link chat", workspacePath: "/w", worktrees: [], summary: { count: 1, firstId: 1, lastId: 1, titleLine: "Old link chat" } } }, messages: [], preparations: {} };
+const handlers = new Set();
+const snapshots = new Set();
+let seq = 0;
+window.recoverRuns = () => {
+  seq = 0;
+  const snapshot = { projects: [], ports: {}, runs: { seq, runs: {} }, eventSeq: seq };
+  for (const handler of snapshots) handler(snapshot);
+};
+window.agentEvent = (chatId, event) => {
+  const update = { chatId, seq: ++seq, event };
+  for (const handler of handlers) handler(update);
+};
+const questions = ["Timing", "OTA host", "Keystore"].map(header => ({
+  id: header, header, question: header + "?", options: [{ label: "First" }, { label: "Second" }], multiSelect: false, allowOther: true, secret: false,
+}));
+window.ask = (chatId) => {
+  window.agentEvent(chatId, { type: "turn-started" });
+  window.agentEvent(chatId, { type: "question-request", requestId: "batch", questions });
+};
 window.milagre = new Proxy({
+  getRuns: () => new Promise(resolve => {
+    const alpha = { model: "m", text: "", steps: [], approvals: [], questions: [{ requestId: "batch", questions }], answered: {} };
+    window.finishInitialRead = () => resolve({ seq: 0, runs: { "/fixture#3": alpha } });
+  }),
+  onRuntimeSnapshot: handler => { snapshots.add(handler); return () => snapshots.delete(handler); },
+  onAgentEvent: handler => { handlers.add(handler); return () => handlers.delete(handler); },
+  answerQuestion: async (chatId, requestId, answers) => {
+    if (answers !== null) return false;
+    window.agentEvent(chatId, { type: "question-resolved", requestId, outcome: "dismissed" });
+    return true;
+  },
   listNamedLinks: async () => [link],
   readLink: async () => ({ state: linkState }),
   readChatMessages: async () => ({ messages: [{ id: 1, session_id: 3, role: "user", body: "Old link chat" }], hasMore: false, total: 1 }),
@@ -195,6 +226,50 @@ async function browserChecks() {
     await expectPermissionMode("Full");
     await screenshot("beta-permission-full");
     console.log("PASS: permission mode is attached to each chat separately");
+
+    const active = `document.querySelector('[data-composer-question] [role=tab][aria-selected=true]')?.textContent`;
+    const first = `document.querySelector('[data-composer-question] [role=radio]')`;
+    await evaluate('window.ask("/fixture#5")');
+    await waitFor(`${active} === "Timing"`);
+    await evaluate(`${first}.click()`);
+    await waitFor(`${active} === "OTA host"`);
+    await evaluate("window.finishInitialRead()");
+    await openChat("Alpha chat");
+    await waitFor(`!!${first} || ${prompt}?.value === "Draft for alpha"`);
+    assert.equal(await evaluate(active), "Timing", "Alpha's pending question came only from the initial read");
+    assert.equal(await evaluate(`${first}.getAttribute("aria-checked")`), "false");
+    await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
+    await waitFor(`${active} === "Keystore"`);
+    await openChat("Beta chat");
+    await waitFor(`!!${first} || ${prompt}?.value === "Draft for beta"`);
+    assert.equal(await evaluate(active), "OTA host");
+    await evaluate(`document.querySelector('[data-composer-question] [role=tab]').click()`);
+    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "true"`);
+    await press("Escape");
+    await promptIs("Draft for beta");
+    await evaluate('window.ask("/fixture#5")');
+    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
+    await openChat("Alpha chat");
+    await waitFor(`${active} === "Keystore" && ${first}.getAttribute("aria-checked") === "false"`);
+    await evaluate(`${first}.click()`);
+    await waitFor(`${first}.getAttribute("aria-checked") === "true"`);
+    await evaluate(`window.agentEvent("/fixture#3", { type: "question-resolved", requestId: "batch", outcome: "cancelled" })`);
+    await promptIs("Draft for alpha");
+    await evaluate('window.ask("/fixture#3")');
+    await waitFor(`${active} === "Timing"`);
+    await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
+    await waitFor(`${active} === "Keystore" && ${first}.getAttribute("aria-checked") === "false"`);
+    await evaluate(`${first}.click()`);
+    await waitFor(`${first}.getAttribute("aria-checked") === "true"`);
+    await evaluate("window.recoverRuns()");
+    await promptIs("Draft for alpha");
+    await evaluate('window.ask("/fixture#3")');
+    await waitFor(`!!${first}`);
+    assert.equal(await evaluate(active), "Timing");
+    await openChat("Beta chat");
+    await evaluate(`for (const chatId of ["/fixture#3", "/fixture#5"]) window.agentEvent(chatId, { type: "turn-completed" })`);
+    await promptIs("Draft for beta");
+    console.log("PASS: the pending answer and active question stay with their Chat even when request IDs match");
 
     await newChat();
     await type("Keep this draft visible");

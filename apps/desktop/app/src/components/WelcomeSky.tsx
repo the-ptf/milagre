@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, type CSSProperties } from "react";
+import { useContext, useLayoutEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { SkyLayerContext } from "../lib/sky-layer";
 
@@ -16,6 +16,8 @@ const SPARKLES: { x: number; y: number; size: number; duration: number; delay: n
   { x: 24, y: 40, size: 8, duration: 13, delay: 10.2 },
   { x: 75, y: 42, size: 9, duration: 10, delay: 1.4 },
 ];
+
+const sparkleKey = (sparkle: { x: number; y: number }) => `${sparkle.x}-${sparkle.y}`;
 
 function useSkyLayer() {
   const layer = useContext(SkyLayerContext);
@@ -35,20 +37,15 @@ function useSkyLayer() {
 
 export function WelcomeSky() {
   const layer = useSkyLayer();
+  const [glinted, setGlinted] = useState<ReadonlySet<string>>(() => new Set());
   const sky = (
     <div aria-hidden className={`welcome-sky pointer-events-none absolute inset-0 overflow-hidden ${layer ? "" : "-z-10"}`}>
       <div className="welcome-sky-wash" />
-      <svg className="welcome-sky-grain" width="100%" height="100%">
-        <filter id="welcome-sky-grain">
-          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves={2} stitchTiles="stitch" />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-        <rect width="100%" height="100%" filter="url(#welcome-sky-grain)" />
-      </svg>
-      {SPARKLES.map((sparkle) => (
+      {SPARKLES.filter((sparkle) => !glinted.has(sparkleKey(sparkle))).map((sparkle) => (
         <svg
-          key={`${sparkle.x}-${sparkle.y}`}
+          key={sparkleKey(sparkle)}
           className="welcome-sky-sparkle"
+          onAnimationEnd={() => setGlinted((done) => new Set(done).add(sparkleKey(sparkle)))}
           viewBox="26 -1 94 94"
           width={sparkle.size}
           height={sparkle.size}

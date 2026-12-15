@@ -56,7 +56,7 @@ import { chatMark } from "./indicators";
 import { useSession } from "./session";
 import { ChatMarkIcon } from "./status-indicators";
 import { useTheme } from "./theme";
-import { GlassIconButton, Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "./ui";
+import { GlassIconButton, Group, IconButton, PageScroll, PullDown, pressStyle, tap, type MenuSection } from "./ui";
 import {
   TAB_SWITCH,
   inScope,
@@ -514,11 +514,13 @@ export function WorkspaceTabStrip({
   const tabs = useTabs(where, activeChatId, undefined, undefined, actions);
   return (
     <View style={{ width, flexDirection: "row", alignItems: "center" }}>
-      <ScrollView
+      <PageScroll
         horizontal
+        fadeEdges
+        contentInsetAdjustmentBehavior="never"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: space.xs, alignItems: "center" }}
-        style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ padding: 0, paddingBottom: 0, gap: space.xs, alignItems: "center" }}
+        style={{ height: 36, flexGrow: 0, flexShrink: 1 }}
       >
         {tabs.set.tabs.map((tab, index) => {
           const shown = tabs.describe(tab);
@@ -585,7 +587,7 @@ export function WorkspaceTabStrip({
             </View>
           );
         })}
-      </ScrollView>
+      </PageScroll>
       <IconButton label={NEW_TAB_LABEL} icon={PlusSignIcon} size={44} tone="ink" onPress={tabs.addNew} />
     </View>
   );

@@ -346,6 +346,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
       // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
       // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
       if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
@@ -2135,10 +2137,10 @@ test("a standalone single-choice Chat question still sends on its pick", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0][0])), { choice: ["Read"] });
 });
 
-function composerQuestionHost(request) {
-  const react = hookHost();
+function composerQuestionHost(request, sessionId) {
+  const react = hookHost({ effects: true });
   const sent = [];
-  const { ComposerQuestion } = load("composer-question.tsx", {
+  const { ComposerQuestion, ActivityComposerQuestion } = load("composer-question.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Image: "Image", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View" },
@@ -2168,12 +2170,93 @@ function composerQuestionHost(request) {
   };
   const render = () => {
     react.begin();
-    return draw(ComposerQuestion({ request, busy: false, initialAnswers: {}, field: {}, submit: (...args) => sent.push(args) }));
+    const props = { request, busy: false, field: {}, submit: (...args) => sent.push(args) };
+    return draw(
+      sessionId
+        ? ActivityComposerQuestion({ ...props, hostId: "host", projectPath: "/fixture", sessionId })
+        : ComposerQuestion({ ...props, initialAnswers: {} }),
+    );
   };
   const send = (tree) =>
     find(find(tree, (n) => n.type === "PromptField").props.renderControls("mic"), (n) => n.type === "IconButton" && /Send|Next/.test(n.props.label));
-  return { render, sent, send };
+  return { render, sent, send, unmount: react.unmount };
 }
+
+test("a pending question restores the choice and tab only in the original Chat and request", () => {
+  const questions = ["Timing", "OTA host", "Keystore"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const open = (sessionId, requestId = "batch") => composerQuestionHost({ requestId, questions }, sessionId);
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  const original = open(1);
+  radio(original.render()).props.onPress();
+  assert.equal(header(original.render()), "OTA host");
+  original.unmount();
+  const other = open(2);
+  assert.equal(header(other.render()), "Timing");
+  assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  const returned = open(1);
+  assert.equal(header(returned.render()), "OTA host");
+  find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
+  assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
+  returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
+  assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
+  const revisited = open(1);
+  find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();
+  revisited.unmount();
+  assert.equal(radio(open(1).render()).props.accessibilityState.checked, false);
+});
+
+test("a host resolution clears only that Chat's pending choice, including while another Chat is open", async () => {
+  const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const request = { requestId: "remote", questions };
+  const pending = { questions: [request] };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
+  await render().connect({ address: "address", token: "token" });
+  await render().open("/fixture");
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  for (const id of [1, 2]) {
+    const composer = composerQuestionHost(request, id);
+    radio(composer.render()).props.onPress();
+    assert.equal(header(composer.render()), "OTA host");
+    composer.unmount();
+  }
+  const { runsStore, snapshot: shown } = render();
+  runsStore.confirm(snapshot("/fixture"));
+  runsStore.confirm(snapshot("/fixture"), "another-host");
+  runsStore.confirm(snapshot("/other"), "host");
+  assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
+  runsStore.update("host|/fixture", shown, {
+    epoch: "first",
+    seq: 2,
+    detailChats: [1],
+    runs: { "/fixture#1": { questions: [] } },
+    summaries: { "/fixture#2": pending },
+  });
+  const reopened = composerQuestionHost(request, 1);
+  assert.equal(header(reopened.render()), "Timing");
+  assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
+  reopened.unmount();
+  runs = { epoch: "first", seq: 1, runs: {} };
+  await render().refresh();
+  const other = composerQuestionHost(request, 2);
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  runs = { epoch: "restarted", seq: 0, runs: {} };
+  await render().refresh();
+  const ended = composerQuestionHost(request, 2);
+  assert.equal(header(ended.render()), "Timing");
+  assert.equal(radio(ended.render()).props.accessibilityState.checked, false);
+  ended.unmount();
+});
 
 test("a Chat question sits in the composer: one pick sends a lone question, the prompt is the typed answer", () => {
   const lone = composerQuestionHost({ requestId: "lone", questions: [{ id: "choice", question: "Choice?", options: [{ label: "Read" }], allowOther: true }] });
@@ -7287,6 +7370,31 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   });
   return { PullDown, PageScroll, sheets };
 }
+
+test("a row that scrolls sideways fades only the side with more content", () => {
+  const react = hookHost();
+  react.forwardRef = (fn) => fn;
+  const { PageScroll } = pullDownHost(react);
+  const render = () => {
+    react.begin();
+    return PageScroll({ horizontal: true, fadeEdges: true, children: "Tabs" }, null);
+  };
+  const row = () => find(render(), (node) => node.type === "GestureScrollView").props;
+  const faded = () => {
+    const { colors, start, end } = render().props.maskElement.props;
+    assert.deepEqual([start.x, start.y, end.x, end.y], [0, 0, 1, 0], "the fade runs sideways");
+    return [colors[0] !== colors[1], colors.at(-1) !== colors[1]];
+  };
+  row().onLayout({ nativeEvent: { layout: { width: 300, height: 36 } } });
+  row().onContentSizeChange(300, 36);
+  assert.deepEqual(faded(), [false, false], "tabs that fit stay whole");
+  row().onContentSizeChange(700, 36);
+  assert.deepEqual(faded(), [false, true], "more tabs wait on the right");
+  row().onScroll({ nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+  assert.deepEqual(faded(), [true, true]);
+  row().onScroll({ nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+  assert.deepEqual(faded(), [true, false], "the last tab stays clear at the end");
+});
 
 test("shared mobile scrolling fades only the edges with more content and keeps native callbacks and its ref", () => {
   const react = hookHost();
@@ -20236,6 +20344,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   }
 });
 
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
+});
+
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {
   const react = { memo: (fn) => fn, useCallback: (fn) => fn, useEffect() {}, useRef: () => ({}), useState: (value) => [value, () => {}] };
   const { ChatReply } = load("chat-reply.tsx", {
@@ -23018,6 +23167,185 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.doesNotMatch(strip(), /Saved copy/);
   state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
   assert.match(strip(), /Saved copy/);
+});
+
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
 });
 
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
