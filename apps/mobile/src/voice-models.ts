@@ -31,10 +31,10 @@ type WhisperContext = {
   release(): Promise<void>;
 };
 // the react-native condition) doesn't typecheck against this app's React Native.
-const initWhisper = (options: { filePath: string }): Promise<WhisperContext> =>
+const initWhisper = (options: { filePath: string; useGpu: boolean }): Promise<WhisperContext> =>
   (
     require("whisper.rn/index") as {
-      initWhisper: (options: { filePath: string }) => Promise<WhisperContext>;
+      initWhisper: (options: { filePath: string; useGpu: boolean }) => Promise<WhisperContext>;
     }
   ).initWhisper(options);
 
@@ -48,7 +48,7 @@ export type SpeechModelState = { ready: boolean; received: number | null };
 const downloads = new Map<string, { promise: Promise<void>; controller: AbortController; received: number }>();
 let states: Readonly<Record<string, SpeechModelState>> | null = null;
 const listeners = new Set<() => void>();
-let context: { id: string; engine: Promise<Engine> } | null = null;
+let context: { id: string; gpu: boolean; engine: Promise<Engine> } | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
 
 // ponytail: the phone checks the size of the pinned revision, not its hash (expo-file-system here has no file digest);
@@ -191,8 +191,11 @@ export async function deleteSpeechModel(id: string) {
   update(model);
 }
 
-async function openWhisper(model: SpeechModel): Promise<Engine> {
-  const whisper = await initWhisper({ filePath: fileOf(model.files[0]!).uri });
+/** iOS stops an app's graphics work in the background, and Whisper then fails instead of falling back to the processor. */
+const gpuAllowed = () => Platform.OS !== "ios" || AppState.currentState !== "background";
+
+async function openWhisper(model: SpeechModel, gpu: boolean): Promise<Engine> {
+  const whisper = await initWhisper({ filePath: fileOf(model.files[0]!).uri, useGpu: gpu });
   return {
     async transcribe(audio, language, terms) {
       const spoken = whisperLanguage(language, model);
@@ -205,14 +208,15 @@ async function openWhisper(model: SpeechModel): Promise<Engine> {
   };
 }
 
-const openEngine = (model: SpeechModel): Promise<Engine> =>
-  model.engine === "whisper" ? openWhisper(model) : openParakeet(new Directory(folder, model.files[0]!.file.split("/")[0]!).uri);
+const openEngine = (model: SpeechModel, gpu: boolean): Promise<Engine> =>
+  model.engine === "whisper" ? openWhisper(model, gpu) : openParakeet(new Directory(folder, model.files[0]!.file.split("/")[0]!).uri);
 
 async function warm(model: SpeechModel) {
-  if (context && context.id !== model.id) await release();
+  const gpu = model.engine !== "whisper" || gpuAllowed();
+  if (context && (context.id !== model.id || context.gpu !== gpu)) await release();
   if (!context) {
     if (!readyOf(model)) throw new Error(`Download ${model.name} in Settings › Speech model first.`);
-    const loading = { id: model.id, engine: openEngine(model) };
+    const loading = { id: model.id, gpu, engine: openEngine(model, gpu) };
     context = loading;
     loading.engine.catch(() => {
       if (context === loading) context = null;
@@ -236,8 +240,13 @@ export function getTranscriber(): Transcriber {
       serializeTranscription(async () => {
         if (silentPcm(new Int16Array(audio))) return "";
         if (idle) clearTimeout(idle);
+        const model = phoneModel(id);
+        const run = async () => (await warm(model)).transcribe(audio, language, terms);
         try {
-          return await (await warm(phoneModel(id))).transcribe(audio, language, terms);
+          return await run().catch((cause) => {
+            if (!context?.gpu || gpuAllowed() || model.engine !== "whisper") throw cause;
+            return run();
+          });
         } finally {
           keepWarm();
         }

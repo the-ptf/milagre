@@ -4,6 +4,7 @@ import {
   createGlassesSession,
   glassesSessionPlan,
   MICROPHONE_BLOCKED,
+  steadyGlassesPlan,
   type GlassesSessionState,
   type GlassesSessionSteps,
 } from "./glasses-session-lifecycle.ts";
@@ -46,7 +47,6 @@ function harness(patch: Partial<GlassesSessionSteps<Vad>> = {}) {
     setAudioMode: async () => {
       calls.push("audio");
     },
-    keepAwake: (on) => calls.push(on ? "awake" : "sleep"),
     onReady: () => calls.push("ready"),
     onEnd: () => calls.push("end"),
     onState: (state) => states.push(state),
@@ -69,7 +69,7 @@ test("re-renders with the same plan start the session once and settle on ready",
   const { session, calls, states } = harness();
   for (let render = 0; render < 20; render += 1) void session.sync({ ...on! });
   await session.sync(on);
-  assert.deepEqual(calls, ["end", "voice", "start", "audio", "awake", "ready"]);
+  assert.deepEqual(calls, ["end", "voice", "start", "audio", "ready"]);
   assert.deepEqual(
     states.map((state) => state.phase),
     ["starting", "ready"],
@@ -82,7 +82,7 @@ test("turning glasses mode off stops the remote session once and reports off", a
   calls.length = 0;
   await session.sync(null);
   await session.sync(null);
-  assert.deepEqual(calls, ["end", "stop", "sleep"]);
+  assert.deepEqual(calls, ["end", "stop"]);
   assert.equal(states.at(-1)?.phase, "off");
   assert.equal(vads[0]?.released, true);
 });
@@ -119,7 +119,7 @@ test("a new plan waits for the old remote session to stop before starting again"
   assert.deepEqual(calls, ["end", "stop"]);
   stopped.resolve();
   await switching;
-  assert.deepEqual(calls, ["end", "stop", "stopped", "sleep", "voice", "start", "audio", "awake", "ready"]);
+  assert.deepEqual(calls, ["end", "stop", "stopped", "voice", "start", "audio", "ready"]);
 });
 
 test("a blocked microphone fails with a reason and starts nothing", async () => {
@@ -139,4 +139,13 @@ test("a failed start releases the speech detector and stops the remote session i
   assert.deepEqual(states.at(-1), { phase: "failed", error: "The audio session is busy." });
   assert.ok(calls.includes("stop"));
   assert.equal(vads[0]?.released, true);
+});
+
+test("a session running in the background outlives a dropped connection, but not turning glasses mode off", () => {
+  const other = { key: "studio|en", language: "en" } as const;
+  assert.equal(steadyGlassesPlan({ current: on, next: null, enabled: true, active: false }), on);
+  assert.equal(steadyGlassesPlan({ current: on, next: other, enabled: true, active: false }), on);
+  assert.equal(steadyGlassesPlan({ current: null, next: on, enabled: true, active: false }), null);
+  assert.equal(steadyGlassesPlan({ current: on, next: other, enabled: true, active: true }), other);
+  assert.equal(steadyGlassesPlan({ current: on, next: null, enabled: false, active: false }), null);
 });

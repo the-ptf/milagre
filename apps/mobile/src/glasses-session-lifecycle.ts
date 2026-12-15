@@ -14,7 +14,6 @@ export type GlassesSessionSteps<Vad extends Releasable> = {
   startRemote: () => Promise<void>;
   stopRemote: () => Promise<void>;
   setAudioMode: () => Promise<void>;
-  keepAwake: (on: boolean) => void;
   onReady: (session: { speechModel: string; vad: Vad | null; language: GlassesLanguage }) => void;
   onEnd: () => void;
   onState: (state: GlassesSessionState) => void;
@@ -32,6 +31,14 @@ export function glassesSessionPlan(input: {
   return { key: `${input.hostId}|${input.language}`, language: input.language };
 }
 
+/**
+ * A session can only start its microphone while Milagre is open, so one already running rides out whatever changes the
+ * plan in the background: a connection that drops, or another computer becoming Angelo's. Turning glasses mode off still ends it.
+ */
+export function steadyGlassesPlan(input: { current: GlassesSessionPlan; next: GlassesSessionPlan; enabled: boolean; active: boolean }): GlassesSessionPlan {
+  return input.active || !input.enabled ? input.next : input.current;
+}
+
 export const MICROPHONE_BLOCKED = "Allow the microphone in Settings to use glasses mode.";
 const START_FAILED = "Glasses mode didn't start.";
 
@@ -41,7 +48,6 @@ export function createGlassesSession<Vad extends Releasable>(steps: GlassesSessi
   let chain: Promise<void> = Promise.resolve();
   let vad: Vad | null = null;
   let remote = false;
-  let awake = false;
 
   const report = (state: GlassesSessionState) => steps.onState(state);
 
@@ -53,10 +59,6 @@ export function createGlassesSession<Vad extends Releasable>(steps: GlassesSessi
     const current = vad;
     vad = null;
     await current?.release();
-    if (awake) {
-      awake = false;
-      steps.keepAwake(false);
-    }
   };
 
   const open = async (run: number, language: GlassesLanguage) => {
@@ -80,8 +82,6 @@ export function createGlassesSession<Vad extends Releasable>(steps: GlassesSessi
       if (!alive()) return;
       await steps.setAudioMode();
       if (!alive()) return;
-      awake = true;
-      steps.keepAwake(true);
       steps.onReady({ speechModel, vad, language });
       report({ phase: "ready", error: "" });
     } catch (cause) {

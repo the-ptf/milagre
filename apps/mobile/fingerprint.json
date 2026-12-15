@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "9f5d5b294bbff35d921efe0c57bfc5a0ee7a9f82146c559c685fcf430a1fc2f5",
+    "hash": "5fa548eef342c81bbdfd3f8c9fe298592f556e5a0b999e69fedd5cfd7232a14e",
     "sources": [
       {
         "type": "contents",
@@ -526,7 +526,15 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "b206a60ecf8b71abda17e5b8a91942cbf08d573bd6992401416e73dbcbb1a858"
+        "hash": "df2729e553042e84c4ab12a62802ea84d1ad49beb1c1f2dac6230591c1b40841"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/glasses-remote/ios/StandbyMicrophone.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "a1256a7f16406350f69d8c2f60c271736fc7c5dbbe1db490f8b13b796c1f0dee"
       },
       {
         "type": "file",

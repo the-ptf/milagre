@@ -213,9 +213,9 @@ test("a tap while Milagre reads out a question stops it and starts the call", as
   assert.deepEqual(calls, ["speech:stop", ...START]);
 });
 
-test("a microphone that won't open reports why and lets the next tap try again", async () => {
+test("a microphone that won't open says so in the glasses and lets the next tap try again", async () => {
   let attempts = 0;
-  const { ptt, errors, later } = harness({
+  const { ptt, calls, errors, later } = harness({
     openMic: async () => {
       attempts += 1;
       if (attempts === 1) throw new Error("The microphone is in use.");
@@ -224,6 +224,7 @@ test("a microphone that won't open reports why and lets the next tap try again",
   ptt.press();
   await settle();
   assert.deepEqual(errors, ["The microphone is in use."]);
+  assert.deepEqual(calls, ["chime:tap", "sorry:no-microphone"]);
   assert.equal(ptt.phase, "idle");
   later(ECHO_MS);
   ptt.press();

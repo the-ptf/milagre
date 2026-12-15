@@ -1,20 +1,20 @@
-import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import { AppState } from "react-native";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { snapCallTerms } from "@milagre/shared/dictation";
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
 import { createPhoneSpeaker, playCallChime, playThinkingCue, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
-import { holdGlassesAudio, openGlassesMic, type GlassesMic } from "./glasses-mode-audio";
+import { holdGlassesAudio, holdStandbyMic, openGlassesMic, releaseStandbyMic, type GlassesMic } from "./glasses-mode-audio";
 import { glassesRemote } from "./glasses-remote";
 import { createGlassesPtt, type GlassesPttPhase } from "./glasses-ptt";
+import { createGlassesStandby } from "./glasses-standby";
 import { createGlassesSession, MICROPHONE_BLOCKED, type GlassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
 import { askForMicrophone } from "./voice-recorder";
 import { fetchSpeechModel, getTranscriber } from "./voice-models";
 import { readDictationModel } from "./hosts-native";
 import type { Client } from "./client";
 
-const KEEP_AWAKE = "glasses-mode";
 const TURN_SILENCE_MS = 900;
 const NO_SPEECH_MS = 8000;
 /** About 0.8 s of samples that are all exactly zero: the input died on a route change. A quiet room is never this silent. */
@@ -23,6 +23,7 @@ const REVIVE_SETTLE_MS = 500;
 /** The route changes of a reopened microphone send play/pause commands for about a second afterwards. */
 const REVIVE_GUARD_MS = 1500;
 const MAX_REVIVES = 2;
+const OPEN_MILAGRE = "Open Milagre to use your glasses again.";
 const TITLE = "Milagre";
 const IDLE_LABEL = "Glasses mode";
 const LISTENING_LABEL = "Listening";
@@ -39,6 +40,33 @@ export type GlassesContext = {
 };
 
 const whisperLanguage = (language: GlassesLanguage) => CALL_LANGUAGES.find((entry) => entry.value === language)?.whisper ?? "en";
+
+function trackOwnAudio() {
+  let at = Number.NEGATIVE_INFINITY;
+  const touch = () => {
+    at = Date.now();
+  };
+  const ownAudio = async (play: () => Promise<void>) => {
+    touch();
+    try {
+      await play();
+    } finally {
+      touch();
+    }
+  };
+  return { touch, ownAudio, touchedAt: () => at };
+}
+
+const createPhoneStandby = (ownAudio: (play: () => Promise<void>) => Promise<void>) =>
+  createGlassesStandby(
+    {
+      hold: () => ownAudio(holdStandbyMic),
+      release: () => ownAudio(releaseStandbyMic),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    },
+    { active: AppState.currentState === "active", limitMs: null },
+  );
 
 export function createGlassesEngine(input: {
   onSession: (state: GlassesSessionState) => void;
@@ -58,18 +86,8 @@ export function createGlassesEngine(input: {
   let speechModel = "";
   let language: GlassesLanguage = "en";
   let quiet: ReturnType<typeof setTimeout> | null = null;
-  let ownAudioAt = Number.NEGATIVE_INFINITY;
-  const touch = () => {
-    ownAudioAt = Date.now();
-  };
-  const ownAudio = async (play: () => Promise<void>) => {
-    touch();
-    try {
-      await play();
-    } finally {
-      touch();
-    }
-  };
+  const { touch, ownAudio, touchedAt } = trackOwnAudio();
+  const standby = createPhoneStandby(ownAudio);
 
   const nowPlaying = (label: string, rate: number) => {
     touch();
@@ -98,6 +116,7 @@ export function createGlassesEngine(input: {
     mic = null;
     if (!current) return;
     await ownAudio(() => current.close().catch(() => {}));
+    await standby.callEnded();
     nowPlaying(IDLE_LABEL, 0);
   };
 
@@ -154,14 +173,24 @@ export function createGlassesEngine(input: {
   const ptt = createGlassesPtt({
     now: () => Date.now(),
     ready: () => ready,
-    ownAudioAt: () => (reviving || Date.now() - revivedAt < REVIVE_GUARD_MS ? Date.now() : ownAudioAt),
+    ownAudioAt: () => (reviving || Date.now() - revivedAt < REVIVE_GUARD_MS ? Date.now() : touchedAt()),
     speaking: () => !!speaker,
     stopSpeaking: stopSpeaker,
     chime,
     openMic: async () => {
       if (!(await askForMicrophone()).granted) throw new Error(MICROPHONE_BLOCKED);
+      if (!standby.canListen) throw new Error(OPEN_MILAGRE);
+      void getTranscriber()
+        .prepare(whisperLanguage(language), speechModel)
+        .catch(() => {});
+      await standby.callStarted();
       touch();
-      mic = await openGlassesMic(onFrame);
+      try {
+        mic = await openGlassesMic(onFrame);
+      } catch (cause) {
+        await standby.callEnded();
+        throw cause;
+      }
       touch();
       nowPlaying(LISTENING_LABEL, 1);
     },
@@ -245,6 +274,7 @@ export function createGlassesEngine(input: {
       await ownAudio(() => remote.startSessionAsync(TITLE, IDLE_LABEL));
     },
     stopRemote: async () => {
+      standby.stop();
       releaseAudio?.();
       releaseAudio = null;
       await glassesRemote?.stopSessionAsync();
@@ -253,11 +283,8 @@ export function createGlassesEngine(input: {
       ownAudio(async () => {
         releaseAudio?.();
         releaseAudio = await holdGlassesAudio();
+        await standby.start();
       }),
-    keepAwake: (on) => {
-      if (on) void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
-      else void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
-    },
     onReady: (session) => {
       speechModel = session.speechModel;
       vad = session.vad;
@@ -275,6 +302,7 @@ export function createGlassesEngine(input: {
   });
 
   const subscription = glassesRemote?.addListener("remoteToggle", () => ptt.press()) ?? null;
+  const appSubscription = AppState.addEventListener("change", (state) => standby.setActive(state === "active"));
   const routeSubscription = glassesRemote?.addListener("routeChange", touch) ?? null;
 
   return {
@@ -282,12 +310,14 @@ export function createGlassesEngine(input: {
     setContext: (next: GlassesContext) => {
       shared = next;
     },
+    setStandbyLimit: (limitMs: number | null) => standby.setLimit(limitMs),
     speak,
     chime,
     think,
     canAnnounce: () => ready && ptt.phase === "idle" && !speaker,
     dispose: () => {
       subscription?.remove();
+      appSubscription.remove();
       routeSubscription?.remove();
       return lifecycle.sync(null);
     },

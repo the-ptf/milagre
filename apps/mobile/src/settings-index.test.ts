@@ -23,9 +23,10 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
     shared("chat-row.ts"),
     shared("chat-display.ts"),
   ],
-  voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx", "glasses-mode-section.tsx"],
+  voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx"],
   "dictation-language": ["app/(tabs)/(settings)/dictation-language.tsx"],
   "dictation-model": ["app/(tabs)/(settings)/dictation-model.tsx"],
+  "meta-glasses": ["app/(tabs)/(settings)/meta-glasses.tsx", "glasses-mode-section.tsx"],
   notifications: ["app/(tabs)/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],
   "browser-settings": ["app/(tabs)/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
   archived: ["app/(tabs)/(settings)/archived.tsx"],
@@ -78,6 +79,9 @@ const NOT_INDEXED: Record<string, string> = {
   "computers: Leave fleet": "drawn only with Fleet on; the Fleet page, found by its own name, has Leave fleet too",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
+  "voice: Meta glasses": "opens the Meta glasses page",
+  "meta-glasses: Speech model": "opens the Speech model page",
+  "meta-glasses: Angelo's voice and language": "opens the Angelo page",
   "accounts: Usage limits": "opens the Usage limits page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
@@ -207,4 +211,10 @@ test("Fleet search leads to Church until this device opts in", () => {
   assert.ok(hits(false).includes("experimental"));
   assert.ok(!hits(false).includes("fleet"));
   assert.ok(hits(true).includes("fleet"));
+});
+
+test("search offers the Meta glasses page only where Glasses mode runs", () => {
+  const hits = (glasses: boolean) => searchPhoneSettings("glasses", { connected: false, ipad: false, glasses }).map(({ entry }) => entry.page);
+  assert.ok(hits(true).includes("meta-glasses"));
+  assert.ok(!hits(false).includes("meta-glasses"));
 });

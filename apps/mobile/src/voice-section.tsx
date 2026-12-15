@@ -14,7 +14,7 @@ import {
 import { ChoiceCards, DictationPreview } from "./chat-display-choices";
 import { ListRow, PullDown, Toggle, useStyles } from "./ui";
 import { Findable } from "./settings-find";
-import { GlassesModeSection } from "./glasses-mode-section";
+import { useGlassesMode } from "./glasses-mode-setting";
 import { radius, space } from "./design-tokens";
 
 export function VoiceSection() {
@@ -23,6 +23,7 @@ export function VoiceSection() {
   const speechModel = speechModelFor("phone", useDictationModel()[0]);
   const [dictationAction, setDictationAction] = useDictationAction();
   const [enabled, setEnabled] = useDictationEnabled();
+  const [glasses] = useGlassesMode();
   const [symbols, setSymbols] = useDictationSymbols();
   const [fixUp, setFixUp] = useDictationFixUp();
   const [fixModel, setFixModel] = useDictationFixModel();
@@ -52,6 +53,7 @@ export function VoiceSection() {
           onPress={() => router.push("/dictation-language")}
         />
         <ListRow title="Speech model" value={speechModel.name} onPress={() => router.push("/dictation-model")} />
+        {Platform.OS === "ios" && <ListRow title="Meta glasses" value={glasses ? "On" : "Off"} onPress={() => router.push("/meta-glasses")} />}
       </View>
       {Platform.OS === "ios" && Platform.isPad && (
         <View style={styles.card}>
@@ -66,7 +68,6 @@ export function VoiceSection() {
         <Toggle title="Spoken symbols" selected={symbols} onPress={() => setSymbols(!symbols)} />
         <Toggle title="Fix names with AI" selected={fixUp} onPress={() => setFixUp(!fixUp)} />
       </View>
-      <GlassesModeSection />
       {fixUp && (
         <Findable title="Fix-up model">
           <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>

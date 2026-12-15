@@ -57,6 +57,7 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
       if (!alive(run)) return;
       move("idle");
       steps.onError(reason(cause) || MIC_FAILED);
+      await steps.apologize("no-microphone").catch(() => {});
       return;
     }
     if (!alive(run)) {

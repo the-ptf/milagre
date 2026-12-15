@@ -6,6 +6,8 @@ type GlassesRemoteModule = {
   addListener(event: "routeChange", listener: (event?: { reason?: number }) => void): EventSubscription;
   startSessionAsync(title: string, artist: string): Promise<void>;
   updateNowPlayingAsync(title: string, artist: string, rate: number): Promise<void>;
+  holdMicrophoneAsync(): Promise<void>;
+  releaseMicrophoneAsync(): Promise<void>;
   stopSessionAsync(): Promise<void>;
 };
 

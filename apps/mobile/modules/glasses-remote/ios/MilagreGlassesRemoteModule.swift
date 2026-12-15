@@ -8,6 +8,8 @@ public final class MilagreGlassesRemoteModule: Module {
   private var pauseTarget: Any?
   private var toggleTarget: Any?
   private var routeObserver: NSObjectProtocol?
+  private let standby = StandbyMicrophone()
+  private let standbyQueue = DispatchQueue(label: "milagre.glasses.standby")
 
   public func definition() -> ModuleDefinition {
     Name("MilagreGlassesRemote")
@@ -15,7 +17,7 @@ public final class MilagreGlassesRemoteModule: Module {
 
     AsyncFunction("startSessionAsync") { (title: String, artist: String) in
       try await MainActor.run {
-        try self.configureAudio()
+        try StandbyMicrophone.waitOnMediaLink()
         self.startKeepAlive()
         self.bindCommands()
         self.observeRoute()
@@ -27,19 +29,23 @@ public final class MilagreGlassesRemoteModule: Module {
       await MainActor.run { self.updateNowPlaying(title: title, artist: artist, rate: rate) }
     }
 
+    AsyncFunction("holdMicrophoneAsync") {
+      try self.standby.hold()
+    }.runOnQueue(standbyQueue)
+
+    AsyncFunction("releaseMicrophoneAsync") {
+      self.standby.release()
+    }.runOnQueue(standbyQueue)
+
     AsyncFunction("stopSessionAsync") {
+      self.standbyQueue.sync { self.standby.release() }
       await MainActor.run { self.teardown() }
     }
 
     OnDestroy {
+      self.standbyQueue.async { self.standby.release() }
       DispatchQueue.main.async { self.teardown() }
     }
-  }
-
-  private func configureAudio() throws {
-    let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
-    try session.setActive(true)
   }
 
   private func startKeepAlive() {
