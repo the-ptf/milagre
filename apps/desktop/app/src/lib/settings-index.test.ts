@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { takeAngeloSettingsRequest } from "./angelo-settings-request.ts";
+import { ANGELO_SETTINGS_INDEX } from "./angelo-settings-index.ts";
 import { findSetting } from "./settings-find.ts";
 import { SETTINGS_INDEX } from "./settings-index.ts";
 import { computerNoun } from "./shortcut-hints.ts";
@@ -153,8 +154,6 @@ const NOT_INDEXED: Record<string, string> = {
   When: "Snooze options dropdown",
   Duration: "Snooze options dropdown",
   Time: "Snooze options dropdown",
-  // Keybindings: a computer picker, not a setting row.
-  Computers: "Keybindings scope picker",
 };
 
 /** The static label="…" of every Row, SettingCheckbox and Select, and the title="…" of every Group, in the files that declare rows. */
@@ -186,9 +185,28 @@ test("everything allowed is still declared and not indexed", () => {
   }
 });
 
-test("finding a babysitting row opens Angelo inside Church and leaves other Church rows alone", () => {
-  findSetting("experimental", "Babysit PRs from sidebar Chats");
-  assert.equal(takeAngeloSettingsRequest(), true);
+/** The pages OrchestratorSettings.tsx declares under Angelo, as id → title. */
+const ANGELO_PAGES = new Map(
+  [...read(`${COMPONENTS}settings/OrchestratorSettings.tsx`).matchAll(/\bid: "([^"]+)",\s*title: "([^"]+)"/g)].map(([, id, title]) => [id!, title!]),
+);
+
+test("every Angelo page is found by name, and every Angelo entry opens a page that exists", () => {
+  assert.ok(ANGELO_PAGES.size >= 12, `only ${ANGELO_PAGES.size} Angelo pages found`);
+  for (const [id, title] of ANGELO_PAGES)
+    assert.ok(
+      ANGELO_SETTINGS_INDEX.some((entry) => entry.place === id && entry.title === title),
+      `Angelo › ${title} is not in angelo-settings-index.ts`,
+    );
+  for (const entry of ANGELO_SETTINGS_INDEX) {
+    if (entry.place) assert.ok(ANGELO_PAGES.has(entry.place), `"${entry.title}" opens ${entry.place}, which OrchestratorSettings.tsx does not declare`);
+    findSetting("experimental", entry.title);
+    assert.equal(takeAngeloSettingsRequest(), entry.place ?? "main", entry.title);
+  }
+});
+
+test("finding another Church row goes back to Church from Angelo's settings", () => {
   findSetting("experimental", "Fleet");
-  assert.equal(takeAngeloSettingsRequest(), false);
+  assert.equal(takeAngeloSettingsRequest(), "church");
+  findSetting("general", "Chat order");
+  assert.equal(takeAngeloSettingsRequest(), null);
 });
