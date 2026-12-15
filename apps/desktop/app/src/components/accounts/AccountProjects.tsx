@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BubbleChatIcon, Link04Icon } from "@hugeicons/core-free-icons";
-import { projectChoices, toggleTarget } from "@milagre/shared/account-list";
+import { type AccountAssignment, projectChoices, toggleTarget } from "@milagre/shared/account-list";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -33,9 +33,10 @@ export function AccountProjects({
   snapshot: AccountsSnapshot | null;
   scopes: ProjectAccountScope[] | null;
   scopesError: string;
-  onChanged: () => Promise<void>;
+  onChanged: (assignment: AccountAssignment) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
+  const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
   const defaultId = snapshot?.providers.find((group) => group.provider === provider)?.selectedId ?? "default";
@@ -73,13 +74,26 @@ export function AccountProjects({
               setError("");
               void bridgeForKey(choice.scope.key)
                 .assignProjectAccount(choice.scope.key, provider, target)
-                .then(onChanged)
+                .then((value) => {
+                  setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
+                  return onChanged({ key: choice.scope.key, provider, result: value });
+                })
                 .catch((reason: unknown) => setError(ipcErrorMessage(reason)))
                 .finally(() => setPending(null));
             }}
           />
         ))}
       </PickerPanel>
+      {scopes?.map((scope) => {
+        const warning = scope.cleanupWarnings ? scope.cleanupWarnings[provider] : warnings[scope.key];
+        return (
+          warning && (
+            <InlineError key={scope.key} size={12} className="mt-2">
+              {scope.name} · {warning}
+            </InlineError>
+          )
+        );
+      })}
       <InlineError size={12} className="mt-2">
         {error}
       </InlineError>

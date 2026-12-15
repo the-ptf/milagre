@@ -183,6 +183,7 @@ const THREADS = {
     repository: {
       pullRequest: {
         reviewThreads: {
+          pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [
             { id: "T_1", isResolved: false, comments: { nodes: [{ id: "RC_1", body: "inline", author: { login: "carol" } }] } },
             { id: "T_2", isResolved: true, comments: { nodes: [{ id: "RC_2", body: "done", author: null }] } },
@@ -199,7 +200,7 @@ function fakeExec(overrides = {}) {
     calls.push({ command, args, options });
     assert.equal(command, "gh");
     if (args[0] === "pr") return { stdout: JSON.stringify({ ...VIEW, ...overrides.view }), stderr: "" };
-    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(THREADS), stderr: "" };
+    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(overrides.threads?.(args) ?? THREADS), stderr: "" };
     if (args[0] === "api") {
       if (overrides.compareError) throw overrides.compareError;
       return { stdout: `${overrides.behindBy ?? 0}\n`, stderr: "" };
@@ -298,4 +299,82 @@ test("a babysit read asks again after GitHub times out, and reports a timeout wi
   await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 1 }, { exec: down, settings: settings(), retry: noWait }), {
     message: "GitHub didn't answer in time (HTTP 504). Try again in a moment.",
   });
+});
+
+test("merge uses the watched repository and GitHub's SHA check and requires a merge receipt", async () => {
+  const { mergeWatchedPullRequest } = require("./pull-request-watch.cjs");
+  const head = "a".repeat(40);
+  const pr = { repo: "github.com/acme/app", number: 7, head };
+  const exec = async (command, args) => {
+    assert.equal(command, "gh");
+    assert.ok(args.includes("repos/acme/app/pulls/7/merge"));
+    assert.ok(args.includes(`sha=${head}`));
+    return { stdout: '{"merged":true}' };
+  };
+  await mergeWatchedPullRequest(pr, { exec });
+  await assert.rejects(
+    mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false,"message":"Hook rejected the merge"}' }) }),
+    /Hook rejected the merge/,
+  );
+  await assert.rejects(mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false}' }) }), /did not merge/);
+});
+
+test("readiness includes unresolved threads and comments past the first hundred", async () => {
+  const { isGreen } = require("./pull-request-watch.cjs");
+  const { exec, calls } = fakeExec({
+    view: { isDraft: false, reviewDecision: "APPROVED", statusCheckRollup: [] },
+    threads(args) {
+      const last = args.includes("after=next");
+      const nodes = last
+        ? [{ id: "pending", isResolved: false, comments: { nodes: [{ id: "late", body: "Please fix" }] } }]
+        : Array.from({ length: 100 }, (_, index) => ({ id: String(index), isResolved: true }));
+      const reviewThreads = { nodes, pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+      return { data: { repository: { pullRequest: { reviewThreads } } } };
+    },
+  });
+  const result = await readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec });
+  assert.equal(calls.filter((call) => call.args[1] === "graphql").length, 2);
+  assert.deepEqual(result.unresolvedThreads, ["pending"]);
+  assert.ok(result.comments.some((comment) => comment.id === "late"));
+  assert.equal(isGreen(result), false);
+  assert.equal(isGreen({ ...result, unresolvedThreads: [] }), true);
+});
+
+test("merge confirmation accepts pre-receive hooks and still checks the head and reviews", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "APPROVED", mergeStateStatus: "HAS_HOOKS", isDraft: false, statusCheckRollup: [] };
+  for (const change of [null, { headRefOid: "456def" }, { reviewDecision: "CHANGES_REQUESTED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads: () => ({ data: { repository: { pullRequest: { ...view, ...change, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } } } } } }),
+    });
+    const result = readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).mergeState, "HAS_HOOKS");
+  }
+});
+
+test("merge confirmation rejects a change while paging through reviews on the same commit", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "", isDraft: false };
+  const pr = { repo: "github.com/o/r", number: 12 };
+  for (const change of [null, { reviewDecision: "CHANGES_REQUESTED" }, { updatedAt: "2026-01-01T00:00:01Z" }, { mergeStateStatus: "BLOCKED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads(args) {
+        const last = args.includes("after=next");
+        const reviewThreads = { nodes: [], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+        const pullRequest = { ...view, reviewDecision: null, ...(last ? change : {}), reviewThreads };
+        return { data: { repository: { pullRequest } } };
+      },
+    });
+    const result = readPullRequestSnapshot(pr, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).headOid, view.headRefOid);
+  }
+});
+
+test("missing or repeating review thread pages cannot authorize a merge", async () => {
+  for (const pageInfo of [undefined, { hasNextPage: true }, { hasNextPage: true, endCursor: "same" }]) {
+    const { exec } = fakeExec({ threads: () => ({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo } } } } }) });
+    await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec }), /review threads/);
+  }
 });

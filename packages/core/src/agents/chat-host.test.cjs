@@ -196,6 +196,45 @@ test("Cancel fences delayed automatic scheduling but allows a new manual schedul
   assert.equal(await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" }), true);
 });
 
+test("retiring a runner cancels reset and account-switch recovery even after a failed save", async (t) => {
+  let saved;
+  let fail = false;
+  const h = harness({
+    save: async (_project, state) => {
+      if (fail) throw new Error("Could not save");
+      saved = state;
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h);
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const token = h.host.limitResumeToken(ALPHA, sessionId);
+  const retire = () => h.host.cancelLimitResume(ALPHA, sessionId, undefined, "retire");
+  fail = true;
+  await assert.rejects(retire(), /Could not save/);
+  assert.ok(saved.sessions[sessionId].limitResume);
+  assert.equal(token.valid(), false);
+  fail = false;
+  await retire();
+  assert.equal(saved.sessions[sessionId].limitResume, undefined);
+  assert.equal(saved.sessions[sessionId].limitTurn, undefined);
+  assert.equal(await h.host.continueAfterLimit(ALPHA, sessionId, "claude", "other"), false);
+  assert.equal(await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" }), false);
+});
+
+test("retiring an idle runner keeps its ordinary queue held through startup recovery", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const sessionId = await h.host.emptyChat(ALPHA, 1, { fresh: true });
+  const queued = [{ id: "queued", body: "later" }];
+  await h.states.update(ALPHA, (s) => ({ ...s, sessions: { ...s.sessions, [sessionId]: { ...s.sessions[sessionId], queued } } }));
+  await h.host.cancelLimitResume(ALPHA, sessionId, undefined, "retire");
+  const session = (await h.states.get(ALPHA)).sessions[sessionId];
+  assert.deepEqual(session.queued, queued);
+  assert.equal(h.host.startsQueue(session), false);
+  assert.equal(session.queueHeld, true);
+});
+
 test("limit schedules reject unknown times, other accounts, queues and archived Chats; manual weekly schedules survive", async (t) => {
   const h = harness();
   t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
@@ -242,6 +281,8 @@ test("a send or Cancel while a reset continuation prepares never steers or start
     await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" });
     const { sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
     clock += 180_000;
+    const handoffs = [];
+    h.host.beforeChatSend = (id) => handoffs.push(id);
     const continuing = h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId });
     await entered;
     if (action === "cancel") await h.host.cancelLimitResume(ALPHA, sessionId);
@@ -253,6 +294,229 @@ test("a send or Cancel while a reset continuation prepares never steers or start
       false,
     );
     assert.equal(h.created[0].turns.length, action === "send" ? 2 : 1);
+    assert.deepEqual(handoffs, action === "send" ? [`${ALPHA}#${sessionId}`] : []);
+  }
+});
+
+test("a paused runner keeps its eligible reset until Resume, even if Pause arrives during launch", async (t) => {
+  for (const phase of ["idle", "beforeSend", "beforeTask", "provider"]) {
+    let clock = NOW;
+    let paused = false;
+    const h = harness({
+      now: () => clock,
+      hooks: {
+        resumePolicy: () => ({ allowed: () => !paused }),
+        [phase]: (request) => {
+          if (request.limitResumeId) paused = true;
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const { sessionId, chatId } = await limitedChat(h);
+    await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+    const pending = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+    if (phase === "provider")
+      h.host.startTurn = async ({ canStart }) => {
+        paused = true;
+        return { cancelled: !canStart(), turnId: null };
+      };
+    paused = phase === "idle";
+    clock += 180_000;
+    const resume = () => h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    await resume();
+    await waitUntil(() => h.host.limitResumeFlights.size === 0);
+    assert.equal(paused, true);
+    assert.equal(h.host.isBusy(chatId), false);
+    assert.equal(h.created[0].turns.length, 1);
+    assert.equal(await resume(), false);
+    await h.states.flush(ALPHA);
+    const saved = h.saved.get(ALPHA);
+    assert.deepEqual(saved.sessions[sessionId].limitResume, pending);
+    assert.ok(!saved.messages.some((item) => item.context?.kind === "limit-reset"));
+    const restored = harness({ now: () => clock, read: async () => saved, hooks: { resumePolicy: () => ({ allowed: () => !paused }) } });
+    t.after(() => Promise.all([restored.states.close(), restored.manager.closeAll()]));
+    const retry = () => restored.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    assert.equal(await retry(), false);
+    paused = false;
+    assert.equal(await retry(), true);
+    await waitUntil(() => restored.created[0]?.turns.length === 1);
+    assert.equal((await restored.states.get(ALPHA)).sessions[sessionId].limitResume, undefined);
+  }
+});
+
+test("restart recovers a paused runner's staged reset only before provider dispatch", async (t) => {
+  let clock = NOW;
+  let paused = false;
+  let staged;
+  let snapshot;
+  const hooks = {
+    resumePolicy: () => ({
+      allowed: () => !paused,
+      permissionMode: "ask",
+      stage: (id) => {
+        staged = id;
+      },
+      unclaimed: (id) => staged === id,
+      claim(id) {
+        assert.equal(id, staged);
+        staged = undefined;
+        return true;
+      },
+    }),
+  };
+  function boot(read) {
+    const h = harness({ now: () => clock, read, hooks });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    return h;
+  }
+  const h = boot();
+  const { sessionId } = await limitedChat(h, { guard: { level: 5, runner: true }, permissionMode: "full" });
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const pending = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+  clock += 180_000;
+  const resume = (host) => host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+  h.host.startTurn = async ({ canStart, permissionMode }) => {
+    assert.equal(permissionMode, "ask");
+    paused = true;
+    snapshot = structuredClone(h.saved.get(ALPHA));
+    return { cancelled: !canStart() };
+  };
+  await resume(h.host);
+  await waitUntil(() => !h.host.limitResumeFlights.size);
+  assert.ok(snapshot.sessions[sessionId].limitResume.staged);
+  const restored = boot(async () => snapshot);
+  assert.equal(await resume(restored.host), false);
+  const parked = await restored.states.get(ALPHA);
+  assert.deepEqual(parked.sessions[sessionId].limitResume, pending);
+  assert.equal(
+    parked.messages.some((m) => m.context?.kind === "limit-reset"),
+    false,
+  );
+  paused = false;
+  restored.host.startTurn = async ({ canStart, claimStart }) => {
+    snapshot = structuredClone(restored.saved.get(ALPHA));
+    assert.ok(canStart() && claimStart());
+    return { turnId: "started" };
+  };
+  assert.equal(await resume(restored.host), true);
+  await waitUntil(() => !restored.host.limitResumeFlights.size);
+  assert.equal(staged, undefined);
+  const dispatched = boot(async () => snapshot);
+  assert.equal(await resume(dispatched.host), false);
+  assert.equal((await dispatched.states.get(ALPHA)).sessions[sessionId].limitResume, undefined);
+  assert.equal(dispatched.created.length, 0);
+});
+
+test("a failed reset claim rolls back staging and cleanup broadcasts the latest state", async (t) => {
+  let clock = NOW;
+  let writable = false;
+  const h = harness({
+    now: () => clock,
+    hooks: { resumePolicy: () => ({ allowed: () => true, permissionMode: "ask", stage: () => {}, unclaimed: () => !writable, claim: () => writable }) },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h, { guard: { runner: true, level: 5 } });
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const pending = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+  clock += 180_000;
+  const resume = async () => {
+    await h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    await waitUntil(() => !h.host.limitResumeFlights.size);
+  };
+  h.host.startTurn = async ({ canStart, claimStart }) => {
+    if (!canStart() || !claimStart()) return { cancelled: true };
+    const flush = h.states.flush.bind(h.states);
+    h.states.flush = async (project) => {
+      h.states.flush = flush;
+      await flush(project);
+      await h.states.update(project, (state) => ({ ...state, sessions: { ...state.sessions, 99: { id: 99, unread: true } } }), { chats: [] });
+    };
+    return { turnId: "started" };
+  };
+  await resume();
+  const parked = await h.states.get(ALPHA);
+  assert.deepEqual(parked.sessions[sessionId].limitResume, pending);
+  assert.equal(
+    parked.messages.some((item) => item.context?.kind === "limit-reset"),
+    false,
+  );
+  writable = true;
+  await resume();
+  assert.equal(h.broadcasts.at(-1).state.sessions[99].unread, true);
+  assert.equal(h.broadcasts.at(-1).state.sessions[sessionId].limitResume, undefined);
+});
+
+test("runner account switches require current origin permissions and a live watch and token", async (t) => {
+  let allowed = false;
+  let valid = true;
+  const h = harness({ hooks: { resumePolicy: () => ({ allowed: () => allowed, permissionMode: "ask" }) } });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h, { guard: { runner: true, level: 5 }, permissionMode: "full" });
+  const retry = () => h.host.continueAfterLimit(ALPHA, sessionId, "claude", "work", { valid: () => valid });
+  assert.equal(await retry(), false);
+  allowed = true;
+  const ready = Promise.withResolvers();
+  h.host.startTurn = async (request) => {
+    ready.resolve(request);
+    return { cancelled: true };
+  };
+  assert.equal(await retry(), true);
+  const request = await ready.promise;
+  assert.equal(request.permissionMode, "ask");
+  assert.equal(request.canStart(), true);
+  allowed = false;
+  assert.equal(request.canStart(), false);
+  allowed = true;
+  valid = false;
+  assert.equal(request.canStart(), false);
+});
+
+test("Stop during a deferred launch prevents Resume from restoring the cancelled reset", async (t) => {
+  let clock = NOW;
+  let paused = false;
+  const h = harness({ now: () => clock, hooks: { resumePolicy: () => ({ allowed: () => !paused }) } });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h);
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const { sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+  clock += 180_000;
+  h.host.startTurn = async ({ canStart }) => {
+    paused = true;
+    const cancelled = !canStart();
+    await h.host.cancelLimitResume(ALPHA, sessionId);
+    return { cancelled, turnId: null };
+  };
+  const resume = () => h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId });
+  await resume();
+  await waitUntil(() => h.host.limitResumeFlights.size === 0);
+  assert.equal(paused, true);
+  paused = false;
+  assert.equal((await h.states.get(ALPHA)).sessions[sessionId].limitResume, undefined);
+  assert.equal(await resume(), false);
+});
+
+test("a continuation expiring during preparation leaves the PR runner alone", async (t) => {
+  for (const phase of ["beforeSend", "beforeTask"]) {
+    let clock = NOW;
+    const h = harness({
+      now: () => clock,
+      hooks: {
+        [phase]: (request) => {
+          if (request.limitResumeId) clock += 2 * DAY;
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const { sessionId, chatId } = await limitedChat(h);
+    h.host.beforeChatSend = () => assert.fail("an expired continuation must not interrupt a runner");
+    await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" });
+    const { expiresAt, sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+    clock = expiresAt - 1;
+    assert.equal(await h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId }), false);
+    assert.equal(h.host.isBusy(chatId), false);
+    const state = await h.states.get(ALPHA);
+    assert.equal(state.sessions[sessionId].limitResume, undefined);
+    assert.ok(!state.messages.some((item) => item.context?.kind === "limit-reset"));
   }
 });
 
@@ -481,6 +745,30 @@ const chatMessages = (state, sessionId) =>
 // What the next agent's prompt carries ahead of the user's message: the brief, marked as Milagre's.
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
+
+test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls", async (t) => {
+  const captures = [];
+  const capture = new Promise(() => {});
+  const h = harness({
+    hooks: {
+      beforeTask: (request) => {
+        captures.push(request.body);
+        return { toolGate: capture };
+      },
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const starts = [];
+  const start = h.host.startTurn;
+  h.host.startTurn = (request) => {
+    starts.push(request);
+    return start(request);
+  };
+  await h.host.send(message(ALPHA, "fix the bug"));
+  await waitUntil(() => starts.length === 1);
+  assert.equal(starts[0].toolGate, capture);
+  assert.deepEqual(captures, ["fix the bug"]);
+});
 
 test("a send reports the saved permission mode it replaced, and a send that fails before its turn starts leaves it as it was", async (t) => {
   let fail = false;
@@ -1194,6 +1482,22 @@ test("switching back resumes the parked session with a catch-up of what happened
   codex.emit({ type: "turn-completed" });
   await waitUntil(() => saved.get(ALPHA)?.messages.length === 5);
 
+  const cancelled = await host.send(
+    message(ALPHA, "cancelled pass", {
+      sessionId,
+      context: babysitContext,
+      canStart: () => briefs.length < 2,
+    }),
+  );
+  assert.equal((await cancelled.started).cancelled, true);
+  await host.states.flush();
+  const reverted = saved.get(ALPHA);
+  assert.equal(host.turnSettings(`${ALPHA}#${sessionId}`).provider, "codex");
+  assert.equal(reverted.sessions[sessionId].provider, "codex");
+  assert.equal(reverted.sessions[sessionId].native_session_id, "codex-1");
+  assert.deepEqual(reverted.sessions[sessionId].native_sessions, { claude: "claude-1" });
+  assert.equal(dividers(reverted, sessionId).length, 1);
+  assert.equal(reverted.messages.length, 5);
   await host.send(message(ALPHA, "three", { sessionId }));
   const backOf = () => created.findLast((item) => item.provider === "claude");
   await waitUntil(() => backOf()?.options.resumeId === "claude-1" && backOf().turns.length);
@@ -1688,6 +1992,18 @@ for (const provider of ["claude", "codex", "pi", "antigravity", "kiro", "grok"])
     assert.equal(turns[1].guard, undefined);
   });
 }
+
+test("answering one runner request keeps the guard for the rest of the pass", async (t) => {
+  const { host, manager } = harness();
+  t.after(() => manager.closeAll());
+  const context = { ...babysitContext, babysit: { ...babysitContext.babysit, runner: true } };
+  const run = await host.send(message(ALPHA, "PR #4 changed", { context }));
+  await run.started;
+  const chatId = `${ALPHA}#${run.sessionId}`;
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  host.liftBabysitGuard(chatId);
+  assert.deepEqual(host.activeTurn(chatId).guard, { level: 1, resolveThreads: false, runner: true });
+});
 
 test("a turn keeps the message that started it as its starter when another message steers in", async (t) => {
   const { host, manager, session } = harness();
@@ -2341,6 +2657,7 @@ test("a send repeating a saved clientMessageId answers with that message's chat 
   t.after(() => manager.closeAll());
   const first = await host.send(message(ALPHA, "Hello", { clientMessageId: "lost-ack" }));
   await first.started;
+  host.beforeChatSend = () => assert.fail("a retry must leave the current PR pass running");
   const turns = created.flatMap((item) => item.turns).length;
   const events = published.length;
   const saves = saved.get(ALPHA).messages.length;
@@ -2754,17 +3071,20 @@ test("a resend of a message still in the queue is not queued twice, and it runs 
   const { host, saved, session, chat } = await runningAgyChat(t);
   const first = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(first.queued, true);
-  // The phone never saw the answer and sent the same message again.
+  const handoffs = [];
+  host.beforeChatSend = (chatId) => handoffs.push(chatId);
   const again = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(again.duplicate, true);
   assert.equal(again.sessionId, chat.sessionId);
   assert.equal(await again.started, null);
   assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued.length, 1);
+  assert.deepEqual(handoffs, []);
 
   session(ALPHA).emit({ type: "turn-completed" });
   await waitUntil(() => session(ALPHA).turns.length === 2);
   await waitUntil(() => saved.get(ALPHA).sessions[chat.sessionId].queued === undefined);
   assert.equal(saved.get(ALPHA).messages.filter((item) => item.clientMessageId === "c-1").length, 1);
+  assert.deepEqual(handoffs, [`${ALPHA}#${chat.sessionId}`]);
 });
 
 test("a message for a running Claude turn still steers it", async (t) => {
@@ -3452,6 +3772,43 @@ test("a send whose permission mode drops while beforeSend waits commits nothing 
   assert.equal((await h.states.get(ALPHA)).sessions[first.sessionId].permissionMode, "ask");
 });
 
+test("a refused or unsaved send leaves the runner alone and a failed handoff rolls back the send", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await h.host.send(message(ALPHA, "first"));
+  const chatId = `${ALPHA}#${sessionId}`;
+  await h.host.receive(chatId, { type: "turn-completed" });
+  const handoffs = [];
+  h.host.beforeChatSend = (id) => {
+    handoffs.push(id);
+    throw new Error("runner did not stop");
+  };
+  const send = () => h.host.send(message(ALPHA, "new work", { sessionId }));
+  t.mock.method(
+    h.host,
+    "assertWritable",
+    () => {
+      throw new Error("read only");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(send(), /read only/);
+  t.mock.method(
+    h.states,
+    "flush",
+    async () => {
+      throw new Error("disk full");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(send(), /disk full/);
+  assert.deepEqual(handoffs, []);
+  await assert.rejects(send(), /runner did not stop/);
+  assert.deepEqual(handoffs, [chatId]);
+  assert.equal(h.host.isBusy(chatId), false);
+  assert.ok(!(await h.states.allMessages(ALPHA)).some((item) => item.body === "new work"));
+});
+
 test("a send to a held Chat waits, counted as sending, and starts once the hold is released", async (t) => {
   const h = harness();
   t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
@@ -3473,4 +3830,55 @@ test("a send to a held Chat waits, counted as sending, and starts once the hold 
   ).started;
   assert.equal(h.session("/projects/alpha").turns.length, 2);
   assert.equal(h.host.turnHolds.sending(chatId), false);
+});
+
+test("late cancellation of an older start cannot clear the next turn", async (t) => {
+  const preparing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const h = harness({
+    hooks: {
+      startTurn: async ({ guard }) => {
+        if (!guard) return { turnId: "newer" };
+        preparing.resolve();
+        return release.promise;
+      },
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const first = await h.host.send(message(ALPHA, "PR changed", { context: babysitContext, canStart: () => true }));
+  const chatId = `${ALPHA}#${first.sessionId}`;
+  await preparing.promise;
+  await h.host.receive(chatId, { type: "turn-cancelled" });
+  const next = await h.host.send(message(ALPHA, "my next turn", { sessionId: first.sessionId }));
+  assert.equal((await next.started).turnId, "newer");
+  release.resolve({ cancelled: true, turnId: null });
+  await first.started;
+  assert.equal(h.host.isBusy(chatId), true);
+  assert.equal(h.host.activeTurn(chatId).prompt, "my next turn");
+});
+
+test("a babysit pass revoked after staging or during provider setup leaves no busy Chat or sent message", async (t) => {
+  for (const duringSetup of [false, true]) {
+    let allowed = true;
+    const h = harness({
+      hooks: {
+        startTurn: async ({ canStart, chatId }) => {
+          await h.host.notePermissionMode(chatId, "full");
+          allowed = false;
+          return { cancelled: !canStart(), turnId: null };
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const send = await h.host.send(
+      message(ALPHA, "PR changed", {
+        context: babysitContext,
+        canStart: () => allowed && (duringSetup || !Object.keys(h.host.runs).length),
+      }),
+    );
+    assert.equal((await send.started)?.cancelled, true);
+    if (duringSetup) assert.equal((await h.states.get(ALPHA)).sessions[send.sessionId].permissionMode, "full");
+    assert.equal(h.host.isBusy(`${ALPHA}#${send.sessionId}`), false);
+    assert.equal((await h.states.allMessages(ALPHA)).length, 0);
+  }
 });

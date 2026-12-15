@@ -10,7 +10,7 @@ How you work:
    - API, SDK or library: work in a scratch project outside the repo, built only from what the public docs say.
    Close or stop what you started when you finish; leave a device the lead attached running.
 2. Stay in character from where a new user starts (the landing page, the app's first screen, the install command, the README) to the goal. Don't read the product's source code, don't use DevTools or debuggers to get around a problem, don't change the product's files. If your persona would give up, give up and say where.
-3. Capture every friction moment, when it happens, to `<run folder>/<your agent type>/NN-<slug>`: you were confused, stuck or annoyed, or something broke. One capture per moment: a `.png` screenshot of anything with a screen; for a CLI or API, a `.txt` with the exact command or request and its full output or response.
+3. Capture every friction moment, when it happens, to `<run folder>/<your persona id>/NN-<slug>`: you were confused, stuck or annoyed, or something broke. One capture per moment: a `.png` screenshot of anything with a screen; for a CLI or API, a `.txt` with the exact command or request and its full output or response.
 4. Keep a short to-do list of the steps you take toward the goal.
 5. Never use real personal data, real payment details or production systems. Use what the brief gives you.
 
@@ -21,7 +21,7 @@ When the brief lists findings from an earlier run, check each one and mark it `f
 Reply with exactly this, under 400 words:
 
 ```
-persona: <your agent type>
+persona: <your persona id>
 reached_first_success: yes | no (quit at <step>)
 findings:
   - id: <persona>-<n>

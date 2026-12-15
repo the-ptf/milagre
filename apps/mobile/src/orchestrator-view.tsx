@@ -1,7 +1,7 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
@@ -16,6 +16,7 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
+import { useAngeloChatFocus } from "./use-angelo-view";
 import { isPhoneHeader } from "./chat-phone-header";
 import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
@@ -31,6 +32,7 @@ import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-threa
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
+import { DockRoomProvider, useDockRoomSize } from "./dock-room";
 import { openAssistantChat, openBoardItem, openSentChat } from "./orchestrator-actions";
 import { useComputerViews } from "./all-computers";
 import { useSession } from "./session";
@@ -237,6 +239,7 @@ function Conversation({
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
+  const room = useDockRoomSize({ padding: dockPadding, top: headerHeight, lift });
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
@@ -381,44 +384,46 @@ function Conversation({
             <GlassIconButton label="Go to bottom" systemImage="chevron.down" icon={ArrowDown01Icon} onPress={() => toEnd(true)} />
           </View>
         ) : null}
-        <View
-          onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
-          style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md }, centered]}
-        >
-          {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
-          {sendError || call.error || readError ? <ErrorNotice message={sendError || call.error?.text || readError} /> : null}
-          {home.client ? (
-            <OrchestratorPrompt
-              key={home.hostId ?? "home"}
-              client={home.client}
-              draftKey={home.hostId ?? "home"}
-              projects={mentionProjects}
-              computers={mentionComputers}
-              bot={{ name: settings.name, color }}
-              busy={sending}
-              placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}
-              reply={reply}
-              onClearReply={() => setReply(null)}
-              onSend={send}
-              onTalk={() => void call.start()}
-              top={
-                current ? (
-                  <QuestionCard
-                    items={needs}
-                    index={index}
-                    name={settings.name}
-                    projects={projects}
-                    store={store}
-                    session={session}
-                    home={home}
-                    onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
-                    onCollapse={() => setCollapsed(true)}
-                  />
-                ) : null
-              }
-            />
-          ) : null}
-        </View>
+        <DockRoomProvider value={room}>
+          <View
+            onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
+            style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md, maxHeight: room, justifyContent: "flex-end" }, centered]}
+          >
+            {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
+            {sendError || call.error || readError ? <ErrorNotice message={sendError || call.error?.text || readError} /> : null}
+            {home.client ? (
+              <OrchestratorPrompt
+                key={home.hostId ?? "home"}
+                client={home.client}
+                draftKey={home.hostId ?? "home"}
+                projects={mentionProjects}
+                computers={mentionComputers}
+                bot={{ name: settings.name, color }}
+                busy={sending}
+                placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}
+                reply={reply}
+                onClearReply={() => setReply(null)}
+                onSend={send}
+                onTalk={() => void call.start()}
+                top={
+                  current ? (
+                    <QuestionCard
+                      items={needs}
+                      index={index}
+                      name={settings.name}
+                      projects={projects}
+                      store={store}
+                      session={session}
+                      home={home}
+                      onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
+                      onCollapse={() => setCollapsed(true)}
+                    />
+                  ) : null
+                }
+              />
+            ) : null}
+          </View>
+        </DockRoomProvider>
       </KeyboardStickyView>
     </View>
   );
@@ -428,8 +433,11 @@ export function OrchestratorView() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
+  const angelo = useOrchestrator(home.client);
+  const { restoreBoard } = useLocalSearchParams<{ restoreBoard?: string }>();
+  useAngeloChatFocus(home.hostId, angelo, restoreBoard === "1");
+  const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = angelo;
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
   const phone = isPhoneHeader(useSplitLayout().widthClass, false);
@@ -465,9 +473,9 @@ export function OrchestratorView() {
       ) : noConversation ? (
         <EmptyState
           title={`Update Milagre on ${home.hostName || "your computer"}`}
-          action={{ title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
+          action={settings.boardHidden ? undefined : { title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
         >
-          {`To chat with ${settings.name}, this computer needs a newer Milagre. Its board still works.`}
+          {`To chat with ${settings.name}, this computer needs a newer Milagre.${settings.boardHidden ? "" : " Its board still works."}`}
         </EmptyState>
       ) : (
         <Conversation

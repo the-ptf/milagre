@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
-import { openAccounts } from "@milagre/shared/account-list";
+import { applyAccountAssignment, type AccountAssignment, openAccounts } from "@milagre/shared/account-list";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { AccountUsageSource } from "@milagre/shared/use-account-usage";
 import { bridgeFor } from "../../lib/computer-bridge";
@@ -77,19 +77,27 @@ export function useAccountScopes(computerId: string) {
   const bridge = bridgeFor(computerId);
   const [scopes, setScopes] = useState<ProjectAccountScope[] | null>(null);
   const [error, setError] = useState("");
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const version = ++reads.current;
     try {
-      setScopes(await bridge.listAccountScopes());
+      const next = await bridge.listAccountScopes();
+      if (version !== reads.current) return;
+      setScopes(next);
       setError("");
     } catch (reason) {
-      setError(ipcErrorMessage(reason));
+      if (version === reads.current) setError(ipcErrorMessage(reason));
     }
   }, [bridge]);
   useEffect(() => {
     void load();
     return bridge.onAccountsChanged?.(() => void load());
   }, [bridge, load]);
-  return { scopes, error, load };
+  const afterAssignment = (assignment: AccountAssignment) => {
+    setScopes((current) => applyAccountAssignment(current, assignment));
+    return load();
+  };
+  return { scopes, error, afterAssignment };
 }
 
 export function useUsageSource(computerId: string): AccountUsageSource {

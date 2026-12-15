@@ -104,6 +104,7 @@ export interface ChatComposerProps {
   selectedModel: ModelOption;
   onModelChange: (model: ModelOption) => void;
   capability: ModelCapability;
+  capabilityOf?: (model: ModelOption) => ModelCapability;
   effort?: EffortLevel;
   onEffortChange: (effort: EffortLevel) => void;
   ultracode: boolean;

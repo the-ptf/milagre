@@ -1,18 +1,21 @@
 // Browser check: Settings > About lets the user pick the Beta release channel and hands the choice to the main process.
 // With a Chat open, the update pill floats centred above the composer, on the chip row's line.
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { evaluateIn, fixtureCheck, runCheck, screenshotOf, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { UpdateShell, useAppUpdates, UpdateSettingsBadge } from "/src/components/UpdateNotice";
+import { ComputerUpdatesButton } from "/src/components/sidebar/ComputerUpdatesButton";
+import { UpdateShell, useAppUpdates } from "/src/components/UpdateNotice";
 import { AboutSettings } from "/src/components/settings/AboutSettings";
 import { ChatComposer } from "/src/components/ChatComposer";
 import SidebarNav from "/src/components/SidebarNav";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
+import { updateSettings } from "/src/lib/settings";
 import { createDraftStore } from "/src/lib/draft-store";
 const draftStore = createDraftStore();
 let listener;
@@ -20,7 +23,20 @@ window.__installs = 0;
 window.__checks = 0;
 window.__state = { status: "downloading", version: "1.2.3-beta.1", progress: 42 };
 window.__update = (state) => { window.__state = state; listener(state); };
+window.__providers = [];
+window.__paired = [];
 window.milagre = {
+  computers: { list:async()=>({thisMac:"Victor XPro",computers:[{id:"studio",name:"Studio",state:"online"}]}) },
+  onComputersChanged: (listener) => {
+    window.__studioState = (state, name) => listener({thisMac:"Victor XPro", computers:[{id:"studio",name,state}]});
+  },
+  getProviderUpdates:async()=>window.__providers,
+  on:()=>({
+    ...window.milagre,
+    getProviderUpdates:async()=>window.__paired,
+    readHostUpdate:async()=>window.__studioApp ?? null,
+    installHostUpdate:async(version)=>{ window.__studioRestart = version; },
+  }),
   getAppVersion: async () => "1.2.2", getReleaseChannel: async () => "stable",
   getUpdateState: async () => window.__state,
   getUpdateReleaseNotes: async (version) => {
@@ -72,10 +88,10 @@ function Fixture() {
 }
 function App() {
   const [sidebar, setSidebar] = useState(false);
-  window.__showSidebar = () => { setSidebar(true); window.__sidebar(true); window.__chat(true); };
+  window.__showSidebar = () => { updateSettings({otherComputers:true}); setSidebar(true); window.__sidebar(true); window.__chat(true); };
   const [generation, remount] = useState(0);
   window.__reopen = () => remount(n => n + 1);
-  return <UpdateShell key={generation}>{!sidebar && <button data-update-settings aria-label="Settings" className="fixed right-4 top-4" onClick={() => window.__chat(false)}>Settings<UpdateSettingsBadge /></button>}<Fixture /></UpdateShell>;
+  return <UpdateShell key={generation}>{!sidebar && <div className="fixed right-4 top-4 flex"><ComputerUpdatesButton/><button data-update-settings aria-label="Settings" onClick={() => window.__chat(false)}>Settings</button></div>}<Fixture /></UpdateShell>;
 }
 createRoot(document.getElementById("root")).render(<App />);
 `;
@@ -118,7 +134,7 @@ async function browserChecks() {
     await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('1.2.3-beta.1')");
     await evaluate("window.__storageBlocked = false");
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
-    await waitFor("!!document.querySelector('[aria-label=\"Update available\"]')");
+    await waitFor("!!document.querySelector('[data-computer-updates]')");
     assert.match(await evaluate("document.body.innerText"), /stop running agents/);
     await evaluate(`${button("What's new")}.click()`);
     await waitFor("!!document.querySelector('dialog[open]') && document.body.innerText.includes('Changes in v1.2.3')");
@@ -138,12 +154,12 @@ async function browserChecks() {
     await evaluate("document.documentElement.classList.add('dark'); document.querySelector('[aria-label=\"Dismiss update\"]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("!!document.querySelector('[data-update-notice]')"), false);
-    assert.ok(await evaluate(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
+    assert.ok(await evaluate(`!!document.querySelector('[data-computer-updates]')`));
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     // Repeated download events must not undo dismissal.
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
     await evaluate("window.__reopen()");
-    await waitFor(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`);
+    await waitFor(`!!document.querySelector('[data-computer-updates]')`);
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await screenshot("update-dismissed");
     // A dismissed update waits in Settings › About, which says what a restart does and installs on the first click.
@@ -237,17 +253,13 @@ async function browserChecks() {
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Space" });
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Space" });
     await waitFor("!document.querySelector('[data-update-notice]')");
-    assert.ok(await evaluate(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
+    assert.ok(await evaluate(`!!document.querySelector('[data-computer-updates]')`));
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     await evaluate("window.__showSidebar()");
-    await waitFor(`!!document.querySelector('aside [data-update-settings] [aria-label="Update available"]')`);
-    const badgeInsideSettings = `(() => {
-      const button = document.querySelector('aside [data-update-settings]');
-      const badge = button.querySelector('[aria-label="Update available"]');
-      const gear = button.getBoundingClientRect(), dot = badge.getBoundingClientRect();
-      return badge.checkVisibility() && dot.width > 0 && dot.height > 0 && dot.left >= gear.left && dot.right <= gear.right && dot.top >= gear.top && dot.bottom <= gear.bottom;
-    })()`;
-    assert.ok(await evaluate(badgeInsideSettings), "Update dot is visible inside the actual sidebar Settings gear");
+    const trigger = "aside [data-computer-updates]";
+    await waitFor(`!!document.querySelector('${trigger}')`);
+    const visible = `document.querySelector('${trigger}')?.checkVisibility() === true`;
+    assert.ok(await evaluate(visible));
     if (await evaluate(`!!document.querySelector('[aria-label="Expand sidebar"]')`)) {
       await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`);
     }
@@ -256,12 +268,57 @@ async function browserChecks() {
       return Math.abs(sidebar.getBoundingClientRect().width - parseFloat(sidebar.style.width)) < 1;
     })()`;
     await waitFor(sidebarSettled);
+    await waitFor(`(() => {
+      const button = document.querySelector('${trigger}').getBoundingClientRect();
+      const gear = document.querySelector('aside [data-update-settings]').getBoundingClientRect();
+      return button.right === gear.left && button.top === gear.top;
+    })()`);
     await screenshot("update-sidebar-expanded");
+    await evaluate(`window.__providers = [{provider:"claude",installedVersion:"2.1.83",version:"2.1.85"}];
+      window.__paired = [{provider:"antigravity",installedVersion:"1.3.1",version:"1.3.2",queueState:"failed",error:"Download failed."}];
+      document.querySelector('${trigger}').click()`);
+    const panel = '[role="dialog"][aria-label="Updates"]';
+    await waitFor(`document.querySelectorAll('${panel} [data-update-tool]').length === 3`);
+    const text = await evaluate(`document.querySelector('${panel}').textContent`);
+    for (const value of ["Victor XPro", "Milagre", "Claude CLI", "2.1.83", "2.1.85", "Studio", "Antigravity CLI", "Update All"])
+      assert.ok(text.includes(value), value);
+    assert.ok(await evaluate(`!!document.querySelector('${panel} [aria-label="Download failed."]')`));
+    await screenshot("computer-updates-mixed");
+    await evaluate(`document.querySelector('${panel} [aria-label="Dismiss Victor XPro for 48 hours"]').click()`);
+    await waitFor(`document.querySelectorAll('${panel} [data-update-tool]').length===1 && !document.querySelector('[data-update-divider]')`);
+    await evaluate(`document.querySelector('${panel} [aria-label="Close updates"]').click()`);
     await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').click()`);
     await waitFor(`!!document.querySelector('[aria-label="Expand sidebar"]')`);
     await waitFor(sidebarSettled);
-    assert.ok(await evaluate(badgeInsideSettings), "Update dot remains on the collapsed sidebar Settings gear");
+    assert.ok(await evaluate(visible), "Computers remains available on the collapsed sidebar");
     await screenshot("update-sidebar-collapsed");
+    await evaluate(`document.querySelector('${trigger}').click()`);
+    await waitFor(`!!document.querySelector('${panel} [aria-label="Dismiss Antigravity CLI for 48 hours"]')`);
+    await evaluate(`document.querySelector('${panel} [aria-label="Dismiss Antigravity CLI for 48 hours"]').click()`);
+    await waitFor(`!document.querySelector('${trigger}') && !document.querySelector('${panel}')`);
+    await screenshot("computer-updates-hidden");
+    await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`);
+    await waitFor(`!!document.querySelector('[aria-label="Collapse sidebar"]')`);
+    await waitFor(sidebarSettled);
+    assert.equal(await evaluate(`!!document.querySelector('${trigger}')`), false);
+    await screenshot("computer-updates-hidden-expanded");
+    await evaluate(`window.__studioApp = {status:"downloaded", current:"1.2.2", version:"1.2.5", progress:100};
+      window.dispatchEvent(new Event("focus"))`);
+    await waitFor(visible);
+    await evaluate(`document.querySelector('${trigger}').click()`);
+    await waitFor(`!!document.querySelector('${panel} [aria-label="Update Milagre"]')`);
+    await evaluate(`document.querySelector('${panel} [aria-label="Update Milagre"]').click()`);
+    await waitFor('window.__studioRestart === "1.2.5"');
+    await evaluate('window.__studioState("reconnecting", "Studio Mac")');
+    await waitFor(`document.querySelector('${panel}')?.textContent.includes("Studio Mac")`);
+    const progress = await evaluate(`document.querySelector('${panel}').textContent`);
+    for (const expected of ["1.2.2", "1.2.5", "Updating"]) assert.ok(progress.includes(expected), progress);
+    await evaluate(`window.__studioApp = {status:"up-to-date", current:"1.2.5", version:null, progress:0};
+      window.__studioState("online", "Studio Mac")`);
+    await waitFor(`document.querySelector('${panel} [role=status]')?.textContent.includes("Updated")`);
+    await waitFor(`!document.querySelector('${trigger}') && !document.querySelector('${panel}')`);
+    console.log("PASS: an accepted restart retains its versions through reconnection and confirms the returned release");
+    console.log("PASS: Computers beside Settings, mixed offers, failure tooltip, scoped dismissals, divider cleanup and empty state");
     console.log("PASS: update pill above the chat composer morphs into the card in place, falling back to the bottom left without a visible Chat");
     console.log("PASS: update progress, ready card, dismissal, one-click install from Settings, retries and keyboard access");
     console.log("PASS: Auto update switch in About saves, follows other devices, and changes the ready card's line");
@@ -279,6 +336,7 @@ async function main() {
     module: "/__update_flow_fixture.tsx",
     route: "/__update_flow__",
     fixture,
+    vite: { cacheDir: path.resolve(__dirname, "../node_modules/.vite-update-flow") },
   });
 }
 runCheck(browserChecks, main);

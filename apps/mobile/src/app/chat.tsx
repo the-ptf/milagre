@@ -39,7 +39,7 @@ import { ChatLinkProvider, chatLinks } from "../chat-link-context";
 import { composerQuote, quotedMessage, quoteSource, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { QuoteFrom } from "../message-actions";
 import { useReachableHost } from "../routes-native";
-import { sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
+import { chatConnection, sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
 import { useChatEdit } from "../use-chat-edit";
 import { checkpointLine } from "../message-edit-divider";
 import { ChatComposerDock } from "../chat-composer-dock";
@@ -48,14 +48,14 @@ import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
 import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { pickAttachments, preparePastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
+import { pickPendingAttachments, pendingPastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
 import { chatMentionChoices, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import {
   addMention,
-  appendAttachments,
-  appendImageMentions,
   attachmentPrompt,
   attachmentUploads,
+  keepPendingAttachments,
+  type PendingAttachment,
   mentionAttachments,
   prepareAnswerImages,
   prepareAttachments,
@@ -63,7 +63,8 @@ import {
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { NewTabPage, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
+import { useChatTerminal } from "../workspace-terminal";
+import { NewTabPage, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { openPrPage, openPullRequest } from "../pr-nav";
 import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
@@ -172,7 +173,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back" | "angeloHome", string>>;
+type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "back" | "angeloHome", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -302,8 +303,6 @@ function ChatPane({
   const [picking, setPicking] = useState(false);
   const [trayRowWidth, setTrayRowWidth] = useState(0);
   const [dockHeight, setDockHeight] = useState(140);
-  const [terminalFor, setTerminalFor] = useState<string | null>(() => terminalRequested(params));
-  const [terminalMounted, setTerminalMounted] = useState<string | null>(null);
   const [terminalHeight, setTerminalHeight] = useState(0);
   const [terminalCount, setTerminalCount] = useState<number | undefined>(undefined);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -611,6 +610,7 @@ function ChatPane({
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
   const tabsProject = targetMatches && !secondary ? session.snapshot?.project : undefined;
   const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, tabsProject, params, phone);
+  const drawer = useChatTerminal(tabsWhere, tabsProject, savedChatKey, !secondary && split.widthClass !== "compact", session.client);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     chatKey: savedChatKey,
@@ -780,7 +780,7 @@ function ChatPane({
   }
   const client = session.client;
   const { project } = session.snapshot;
-  const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
+  const { offline, offlineShown, trayOffline } = chatConnection(session.error, allComputers.viewOf?.(client.url)?.state);
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
   const worktreeId = resolvedWorktreeId(chat?.worktree_id, params.worktreeId, starterId);
   const worktree = project.state.worktrees[worktreeId];
@@ -799,7 +799,7 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offlineShown, hasSavedMessages, params.angeloHome);
   const activeRun = chat ? liveRun : undefined;
   const run = strip?.offline ? undefined : activeRun;
   const phase =
@@ -926,7 +926,7 @@ function ChatPane({
     owner: project.path,
     sessionId: params.id ? Number(params.id) : null,
     computerName: computerName || "This computer",
-    offline,
+    offline: trayOffline,
   };
   const computerCopies: NewChatProject[] = projectCopies.length
     ? projectCopies
@@ -1075,13 +1075,10 @@ function ChatPane({
       setBusy(false);
     }
   }
-  function keepPicked(attachments: Attachment[], added: Attachment[]) {
-    const existingImages = attachments.filter((item) => item.image).length;
-    const addedImages = added.filter((item) => item.image).length;
-    composer.setAttachments((current) => ({ ...current, [chatId]: appendAttachments(attachments, added) }));
-    if (!offline) attachmentUploads.start(client, project.path, added);
-    if (addedImages) composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, addedImages) }));
-  }
+  const keepPicked = (attachments: Attachment[], picked: PendingAttachment[]) =>
+    keepPendingAttachments(composer, chatId, attachments, picked, (item) =>
+      offline ? attachmentUploads.cancel(item.id) : attachmentUploads.start(client, project.path, [item]),
+    ).then((failure) => failure && currentScrollKey.current === scrollKey && setError(failure));
   async function pick(kind: "photos" | "camera" | "files" | "paste") {
     if (attachmentDisabled || pickingNow.current) return;
     pickingNow.current = true;
@@ -1089,9 +1086,9 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await pickAttachments(kind);
+      const picked = await pickPendingAttachments(kind);
       if (currentScrollKey.current !== scrollKey) return;
-      keepPicked(attachments, added);
+      await keepPicked(attachments, picked);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1120,9 +1117,7 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await preparePastedImage(image);
-      if (currentScrollKey.current !== scrollKey) return;
-      keepPicked(attachments, [added]);
+      await keepPicked(attachments, [pendingPastedImage(image)]);
     } catch (failure) {
       if (currentScrollKey.current === scrollKey) setError((failure as Error).message);
     } finally {
@@ -1499,9 +1494,8 @@ function ChatPane({
   const topRamp = tabsInHeader ? 20 : topClear - insets.barBottom;
   const tabActions: TabActions = {
     openInPanel,
-    terminal: () => setTerminalFor(chatId),
     panel: headerAction,
-    beside: { browser: browserBeside, terminal: terminalFor === chatId },
+    beside: { browser: browserBeside },
   };
   const tabs = !!shownTabs && !tabsInHeader;
   const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
@@ -1595,12 +1589,9 @@ function ChatPane({
   ) : null;
   const sendBlocked =
     busy || picking || (newWorktree && !base) || !!chat?.archived || !!chat?.formerWorktree || !!chat?.readOnlyReason || (!offline && unavailable);
-  const terminalDocks = !secondary && split.widthClass !== "compact";
-  const terminalShown = terminalDocks && terminalFor === chatId && !!chat && !chat.archived;
-  if (terminalShown && terminalMounted !== chatId) setTerminalMounted(chatId);
-  const dockPadding = terminalShown ? 12 : Math.max(insets.bottom, 12);
-  const terminalTyping = terminalShown && !composerFocused;
-  const lift = dockPadding - 8 + (terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
+  const dockPadding = drawer.terminalShown ? 12 : Math.max(insets.bottom, 12);
+  const terminalTyping = drawer.terminalShown && !composerFocused;
+  const lift = dockPadding - 8 + (drawer.terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
   const tray =
     startTray && chatsHomeOpen ? (
       <ChatsTrayLabel />
@@ -1665,10 +1656,11 @@ function ChatPane({
         mergeable: !prAction && pr?.state === "OPEN" && !!pr.readyToMerge,
         openThreads: prOpenThreads,
         onOpenPr: (page) => pr && openPr(pr.number, page, placeOf(pr)?.cwd),
-        terminalDocks,
-        terminalShown,
+        terminalDocks: drawer.terminalDocks,
+        terminalShown: drawer.terminalShown,
         terminalCount,
-        onTerminal: () => setTerminalFor((current) => (current === chatId ? null : chatId)),
+        onTerminal: drawer.showTerminal,
+        terminalChatId: drawer.terminalChatId ?? chatId,
         ports,
         planPanel,
         agents,
@@ -1767,7 +1759,7 @@ function ChatPane({
         compactButton,
         model,
         preferences,
-        onModel: () => openModelSheet({ chatId, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
+        onModel: () => openModelSheet({ chatId, hostId: targetHost, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
         quietContext,
         compactionFeedback,
         contextUsage,
@@ -1779,7 +1771,7 @@ function ChatPane({
       }}
     />
   );
-  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url, secondary });
+  const terminal = terminalRunner({ ...drawer.run, chat, offline, hostId: client.url, secondary });
   return (
     <GenerativeUIProvider send={genuiSend}>
       <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
@@ -2107,17 +2099,18 @@ function ChatPane({
               </PanelSwipe>
               <NewTabPage where={shownTabs} activeChatId={chat?.id} worktreeId={worktreeId} pr={pr} actions={tabActions} />
             </View>
-            {terminalMounted === chatId && chat && (
+            {drawer.mounted && drawer.terminalChatId && (
               <TerminalDock
-                key={chatId}
-                chatId={chatId}
-                places={terminalPlaces(chat)}
-                open={terminalShown}
-                onClosed={() => setTerminalMounted(null)}
+                key={drawer.terminalChatId}
+                chatId={drawer.terminalChatId}
+                {...drawer.creation}
+                places={drawer.chat && terminalPlaces(drawer.chat)}
+                open={drawer.terminalShown}
+                onClosed={drawer.onClosed}
                 keyboard={ownsKeyboard && terminalTyping}
                 onHeight={setTerminalHeight}
                 onCount={setTerminalCount}
-                onClose={() => setTerminalFor(null)}
+                onClose={drawer.hideTerminal}
               />
             )}
             <PlanPanel panel={planPanel} />

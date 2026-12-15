@@ -1,5 +1,5 @@
 import { useFleetSetting } from "../fleet-setting";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -14,13 +14,18 @@ import { Icon } from "../icons";
 import { CircleButton, ErrorNotice, Field, Group, ListRow, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { lineHeight, radius, type } from "../design-tokens";
 import { useTheme } from "../theme";
+import { confirmSheet } from "../confirm-store";
+import { useFleetState } from "../fleet-native";
+import { fleetSelf } from "../fleet-choices";
+import { thisDevice } from "../fleet-copy";
 
 export default function AddComputer() {
   const [fleet] = useFleetSetting();
   const { colors } = useTheme();
   const styles = useStyles();
   const [permission, requestPermission] = useCameraPermissions();
-  const params = useLocalSearchParams<{ manual?: string; fleet?: string }>();
+  const params = useLocalSearchParams<{ manual?: string; fleet?: string; paste?: string }>();
+  const fleetState = useFleetState().state;
   const inviteOnly = params.fleet === "1";
   const [manual, setManual] = useState(params.manual === "1");
   const [address, setAddress] = useState("https://");
@@ -49,7 +54,16 @@ export default function AddComputer() {
           throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
         if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
         const { fleet: id, invite } = parseFleetInvite(text);
-        router.dismissTo({ pathname: "/fleet", params: { id, invite, scanned: String(Date.now()) } });
+        if (fleetSelf(fleetState))
+          throw new Error(
+            fleetState.fleet === id
+              ? `This ${thisDevice()} is already in this fleet.`
+              : `This ${thisDevice()} is already in a fleet. Leave it before joining another.`,
+          );
+        confirmSheet("Join this fleet?", "An admin will check a code before you're in.", [
+          { text: "Join", onPress: () => router.replace({ pathname: "/fleet-join", params: { id, invite } }) },
+          { text: "Cancel", style: "cancel", onPress: () => setScanned(false) },
+        ]);
         return;
       }
       pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
@@ -58,6 +72,13 @@ export default function AddComputer() {
       setScanned(false);
     }
   }
+  const paste = () =>
+    void Clipboard.getStringAsync()
+      .then(fromLink)
+      .catch(() => setError("Could not read the clipboard. Copy the link again."));
+  useEffect(() => {
+    if (params.paste === "1") paste();
+  }, [params.paste]); // eslint-disable-line react-hooks/exhaustive-deps -- reads the clipboard once, when opened to paste
   const header = (
     <SheetHeader
       title={manual ? "Enter manually" : inviteOnly ? "Join fleet" : "Add computer"}
@@ -168,6 +189,7 @@ export default function AddComputer() {
               )}
             </View>
             {inviteOnly && <Text style={styles.caption}>A fleet admin shows it in Settings › Fleet on their computer.</Text>}
+            {inviteOnly && <PillButton title="Paste a link instead" icon={ClipboardPasteIcon} variant="plain" muted disabled={busy} onPress={paste} />}
             {fleet && !inviteOnly && (
               <Group>
                 <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
@@ -178,34 +200,31 @@ export default function AddComputer() {
                 <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
               </Group>
             )}
-            <Group>
-              {[
-                {
-                  icon: ClipboardPasteIcon,
-                  title: inviteOnly ? "Paste invitation link" : "Paste pairing link",
-                  onPress: () =>
-                    void Clipboard.getStringAsync()
-                      .then(fromLink)
-                      .catch(() => setError("Could not read the clipboard. Copy the link again.")),
-                },
-                {
-                  icon: KeyboardIcon,
-                  title: "Enter address and token",
-                  onPress: () => {
-                    if (privateOnly) {
-                      setError("For private pairing, scan or paste the computer's LAN or Tailscale pairing link.");
-                      return;
-                    }
-                    setManual(true);
-                    setError("");
+            {!inviteOnly && (
+              <Group>
+                {[
+                  {
+                    icon: ClipboardPasteIcon,
+                    title: "Paste pairing link",
+                    onPress: paste,
                   },
-                },
-              ]
-                .filter((row) => !inviteOnly || row.title !== "Enter address and token")
-                .map((row) => (
+                  {
+                    icon: KeyboardIcon,
+                    title: "Enter address and token",
+                    onPress: () => {
+                      if (privateOnly) {
+                        setError("For private pairing, scan or paste the computer's LAN or Tailscale pairing link.");
+                        return;
+                      }
+                      setManual(true);
+                      setError("");
+                    },
+                  },
+                ].map((row) => (
                   <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
                 ))}
-            </Group>
+              </Group>
+            )}
           </>
         )}
         {busy && !showSteps && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}

@@ -13,6 +13,12 @@ const MAX_REMEMBERED_CHARS = 32 * 1024 * 1024;
 const nameOf = (projectPath, recent) =>
   recent?.find?.((project) => project.path === projectPath)?.name ?? projectPath.split("/").findLast(Boolean) ?? projectPath;
 
+function isInstallOffer(args) {
+  const [provider, version, requestId] = args;
+  if (!["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version) return false;
+  return args.length === 2 || (args.length === 3 && typeof requestId === "string" && /^[a-f0-9-]{36}$/i.test(requestId));
+}
+
 function readOffline(cache, id, method, args) {
   if (KEPT_LISTS[method]) return cache.get(id, KEPT_LISTS[method], "") ?? [];
   if (KEPT_OBJECTS[method]) return cache.get(id, KEPT_OBJECTS[method], "") ?? null;
@@ -34,7 +40,6 @@ function readOffline(cache, id, method, args) {
     if (options?.before !== undefined) return { messages: [], hasMore: false, total: kept?.total ?? 0 };
     return kept ? { messages: kept.messages, hasMore: false, total: kept.total } : { messages: [], hasMore: false, total: 0 };
   }
-  if (method === "chat:runs") return { runs: {}, seq: 0 };
   if (method === "agent:ports") return {};
   return null;
 }
@@ -104,6 +109,10 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
     await cache?.remove(String(id)).catch(() => {});
     return snapshot();
   });
+  ipcMain.handle("computers:redial", async (_event, id) => {
+    await computers.redial(String(id));
+    return snapshot();
+  });
   ipcMain.handle("computers:set-enabled", async (_event, on) => {
     const ids = computers.list().map((item) => item.id);
     await computers.setEnabled(on === true);
@@ -132,6 +141,27 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         return qualifyResult(computerId, method, kept);
       }
       if (!blip) throw new Error(`${computer.name} is offline. ${NOT_SENT}`);
+    }
+    if (method === "agent:install-offer") {
+      if (!computer || !isInstallOffer(bare)) throw new Error("Select a CLI update offered by this computer.");
+      const [provider, version] = bare;
+      const offers = await computers.invoke(computerId, "agent:provider-updates", []);
+      const current = computers.list().find((item) => item.id === computerId);
+      if (
+        !current ||
+        current.hostId !== computer.hostId ||
+        current.addedAt !== computer.addedAt ||
+        current.relayHost !== computer.relayHost ||
+        !Array.isArray(offers) ||
+        !offers.some(
+          (item) =>
+            item?.provider === provider &&
+            item.version === version &&
+            !item.progress &&
+            (!item.queueState || ["available", "failed"].includes(item.queueState)),
+        )
+      )
+        throw new Error("The selected CLI update is no longer available. Check for updates again.");
     }
     const result = await computers.invoke(computerId, method, bare);
     const scope = cache && OPENED.has(method) && result?.state && typeof result.path === "string" ? `${computerId}\n${result.path}` : null;

@@ -259,6 +259,41 @@ async function stop(entry) {
   entry.client?.close();
 }
 
+function blankEntry(id) {
+  return {
+    id,
+    /** @type {any} */
+    runtime: null,
+    /** @type {any} */
+    client: null,
+    /** @type {any} */
+    live: null,
+    route: null,
+    /** @type {string | null} */
+    address: null,
+    state: "connecting",
+    message: null,
+    lastError: null,
+    /** @type {{ hostKey: string; token: string } | null} */
+    secrets: null,
+    /** @type {Promise<any> | null | undefined} */
+    starting: null,
+    retryTimer: null,
+    offlineTimer: null,
+    /** @type {(() => void) | null} */
+    wake: null,
+    attempts: 0,
+    failures: 0,
+    refused: false,
+    stopped: false,
+    switching: false,
+    /** @type {{ promise: Promise<void>; done: () => void } | null} */
+    recovery: null,
+    waiting: new Set(),
+    abort: new AbortController(),
+  };
+}
+
 /**
  * The other Macs this desktop drives (spec "This Mac (Electron main) › Computers"). Each saved computer, while
  * `setEnabled(true)` (Settings › Phone & sharing › Other computers), gets one runtime (daemon-runtime.cjs) whose connections
@@ -353,38 +388,7 @@ function createComputers({
   function entryFor(id) {
     const found = entries.get(id);
     if (found) return found;
-    const entry = {
-      id,
-      /** @type {any} */
-      runtime: null,
-      /** @type {any} */
-      client: null,
-      /** @type {any} */
-      live: null,
-      route: null,
-      /** @type {string | null} */
-      address: null,
-      state: "connecting",
-      message: null,
-      lastError: null,
-      /** @type {{ hostKey: string; token: string } | null} */
-      secrets: null,
-      /** @type {Promise<any> | null | undefined} */
-      starting: null,
-      retryTimer: null,
-      offlineTimer: null,
-      /** @type {(() => void) | null} */
-      wake: null,
-      attempts: 0,
-      failures: 0,
-      refused: false,
-      stopped: false,
-      switching: false,
-      /** @type {{ promise: Promise<void>; done: () => void } | null} */
-      recovery: null,
-      waiting: new Set(),
-      abort: new AbortController(),
-    };
+    const entry = blankEntry(id);
     const supervisor = createRouteSupervisor({
       lan: () => {
         const computer = store.get(id);
@@ -763,6 +767,12 @@ function createComputers({
       await ready;
       await removeComputer(id);
       changed();
+      return list();
+    },
+    async redial(id) {
+      await ready;
+      const entry = entries.get(id);
+      if (entry && !entry.stopped && !entry.refused) await redialFor(entry, reconnectWaitMs);
       return list();
     },
     async invoke(id, method, args = []) {

@@ -235,6 +235,22 @@ test("a new Link writes a line in each Chat it reaches that has messages, withou
   assert.equal((await fixture.messages(fixture.chatOf("web"))).length, 0, "a Chat without messages gets no line");
 });
 
+test("the linked summary goes out again only when it changed", async (t) => {
+  const fixture = await linkedProjects(t);
+  const prompts = [];
+  fixture.scripts.api = async (session, prompt) => {
+    prompts.push(prompt);
+    session.finish("ok");
+  };
+  await fixture.send("api", "First");
+  await waitFor(() => prompts.length === 1);
+  await waitFor(async () => (await fixture.messages(fixture.chatOf("api"))).some((message) => message.body === "ok"));
+  await fixture.send("api", "Second");
+  await waitFor(() => prompts.length === 2);
+  assert.match(prompts[0], /<linked_worktrees>/);
+  assert.doesNotMatch(prompts[1], /<linked_worktrees>/);
+});
+
 test("an idle Chat starts a turn for the Delegation, and the report reaches the requester without a turn", async (t) => {
   const fixture = await linkedProjects(t);
   let result;

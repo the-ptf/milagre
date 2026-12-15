@@ -221,10 +221,21 @@ and send the selected scope to the assistant Chat.
 
 ## What a call hears
 
-Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
-Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
-continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
-next sound is only a cough, the call sends the words it already held.
+Smart Turn on desktop and 500 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes, and send the words the moment they are written down (`sendTurn` in `voice-speculation.ts`), so
+the router works through the continuation hold instead of after it. The hold (900 ms on desktop, 450 ms on the phone)
+now only gates what the answer does. The early message carries `holdMs`: the host routes it at once, but a route that
+would start, run or look anything up waits out the hold plus a 600 ms margin (`heldBack` in `task-flow.cjs`) and then
+starts nothing if the message was stopped. The client's wait is `gated`, so `speakReply` plays nothing of the answer
+until the hold ends with nothing more said, or the caller mutes (`openGate` opens only the wait it sent). If the
+caller resumes during the hold, `dropEarly` stops the early message at once, `spokenRequest` keeps the words, and the
+next turn sends them joined; a cough after that resends the same words. A host older than this ignores `holdMs`, so an
+early message's task can start before a continuation stops it.
+
+Once a question stands, the call says a short word in the call language ("Okay.", "Hmm.", "Tá.", made by Kokoro at
+setup, `call-acks.ts`, and kept per call rather than per playback) unless some of the answer is already playing
+(`acknowledge`). It goes through the reply's
+speaker, so the phone's echo check and barge-in treat it like any line, and the answer's first sentence follows it.
 
 While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
 echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
@@ -252,6 +263,23 @@ with the phase: that also cancels a cue still waiting to start, and on desktop t
 fade. The loop also stops when the call ends.
 
 ## What a call says
+
+Each call turn first goes to a fast model on the host (`call-triage.cjs`): Haiku 4.5 when the router runs on Claude,
+GPT-6-Luna when it runs on Codex, none on other providers. It reads the board as it stands: the Projects, the task
+list with each Chat's status and PRs (the router's own lines), this computer's other Chats that are working or waiting
+on an approval or question (`call-board.cjs`), the Pull requests page's open PRs from its cache, and the last few lines
+of the conversation. The call's warm-up starts its process and reads the board while the caller is still talking. It
+returns `answer` only when the board answers the message (counts, statuses, what needs the owner, small talk) and it is
+sure (confidence 0.7); the answer is the reply to the message and the router never runs. Anything else is `handoff`:
+one sentence that names the task, PR, Project or service and says Angelo will tell them in the chat, spoken at once as
+the message's draft and saved as its reply once the call's hold passes, so the call stops waiting and its thinking
+music stops. The message stays `pending`, and the router then routes it as before, told what the call promised, with
+no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading.
+A part of the board it couldn't read (the read timed out, or the PR list came back with errors) is "not known right
+now", never empty, and with no board at all it can only hand off. A typed message, a reply to a message, photos,
+videos, a Routine Run, an execution handoff, an analysis or a message over 2,000 characters skip it, and a fast model
+that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
+Both apps wait for the first bot message that `answers` the caller's message, so neither changed for it.
 
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
 over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece
@@ -545,6 +573,28 @@ Project, in Settings › Memory. The
 router reads the newest 60 notes, each tagged with its Project, and a task's agent gets its Project's learned notes and the
 global ones in `<developer_memory>`. A message that only states a preference is a chat ("I'll keep that in mind"), not a
 task. `scripts/orchestrator-eval --learn` grades what it keeps; change the learning prompt only with it.
+
+## Babysitting sidebar Chats' PRs
+
+Babysit PRs (`babysit-watch.cjs`) gives a Chat that runs `gh pr create` a pull-request Routine. A task Chat still on the board gets one even with Babysit PRs off, unless Settings › Angelo › Babysitting › Babysit PRs from Angelo's tasks is off; its passes run in the task Chat as before.
+
+With Settings › Angelo › Babysit PRs from sidebar Chats on (off by default), a sidebar Chat's PR goes to Angelo instead (`routines/angelo-babysit.cjs`). This setting applies when the watch is created. Turning it off leaves each existing watch, its runner and any saved retry in place. The runner still uses the origin Chat’s permission mode and the Project’s memory if Use my memory is on. To hold a watch, open the tray above the composer and choose Pause. While paused, the tray keeps any pending question or approval visible alongside Resume and Stop watching. To end it and cancel the runner’s saved retries, choose Stop watching while Angelo is asking for permission, after pausing or when the PR is ready. Dismiss only hides a finished watch.
+
+The scheduler asks Angelo for a plan on each pass and sends the pass to Angelo's own runner Chat: a hidden Routine-run Chat in the same Worktree, made on the first pass with the origin's provider, model and permission mode, so the Chat that opened the PR stays quiet. Take over decides when: When the Chat is idle defers a pass while the origin is busy, Ask once per PR holds the first pass until the owner accepts for that PR (Not now hands the PR back to the Chat for good), and Right away reports the PR update directly under Left alone while the owner works in the origin. The host does this without starting an agent because a report-only prompt cannot prevent local edits. An origin send blocks new passes during preparation. The host validates and saves a new send, then checks that any continuation is still valid before asking a running pass to stop. The watch, consent and runner belong to one Chat and one PR. Watches that share a Worktree wait for the current pass to finish, including while its runner waits for an answer. Changing either requires a new watch. Pause holds new passes and saved usage-limit continuations. It lets a running turn finish. After Resume, a saved continuation can run at the next reset check if it is still eligible. A completed watch still allows a manual follow-up in its runner. Only guarded runner turns contribute to pass history. When a runner asks a question, requests approval or fails, the host wakes the origin and its snoozed ancestors. Removing the watch blocks new passes and checks the Project's Chat records for every runner owned by the watch, even if the tray lost its binding. It waits for any runner creation already committing, stops the runners, holds their ordinary queues and cancels their usage-limit continuations before releasing them. If a new runner never received a message, Stop watching archives it before removing the watch unless the owner kept it. A restart cannot start the held messages without an owner action. Handing the PR back holds passes until the owner resumes or finishes a turn in the origin. While the runner stops, the latest hand-back or resume takes effect once the stop finishes. Left alone shows the update from an interrupted pass so the owner can check for partial work before trying again. Link Chats and hosts with Angelo off keep the old behaviour.
+
+Each pass's prompt adds Angelo's role, its memory for the Project (Use my memory) and a request to end the reply with `Fixed:`, `Answered:` and `Left alone:` lines. When the runner's turn ends, those lines become the tray's history. Angelo's state per Routine (mode, runner, history, how it ended) lives in `babysit-angelo.json` beside `routines.json`, while the Routine itself records that Angelo owns it. Missing or invalid bindings require fresh consent for live watches. The Routine supplies the missing end state for finished watches. A green completion still needs a fresh readiness check. The host preserves malformed bindings in a backup before replacing them. If it cannot read or parse the file, it leaves the file untouched and blocks changes to Angelo watches until the file is restored and the host restarts. A pause, failure or host restart during runner setup requeues the PR change. The host records the destination Chat before sending. After that point, restart recovery cannot rule out side effects and leaves the update in the tray for the owner. Both reset and account-switch retries require a matching watch and Chat owner. Before automatically switching the Project account or cancelling other Chats' retries, the host checks that the runner still has permission to continue. They use the origin's current permission mode, and a change to that mode invalidates a pending launch. During reset startup the Chat keeps the retry alongside its staged message. Angelo records the pending send ID before the Chat is saved and clears it at the provider's final check. If clearing the ID fails, the host rolls back staging for another attempt. A restart can undo staging only while that ID still matches. Once cleared, the provider may have started work, so the host cannot safely replay the retry.
+
+A store with Angelo watches uses version 2. Older hosts see an empty, read-only store, but they can still resume work saved in a runner Chat. A finished Run or paused watch is insufficient for a downgrade.
+
+Before starting an older host, finish active Runs and clear any queued or interrupted work in the runners. Close the current host and keep it closed through the switch. Back up the host data directory, including `routines.json`, `babysit-angelo.json`, `accounts/accounts.json` and `links/`. Older hosts can resume a retry that belongs to a previous Account assignment. Run `node scripts/export-routines-v1.cjs --check-accounts /path/to/host-data` against the original directory even for version 1 or a host with no watches. It checks Account scopes, registered and recent Projects, Routine targets, the Chats home and saved Link directories even when the Account file is missing. For a custom Chats home, set `MILAGRE_CHATS_HOME` to that directory. An unused Link or an accessible Project can have no saved Chats. If `chats.db` still holds Chat data but `coordination.json` is missing, restore the matching file before downgrading. Cancel a retry from an earlier assignment and save in the current host before checking again.
+
+Even a retry for the current assignment blocks downgrade if it depends on an assignment ID. An older host can drop those IDs when it saves any Account edit. On upgrade the missing ID would cancel the retry. To keep the work, let the retry finish on the current host. Otherwise cancel it and save. Close the host and repeat the check.
+
+For a version 2 store, run `node scripts/export-routines-v1.cjs /path/to/routines.json /path/to/new-copy.json` from this checkout on the same computer, with the Projects accessible. Use the original Routine store in the host data directory so the exporter can repeat the Account check. It reads the runner bindings, Run history and saved Project Chats, including those of completed watches. It refuses to write a copy if it cannot verify the bindings or finds a saved continuation or queued work. It never edits the Chats.
+
+If verification fails, stay on the current host and restore any missing data. Before removing the watch, clear queued messages and interrupted work in every runner, including held messages. Removing a watch cancels usage-limit retries but leaves queued messages intact and can hide them from the exporter. If you cannot verify that the runners are clear, keep the watch and do not downgrade. Once the work is clear, close the host and repeat the check. Removing the last Angelo watch saves version 1 directly. Otherwise use the verified copy as `routines.json` for the older host. The exporter publishes the copy only after the write succeeds. It requires a destination on a filesystem that supports hard links and never overwrites a file. The copy ends the remaining Angelo watches and preserves unrelated Routines and their queues, including PRs handed back with Not now. Keep `babysit-angelo.json` with the store. On upgrade, retired watches stay out of the tray. A later export checks their saved runners again while the completed Routines are still present.
+
+The origin shows it as a tray above the composer, desktop and phone, read with `babysit:status` and refreshed on `babysit:changed` (the `routines` live signal on the phone). The row says what Angelo is on; it opens upward into what needs the owner (Angelo's questions and approvals, answered from the tray), the ready card with Merge (a second click confirms, squash) and the passes grouped by what they did. Angelo notifies once when the tray can offer Merge. A green stop ends passes. The tray keeps reading GitHub until dismissal, closure or merge, including after a restart. Confirmation checks the head, update time, review decision and GitHub’s mergeable status (clean or subject to pre-receive hooks) on each page of review threads. GitHub pins the merge to the displayed commit. GitHub’s merge endpoint can require the displayed head SHA, but checks, reviews and threads can change between the final read and the write. To enforce these conditions at merge time, require checks, approvals and resolved conversations in branch rules that the host account cannot bypass. If GitHub merges and the local save fails, both clients refresh and the completed watch retries the save without another merge. Phone answers require the sealed channel or loopback. Learn from babysitting (off by default) adds Project notes from accepted answers. Review suggestions stay disabled until the owner enables them. Neither source edits or removes existing notes.
 
 ## Angelo or a Worktree Chat
 

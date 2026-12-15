@@ -160,7 +160,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
               const account = item.account?.email || item.account?.label;
               return (
                 <section
-                  key={`${item.provider}:${item.account?.id ?? ""}`}
+                  key={item.provider}
                   aria-label={`${PROVIDER_NAMES[item.provider]} usage`}
                   data-usage-provider={item.provider}
                   className={`flex flex-col gap-2 px-2 py-2 ${index > 0 ? "border-t border-line" : ""}`}

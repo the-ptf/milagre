@@ -13,7 +13,7 @@ const { createTaskAccess } = require("./access.cjs");
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
-const { createLearning, LEARNED_SOURCE } = require("./memory-learn.cjs");
+const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
 const { createPlacement } = require("./placement.cjs");
 const { createStartTimings } = require("./start-timings.cjs");
 const { savedImages } = require("./images.cjs");
@@ -58,7 +58,10 @@ async function readMemoryInto({ store, ports, settings, now }) {
     memory: {
       ...current.memory,
       sources: result.sources,
-      notes: [...current.memory.notes.filter((note) => note.source === "Milagre" || note.source === LEARNED_SOURCE), ...result.notes],
+      notes: [
+        ...current.memory.notes.filter((note) => note.source === "Milagre" || note.source === LEARNED_SOURCE || note.source === "PR review"),
+        ...result.notes,
+      ],
       importedAt: now(),
       updatedAt: now(),
     },
@@ -379,6 +382,9 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   return {
     snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
+    settings: () => settings(),
+    memoryFor: (projectPath) => memoryForTask(store.read().memory.notes, projectPath),
+    learnFromBabysitting: (text, project, source) => learning.fromBabysitting(text, project, source),
     async projects() {
       const config = settings();
       return (await ports.projects()).map((project) => {

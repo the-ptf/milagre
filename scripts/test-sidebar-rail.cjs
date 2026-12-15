@@ -51,6 +51,7 @@ atlasRows.push(
   { id: "2", label: "Idle current chat", details: { lastAt: 10 } },
   { id: "3", label: "Pinned current chat", pinned: true, pinOrder: 1 },
   { id: "4", label: "Done current chat", doneAt: Date.now() },
+  { id: "5", label: "Login sub-Chat", parent: "1", mark: "running" },
 );
 if (params.has("empty")) atlasRows.length = 0;
 window.oneList = () => updateSettings({ chatList: "list" });
@@ -280,10 +281,22 @@ async function browserChecks() {
     assert.equal(await evaluate("window.opened"), "milagre-link:f1713d69-569d-405b-a0b2-19bfdf565a76#7", "A Link Chat opens directly with its scope");
     await waitFor(`Math.round(document.querySelector("aside").getBoundingClientRect().width) === 44`);
     await hover('[data-rail-scope="/work/atlas#2"]');
-    await waitFor(`!!document.querySelector('[data-scope-rail-popover="/work/atlas#2"]')`);
-    assert.match(await evaluate(`document.querySelector('[data-scope-rail-popover="/work/atlas#2"]').textContent`), /atlas.*Idle current chat/);
-    await evaluate(`document.querySelector('[data-scope-rail-popover="/work/atlas#2"] [data-rail-chat]').click()`);
-    assert.equal(await evaluate("window.picked"), "2", "Idle Chat also opens from its hover popover");
+    await waitFor(`!!document.querySelector('[data-scope-rail-popover="/work/atlas#2"] [data-chat-hover-card]')`);
+    assert.match(await evaluate(`document.querySelector('[data-scope-rail-popover="/work/atlas#2"]').textContent`), /Idle current chat/);
+    assert.ok(
+      !(await evaluate(`!!document.querySelector('[data-scope-rail-popover="/work/atlas#2"] [data-chat-card-subchats]')`)),
+      "A Chat without sub-Chats shows no Sub-Chats section",
+    );
+    await hover('[data-rail-scope="/work/atlas#1"]');
+    await waitFor(`!!document.querySelector('[data-scope-rail-popover="/work/atlas#1"] [data-chat-card-subchat="5"]')`);
+    assert.match(
+      await evaluate(`document.querySelector('[data-scope-rail-popover="/work/atlas#1"]').textContent`),
+      /Fix the login flow[\s\S]*Sub-Chats · 1[\s\S]*Login sub-Chat/,
+      "The rail shows the Chat's hover card with its sub-Chats",
+    );
+    await screenshot("rail-subchats");
+    await evaluate(`document.querySelector('[data-scope-rail-popover="/work/atlas#1"] [data-chat-card-subchat="5"]').click()`);
+    assert.equal(await evaluate("window.picked"), "5", "A sub-Chat opens from its parent's hover card");
     await screenshot("one-list-rail");
     await evaluate(`window.grouped()`);
     await waitFor(`document.querySelectorAll("[data-rail-scope]").length === 3 && !!document.querySelector('[data-rail-scope="/work/atlas"]')`);

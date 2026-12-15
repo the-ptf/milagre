@@ -158,6 +158,7 @@ function undoHistoryModule() {
   }));
 }
 
+const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRetry: () => () => {} };
 function load(file, modules, extra = "", cache = new Map(), reactCompiler = false) {
   if (cache.has(file)) return cache.get(file);
   // These helpers stay private in production; the source harness exposes them only to tests.
@@ -203,6 +204,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/attachment-picker$/.test(id) && !(id in modules)) return { pickAttachments: async () => [] };
       if (/^\.\.?\/attachments$/.test(id) && !(id in modules)) return require("../apps/mobile/src/attachments.ts");
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
+      if (id === "react-native-reanimated" && file === "primitives/glass-surface.tsx")
+        return {
+          __esModule: true,
+          default: { View: "AnimatedView" },
+          createAnimatedComponent: (component) => component,
+          useAnimatedStyle: (style) => style(),
+          useAnimatedProps: (props) => props(),
+        };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
       // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
@@ -337,6 +346,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
+      // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
+      if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
+        return require(`../apps/mobile/src/${base.replace(/\.ts$/, "")}.ts`);
+      if (base === "session" && id in modules && !("chatConnection" in modules[id]))
+        return { ...require("../apps/mobile/src/chat-connection.ts"), ...modules[id] };
+      if (base === "use-reconnects" && !(id in modules))
+        return modules["react-native"]?.AppState ? load("use-reconnects.ts", modules, "", cache) : { useReconnects: () => idleReconnects };
+      if (base === "webview-revival" && !(id in modules))
+        return modules.react?.useState ? load("webview-revival.ts", modules, "", cache) : { useWebViewRevival: () => ({ key: 0, failed: false, gone() {} }) };
       if (base === "fleet-setting" && !(id in modules))
         return load(
           "fleet-setting.ts",
@@ -344,6 +363,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (base === "fleet-copy" && !(id in modules))
+        return load("fleet-copy.ts", { "react-native": modules["react-native"] ?? { Platform: { OS: "ios" } } }, "", cache);
       if (["browser-back", "save-computer"].includes(base) && !(id in modules)) return load(base + ".ts", modules, "", cache);
       if (base === "use-saved-hosts" && !(id in modules))
         return load(
@@ -476,13 +497,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useNotePhoneTab() {},
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
+      if (base === "workspace-terminal" && !(id in modules))
+        return load("workspace-terminal.ts", { react: modules.react, "react-native": modules["react-native"] }, "", cache);
       if (base === "workspace-tabs-panel" && !(id in modules))
         return {
           NewTabPage: "NewTabPage",
           TabCountAction: "TabCountAction",
           WorkspaceTabStrip: "WorkspaceTabStrip",
           WorkspaceTabsView: "WorkspaceTabsView",
-          terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
           useWorkspaceTabSync: () => ({ tabsWhere: null, shownTabs: null, tabCount: 0 }),
         };
@@ -883,6 +905,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
       if (base === "work-suggestion-tray" && !(id in modules))
         return { WorkSuggestionTray: "WorkSuggestionTray", useChatWorkSuggestion: (_client, chatId) => ({ chatId }) };
+      if (base === "babysit-tray" && !(id in modules)) return { BabysitTray: "BabysitTray" };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
@@ -1480,6 +1503,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
 });
 
 test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1495,18 +1519,31 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     selectedShell: null,
   };
   const terminal = { id: "one", chatId: "/p#1", title: "zsh", cwd: "/p", busy: false };
+  const releaseClose = deferred();
+  const releaseOpen = deferred();
+  let live = [terminal];
   const client = {
     url: "computer",
     call: async (method, args) => {
       calls.push({ method, args });
-      if (method === "terminal:list") return { terminals: [terminal] };
+      if (method === "terminal:list") return { terminals: live.filter((item) => item.chatId === args[0].chatId) };
+      if (method === "terminal:close") {
+        await releaseClose.promise;
+        live = live.filter((item) => item.id !== args[0].terminalId);
+        return {};
+      }
       if (method === "terminal:profiles") return profiles;
       if (method === "terminal:setShell") {
         if (rejectSave) throw new Error("Disk full");
         profiles = { ...profiles, selectedShell: args[0].shell };
         return profiles;
       }
-      if (method === "terminal:open") return { ...terminal, id: "two", title: "bash" };
+      if (method === "terminal:open") {
+        if (args[0].command === "echo delayed") await releaseOpen.promise;
+        const next = { ...terminal, chatId: args[0].chatId, id: String(calls.length), title: args[0].command ?? "bash" };
+        live = [...live, next];
+        return next;
+      }
       throw new Error(`Unexpected method: ${method}`);
     },
   };
@@ -1518,9 +1555,17 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   });
   const pushed = [],
     panes = [];
+  const workspace = load("workspace-terminal.ts", { react, "react-native": {} });
+  let selection, folderPicker;
   const { TerminalSheet } = load("terminal.tsx", {
+    "./workspace-terminal": {
+      useSelectedTerminal(key) {
+        selection = workspace.useSelectedTerminal(key);
+        return selection;
+      },
+    },
     "./terminal-run": runs,
-    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
+    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useLayoutEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Alert: { alert: (...args) => alerts.push(args) },
@@ -1551,13 +1596,20 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./theme": themeHooks,
     "./status-pill": { StatusPill: "StatusPill" },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
-    "./ui": { CircleButton: "CircleButton", PillButton: "PillButton", PullDown: "PullDown" },
+    "./ui": {
+      CircleButton: "CircleButton",
+      PillButton: "PillButton",
+      PullDown: "PullDown",
+      showActions: (options) => {
+        folderPicker = options;
+      },
+    },
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = () => {
+  const render = (onClose, selectedChatId = "/p#1", places, newTerminal) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1" });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, newTerminal, onClose });
     react.flush();
     return tree;
   };
@@ -1585,10 +1637,34 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
-  find(tree, (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  let dismissed = 0;
+  const dismiss = () => dismissed++;
+  const attached = find(render(dismiss), (node) => node.props?.terminal);
+  live = [];
+  attached.props.onEnded();
+  await settle();
+  render(dismiss);
+  await settle();
+  assert.equal(live.length, 0, "ending the only attached shell leaves the drawer empty");
+  assert.equal(dismissed, 1, "the empty drawer closes before another tab can attach");
+  live = [terminal];
+  t.mock.timers.tick(5000);
+  await settle();
+  const places = [
+    { path: "/one", label: "One" },
+    { path: "/two", label: "Two" },
+  ];
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  render(undefined, "/p#2", places);
+  folderPicker.onSelect("0");
+  await settle();
+  assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "a late folder choice cannot launch in a previous Chat");
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  folderPicker.onSelect("1");
   await settle();
   assert.equal(calls.at(-1).method, "terminal:open");
   assert.equal(calls.at(-1).args[0].chatId, "/p#1");
+  assert.equal(calls.at(-1).args[0].cwd, "/two");
   rejectSave = true;
   picker.props.onSelect("/bin/zsh");
   await settle();
@@ -1618,6 +1694,96 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
   runner("computer", false, true)("ls");
   assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
+  let hides = 0;
+  const docked = () => render(() => hides++);
+  find(docked(), (node) => node.props?.accessibilityLabel === "Close npm test").props.onPress();
+  runner("computer")("echo replacement");
+  await settle();
+  releaseClose.resolve();
+  await settle();
+  const afterClose = docked();
+  assert.ok(find(afterClose, (node) => node.props?.accessibilityLabel === "Close echo replacement"));
+  assert.ok(!find(afterClose, (node) => node.props?.accessibilityLabel === "Close npm test"));
+  assert.equal(hides, 0);
+  runner("computer")("echo delayed");
+  find(docked(), (node) => node.props?.accessibilityRole === "tab" && !node.props.accessibilityState.selected).props.onPress();
+  releaseOpen.resolve();
+  await settle();
+  const afterOpen = docked();
+  assert.ok(find(afterOpen, (node) => node.props?.accessibilityLabel === "Close zsh"));
+  assert.ok(find(afterOpen, (node) => node.props?.children === "echo delayed" || node.props?.children?.[0] === "echo delayed"));
+  live = [...live, { ...terminal, id: "browser", title: "Browser shell" }];
+  selection.select("browser");
+  assert.ok(!find(docked(), (node) => node.props?.terminal), "a stale Chat list offers no input to a different shell");
+  await settle();
+  assert.equal(find(docked(), (node) => node.props?.terminal).props.terminal.id, "browser");
+  const where = { hostId: "computer", projectPath: "/p", worktreeId: "link" };
+  const sessions = { 1: { id: 1 }, 2: { id: 2, worktrees: [{ worktreePath: "/other", alias: "Other" }] } };
+  const project = { path: "/p", state: { sessions } };
+  const drawerReact = hookHost();
+  const drawers = load("workspace-terminal.ts", { react: drawerReact, "react-native": {} });
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const drawer = (draft = false) => {
+    drawerReact.begin();
+    return drawers.useChatTerminal(where, project, draft ? undefined : "/p#2", false, client);
+  };
+  const draft = drawer(true);
+  const draftSheet = render(draft.hideTerminal, draft.creation.selectedChatId, places, draft.creation.newTerminal);
+  assert.equal(find(draftSheet, (node) => node.props?.terminal).props.terminal.id, "browser");
+  assert.equal(find(draftSheet, (node) => node.type?.name === "TerminalHeader").props.onAdd, undefined, "a draft cannot add a shell to another Chat");
+  const { selectedChatId, newTerminal } = drawer().creation;
+  t.mock.timers.tick(1000);
+  find(
+    render(() => {}, selectedChatId, places, newTerminal),
+    (node) => node.type?.name === "TerminalHeader",
+  ).props.onAdd();
+  await settle();
+  assert.equal(calls.at(-1).method, "terminal:open");
+  assert.deepEqual({ ...calls.at(-1).args[0] }, { chatId: "/p#2", cwd: "/other" });
+  assert.equal(drawer().terminalChatId, "/p#2");
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const another = drawer();
+  const opening = another.creation.newTerminal.open("/other");
+  another.hideTerminal();
+  await opening;
+  assert.equal(drawer().terminalShown, false, "a late open cannot undo a dismissal");
+});
+
+test("a phone drawer keeps its shell after a failed open or a newer selection in the owning Chat", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, useSelectedTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const where = { hostId: "mac", projectPath: "/p", worktreeId: "link" };
+  const project = { path: "/p", state: { sessions: { 1: { id: 1 }, 2: { id: 2 } } } };
+  const delayed = deferred();
+  const client = { url: "mac", call: () => delayed.promise };
+  const render = (id) => {
+    react.begin();
+    const drawer = useChatTerminal(where, project, `/p#${id}`, false, client);
+    const shell = useSelectedTerminal(`mac|${drawer.terminalChatId}`);
+    return { ...drawer, shell };
+  };
+  await render(1).showTerminal();
+  const opening = render(2).creation.newTerminal.open();
+  render(2).shell.select("chosen");
+  delayed.resolve({ id: "created" });
+  await opening;
+  assert.equal(render(2).terminalChatId, "/p#1", "a later explicit choice wins across Chats");
+  assert.equal(render(2).shell.active, "chosen");
+  client.call = async () => {
+    throw new Error("Folder unavailable");
+  };
+  await render(2).creation.newTerminal.open();
+  assert.equal(render(2).terminalChatId, "/p#1", "a host refusal leaves the attached Chat in place");
+  assert.equal(render(2).shell.active, "chosen");
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(alerts.at(-1)[1], "Folder unavailable");
+  render(2).run.dock("/p#2");
+  assert.equal(render(2).shell.active, "created", "the earlier successful shell remains available in its Chat");
+  assert.equal(render(2).shell.error, undefined);
 });
 
 function planPanelHost(initial) {
@@ -1968,10 +2134,10 @@ test("a standalone single-choice Chat question still sends on its pick", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0][0])), { choice: ["Read"] });
 });
 
-function composerQuestionHost(request) {
-  const react = hookHost();
+function composerQuestionHost(request, sessionId) {
+  const react = hookHost({ effects: true });
   const sent = [];
-  const { ComposerQuestion } = load("composer-question.tsx", {
+  const { ComposerQuestion, ActivityComposerQuestion } = load("composer-question.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Image: "Image", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View" },
@@ -2001,12 +2167,93 @@ function composerQuestionHost(request) {
   };
   const render = () => {
     react.begin();
-    return draw(ComposerQuestion({ request, busy: false, initialAnswers: {}, field: {}, submit: (...args) => sent.push(args) }));
+    const props = { request, busy: false, field: {}, submit: (...args) => sent.push(args) };
+    return draw(
+      sessionId
+        ? ActivityComposerQuestion({ ...props, hostId: "host", projectPath: "/fixture", sessionId })
+        : ComposerQuestion({ ...props, initialAnswers: {} }),
+    );
   };
   const send = (tree) =>
     find(find(tree, (n) => n.type === "PromptField").props.renderControls("mic"), (n) => n.type === "IconButton" && /Send|Next/.test(n.props.label));
-  return { render, sent, send };
+  return { render, sent, send, unmount: react.unmount };
 }
+
+test("a pending question restores the choice and tab only in the original Chat and request", () => {
+  const questions = ["Timing", "OTA host", "Keystore"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const open = (sessionId, requestId = "batch") => composerQuestionHost({ requestId, questions }, sessionId);
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  const original = open(1);
+  radio(original.render()).props.onPress();
+  assert.equal(header(original.render()), "OTA host");
+  original.unmount();
+  const other = open(2);
+  assert.equal(header(other.render()), "Timing");
+  assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  const returned = open(1);
+  assert.equal(header(returned.render()), "OTA host");
+  find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
+  assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
+  returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
+  assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
+  const revisited = open(1);
+  find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();
+  revisited.unmount();
+  assert.equal(radio(open(1).render()).props.accessibilityState.checked, false);
+});
+
+test("a host resolution clears only that Chat's pending choice, including while another Chat is open", async () => {
+  const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const request = { requestId: "remote", questions };
+  const pending = { questions: [request] };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
+  await render().connect({ address: "address", token: "token" });
+  await render().open("/fixture");
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  for (const id of [1, 2]) {
+    const composer = composerQuestionHost(request, id);
+    radio(composer.render()).props.onPress();
+    assert.equal(header(composer.render()), "OTA host");
+    composer.unmount();
+  }
+  const { runsStore, snapshot: shown } = render();
+  runsStore.confirm(snapshot("/fixture"));
+  runsStore.confirm(snapshot("/fixture"), "another-host");
+  runsStore.confirm(snapshot("/other"), "host");
+  assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
+  runsStore.update("host|/fixture", shown, {
+    epoch: "first",
+    seq: 2,
+    detailChats: [1],
+    runs: { "/fixture#1": { questions: [] } },
+    summaries: { "/fixture#2": pending },
+  });
+  const reopened = composerQuestionHost(request, 1);
+  assert.equal(header(reopened.render()), "Timing");
+  assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
+  reopened.unmount();
+  runs = { epoch: "first", seq: 1, runs: {} };
+  await render().refresh();
+  const other = composerQuestionHost(request, 2);
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  runs = { epoch: "restarted", seq: 0, runs: {} };
+  await render().refresh();
+  const ended = composerQuestionHost(request, 2);
+  assert.equal(header(ended.render()), "Timing");
+  assert.equal(radio(ended.render()).props.accessibilityState.checked, false);
+  ended.unmount();
+});
 
 test("a Chat question sits in the composer: one pick sends a lone question, the prompt is the typed answer", () => {
   const lone = composerQuestionHost({ requestId: "lone", questions: [{ id: "choice", question: "Choice?", options: [{ label: "Read" }], allowOther: true }] });
@@ -2156,6 +2403,97 @@ const enterAnimation = {
   },
 };
 const reanimatedStub = { default: { View: "AnimatedView" }, FadeInDown: enterAnimation, Easing: { bezier() {} }, ReduceMotion: { System: "system" } };
+
+test("the phone tray confirms only the current PR, ignores stale status and can stop before consent", async () => {
+  const react = hookHost({ effects: true });
+  const { BabysitTray } = load("babysit-tray.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
+    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation, FadeIn: { delay: () => enterAnimation } },
+    "./questions": { Questions: "Questions" },
+    "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
+    "@milagre/shared/babysit": require("@milagre/shared/babysit"),
+    "@hugeicons/core-free-icons": {},
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useMotionScale: () => 1, useReducedMotion: () => true },
+    "./use-orchestrator": { useOrchestratorState: () => ({ snapshot: { settings: {} } }) },
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PillButton: "PillButton", PageScroll: "PageScroll" },
+  });
+  const reads = [];
+  const merges = [];
+  const removed = [];
+  const updates = [];
+  let signal;
+  const client = {
+    live: (_, handlers) => {
+      signal = handlers.onSignal;
+      return { close() {} };
+    },
+    call: async (method, args) => {
+      if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
+      if (method === "routines:delete") return removed.push(...args);
+      if (method === "routines:update") return updates.push(structuredClone(args));
+      assert.equal(method, "babysit:status");
+      const read = deferred();
+      reads.push(read);
+      return read.promise;
+    },
+  };
+  const ready = (number, head = "first") => ({ state: "ready", routineId: String(number), pr: { number, head }, cwd: "/wt", items: [], quiet: [] });
+  const button = (title) => {
+    react.begin();
+    const tree = BabysitTray({ client, chatId: "/project#1" });
+    return find(tree, (node) => node.type === "PillButton" && (!title || node.props.title === title))?.props;
+  };
+  button();
+  reads[0].resolve(ready(1));
+  await new Promise(setImmediate);
+  button().onPress();
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  signal("routines");
+  reads[2].resolve(ready(2));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  reads[1].resolve(ready(1));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  reads[3].resolve(ready(2, "second"));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  button().onPress();
+  assert.deepEqual(merges, [[2, "second"]]);
+  signal("routines");
+  reads[4].resolve({ ...ready(3), state: "asking" });
+  await new Promise(setImmediate);
+  button();
+  const stop = button();
+  assert.equal(stop.title, "Stop watching");
+  stop.onPress();
+  assert.deepEqual(removed, ["3"]);
+  const pending = { ...ready(4), state: "needs-you", attention: { kind: "approval", requestId: "review", title: "Run checks?" } };
+  signal("routines");
+  reads[5].resolve(pending);
+  await new Promise(setImmediate);
+  button("Pause").onPress();
+  signal("routines");
+  reads[6].resolve({ ...pending, paused: true });
+  await new Promise(setImmediate);
+  assert.equal(button("Pause"), undefined);
+  assert.ok(button("Stop watching"));
+  button("Resume").onPress();
+  assert.deepEqual(updates, [
+    ["4", { enabled: false }],
+    ["4", { enabled: true }],
+  ]);
+  react.unmount();
+});
 
 test("mobile inbox position track jumps across long lists and keeps count and accessible navigation in sync", () => {
   for (const scheme of ["dark", "light"]) {
@@ -4061,8 +4399,8 @@ function findAll(node, predicate, found = []) {
 }
 function chatHost({
   openURL,
-  pickAttachments = async () => [],
-  preparePastedImage = async () => {},
+  pickPendingAttachments = async () => [],
+  pendingPastedImage = () => ({ placeholder: { id: "pasted", name: "Pasted image.jpg", uri: "file:///pasted.png" }, ready: Promise.resolve({}) }),
   call,
   effects = false,
   alert = () => {},
@@ -4387,7 +4725,7 @@ function chatHost({
     "../pending-chats": require("../apps/mobile/src/pending-chats.ts"),
     "../chat-worktree": require("../apps/mobile/src/chat-worktree.ts"),
     "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
-    "../attachment-picker": { pickAttachments, preparePastedImage, discardPastedImage() {} },
+    "../attachment-picker": { pickPendingAttachments, pendingPastedImage, discardPastedImage() {} },
     "../attachments": require("../apps/mobile/src/attachments.ts"),
     // A test can show the Worktree branch's PR with globalThis.chatPullRequest, and PRs the Chat named with globalThis.chatNamedPullRequests.
     "../status-indicators": {
@@ -7086,7 +7424,7 @@ test("composer attachment choices stay in a native menu after the header action-
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       kinds.push(kind);
       return [];
     },
@@ -7673,26 +8011,32 @@ test("new-worktree preparation finishes its send in the background without navig
 
 test("the attachment pull-down opens the selected picker and blocks a second pick", async () => {
   const picking = deferred();
+  const reading = deferred();
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: (kind) => {
+    pickPendingAttachments: (kind) => {
       kinds.push(kind);
       return picking.promise;
     },
   });
   const menu = () => find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
+  const caption = () => find(screen.render(), (node) => node.type === "Text" && /Preparing attachment/.test(String(node.props.children)));
   assert.ok(menu(), "attachments must use a pull-down anchored to the paperclip");
   menu().props.onSelect("photos");
   assert.ok(menu().props.sections[0].items.every((item) => item.disabled));
-  assert.ok(find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"));
+  assert.equal(caption(), undefined, "no caption stands in for the attachment while the picker is open");
   menu().props.onSelect("files");
   assert.deepEqual(kinds, ["photos"]);
-  picking.resolve([]);
+  const placeholder = { id: "big", name: "Big.jpg", uri: "file:///big.heic", image: { id: "big", name: "Big.jpg" } };
+  const ready = { ...placeholder, uri: "file:///big.jpg", image: { ...placeholder.image, dataUrl: "data:image/jpeg;base64,YQ==" } };
+  picking.resolve([{ placeholder, ready: reading.promise }]);
   await settle();
-  assert.equal(
-    find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"),
-    undefined,
-  );
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [placeholder], "the chip shows before the photo is read");
+  assert.equal(caption(), undefined);
+  reading.resolve(ready);
+  await settle();
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
+  screen.session.attachments["/p#new:1"] = [];
   menu().props.onSelect("camera");
   await settle();
   assert.deepEqual(kinds, ["photos", "camera"]);
@@ -11216,10 +11560,19 @@ test("mobile account Projects search, sort this account's first and move a Proje
     { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
     { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
   ];
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": {},
+      "@milagre/shared/use-account-usage": {},
+      "./all-computers": {},
+      "./session": {},
+    }),
+  );
   const { AccountProjects } = load(
     "account-projects.tsx",
     accountModules(react, {
-      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./accounts-data": data,
       "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
       "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
       "./theme": { useTheme: () => ({ colors: {} }) },
@@ -11235,13 +11588,31 @@ test("mobile account Projects search, sort this account's first and move a Proje
       },
     }),
   );
-  const client = { call: async (...args) => calls.push(args) };
+  const client = {
+    call: async (...args) => {
+      calls.push(args);
+      if (args[0] === "accounts:scopes") {
+        if (reloads++ > 0) throw new Error("Computer offline");
+        return scopes.map((scope) => ({ ...scope, cleanupWarnings: scope.key === "/alpha" ? { claude: "Returned after leaving Settings." } : {} }));
+      }
+      const [, [key, provider, id]] = args;
+      const cleanupWarning = id ? "Check the affected Chats." : undefined;
+      return {
+        scopeKey: key,
+        providers: [{ provider, effectiveId: id ?? "default" }],
+        cleanupWarning,
+        cleanupWarnings: cleanupWarning ? { [provider]: cleanupWarning } : {},
+      };
+    },
+  };
   const render = (accountId) => {
     react.begin();
     return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
   };
   const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
   try {
+    render("work");
+    await settle();
     let tree = render("work");
     assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
     assert.deepEqual(
@@ -11251,15 +11622,28 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    assert.equal(find(tree, (n) => n.type === "InlineError" && n.props.warning).props.message, "Alpha · Returned after leaving Settings.");
     rows(tree)[1].props.onPress();
     await settle();
-    rows(render("work"))[0].props.onPress();
+    const notice = () => find(render("work"), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+    assert.equal(findAll(render("work"), (n) => n.type === "InlineError" && n.props.warning).length, 2);
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Alpha")
+      .props.onPress();
     await settle();
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Beta")
+      .props.onPress();
+    await settle();
+    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
+      ["accounts:assign", ["/beta", "claude", null]],
     ]);
-    assert.equal(reloads, 2);
+    assert.equal(reloads, 4);
     find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
     assert.deepEqual(
       rows(render("work")).map((row) => row.props.accessibilityLabel),
@@ -11596,9 +11980,9 @@ test("the mobile paste action adds a clipboard screenshot to the draft", async (
     image: { id: "clipboard", name: "Pasted image.jpg", dataUrl: "data:image/jpeg;base64,YQ==" },
   };
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       assert.equal(kind, "paste");
-      return [image];
+      return [{ placeholder: image, ready: Promise.resolve(image) }];
     },
   });
   const menu = find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
@@ -11619,14 +12003,20 @@ test("native image paste adds a screenshot and its inline reference", async () =
   };
   const loading = deferred();
   const screen = chatHost({
-    preparePastedImage: async (value) => {
+    pendingPastedImage: (value) => {
       assert.equal(value, source);
-      return loading.promise;
+      return {
+        placeholder: { id: "paste", name: "Pasted image.jpg", uri: source.uri, image: { id: "paste", name: "Pasted image.jpg" } },
+        ready: loading.promise,
+      };
     },
   });
   assert.equal(typeof screen.field().onImagePaste, "function");
   screen.field().onImagePaste(source);
   screen.field().onImagePaste(source);
+  await settle();
+  assert.equal(screen.session.attachments["/p#new:1"][0].uri, source.uri, "the pasted image's chip shows while it is compressed");
+  assert.equal(screen.field().value, "first message [Image #1] ");
   loading.resolve(image);
   await settle();
   assert.equal(screen.session.attachments["/p#new:1"].length, 1);
@@ -11670,16 +12060,20 @@ test("native paste targets only the registered field and detaches when it closes
   assert.deepEqual(registrations, [["attach", 77], "removed", ["detach", 77]]);
 });
 
-test("a native paste finishing after switching Chats does not attach to the next Chat", async () => {
+test("a native paste finishing after switching Chats stays in the Chat it was pasted into", async () => {
   const loading = deferred();
-  const screen = chatHost({ effects: true, preparePastedImage: () => loading.promise });
+  const ready = { id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" };
+  const screen = chatHost({
+    effects: true,
+    pendingPastedImage: () => ({ placeholder: { id: "paste", uri: "file:///native.png", name: "paste.jpg" }, ready: loading.promise }),
+  });
   screen.field().onImagePaste({ uri: "file:///native.png", width: 10, height: 10 });
   screen.params.id = "7";
   screen.render();
-  loading.resolve({ id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" });
+  loading.resolve(ready);
   await settle();
   assert.equal(screen.session.attachments["/p#7"], undefined);
-  assert.equal(screen.session.attachments["/p#new:1"], undefined);
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
 });
 
 test("native pasted temporary images are deleted after compression fails", async () => {
@@ -12626,6 +13020,7 @@ for (const provider of ["claude", "codex"])
           if (method === "accounts:assign") {
             snapshot.providers[0].accountId = args[2];
             snapshot.providers[0].effectiveId = args[2] || "default";
+            if (args[2] === "work") return { ...structuredClone(snapshot), cleanupWarning: "Check the affected Chats." };
           }
           return structuredClone(snapshot);
         },
@@ -12650,6 +13045,7 @@ for (const provider of ["claude", "codex"])
         ProjectIcons: "ProjectIcons",
       },
       "./ui": {
+        InlineError: "InlineError",
         ListRow: "ListRow",
         PageScroll: "PageScroll",
         PullDown: "PullDown",
@@ -12700,10 +13096,20 @@ for (const provider of ["claude", "codex"])
       );
       assert.match(items.find((i) => i.id === "__default__").title, /default@example.test/);
       menu().props.onSelect("work");
+      session.providerRevision = 1;
+      render();
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[1] === "/p" && c[2] === provider && c[3] === "work"));
+      const warning = () => find(render(), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+      assert.equal(warning(), "Check the affected Chats.");
+      session.providerRevision = 2;
+      render();
+      await settle();
+      assert.equal(warning(), "Check the affected Chats.");
+      assert.ok(menu().props.sections[0].items.find((item) => item.id === "work").checked);
       menu().props.onSelect("__default__");
       await settle();
+      assert.equal(warning(), undefined);
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
       // An assignment that later signed out offers Re-authenticate for that account only.
@@ -12768,17 +13174,83 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
+test("the model sheet retries temporary account read failures and hides unavailable account commands", async () => {
+  const react = hookHost({ effects: true });
+  const session = { providerRevision: 0 };
+  let failure = Object.assign(new Error("Computer is busy"), { status: 429 });
+  const client = {
+    call: async () => {
+      if (failure) throw failure;
+      return { scopeKey: "/p", providers: [{ provider: "claude", accountId: null, accounts: [] }] };
+    },
+  };
+  const { ModelAccountChip } = load("model-account-chip.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "expo-router": { router: {} },
+    "./session": { useSession: () => session },
+    "./icons": { Icon: "Icon" },
+    "./model-account-menu": { ModelAccountMenu: "ModelAccountMenu" },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", DISABLED_OPACITY: { row: 0.5 } },
+  });
+  const render = () => {
+    react.begin();
+    return ModelAccountChip({ client, scopeKey: "/p", provider: "claude" });
+  };
+  render();
+  await settle();
+  const notice = render();
+  assert.equal(notice.type, "ErrorNotice");
+  failure = null;
+  notice.props.retry();
+  await settle();
+  assert.equal(render().type, "ModelAccountMenu");
+  failure = new Error("Command is not available from mobile");
+  session.providerRevision++;
+  render();
+  await settle();
+  assert.equal(render(), null);
+});
+
+test("the first phone model pin preserves favorites while storage loads", async () => {
+  const read = Promise.withResolvers();
+  const hydrated = Promise.withResolvers();
+  let saved;
+  const store = load("device-setting.ts", {
+    react: {
+      useSyncExternalStore: (subscribe, get) => {
+        subscribe(hydrated.resolve);
+        return get();
+      },
+    },
+    "expo-secure-store": {
+      getItemAsync: () => read.promise,
+      setItemAsync: async (_key, value) => {
+        saved = JSON.parse(value);
+      },
+    },
+  });
+  const { useModelPins } = load("model-pins.ts", { "./device-setting": store, "@milagre/shared/model-pins": require("@milagre/shared/model-pins") });
+  assert.equal(useModelPins()[1], undefined);
+  read.resolve(JSON.stringify(["pi:first"]));
+  await hydrated.promise;
+  useModelPins()[1]({ provider: "pi", id: "second" });
+  assert.deepEqual(saved, ["pi:first", "pi:second"]);
+});
+
 test("mobile Accounts shows the chosen computer's accounts", () => {
   const opened = [];
   const { SettingsView } = loadSettings({ client: { url: "http://mac", call: async () => null } });
   find(SettingsView({ onOpen: (page) => opened.push(page) }), (n) => n.props.title === "Accounts").props.onPress();
   assert.deepEqual(opened, ["accounts"]);
-  const state = { chosen: null, views: [] };
+  const state = { chosen: null, views: [], params: {} };
   const studio = { url: "http://studio", call: async () => null };
-  const { default: Screen } = load("app/(tabs)/(settings)/accounts.tsx", {
+  const { default: Route } = load("app/(tabs)/(settings)/accounts.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     react: { useState: () => [state.chosen, (value) => (state.chosen = value)] },
-    "expo-router": { Stack: { Screen: "Screen" } },
+    "expo-router": { Stack: { Screen: "Screen" }, useLocalSearchParams: () => state.params },
     "react-native": { Text: "Text", View: "View" },
     "../settings-find": { Findable: "Findable", SettingsScroll: "SettingsScroll" },
     "../ui": { PullDown: "PullDown", SectionLabel: "SectionLabel", useStyles: () => ({ card: {}, text: {} }) },
@@ -12789,6 +13261,10 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     },
     "../accounts-section": { AccountsSection: "AccountsSection" },
   });
+  const Screen = () => {
+    const page = Route();
+    return page.type(page.props);
+  };
   const alone = Screen();
   assert.equal(find(alone, (n) => n.type === "Screen").props.options.title, "Accounts");
   assert.equal(
@@ -12797,7 +13273,7 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     "One computer needs no Computer menu",
   );
   const here = find(alone, (n) => n.type === "AccountsSection").props;
-  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, undefined, "Mac mini"]);
+  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, "http://mac", "Mac mini"]);
 
   state.views = [
     { hostId: "http://mac", name: "Mac mini", state: "online" },
@@ -12810,7 +13286,13 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   const remote = find(Screen(), (n) => n.type === "AccountsSection").props;
   assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
   find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
-  assert.equal(state.chosen, null);
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client.url, "http://mac");
+  state.chosen = null;
+  state.params = { hostId: studio.url };
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client, studio);
+  state.views = [];
+  const unavailable = find(Screen(), (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([unavailable.client, unavailable.hostId], [null, studio.url]);
 });
 
 test("a hidden suggestion keeps its original confirmation deadline and clears a held hover", (t) => {
@@ -20318,6 +20800,96 @@ test("a phone Routine whose Runs are Angelo tasks names no Project or model and 
   assert.equal(create[1][0].model, undefined);
 });
 
+test("the phone keeps paired update clients across Projects and follows each connection until replacement", async () => {
+  const react = hookHost({ effects: true });
+  const changed = [];
+  const opened = [];
+  let targets;
+  const store = {
+    setTargets: (list) => {
+      targets = list;
+    },
+    refreshHost: (id) => changed.push(id),
+  };
+  const { usePhoneUpdates } = load("phone-updates.ts", {
+    react,
+    "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "expo-crypto": { randomUUID: () => "id" },
+    "@milagre/shared/use-computer-updates": { useComputerUpdates: () => store },
+    "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
+    "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
+    "./hosts-native": {},
+    "./relay-native": {},
+    "./client": {
+      createClient: (host) => {
+        const client = {
+          url: host.id,
+          live: (_, events) => {
+            client.events = events;
+            return {
+              close: () => {
+                client.closed = true;
+              },
+            };
+          },
+          retire: () => {
+            client.retired = true;
+          },
+        };
+        opened.push(client);
+        return client;
+      },
+    },
+  });
+  const client = { url: "laptop" };
+  const render = (token, lastUsed, selected = client) => {
+    react.begin();
+    return usePhoneUpdates({ client: selected, hosts: [{ id: "studio", token, lastUsed }], refreshProviders() {} });
+  };
+  render("first", 1);
+  render("first", 2);
+  assert.equal(opened.length, 1);
+  assert.equal(targets[1].connection, opened[0]);
+  opened[0].events.onSignal("usage");
+  opened[0].events.onStatus(false);
+  assert.equal(targets[1].offline, true);
+  const { onStatus } = render("first", 3);
+  assert.equal(targets[1].offline, true);
+  assert.equal(targets[0].offline, false);
+  opened[0].events.onSignal("provider-updates");
+  opened[0].events.onStatus(true);
+  assert.deepEqual(changed, ["studio", "studio"]);
+  assert.equal(targets[1].offline, false);
+  onStatus(client, false);
+  assert.equal(targets[0].offline, true);
+  onStatus(client, true);
+  assert.equal(targets[0].offline, false);
+  client.call = async () => {
+    throw Object.assign(new Error("Connection lost"), { retry: "unknown" });
+  };
+  assert.equal((await targets[0].restart("1.0.2")).delivery, "unknown");
+  assert.equal((await targets[0].install("claude", "1.0.2")).delivery, "unknown");
+  client.call = async () => {
+    throw new Error("No update ready");
+  };
+  await assert.rejects(targets[0].restart("1.0.2"), /No update ready/);
+  const maintenance = targets[1].connection;
+  render("first", 4, { url: "studio" });
+  assert.equal(targets[0].connection, maintenance);
+  assert.equal(opened.length, 1);
+  assert.ok(!maintenance.retired);
+  render("first", 5);
+  assert.equal(targets[1].connection, maintenance);
+  opened[0].events.onStatus(false);
+  render("second", 6);
+  opened[0].events.onStatus(false);
+  assert.equal(targets[1].offline, false);
+  assert.ok(opened[0].closed && opened[0].retired);
+  assert.equal(targets[1].connection, opened[1]);
+  react.unmount();
+  assert.ok(opened[1].closed && opened[1].retired);
+});
+
 test("the phone's update chip installs the advertised release on the connected computer and hears its progress", async () => {
   const react = hookHost();
   const calls = [];
@@ -20325,6 +20897,13 @@ test("the phone's update chip installs the advertised release on the connected c
   let transport;
   let refreshed = 0;
   const { ProviderUpdatesProvider } = load("provider-update-notice.tsx", {
+    "./phone-updates": {
+      PhoneUpdates: { Provider: "PhoneUpdates" },
+      usePhoneUpdates: () => ({
+        fleet: { isSnoozed: () => false, refreshHost: (url) => calls.push(["refresh", url]) },
+        onStatus: (source, connected) => calls.push(["connected", source.url, connected]),
+      }),
+    },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Pressable: "Pressable", Text: "Text", View: "View", useWindowDimensions: () => ({ width: 390, height: 844 }) },
@@ -20383,6 +20962,12 @@ test("the phone's update chip installs the advertised release on the connected c
   lives[0].options.onSignal("usage");
   lives[0].options.onSignal("provider-updates");
   assert.equal(heard, 1, "progress on the computer reaches the phone as a provider-updates signal");
+  assert.deepEqual(calls.at(-1), ["refresh", "https://studio.local:7788"]);
+  lives[0].options.onStatus(false);
+  assert.deepEqual(calls.at(-1), ["connected", "https://studio.local:7788", false]);
+  lives[0].options.onStatus(true);
+  assert.deepEqual(calls.at(-1), ["connected", "https://studio.local:7788", true]);
+  assert.equal(heard, 2);
   stop();
   assert.equal(lives[0].closed, true);
   await transport.dismissals.add("codex:0.163.0");
@@ -20427,7 +21012,10 @@ test("a provider update dismissed on the phone stays dismissed when the connecti
   await settle();
   const first = render();
   assert.equal(first.items.map((item) => item.provider).join(","), "claude,codex");
-  first.dismiss();
+  first.dismiss(first.items.slice(1));
+  assert.equal(providers(), "claude");
+  assert.deepEqual([...saved], ["codex:0.165.0"]);
+  render().dismiss();
   assert.equal(providers(), "");
   assert.deepEqual([...saved].sort(), ["claude:2.1.312", "codex:0.165.0"]);
   current = transport(); // a reconnect builds a new client and so a new transport
@@ -21310,6 +21898,9 @@ test("Add computer can remove the public fallback before pairing a pasted invita
       usePairingSteps: () => ({ step: { kind: "idle" }, start: (value) => connected.push(value), connect() {}, cancel() {} }),
     },
     "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet() {} },
+    "../fleet-native": { useFleetState: () => ({ state: { fleet: false, snapshot: null }, removed: false }) },
+    "../fleet-choices": { fleetSelf: () => undefined },
     "../icons": { Icon: "Icon" },
     "../settings-list": { Group: "Group", Row: "Row" },
     "../ui": {
@@ -21342,6 +21933,587 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.url, direct[0]);
   assert.deepEqual(Array.from(connected[0].relay.direct), direct);
   assert.equal(connected[0].relay.key, identity.key);
+});
+
+// Fleet screens draw their own parts (FleetMap, FleetJoinState, RequestCard...) in place, as React would.
+function drawFleet(node) {
+  if (Array.isArray(node)) return node.map(drawFleet);
+  if (!node || typeof node !== "object" || !node.props) return node;
+  if (typeof node.type === "function") return drawFleet(node.type(node.props));
+  return "children" in node.props ? { ...node, props: { ...node.props, children: drawFleet(node.props.children) } } : node;
+}
+const fleetKey = "k".repeat(43);
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const fleetPhone = { id: "p", name: "Phone", kind: "phone", key: fleetKey, host: null, role: "admin", access: "full", scope: "all" };
+const fleetStudio = {
+  id: "c1",
+  name: "Studio",
+  kind: "computer",
+  key: fleetKey,
+  host: { hostId: "h".repeat(22), key: fleetKey, url: "wss://relay.example" },
+  role: "admin",
+  access: "full",
+  scope: "all",
+};
+const fleetIn = (members = [fleetPhone, fleetStudio], requests = []) => ({ fleet: "f", snapshot: { me: "p", revision: 3, members, requests }, checked: 1 });
+
+function fleetComputersScreen({ fleetOn, view }) {
+  const host = hookHost();
+  const routes = [];
+  const commands = [];
+  const { FLEET_CHANNEL_TOKEN } = require("@milagre/shared/fleet");
+  const studio = { id: "relay:studio", name: "Studio", address: "relay:studio", token: FLEET_CHANNEL_TOKEN, relay: fleetStudio.host, lastUsed: 0 };
+  const lab = { id: "lab", name: "Lab", address: "https://lab.example", token: "a".repeat(64), lastUsed: 0 };
+  const session = { hosts: [studio, lab], loadHosts: async () => {}, client: { url: studio.id } };
+  const shared = {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, Pressable: "Pressable", Text: "Text", View: "View" },
+    "expo-router": {
+      Stack: { Screen: "Screen", Toolbar: Object.assign(({ children }) => children, { Button: "ToolbarButton", View: "ToolbarView" }) },
+      router: { push: (route) => routes.push(route) },
+      useIsFocused: () => true,
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+  };
+  const fleetComputers = load("fleet-computers.tsx", {
+    ...shared,
+    "./session": { useSession: () => session },
+    "./phone-name-native": { phoneName: "" },
+    "./use-computer-status": { useComputerStatus: () => ({ [studio.id]: "online", [lab.id]: "offline" }), useRouteChanges() {} },
+    "./routes-native": { lanRoutes: { kind: () => "lan", address: () => "192.168.1.20" } },
+    "./computer-map": { ComputerMap: "ComputerMap", hostMachine: (value, reach) => ({ id: value.id, name: value.name, state: reach }) },
+    "./confirm-store": { confirm: async () => true },
+    "./fleet-native": {
+      fleetCommand: async (command) => void commands.push(command),
+      useFleetEmpty: () => null,
+      useFleetPoll() {},
+      useFleetState: () => view,
+    },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+    },
+  });
+  const { default: Computers } = load("app/(tabs)/(settings)/computers.tsx", {
+    ...shared,
+    "../fleet-setting": { useFleetSetting: () => [fleetOn] },
+    "@milagre/shared/chat-scopes": require("@milagre/shared/chat-scopes"),
+    "../session": { useSession: () => session },
+    "../hosts-native": { savedHosts: {} },
+    "../phone-name-native": { phoneName: "" },
+    "../computer-actions": { statusLine: () => "", isDesktopComputer: () => true },
+    "../use-computer-status": { useComputerStatus: () => ({}), useRouteChanges() {} },
+    "../icons": { Icon: "Icon" },
+    "../routes-native": { lanRoutes: { kind: () => null, address: () => null } },
+    "../computer-map": { ComputerMap: "ComputerMap", hostMachine: (value) => ({ id: value.id }), useComputersView: () => ["map", () => {}] },
+    "../fleet-computers": fleetComputers,
+    "../ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      RowCheckbox: "RowCheckbox",
+      Segmented: "Segmented",
+    },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(Computers());
+    },
+  };
+}
+
+test("Computers keeps the paired list and its Map/List switch with Fleet off, and is the Fleet map alone with Fleet on", async () => {
+  const off = fleetComputersScreen({ fleetOn: false, view: { state: fleetIn(), removed: false } }).render();
+  assert.equal(find(off, (node) => node.type === "Segmented")?.props.label, "Show computers as");
+  assert.equal(find(off, (node) => node.type === "ToolbarButton").props.accessibilityLabel, "Add computer");
+
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn(), removed: false } });
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "Segmented"),
+    undefined,
+    "no Map/List switch with Fleet on",
+  );
+  assert.match(texts(tree), /Everything your fleet shares with this iPhone\./);
+  const map = find(tree, (node) => node.type === "ComputerMap");
+  assert.deepEqual(
+    map.props.machines.map((machine) => [machine.name, machine.state, machine.route]),
+    [
+      ["Studio", "active", "LAN"],
+      ["Lab", "offline", "Offline"],
+    ],
+  );
+  assert.equal(map.props.hubLabel, "In your fleet · reaches 2");
+  map.props.onOpen("relay:studio");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/fleet-computer", params: { id: "relay:studio" } });
+  map.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } }, "a direct pairing keeps its own settings page");
+  const add = find(tree, (node) => node.type === "ToolbarButton");
+  assert.equal(add.props.accessibilityLabel, "Add a device");
+  add.props.onPress();
+  assert.equal(screen.routes.at(-1), "/fleet-invite");
+  assert.equal(find(tree, (node) => node.type === "ListRow" && node.props.title === "Your fleet").props.subtitle, "2 members · you're an admin");
+  find(tree, (node) => node.type === "ListRow" && node.props.title === "Leave fleet").props.onPress();
+  await settle();
+  assert.deepEqual(plain(screen.commands), [{ op: "leave" }]);
+
+  const member = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio]), removed: false } }).render();
+  assert.ok(find(member, (node) => node.type === "ComputerMap"));
+  assert.equal(
+    find(member, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "a member can't invite, so there is no +",
+  );
+});
+
+test("Add a device shows the fleet invite with its countdown, shares or copies the link, and makes a new code once it runs out", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const host = hookHost({ effects: true });
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"c".repeat(64)}`;
+  const calls = [];
+  const { default: FleetInvite } = load("app/fleet-invite.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View", Share: { share: async (content) => void calls.push(["share", content.message]) } },
+    "expo-router": { router: { back() {} } },
+    "expo-clipboard": { setStringAsync: async (text) => void calls.push(["copy", text]) },
+    "react-native-svg": { __esModule: true, default: "Svg", Path: "Path", Rect: "Rect" },
+    "@milagre/shared/fleet-qr": require("../packages/shared/src/fleet-qr.mjs"),
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        calls.push([command.op]);
+        return { fleet: "f", snapshot: fleetIn().snapshot, checked: 1, link, until: Date.now() + 10 * 60_000 };
+      },
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { CircleButton: "CircleButton", ErrorNotice: "ErrorNotice", PillButton: "PillButton", SheetBody: "SheetBody", SheetHeader: "SheetHeader" },
+  });
+  const render = () => {
+    host.begin();
+    return FleetInvite();
+  };
+  render();
+  await settle();
+  let tree = render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Add a device");
+  assert.ok(
+    find(tree, (node) => node.type === "Svg"),
+    "the invite shows as a QR code",
+  );
+  assert.match(texts(tree), /Works for 10:00/);
+  assert.match(texts(tree), /Scan this with Milagre on the other device, then allow it when the request pops up\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Share").props.onPress();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Copy link").props.onPress();
+  await settle();
+  assert.deepEqual(plain(calls), [["invite"], ["share", link], ["copy", link]]);
+  assert.ok(find(render(), (node) => node.type === "PillButton" && node.props.title === "Copied"));
+  t.mock.timers.tick(10 * 60_000);
+  tree = render();
+  assert.match(texts(tree), /This code expired\./);
+  assert.equal(
+    find(tree, (node) => node.type === "PillButton" && node.props.title === "Share"),
+    undefined,
+  );
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "New code").props.onPress();
+  render();
+  await settle();
+  assert.match(texts(render()), /Works for 10:00/);
+  assert.equal(calls.filter(([op]) => op === "invite").length, 2);
+});
+
+test("Computers with Fleet on and no fleet offers Join your fleet, and says so when an admin removed this phone", () => {
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: null, snapshot: null, checked: 0 }, removed: false } });
+  const tree = screen.render();
+  const paired = find(tree, (node) => node.type === "ComputerMap");
+  assert.equal(paired.props.hubLabel, "Paired with this iPhone");
+  assert.deepEqual(
+    paired.props.machines.map((machine) => machine.name),
+    ["Lab"],
+    "direct pairings stay on Computers outside a fleet",
+  );
+  paired.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } });
+  assert.equal(
+    find(tree, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "the empty state holds the way in",
+  );
+  const empty = find(tree, (node) => node.type === "EmptyState");
+  assert.equal(empty.props.title, "Join your fleet");
+  empty.props.action.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1" } });
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
+
+  const removed = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: "f", snapshot: null, checked: 0 }, removed: true } }).render();
+  assert.equal(find(removed, (node) => node.type === "EmptyState").props.title, "You were removed from your fleet");
+  const waiting = fleetComputersScreen({
+    fleetOn: true,
+    view: { state: { fleet: "f", snapshot: { pending: true, code: "123456", until: 1 }, checked: 0 }, removed: false },
+  }).render();
+  assert.equal(find(waiting, (node) => node.type === "EmptyState").props.title, "Waiting for an admin");
+});
+
+function fleetInviteScanner({ state }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const sheets = [];
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const { default: AddComputer } = load("app/add-computer.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable", StyleSheet: { absoluteFill: {} }, Linking: {}, Platform: { OS: "ios" } },
+    "expo-router": { router: { dismissAll() {}, replace: (route) => routes.push(route), back() {} }, useLocalSearchParams: () => ({ fleet: "1" }) },
+    "expo-camera": { CameraView: "CameraView", useCameraPermissions: () => [{ granted: true }, () => {}] },
+    "expo-clipboard": { getStringAsync: async () => link },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/pairing-link": require("@milagre/shared/pairing-link"),
+    "../fleet-setting": { useFleetSetting: () => [true] },
+    "../pairing": require("@milagre/shared/pairing-link"),
+    "../pairing-steps": { PairingStepView: "PairingStepView", usePairingSteps: () => ({ step: { kind: "idle" }, start() {}, connect() {}, cancel() {} }) },
+    "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet: (...args) => sheets.push(args) },
+    "../fleet-native": { useFleetState: () => ({ state, removed: false }) },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../icons": { Icon: "Icon" },
+    "../ui": {
+      CircleButton: "CircleButton",
+      ErrorNotice: "ErrorNotice",
+      Field: "Field",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+      Group: "Group",
+      ListRow: "ListRow",
+      SheetHeader: "SheetHeader",
+    },
+  });
+  return {
+    routes,
+    sheets,
+    render() {
+      host.begin();
+      return AddComputer();
+    },
+  };
+}
+
+test("the Fleet + scanner reads fleet invites only, asks before joining and opens the waiting screen", async () => {
+  const scanner = fleetInviteScanner({ state: { fleet: null, snapshot: null, checked: 0 } });
+  let tree = scanner.render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Join fleet");
+  assert.equal(
+    find(tree, (node) => node.type === "ListRow"),
+    undefined,
+    "no pairing rows when scanning a fleet invite",
+  );
+  find(tree, (node) => node.type === "CameraView").props.onBarcodeScanned({ data: "milagre://pair?relay=x" });
+  tree = scanner.render();
+  assert.match(find(tree, (node) => node.type === "ErrorNotice").props.message, /not a fleet invite/);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  const [[title, message, buttons]] = scanner.sheets;
+  assert.equal(title, "Join this fleet?");
+  assert.equal(message, "An admin will check a code before you're in.");
+  assert.deepEqual(
+    plain(buttons).map((button) => button.text),
+    ["Join", "Cancel"],
+  );
+  buttons[0].onPress();
+  assert.deepEqual(plain(scanner.routes), [{ pathname: "/fleet-join", params: { id: "a".repeat(43), invite: "b".repeat(64) } }]);
+
+  const member = fleetInviteScanner({ state: fleetIn() });
+  find(member.render(), (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  assert.equal(member.sheets.length, 0);
+  assert.match(find(member.render(), (node) => node.type === "ErrorNotice").props.message, /already in a fleet\. Leave it before joining another\./);
+});
+
+function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold, holdJoin }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const commands = [];
+  let view = { state: { fleet: null, snapshot: null, checked: 0 }, removed: false };
+  const { default: FleetJoin } = load("app/fleet-join.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "expo-router": {
+      router: { replace: (route) => routes.push(route), back: () => routes.push("back"), navigate: (route) => routes.push(route) },
+      useLocalSearchParams: () => ({ id: "a".repeat(43), invite: "b".repeat(64) }),
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/fleet": require("@milagre/shared/fleet"),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        commands.push(command.op);
+        if (command.op === "local") {
+          if (hold) await hold;
+          return local;
+        }
+        if (command.op === "join") {
+          if (holdJoin) await holdJoin;
+          if (joined instanceof Error) throw joined;
+          return joined;
+        }
+        if (command.op === "read") {
+          const next = read();
+          if (next instanceof Error) throw next;
+          view = { state: next, removed: false };
+          return next;
+        }
+        return { fleet: null, snapshot: null, checked: 0 };
+      },
+      useFleetState: () => view,
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../fleet-code": { CodeCells: "CodeCells" },
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", ProgressBar: "ProgressBar" },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(FleetJoin());
+    },
+  };
+}
+
+const refused = () => Object.assign(new Error("Fleet request refused."), { status: 403 });
+
+test("joining a fleet shows the code while an admin decides, then You're in from the directory", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  let answer = () => ({ fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 });
+  const screen = fleetJoinScreen({ read: () => answer(), joined: { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 } });
+  assert.match(texts(screen.render()), /Sending your request/);
+  await settle();
+  let tree = screen.render();
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  assert.match(texts(tree), /Waiting for an admin/);
+  assert.match(texts(tree), /Code works for 5:00/);
+  assert.match(texts(tree), /No request on their screen\? They need Milagre open on a computer in your fleet\./);
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  tree = screen.render();
+  assert.match(texts(tree), /You're in the fleet/);
+  assert.match(texts(tree), /with Chats only\. 1 computer is on their way\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Show computers").props.onPress();
+  assert.deepEqual(plain(screen.routes), ["back", "/computers"]);
+  assert.deepEqual(plain(screen.commands), ["local", "join", "read"]);
+});
+
+test("a join an admin refuses reads Request denied, and one nobody answers reads The code expired", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const denied = fleetJoinScreen({ read: refused, joined: pending });
+  denied.render();
+  await settle();
+  denied.render();
+  t.mock.timers.tick(3000);
+  await settle();
+  let tree = denied.render();
+  assert.match(texts(tree), /Request denied/);
+  assert.ok(denied.commands.includes("forget"), "a refused join forgets the fleet on this phone");
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Scan again").props.onPress();
+  assert.deepEqual(plain(denied.routes), [{ pathname: "/add-computer", params: { fleet: "1" } }]);
+
+  const expired = fleetJoinScreen({ read: () => pending, joined: pending });
+  expired.render();
+  await settle();
+  expired.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  tree = expired.render();
+  assert.match(texts(tree), /The code expired/);
+  assert.deepEqual(
+    findAll(tree, (node) => node.type === "PillButton").map((node) => node.props.title),
+    ["Scan again", "Close"],
+  );
+});
+
+test("a join keeps the saved credential when retrying the same fleet, and an approval that lands at expiry still lets it in", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "a".repeat(43), snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const retry = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "a".repeat(43), snapshot: null, checked: 0 } });
+  retry.render();
+  await settle();
+  assert.deepEqual(plain(retry.commands), ["local", "join"], "no forget before joining the same fleet again");
+  const other = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "o".repeat(43), snapshot: null, checked: 0 } });
+  other.render();
+  await settle();
+  assert.deepEqual(plain(other.commands), ["local", "forget", "join"]);
+
+  let answer = () => pending;
+  const late = fleetJoinScreen({ read: () => answer(), joined: pending });
+  late.render();
+  await settle();
+  late.render();
+  t.mock.timers.tick(5 * 60_000 - 3000);
+  await settle();
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  assert.match(texts(late.render()), /You're in the fleet/);
+  assert.ok(!late.commands.includes("forget"), "an admitted phone keeps its credential");
+});
+
+test("after the countdown ends the join says Checking until the directory answers, and a cancelled join that got in keeps its credential", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const offline = fleetJoinScreen({ read: () => new Error("The network connection was lost."), joined: pending });
+  offline.render();
+  await settle();
+  offline.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  const tree = offline.render();
+  assert.match(texts(tree), /Checking…/);
+  assert.doesNotMatch(texts(tree), /The code expired/);
+  assert.ok(!offline.commands.includes("forget"), "nothing is forgotten before the directory answers");
+
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const admitted = fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  const late = fleetJoinScreen({ read: () => admitted, joined: admitted, holdJoin: hold });
+  late.render();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"]);
+  find(late.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"], "a join that came back allowed is kept, not forgotten");
+
+  for (const [failure, forgets] of [
+    [new Error("The network connection was lost."), false],
+    [Object.assign(new Error("Fleet request refused."), { status: 403 }), true],
+  ]) {
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const lost = fleetJoinScreen({ read: () => pending, joined: failure, holdJoin: gate });
+    lost.render();
+    await settle();
+    find(lost.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+    open();
+    await settle();
+    assert.equal(
+      lost.commands.includes("forget"),
+      forgets,
+      forgets ? "a refused join is forgotten" : "a join with no answer keeps its credential for the next read",
+    );
+  }
+});
+
+test("Cancel while the join is starting sends no join", async () => {
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until: Date.now() + 60_000 }, checked: 0 };
+  const screen = fleetJoinScreen({ read: () => pending, joined: pending, hold });
+  const tree = screen.render();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(screen.commands), ["local"]);
+  assert.deepEqual(plain(screen.routes), ["back"]);
+});
+
+function fleetRequestsOverlay(initial) {
+  const host = hookHost({ effects: true });
+  const commands = [];
+  const view = { state: initial, removed: false };
+  const { FleetRequests } = load("fleet-requests.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "react-native-reanimated": { default: { View: "AnimatedView" }, FadeInUp: "FadeInUp", FadeOutUp: "FadeOutUp" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+    "./fleet-native": { fleetCommand: async (command) => void commands.push(command), useFleetPoll() {}, useFleetState: () => view },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./fleet-code": { CodeCells: "CodeCells" },
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", Segmented: "Segmented" },
+  });
+  return {
+    view,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(jsx(FleetRequests, {}));
+    },
+  };
+}
+
+test("a join request drops in for an admin, arms Allow after a moment and sends the chosen access", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const request = { member: ipad, code: "482913", until: 1_000_000 + 272_000 };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [request]));
+  let tree = overlay.render();
+  assert.match(texts(tree), /Ana's iPad wants to join/);
+  assert.match(texts(tree), /4:32 left/);
+  assert.match(texts(tree), /Allow only if their screen shows this code\./);
+  assert.doesNotMatch(texts(tree), /can answer too/);
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  const allow = () => find(overlay.render(), (node) => node.type === "PillButton" && node.props.title === "Allow");
+  assert.equal(allow().props.disabled, true, "Allow waits before it can be tapped");
+  t.mock.timers.tick(500);
+  assert.equal(allow().props.disabled, false);
+  find(overlay.render(), (node) => node.type === "Segmented").props.onChange("full");
+  allow().props.onPress();
+  await settle();
+  assert.deepEqual(plain(overlay.commands), [{ op: "allow", id: "q", code: "482913", revision: 3, scope: "all", access: "full", role: "member" }]);
+  tree = overlay.render();
+  assert.equal(tree, null, "the card leaves once answered here");
+  overlay.view.state = fleetIn(undefined, [{ ...request, code: "777111" }]);
+  assert.match(texts(overlay.render()), /Ana's iPad wants to join/, "a new request from the same device shows again");
+
+  const stale = fleetRequestsOverlay(fleetIn(undefined, [{ ...request, member: { ...ipad, id: "s" } }]));
+  stale.render();
+  t.mock.timers.tick(500);
+  find(stale.render(), (node) => node.type === "Segmented").props.onChange("full");
+  stale.view.state = fleetIn([{ ...fleetPhone, role: "approver", access: "chats" }, fleetStudio], [{ ...request, member: { ...ipad, id: "s" } }]);
+  find(stale.render(), (node) => node.type === "PillButton" && node.props.title === "Allow").props.onPress();
+  await settle();
+  assert.equal(stale.commands[0].access, "chats", "a chats-only approver can't hand out full control");
+
+  const members = fleetRequestsOverlay(fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio], [request]));
+  assert.equal(members.render(), null, "members don't answer join requests");
+});
+
+test("a join request another admin answers first says so and slides away", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [{ member: ipad, code: "482913", until: 1_000_000 + 272_000 }]));
+  overlay.render();
+  overlay.view.state = fleetIn([fleetPhone, fleetStudio, { ...ipad, role: "member", access: "chats", scope: "all" }]);
+  overlay.render();
+  const tree = overlay.render();
+  assert.match(texts(tree), /Allowed on another computer/);
+  assert.match(texts(tree), /Ana's iPad · Nothing to do here\./);
+  t.mock.timers.tick(3200);
+  overlay.render();
+  assert.equal(overlay.render(), null);
 });
 
 function pairingLinkScreen({ hosts = [], params, connects = true }) {
@@ -21924,6 +23096,185 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.doesNotMatch(strip(), /Saved copy/);
   state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
   assert.match(strip(), /Saved copy/);
+});
+
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
 });
 
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
@@ -23315,8 +24666,10 @@ test("artifact feedback opens its tab and reveals after ready, including a repea
 test("artifact route forwards a feedback target to the native viewer", () => {
   const params = { hostId: "mac", chatId: "/p#7", id: "page", kind: "html", tab: "headers", comment: "12345678", requestId: "2" };
   const { default: Screen } = load("app/artifact-sheet.tsx", {
+    react: { useEffect() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "expo-router": { useLocalSearchParams: () => params },
+    "../hosts-native": { savedNavigation: { setViewer: async () => {} } },
     "../artifact": { ArtifactSheet: "ArtifactSheet" },
     "../designs-sheet": { DesignsSheet: "DesignsSheet" },
   });
@@ -23536,6 +24889,24 @@ function panelHost(width = 390) {
     },
   };
 }
+
+test("the phone tab backdrop follows a partial swipe back to clear, blurring only on iOS", () => {
+  for (const OS of ["ios", "android"]) {
+    const { PickerBackdrop } = load("primitives/glass-surface.tsx", {
+      ...primitiveModules,
+      "react-native": { ...primitiveModules["react-native"], Platform: { OS } },
+    });
+    const draw = (value) => PickerBackdrop({ progress: { get: () => value } });
+    const strength = (node) => (OS === "ios" ? node.props.animatedProps.blurAmount : Object.assign({}, ...node.props.style).opacity);
+    const open = draw(-1);
+    assert.equal(open.type, OS === "ios" ? "BlurView" : "AnimatedView");
+    assert.equal(open.props.pointerEvents, "none");
+    assert.ok(strength(draw(-0.5)) > 0 && strength(draw(-0.5)) < strength(open));
+    assert.equal(strength(draw(0)), 0);
+    assert.equal(strength(draw(0.1)), 0);
+    assert.equal(strength(draw(-1.1)), strength(open));
+  }
+});
 
 test("a new iPad Chat clears docked Changes through attachment and in-place updates", () => {
   for (const transition of ["attach", "update"]) {
@@ -24498,12 +25869,13 @@ test("a comment pill opens under its pin or box, inside the viewer and above the
   const keep = () => find(frame().pill, (node) => node.type?.name === "RoundButton" && node.props.label === "Keep comment");
   assert.equal(keep().type.name, "RoundButton");
   const round = () => keep().type(keep().props);
+  assert.equal(find(round(), (node) => node.type === "Icon").props.icon, "ArrowUp01Icon");
   assert.equal(round().props.style.backgroundColor, "field");
   field.props.onChangeText("Bigger title");
-  assert.equal(round().props.style.backgroundColor, "ink", "the check fills once there is text");
+  assert.equal(round().props.style.backgroundColor, "ink", "the arrow button fills once there is text");
   round().props.onPress();
   field.props.onSubmitEditing();
-  assert.deepEqual(kept, [1, 1], "the check and Return both keep the draft");
+  assert.deepEqual(kept, [1, 1], "the arrow and Return both keep the draft");
   assert.equal(
     find(frame().pill, (node) => node.props.label === "Add a photo"),
     undefined,
@@ -25579,6 +26951,159 @@ function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
     "expo-file-system": { Directory, File, Paths: { document: "/document" } },
   });
 }
+
+test("Chat and Browser share the pending first Terminal and keep a later selection", async () => {
+  const react = hookHost();
+  const { useSelectedTerminal } = load("workspace-terminal.ts", { react, "react-native": {} });
+  const sheet = () => {
+    react.begin();
+    return useSelectedTerminal("mac|/p#1");
+  };
+  const result = deferred();
+  let opens = 0;
+  const client = {
+    call: (method) => {
+      assert.equal(method, "terminal:open");
+      opens++;
+      return result.promise;
+    },
+  };
+  const { open: openFromChat } = sheet();
+  const chat = openFromChat(client, "/p#1", undefined, undefined, true);
+  const { select, open: openFromBrowser } = sheet();
+  const browser = openFromBrowser(client, "/p#1", undefined, undefined, true);
+  select("other");
+  result.resolve({ id: "shared" });
+  assert.equal((await chat).id, "shared");
+  assert.equal((await browser).id, "shared");
+  assert.equal(opens, 1);
+  assert.equal(sheet().active, "other");
+  const first = deferred();
+  const folders = { call: (_method, [{ cwd }]) => (cwd === "/a" ? first.promise : Promise.resolve({ id: "b" })) };
+  const folderA = openFromChat(folders, "/p#1", "/a", undefined, true);
+  const folderB = openFromBrowser(folders, "/p#1", "/b", undefined, true);
+  first.resolve({ id: "a" });
+  assert.equal((await folderA).id, "a");
+  assert.equal((await folderB).id, "b");
+  assert.equal(sheet().active, "b");
+  const stale = sheet();
+  await openFromChat(
+    {
+      call: async () => {
+        throw new Error("Offline");
+      },
+    },
+    "/p#1",
+  );
+  assert.ok(sheet().error);
+  sheet().onList([{ id: "b" }]);
+  assert.ok(sheet().error);
+  await openFromBrowser({ call: async () => ({ id: "new" }) }, "/p#1");
+  assert.equal(sheet().error, undefined);
+  stale.onList([{ id: "b" }]);
+  assert.equal(sheet().active, "new");
+  sheet().onList([{ id: "b" }]);
+  assert.equal(sheet().active, undefined);
+});
+
+test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
+  const project = { path: "/p", state: { sessions } };
+  const render = (id, hostId = "mac") => {
+    react.begin();
+    return useChatTerminal({ hostId, projectPath: project.path, worktreeId: sessions[id].worktree_id }, project, `/p#${id}`, false);
+  };
+  render(1).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(render(2).terminalChatId, "/p#1");
+  assert.equal(render(3).terminalShown, false);
+  assert.equal(render(2, "other").terminalShown, false);
+  render(3).showTerminal();
+  render(2, "other").showTerminal();
+  render(2).hideTerminal();
+  assert.equal(render(1).terminalShown, false);
+  assert.equal(render(3).terminalShown, true);
+  assert.equal(render(3).terminalChatId, "/p#3");
+  assert.equal(render(2, "other").terminalShown, true);
+  assert.equal(render(2, "other").terminalChatId, "/p#2");
+  render(2).showTerminal();
+  assert.equal(render(1).terminalChatId, "/p#1");
+  sessions[1].archived = true;
+  assert.equal(render(2).terminalShown, false);
+  sessions[2].done_at = 1;
+  render(2).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  sessions[1].archived = false;
+  assert.equal(render(1).terminalShown, false);
+  delete sessions[2].done_at;
+  const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
+  const available = new Set(["/p#1", "/p#2", "/p#3"]);
+  let offline = false;
+  const client = {
+    url: "mac",
+    call: async (method, [{ chatId }]) => {
+      assert.equal(method, "terminal:list");
+      if (offline) throw new Error("Disconnected");
+      return { terminals: available.has(chatId) ? [{ id: chatId }] : [] };
+    },
+  };
+  const linked = (id) => {
+    react.begin();
+    return useChatTerminal(link, project, `/p#${id}`, false, client);
+  };
+  linked(1).showTerminal();
+  const { run, terminalChatId, hideTerminal: finishEarlierClose } = linked(3);
+  assert.equal(terminalChatId, "/p#1");
+  assert.equal(run.chatId, "/p#3");
+  run.dock(run.chatId);
+  finishEarlierClose();
+  assert.equal(linked(1).terminalShown, true);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  linked(1).hideTerminal();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(3).terminalChatId, "/p#1");
+  await showWorkspaceTerminal(link, project, 3, client);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  const pending = linked(1).showTerminal();
+  linked(3).hideTerminal();
+  await pending;
+  assert.equal(linked(3).terminalShown, false);
+  const first = linked(1).showTerminal();
+  const second = linked(2).showTerminal();
+  await Promise.all([first, second]);
+  assert.equal(linked(1).terminalChatId, "/p#2");
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  offline = true;
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalShown, false);
+  offline = false;
+  alerts
+    .at(-1)[2]
+    .find((button) => button.text === "Try again")
+    .onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).terminalShown, true);
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  available.delete("/p#1");
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  assert.equal(linked(1).terminalShown, true);
+  linked(1).hideTerminal();
+  available.clear();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).chat.id, 1);
+});
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

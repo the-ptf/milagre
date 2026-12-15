@@ -1,11 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon } from "./icon-data";
 import type { AgentQuestion, QuestionRequest } from "@milagre/shared/model";
 import { asksInComposer } from "@milagre/shared/question-composer";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
+import { questionCap, useDockRoom } from "./dock-room";
 import { Icon, type IconData } from "./icons";
 import { openBoardItem, taskChatKey, taskClient } from "./orchestrator-actions";
 import { TaskDesigns } from "./orchestrator-task-designs";
@@ -21,6 +22,8 @@ import type { Session } from "./session";
 import type { OrchestratorHost } from "./use-orchestrator-client";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton, PillButton, pressStyle } from "./ui";
+
+const CARD_CHROME = 100;
 
 let asked = { id: "", turn: 0 };
 const askedListeners = new Set<() => void>();
@@ -208,6 +211,7 @@ export function QuestionCard({
 }) {
   const { colors } = useTheme();
   const sending = useAnswers();
+  const room = useDockRoom();
   const [error, setError] = useState("");
   const item = items[index];
   if (!item) return null;
@@ -250,15 +254,22 @@ export function QuestionCard({
         ) : null}
         <IconButton label="Hide" icon={ArrowDown01Icon} size={32} onPress={onCollapse} />
       </View>
-      {title ? (
-        <Text
-          accessibilityRole="header"
-          style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", paddingHorizontal: space.xxs }}
-        >
-          {title}
-        </Text>
-      ) : null}
-      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      <ScrollView
+        key={key}
+        style={{ flexGrow: 0, maxHeight: questionCap(room - CARD_CHROME) }}
+        contentContainerStyle={{ gap: space.xs }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {title ? (
+          <Text
+            accessibilityRole="header"
+            style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", paddingHorizontal: space.xxs }}
+          >
+            {title}
+          </Text>
+        ) : null}
+        <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      </ScrollView>
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>

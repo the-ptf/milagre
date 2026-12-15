@@ -33,14 +33,18 @@ test("a start past the limit fails with a notice, and its own failure after that
   assert.equal(events[1].status, "failed");
 });
 
-test("the step's time counts the whole wait, not only the part on screen", async () => {
+test("the step's time counts the whole wait, not only the part on screen", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
   const events = [];
   const started = Promise.withResolvers();
-  const before = Date.now();
   const watching = watchStart(started.promise, { emit: (event) => events.push(event), name: "Codex", resuming: true, slowMs: 40 });
-  await waitUntil(() => events.length === 1);
+  t.mock.timers.tick(39);
+  assert.equal(events.length, 0);
+  t.mock.timers.tick(1);
+  assert.equal(events.length, 1);
+  t.mock.timers.tick(15);
   started.resolve();
   await watching;
-  assert.ok(events[0].step.startedAt <= before + 5);
-  assert.ok(events[1].durationMs >= 40);
+  assert.equal(events[0].step.startedAt, 1000);
+  assert.equal(events[1].durationMs, 55);
 });

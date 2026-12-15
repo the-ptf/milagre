@@ -110,7 +110,7 @@ function skillCommands(prompt) {
   return new Set(promptSkillTokens(outsideFences(prompt)).map((token) => token.name.toLowerCase()));
 }
 
-async function expandSkillPrompt(projectPath, prompt, options) {
+async function expandSkillPrompt(projectPath, prompt, options, earlier = null) {
   const visible = outsideFences(prompt);
   const commands = skillCommands(prompt);
   if (!commands.size) return prompt;
@@ -129,6 +129,13 @@ async function expandSkillPrompt(projectPath, prompt, options) {
   let totalBytes = 0;
   for (const skill of selected) {
     const content = await readSkill(skill.path);
+    if (earlier?.has(skill.path, content)) {
+      sections.push(
+        `Skill /${skill.name}\nSource: ${skill.path}\n\nIts instructions are unchanged since they were given earlier in this Chat; apply them again.`,
+      );
+      continue;
+    }
+    earlier?.add(skill.path, content);
     totalBytes += Buffer.byteLength(content, "utf8");
     if (totalBytes > MAX_SKILL_BYTES) throw new Error("Selected skills are too large for one request. Use fewer skills.");
     sections.push(`Skill /${skill.name}\nSource: ${skill.path}\nResolve relative references from: ${path.dirname(skill.path)}\n\n${content}`);

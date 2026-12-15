@@ -104,25 +104,26 @@ async function browserChecks() {
     await click(model);
     await waitFor(`!!document.querySelector('[data-picker-panel] input')`);
     const account = '[data-model-account] button[aria-haspopup="listbox"]';
+    const menu = '[role="listbox"][aria-label="Codex account"]';
     await waitFor(`document.querySelector('${account}')?.textContent.includes('personal@example.test')`);
     await click(account);
-    await waitFor(`!!document.querySelector('[role="listbox"]')`);
+    await waitFor(`!!document.querySelector('${menu}')`);
     assert.equal(
       await evaluate(`(() => {
-      const menu = document.querySelector('[role="listbox"]').getBoundingClientRect();
+      const menu = document.querySelector('${menu}').getBoundingClientRect();
       const trigger = document.querySelector('${account}').getBoundingClientRect();
       return Math.min(Math.abs(menu.top - trigger.bottom), Math.abs(menu.bottom - trigger.top)) < 12;
     })()`),
       true,
       "The account menu anchors beside its trigger",
     );
-    assert.equal(await evaluate(`document.querySelector('[role="option"]:last-child').disabled`), true, "Signed-out accounts cannot be chosen");
-    await click('[role="option"]:nth-child(3)');
+    assert.equal(await evaluate(`[...document.querySelectorAll('${menu} [role="option"]')].at(-1).disabled`), true, "Signed-out accounts cannot be chosen");
+    await click(`${menu} [role="option"]:nth-child(3)`);
     await waitFor(`document.querySelector('${account}')?.textContent.includes('work@example.test')`);
     assert.deepEqual(await evaluate("window.accountWrites"), [{ scope: "/fixture", provider: "codex", id: "work" }]);
     assert.equal(await evaluate(`!!document.querySelector('[data-model-picker]')`), true, "Picking an account keeps the model picker open");
     await click(account);
-    await evaluate(`document.querySelector('[role="option"]').click()`);
+    await evaluate(`document.querySelector('${menu} [role="option"]').click()`);
     await waitFor(`document.querySelector('${account}')?.textContent.includes('personal@example.test')`);
     assert.equal(await evaluate("window.accountWrites.at(-1).id"), null, "Computer-default inheritance can be restored");
     await screenshot("model-account-default");
@@ -131,7 +132,7 @@ async function browserChecks() {
     await click(account);
     await evaluate("window.accountFailure = true");
     await click(account);
-    await evaluate(`document.querySelectorAll('[role="option"]')[2].click()`);
+    await evaluate(`document.querySelectorAll('${menu} [role="option"]')[2].click()`);
     await waitFor(`document.querySelector('[role="alert"]')?.textContent.includes('Could not save account')`);
     await evaluate("window.accountFailure = false");
     await evaluate(`document.querySelector('[role="alert"] button').click()`);

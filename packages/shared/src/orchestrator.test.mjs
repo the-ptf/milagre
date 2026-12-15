@@ -494,3 +494,14 @@ test("videos on a task or message keep a name and an absolute path, at most thre
   assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "" }).videos, []);
   assert.deepEqual(normalizeOrchestratorTask({ id: "t", prompt: "p", videos: four.slice(0, 2) }).videos, four.slice(0, 2));
 });
+
+test("Angelo babysits its own tasks' PRs by default, and sidebar Chats' only when the owner turns it on", () => {
+  const defaults = normalizeOrchestratorSettings({});
+  assert.equal(defaults.babysitTasks, true);
+  assert.equal(defaults.babysitSidebarChats, false);
+  assert.equal(defaults.babysitTakeOver, "idle");
+  assert.equal(defaults.babysitLearn, false);
+  const set = normalizeOrchestratorSettings({ babysitSidebarChats: true, babysitTakeOver: "now", babysitTasks: false, babysitMemory: false });
+  assert.deepEqual([set.babysitSidebarChats, set.babysitTakeOver, set.babysitTasks, set.babysitMemory], [true, "now", false, false]);
+  assert.equal(normalizeOrchestratorSettings({ babysitTakeOver: "later" }).babysitTakeOver, "idle");
+});

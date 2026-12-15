@@ -1,5 +1,6 @@
 const { isSealed, sealedPhone } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
+const { contractFor } = require("@milagre/core/command-input");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { ATTACHMENT_PART_TYPE, readAttachmentPart } = require("@milagre/shared/attachment-upload");
@@ -23,6 +24,7 @@ const {
 const MAX_BODY = 1024 * 1024;
 const MAX_CHAT_LISTS = 20;
 const CHAT_LIST_READS = 4;
+const BABYSIT_ACTIONS = contractFor("babysit:act").inputSchema.properties.action.enum;
 
 const contentType = (req) => req.headers["content-type"]?.split(";")[0].trim();
 
@@ -127,10 +129,12 @@ const withoutSecretQuestion = (item) => {
   return rest;
 };
 
-/** The same rule for every reply that carries questions: `chat:runs` and the Inbox, by route or by RPC. */
+/** Omit masked questions from phone replies on unsealed connections. */
 function forChannel(req, method, value) {
   if (plainSecretsAllowed(req) || !value || typeof value !== "object") return value;
   if (method === "chat:runs") return runsFor(req, value);
+  if ((method === "babysit:status" || method === "babysit:act") && value.attention?.kind === "question" && masked(value.attention))
+    return { ...value, state: value.state === "needs-you" ? "waiting" : value.state, attention: null };
   if (method === "chat:inbox")
     return { ...value, agents: (value.agents ?? []).map(withoutSecretQuestion), items: (value.items ?? []).map(withoutSecretQuestion) };
   return value;
@@ -144,7 +148,7 @@ const masksAnswer = (runs, chatId, requestId) =>
  * out. A masked question is known by the question this computer holds, whatever the phone says about it.
  */
 async function carriesSecret(request, hostRuns) {
-  if (request.method === "secrets:set") return true;
+  if (request.method === "secrets:set" || (request.method === "babysit:act" && request.args[1] === "answer")) return true;
   if (request.method !== "agent:answer-question") return false;
   const { chatId, requestId, secretAnswer } = request.args[0] ?? {};
   return isSecretRequest(requestId) || secretAnswer === true || masksAnswer((await hostRuns.read()).runs, chatId, requestId);
@@ -191,6 +195,7 @@ function createMobileRoutes({
   };
   async function dispatch(req, method, args) {
     if (!METHODS.has(method)) throw failure(403, "Command is not available from mobile");
+    if (method === "babysit:act" && !BABYSIT_ACTIONS.includes(args[1])) throw failure(400, "Invalid PR watch action");
     const request = { method, args };
     if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))

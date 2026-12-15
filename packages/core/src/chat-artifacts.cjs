@@ -5,7 +5,6 @@ const { z } = require("zod");
 const { designDocumentInputSchema, designOperationInputSchema, designEditIntentSchema, DESIGN_MIN_SCREEN } = require("@milagre/shared/design-schemas");
 const { withDesignHost } = require("./design-host-fonts.cjs");
 const designImplementation = () => withDesignHost(require("@milagre/shared/design"));
-const { checkDesignCode } = require("@milagre/shared/artifact-document");
 const { MAX_HTML, checkDesignHtml, editDesignHtml } = require("./design-html.cjs");
 const { ASSET_NAME, ASSET_HASH, MAX_ASSET_BYTES, MAX_PAGE_ASSETS, MAX_PAGE_ASSET_BYTES, assetType, mentionsAsset } = require("@milagre/shared/artifact-assets");
 const { openAttachment } = require("./attachment-preview.cjs");
@@ -17,6 +16,7 @@ const { MAX_TABS, checkTabs } = require("./artifact-tabs.cjs");
 const { designFeedback, interactiveFeedback, inspectLayerDesign, INTERACTIVE_GUIDE, DESIGN_MODE_INPUT } = require("./design-feedback.cjs");
 const { skillRef } = require("./bundled-skills.cjs");
 const { createCommentStore, artifactCommentToolDefinitions, COMMENTS } = require("./artifact-comments.cjs");
+const { validateDesign } = require("./design-validate.cjs");
 
 const MAX_VERSIONS = 50;
 const VIEWPORT = { width: 1280, height: 800 };
@@ -709,7 +709,7 @@ function artifactToolDefinitions(
     {
       name: "design_validate",
       description:
-        "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying) and the resulting document. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
+        "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying), and the resulting document only with includeDocument: true. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
       input: {
         document: z.looseObject({}).optional().describe("A layer design document, shaped as design_show's document."),
         html: z.string().min(1).max(MAX_HTML).optional(),
@@ -719,41 +719,10 @@ function artifactToolDefinitions(
         expectedVersion: z.number().int().positive().optional(),
         operations: z.array(designOperationInputSchema).min(1).max(1000).optional(),
         intent: designEditIntentSchema.optional(),
+        includeDocument: z.boolean().optional(),
       },
       readOnly: true,
-      run: async (args) => {
-        if (args.html !== undefined) {
-          if (args.document || args.id || args.operations || !args.width || !args.height) throw Error("Send html with width and height, and nothing else.");
-          const problems = checkDesignCode(args.html);
-          if (problems.length) return JSON.stringify({ valid: false, errors: problems });
-          return interactiveFeedback({ valid: true, width: args.width, height: args.height }, args.html, { screenshot });
-        }
-        let document;
-        try {
-          const pinned = api.pinKits ? await api.pinKits({ chatId, document: args.document, operations: args.operations }) : args;
-          if (args.document !== undefined) {
-            if (args.id || args.operations || args.expectedVersion || args.intent) throw Error("Send document OR id, expectedVersion and operations.");
-            document = designImplementation().validateDesignDocument(pinned.document);
-          } else {
-            if (!args.id || !args.expectedVersion || !args.operations) throw Error("Send document OR id, expectedVersion and operations.");
-            const current = await api.get({ chatId, id: args.id, format: "design" });
-            if (current.version !== args.expectedVersion)
-              throw Error(`Design version conflict: expected ${args.expectedVersion}, latest ${current.version}. Read again.`);
-            document = designImplementation().applyDesignOperations(current.document, pinned.operations, args.intent);
-          }
-          await api.validateDesign?.({ chatId, document });
-          await designImplementation().loadDesignFonts(document);
-          return JSON.stringify({ valid: true, document, diagnostics: designImplementation().designDiagnostics(document) });
-        } catch (error) {
-          return JSON.stringify({
-            valid: false,
-            errors: designImplementation().designErrorIssues(error),
-            ...(error.code ? { code: error.code } : {}),
-            ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
-            ...(error.code === "DESIGN_KIT_DRIFT" && document ? { diagnostics: designImplementation().designDiagnostics(document) } : {}),
-          });
-        }
-      },
+      run: (args) => validateDesign({ args, api, chatId, screenshot }),
     },
     {
       name: "design_apply",

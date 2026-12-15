@@ -28,7 +28,9 @@ const OUTPUT = `$ gh pr create --fill\nCreating pull request\n${URL}\n`;
 test("gh pr create creates one babysit heartbeat", async () => {
   const { created, run } = harness();
   await run(OUTPUT);
-  assert.deepEqual(created, [{ chatId: CHAT, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: SETTINGS }]);
+  assert.deepEqual(created, [
+    { chatId: CHAT, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: SETTINGS, onBoard: false, babysitOn: true },
+  ]);
 });
 
 test("second gh pr create for the same PR creates nothing", async () => {
@@ -50,7 +52,7 @@ test("an Orchestrator task Chat still on the board is babysat with the switch of
   await run(OUTPUT);
   await run(OUTPUT, { id: "s2", chatId: "/project#3" });
   await run(OUTPUT, { id: "s3", chatId: "/project#4" });
-  assert.deepEqual(created, [{ chatId: CHAT, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: off }]);
+  assert.deepEqual(created, [{ chatId: CHAT, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: off, onBoard: true, babysitOn: false }]);
 });
 
 test("failed step creates nothing", async () => {

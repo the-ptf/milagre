@@ -38,6 +38,7 @@ const { SetupReview } = require("./setup-review.cjs");
 const { readDiffStat } = require("./diffstat.cjs");
 const { registerCheckpoints } = require("./checkpoint-runtime.cjs");
 const { createSentFromNotes } = require("./sent-from.cjs");
+const { createTurnDigests } = require("./turn-digests.cjs");
 const { registerGitHandlers } = require("./git-ipc.cjs");
 const { readPullRequestState } = require("./pull-request.cjs");
 const { registerPullRequests } = require("./runtime/pull-requests.cjs");
@@ -75,7 +76,7 @@ const { createHookStore } = require("./routines/hook-store.cjs");
 const { idleWorktrees, assertIdleWorktree } = require("./storage-worktrees.cjs");
 const { createDoneSweep } = require("./done-sweep.cjs");
 const { createSnoozeSweep } = require("./snooze-sweep.cjs");
-const { wakesSnoozed } = require("@milagre/shared/snooze");
+const { createAttention } = require("./runtime/snooze-wake.cjs");
 const { createBabysitWatch } = require("./babysit-watch.cjs");
 const HOOK_RELAY_URL = "wss://relay.milagre.cloud";
 const { chatTitle, isHiddenRunChat, isHiddenTaskChat } = require("@milagre/shared/chats");
@@ -104,9 +105,7 @@ function createRuntime(options) {
   const slowActive = new Set();
   const starting = new Set();
   const background = new Set();
-  const needsUserAt = new Map();
-  let needsUserCount = 0;
-  const NEEDS_USER_CHATS = 500;
+  const attention = createAttention((project, id) => track(() => wakeSnoozedChat(project, id), background));
   let closing = false;
   let btw;
   let advisors, advisorStore;
@@ -440,7 +439,8 @@ function createRuntime(options) {
       emit("agent:event", { chatId, event, ...(state ? { state: scopeStates.withPersistence(projectOfKey(chatId), state) } : {}), ...(seq ? { seq } : {}) });
       return;
     }
-    for (const watcher of [routines, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
+    const origin = routines?.observe(chatId, event);
+    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
@@ -457,14 +457,7 @@ function createRuntime(options) {
         console.warn("Milagre couldn't continue after a usage limit:", error.message),
       );
     }
-    if (wakesSnoozed(event)) {
-      needsUserAt.delete(chatId);
-      needsUserAt.set(chatId, ++needsUserCount);
-      if (needsUserAt.size > NEEDS_USER_CHATS) needsUserAt.delete(needsUserAt.keys().next().value);
-      void track(() => wakeSnoozedChat(projectOfKey(chatId), sessionIdFromKey(chatId)), background).catch((error) =>
-        console.warn("Milagre couldn't wake a snoozed Chat:", error.message),
-      );
-    }
+    attention.observe(chatId, event, origin);
     void notifyIfWaiting(chatId, event).catch(() => {});
     diffs.observe(chatId, event);
     if (pullRequests.watching && isTurnEnd(event)) diffs.eachWorktree(chatId, pullRequests.poke);
@@ -517,6 +510,7 @@ function createRuntime(options) {
 
   const agentNotes = new Map();
   const sentFromNotes = createSentFromNotes();
+  const turnDigests = createTurnDigests(() => [turnContext.documents, sentFromNotes]);
   const turnDefaults = require("./turn-defaults.cjs").createTurnDefaults({ file: path.join(dataDir, "turn-defaults.json") });
   async function startAgentTurn(request) {
     const cancelled = () =>
@@ -528,19 +522,17 @@ function createRuntime(options) {
     await advisors?.setMode(request.chatId, permissionMode);
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
-    const prompt =
-      options.expandSkills === false ? request.prompt : await expandSkillPrompt(await folderSkillRoots(request.cwd).catch(() => request.cwd), request.prompt);
+    const turn = turnDigests.turn(request.chatId, { provider: request.provider, rewind: !!request.rewind, prompt: request.prompt });
+    const roots = options.expandSkills === false ? null : await folderSkillRoots(request.cwd).catch(() => request.cwd);
+    const prompt = roots ? await expandSkillPrompt(roots, request.prompt, undefined, turn.skills) : request.prompt;
     const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskRuntime.taskAccounts.cli(request.chatId, request.provider));
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };
-    if (cli.problem) {
-      await chats.receive(request.chatId, failedWith(cli.problem));
-      return { turnId: null, steered: false };
-    }
+    if (cli.problem) return chats.receive(request.chatId, failedWith(cli.problem)).then(() => ({ turnId: null, steered: false }));
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
-      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd);
+      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd, request.toolGate);
       if (cancelled() || setup.cancelled) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
         await chats.receive(request.chatId, { type: "turn-cancelled" });
@@ -552,13 +544,13 @@ function createRuntime(options) {
       }
       if (setup.note) setupNotes.push(setup.note);
     }
-    const context = agents.isTurnActive(request.chatId) ? "" : await linkedContext;
+    const linkedNote = turn.take("linked", agents.isTurnActive(request.chatId) ? "" : await linkedContext, { keepOnEmpty: true });
     const reports = agents.isTurnActive(request.chatId) ? null : await linked.reportsForTurn(request.chatId);
     const milagreNotes = agentNotes.get(request.chatId) ?? [];
     agentNotes.delete(request.chatId);
     const extras = await turnContext.build(request, { accountId: cli.accountId, active: agents.isTurnActive(request.chatId) });
-    const branchNotes = await branchPolicyNotes(request.projectRoots ?? [projectOfKey(request.chatId)], readProjectGit);
-    const text = [prompt, ...branchNotes, ...setupNotes, ...milagreNotes, context, extras.text, reports?.text].filter(Boolean).join("\n\n");
+    const branchNotes = turn.take("branch-rules", await branchPolicyNotes(request.projectRoots ?? [projectOfKey(request.chatId)], readProjectGit));
+    const text = [prompt, branchNotes, ...setupNotes, ...milagreNotes, linkedNote, extras.text, reports?.text].filter(Boolean).join("\n\n");
     try {
       if (cancelled()) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
@@ -576,7 +568,7 @@ function createRuntime(options) {
         accountId: cli.accountId,
         ...(request.expectedAccountId !== undefined ? { canStart: () => !cancelled() } : {}),
       });
-      if (started?.turnId) await Promise.all([extras.commit(), reports?.delivered()]);
+      if (started?.turnId) await Promise.all([turn.commit(), extras.commit(), reports?.delivered()]);
       else if (milagreNotes.length) agentNotes.set(request.chatId, [...milagreNotes, ...(agentNotes.get(request.chatId) ?? [])]);
       return started;
     } catch (error) {
@@ -595,22 +587,23 @@ function createRuntime(options) {
     interrupt: (chatId) => stopChat(chatId),
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
-    beforeTask: (request) => checkpoints.begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message)),
+    beforeTask: (request) => checkpoints.beforeTask(request).then((result) => (void track(() => result.toolGate, background), result)),
+    beforeChatSend: (...args) => routines?.beforeChatSend(...args),
+    resumePolicy: (...args) => routines?.resumePolicy(...args),
     beforeSend: async (request) => {
       Object.assign(request, turnDefaults.resolve(request));
       request.images = await mobileUploads.resolveImages(request.projectPath, request.images);
       await mobileUploads.claim(request);
       if (request.sessionId != null && request.context?.kind !== "compaction" && (!request.canStart || request.canStart())) {
         const chatId = chatKey(request.projectPath, request.sessionId);
-        const accountId = accounts.selected(request.provider, request.projectPath);
-        await agents.releaseLimited(chatId, request.provider, accountId, async () => {
+        await agents.releaseLimited(chatId, request.provider, accounts.selected(request.provider, request.projectPath), async () => {
           const session = (await scopeStates.get(request.projectPath)).sessions[request.sessionId];
           await chats.receive(chatId, { type: "background-tasks", tasks: [] });
           for (const agent of session?.subagents ?? []) {
             if (agent.source !== "milagre-advisor" && ["running", "initializing", "waiting"].includes(agent.status))
               await chats.receive(chatId, { type: "subagent-update", agent: { ...agent, status: "cancelled", endedAt: Date.now(), updatedAt: Date.now() } });
           }
-          turnContext.documents.reset(chatId);
+          turnDigests.reset(chatId);
           agentNotes.set(chatId, [
             ...(agentNotes.get(chatId) ?? []),
             "The previous account hit its usage limit. Its background tasks were stopped to switch accounts or providers. Check their saved progress and restart unfinished work as needed.",
@@ -990,6 +983,7 @@ function createRuntime(options) {
     archiveDoneChat,
     readOpenChat,
     agentCliStatus,
+    cliUpdatesPending,
   } = registerChatLifecycle({
     options,
     emit,
@@ -1007,7 +1001,7 @@ function createRuntime(options) {
     linearIssues,
     linkStore,
     mobileUploads,
-    needsUserAt,
+    needsUserAt: attention.needsUserAt,
     projectName,
     readLinearIssue,
     routing,
@@ -1032,7 +1026,7 @@ function createRuntime(options) {
     chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
-    needsUserCount: () => needsUserCount,
+    needsUserCount: attention.count,
     routines: () => routines,
     subchatEscalation: () => subchatEscalation,
     validateAccountScope: (...args) => validateAccountScope(...args),
@@ -1465,8 +1459,7 @@ function createRuntime(options) {
   snoozeSweep.start();
 
   const shutdown = createShutdown();
-  let routinesStopped;
-  let limitResumeStopped;
+  let routinesStopped, limitResumeStopped;
   shutdown.stop(() => clearInterval(uploadSweepTimer));
   shutdown.stop(() => secrets?.chatSecrets.close());
   shutdown.stop(() => bugReports?.close());
@@ -1533,6 +1526,7 @@ function createRuntime(options) {
       projectName,
       updateProject,
       defaultProjectBase,
+      stopChat,
       archiveChat,
       patchChat,
       respondPermission,
@@ -1544,7 +1538,6 @@ function createRuntime(options) {
     { heldState, loadState: (scope) => scopeStates.loadWithMembers(scope), executionScopeForChat: localMcp.executionScopeForChat },
   );
   autopilot = taskRuntime.autopilot;
-  const close = () => shutdown.run();
 
   return {
     methods: commands.methods(),
@@ -1571,7 +1564,6 @@ function createRuntime(options) {
       sweepRunChats: (projectPath, state) => routines.sweepRunChats(projectPath, state),
     },
     snapshot: () => {
-      const home = chatsHome.path;
       return {
         links: linkStore
           .ids()
@@ -1579,7 +1571,7 @@ function createRuntime(options) {
           .filter((link) => !link.state?.deletedAt),
         projects: states.projects().map((projectPath) => {
           const project = { path: projectPath, name: projectName(projectPath), state: states.states.get(projectPath) };
-          if (projectPath === home) project.kind = "chats";
+          if (projectPath === chatsHome.path) project.kind = "chats";
           return project;
         }),
         runs: chats.snapshot(),
@@ -1606,7 +1598,8 @@ function createRuntime(options) {
       await scopeStates.flush();
       await usage.usageStore.idle();
     },
-    close,
+    cliUpdatesPending,
+    close: () => shutdown.run(),
   };
 }
 

@@ -1660,7 +1660,7 @@ test("project_add validates a Git repo, asks on a card below Full mode, register
   assert.deepEqual(added, { id: path.join(gitRepo, ".git"), path: gitRepo, name: path.basename(gitRepo), created: true, inScope: true });
   assert.equal(approvals.length, 1);
   assert.deepEqual(mcp.grantedProjects(caller), [gitRepo]);
-  assert.equal(JSON.parse(await worktreeList.run({ projectPath: gitRepo })).length, 1);
+  assert.equal(JSON.parse(await worktreeList.run({ projectPath: gitRepo })).worktrees.length, 1);
   assert.equal(approvals.length, 1, "project_add already granted the calling Chat access");
 
   mode = "full";
@@ -1827,11 +1827,12 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
       })),
     }),
     orchestratorTasks: async () => tasks,
+    worktrees: async () => Array.from({ length: 60 }, (_, index) => ({ id: index + 1, name: `w${index + 1}`, path: `/w/${index + 1}`, base: "main" })),
   });
   const registry = createLocalMcpRegistry({
     connection: () => ({
       revision: 1,
-      grants: Object.fromEntries(["projects", "chats"].map((id) => [id, { projectPaths: [projectPath], capabilities: ["read"] }])),
+      grants: Object.fromEntries(["projects", "worktrees", "chats"].map((id) => [id, { projectPaths: [projectPath], capabilities: ["read"] }])),
     }),
   });
   for (const group of managementToolGroups({ host })) registry.registerToolGroup(group);
@@ -1853,6 +1854,11 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
   const prs = await run("pull_requests_list", { state: "all", limit: 20 });
   assert.deepEqual([prs.items.length, prs.more], [20, 50]);
   assert.equal(prs.items[0].updatedAt, "2026-03-11T00:00:00.000Z", "newest first, whatever order the queries finished in");
+
+  const worktrees = await run("worktree_list", { projectPath });
+  assert.deepEqual([worktrees.worktrees.length, worktrees.worktrees[0].id, worktrees.more], [50, 60, 10]);
+  const rest = await run("worktree_list", { projectPath, offset: 50 });
+  assert.deepEqual([rest.worktrees.length, rest.worktrees[0].id, rest.more], [10, 10, undefined], "offset reaches past the first page");
 
   const shown = await run("orchestrator_tasks");
   assert.deepEqual([shown.tasks.length, shown.tasks[0].id, shown.more], [30, "task-5", 5]);

@@ -613,6 +613,24 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
 
   {
+    page: "fleet",
+    title: "Shared with your fleet",
+    description: "Every Project on this computer is shared with your fleet, including new ones. Untick one to keep it here.",
+    keywords: "fleet projects share exclude",
+  },
+  {
+    page: "fleet",
+    title: "Review existing pairings",
+    description: "Move phones and computers paired directly onto the access the fleet gives them.",
+    keywords: "fleet migrate pairing devices",
+  },
+  {
+    page: "fleet",
+    title: "Memory and disk",
+    description: "Memory and disk on this computer and on every computer it reaches, Milagre's share marked.",
+    keywords: "resources ram storage usage",
+  },
+  {
     page: "this-mac",
     title: "Show computers as",
     description:
@@ -650,6 +668,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "Stepping into Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
   { page: "experimental", title: "Suggest separate work in Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
   { page: "experimental", title: "Which Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Babysit PRs from sidebar Chats", group: "Angelo", keywords: "babysit pull request heartbeat tray quiet hand off" },
+  { page: "experimental", title: "Take over", group: "Angelo", keywords: "babysit idle ask right away" },
+  { page: "experimental", title: "Babysitting", group: "Angelo", keywords: "babysit pull requests" },
+  { page: "experimental", title: "Babysit PRs from Angelo's tasks", group: "Angelo", keywords: "babysit task pull requests" },
+  { page: "experimental", title: "Use my memory", group: "Angelo", keywords: "babysit memory preferences" },
+  { page: "experimental", title: "Learn from babysitting", group: "Angelo", keywords: "babysit memory learn review comments answers" },
+  { page: "experimental", title: "Tell me when a PR is ready", group: "Angelo", keywords: "babysit notify merge ready" },
   { page: "experimental", title: "Beta" },
   { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },

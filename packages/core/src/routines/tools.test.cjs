@@ -609,6 +609,26 @@ test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks 
   assert.match(refused.text, /leave out the fallback/);
 });
 
+test("a hidden runner can only complete its own watched Routine while its stop rule applies", async () => {
+  const { store, call } = setup();
+  await call("heartbeat_create", create);
+  await call("heartbeat_create", { ...create, name: "another" });
+  let allowed = true;
+  const tools = createRoutineTools({ store, startedByRoutine: () => true, ownsStopRule: (_, routine) => allowed && routine?.id === "id1" });
+  const remove = tools.definitions(CHAT).find((tool) => tool.name === "routine_delete");
+  await assert.rejects(remove.run({ id: "id2" }), /only stop its own/);
+  allowed = false;
+  await assert.rejects(remove.run({ id: "id1" }), /only stop its own/);
+  allowed = true;
+  await remove.run({ id: "id1" });
+  assert.equal(store.get("id1").completedReason, "own-rule");
+  const ended = store.get("id1");
+  await assert.rejects(remove.run({ id: "id1" }), /already ended/);
+  assert.deepEqual(store.get("id1"), ended);
+  assert.equal(store.get("id1").enabled, false);
+  assert.ok(store.get("id2"));
+});
+
 test("a Heartbeat counts the mode of the Chat it runs in, not only the one it saved", async () => {
   const target = `${CHAT.split("#")[0]}#9`;
   const f = setup({ mode: "auto", decide: () => "deny", chatModes: { [target]: "full" } });

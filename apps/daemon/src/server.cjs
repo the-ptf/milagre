@@ -341,7 +341,6 @@ async function startDaemon({
   const inlineLimit = Math.floor(maxFrameBytes / 4);
   const clients = new Map();
   const desktopCommands = require("./desktop-commands.cjs").createDesktopCommands();
-  const hostUpdates = createHostUpdates(desktopCommands);
   const views = new Map();
   let eventSeq = 0;
   const patchClients = new Map();
@@ -383,7 +382,7 @@ async function startDaemon({
     isChatSeen: (chatId) => isChatFocused(chatId) || push.viewing(chatId),
     notifyWaiting(notice) {
       broadcast("notification:waiting", notice);
-      if (/^(?:flow|reminder):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
+      if (/^(?:flow|reminder|babysit-ready):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
       runtimeOptions.notifyWaiting?.(notice);
     },
     emit(channel, payload) {
@@ -391,6 +390,7 @@ async function startDaemon({
       runtimeOptions.emit?.(channel, payload);
     },
   });
+  const hostUpdates = createHostUpdates(desktopCommands, runtime.cliUpdatesPending);
   const liveActivity = createLiveActivity({ snapshot: () => runtime.snapshot(), answer: (value) => runtime.invoke("agent:answer-question", [value]) });
   function broadcast(channel, payload) {
     if (channel === "agent:event") push.observe(payload.chatId, payload.event);

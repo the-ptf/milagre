@@ -85,7 +85,8 @@ export function afterSend(
   if (target.picked && chatProvider) return { ...rest, provider: chatProvider, model: "" };
   return { ...rest, provider: target.provider, model };
 }
-export function afterSheet(draft: TurnPreferences, chatProvider: ModelProvider | undefined): TurnPreferences {
+export function afterSheet(draft: TurnPreferences, chatProvider: ModelProvider | undefined, current = draft): TurnPreferences {
   const { pickedOn: _old, ...rest } = draft;
-  return chatProvider && draft.provider !== chatProvider ? { ...rest, pickedOn: chatProvider } : rest;
+  const modelPick = { ...rest, permissionMode: current.permissionMode, permissionPick: current.permissionPick };
+  return chatProvider && draft.provider !== chatProvider ? { ...modelPick, pickedOn: chatProvider } : modelPick;
 }

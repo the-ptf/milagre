@@ -222,7 +222,7 @@ test("intent preflight and agent/client writes enforce the same atomic contract"
   assert.equal(clipped.valid, false);
   assert.ok(clipped.diagnostics.warnings[0].measurements.missingHeight > 0);
   request.operations.push(...clipped.diagnostics.warnings[0].suggestions[0].operations);
-  const checked = JSON.parse(await preflight.run(request));
+  const checked = JSON.parse(await preflight.run({ ...request, includeDocument: true }));
   assert.equal(checked.valid, true);
   assert.equal((await api.get({ chatId: "a", id: "screen" })).version, 1);
   const saved = await api.apply({ chatId: "a", ...request });

@@ -20,6 +20,8 @@ const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
+const { TRIAGE_SCHEMA, triageModel } = require("../orchestrator/call-triage.cjs");
+const { readBoard } = require("../orchestrator/call-board.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 const { pullRequestUrls } = require("../merged-work.cjs");
@@ -64,6 +66,11 @@ function routerAccount(snapshot, provider) {
   const chosen = group.accounts.find((account) => account.id === group.selectedId);
   if (chosen?.state !== "signed-out") return group.selectedId;
   return group.accounts.find((account) => account.state === "ready")?.id ?? null;
+}
+
+function claudeSignedIn(snapshot) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === "claude");
+  return Boolean(group && routerAccount(snapshot, "claude") !== null);
 }
 
 const ACCOUNT_RECHECK_MS = 60_000;
@@ -227,6 +234,25 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
+function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState }) {
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
+  routines?.useAngelo?.({
+    settings: () => orchestrator.settings(),
+    memory: (projectPath) => orchestrator.memoryFor(projectPath),
+    learn: (text, project, source) => orchestrator.learnFromBabysitting(text, project, source),
+    stop: stopChat,
+    answer: (chatId, requestId, answers, images, summary) => answerQuestion({ chatId, requestId, answers, images, summary }),
+  });
+  commands.handle("babysit:status", (_event, chatId) => routines?.babysitStatus(String(chatId)) ?? null);
+  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(chatId, action, input ?? {}));
+}
+
 function isTaskChat(store, projectPath, session, taskId) {
   if (!session || session.archived || session.readOnlyReason || typeof taskId !== "string" || !taskId || session.orchestrator?.taskId !== taskId) return false;
   const task = store.task(taskId);
@@ -242,7 +268,20 @@ function isTaskChat(store, projectPath, session, taskId) {
 
 function registerOrchestrator(
   { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
-  { projectRegistry, projectName, updateProject, defaultProjectBase, archiveChat, patchChat, respondPermission, answerQuestion, remote, git, routines },
+  {
+    projectRegistry,
+    projectName,
+    updateProject,
+    defaultProjectBase,
+    stopChat,
+    archiveChat,
+    patchChat,
+    respondPermission,
+    answerQuestion,
+    remote,
+    git,
+    routines,
+  },
   { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
@@ -316,6 +355,7 @@ function registerOrchestrator(
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
+      stop: stopChat,
       ...lookupQueue(states, commands, chats, agents),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
@@ -326,6 +366,19 @@ function registerOrchestrator(
         await markTaskChat(updateProject, projectPath, sessionId, { column: column === "done" ? undefined : column });
       },
       routerCall: (router) => routerCall(router),
+      triageCall: (router) => {
+        const fast = triageModel(router, { claude: claudeSignedIn(accounts.snapshot()) });
+        return fast ? routerCall(fast, TRIAGE_SCHEMA) : null;
+      },
+      board: () =>
+        readBoard({
+          busy: chats.busyChats?.() ?? new Set(),
+          runs: chats.runs ?? {},
+          sessionOf: (key) => states.states.get(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)],
+          projectName,
+          pullRequests: commands.get("pull-requests:list") ? () => commands.get("pull-requests:list")({}, { state: "open" }) : null,
+          withTimeout,
+        }),
       chatsHome: async () => (await commands.get("chats:ensure")({})).path,
       chatExists: async ({ projectPath, sessionId }) => {
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
@@ -382,13 +435,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.(
-    routineRuns(
-      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
-      executionScopeForChat,
-      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
-    ),
-  );
+  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,

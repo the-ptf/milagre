@@ -48,7 +48,7 @@ function chatLiveSignal(channel, payload) {
   if (payload.state || payload.stateTooLarge || typeof payload.version === "number") return ["project", LIVE_DELAY.runs];
   return [payload.event?.type === "subagent-update" ? "project" : "runs"];
 }
-const SIGNALS = { "keybindings:changed": "keybindings", "routines:changed": "routines" };
+const SIGNALS = { "keybindings:changed": "keybindings", "routines:changed": "routines", "babysit:changed": "routines" };
 const SIGNAL_ORDER = [
   "accounts",
   "usage",

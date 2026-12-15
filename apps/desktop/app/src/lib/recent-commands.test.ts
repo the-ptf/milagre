@@ -59,3 +59,21 @@ test("Settings rows show only once something is typed, and not for the word sett
   void page.run();
   assert.deepEqual(opened.at(-1), ["keybindings", undefined]);
 });
+
+test("in a fleet, rows of the pages the Devices page replaces open on it, and its missing pairing rows drop out", () => {
+  const opened: [string, string | undefined][] = [];
+  const commands = settingsPageCommands((section, row) => opened.push([section, row]), { enabled: true, replaced: true });
+  const simlock = commands.find((item) => item.label === "Simlock devices");
+  assert.ok(simlock, "Simlock devices is still found");
+  assert.match(simlock.detail ?? "", /^Devices/);
+  void simlock.run();
+  assert.deepEqual(opened.at(-1), ["fleet", "Simlock devices"]);
+  for (const label of ["Computer use", "Published pages", "Allow devices to connect", "Drive other computers"])
+    assert.ok(
+      commands.some((item) => item.label === label),
+      `${label} is still found`,
+    );
+  for (const label of ["Scan with the Milagre app", "Add computer", "Allow pairing again"])
+    assert.ok(!commands.some((item) => item.label === label), `${label} is not offered`);
+  assert.ok(!commands.some((item) => item.id === "settings-page:devices" || item.id === "settings-page:this-mac"));
+});

@@ -30,6 +30,8 @@ import { FrameShell } from "../safe-frame";
 import { rootScreenLayout } from "../screen-layout";
 import { SHEET_CORNER_ANDROID } from "../android-sheet-frame";
 import { popoverPresentation, usePopover } from "../popover-frame";
+import { FleetRequests } from "../fleet-requests";
+import { notePointerDown } from "../primitives/hover";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
 setChoicePresenter((presentation) => router.push({ pathname: "/choice-sheet", params: presentation ? { presentation } : {} }));
@@ -79,7 +81,7 @@ export default function Layout() {
   };
   const titled = { headerShown: true, headerBackVisible: false } as const;
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1 }} onPointerDownCapture={notePointerDown}>
       <KeyboardProvider>
         <SessionProvider>
           <OutboxService />
@@ -98,6 +100,7 @@ export default function Layout() {
                               <Stack screenOptions={stackScreenOptions(palette)} screenLayout={rootScreenLayout}>
                                 <Stack.Screen name="index" options={{ title: "Computers" }} />
                                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                                <Stack.Screen name="computer-updates" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
                                 <Stack.Screen name="confirm-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                                 <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                                 <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
@@ -122,6 +125,17 @@ export default function Layout() {
                                 />
                                 <Stack.Screen name="chime-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
                                 <Stack.Screen name="add-computer" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
+                                <Stack.Screen name="fleet-computer" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
+                                <Stack.Screen name="fleet-invite" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
+                                <Stack.Screen
+                                  name="fleet-join"
+                                  options={{
+                                    presentation: "fullScreenModal",
+                                    headerShown: false,
+                                    gestureEnabled: false,
+                                    contentStyle: { backgroundColor: palette.page },
+                                  }}
+                                />
                                 <Stack.Screen name="pair" options={{ title: "Pairing" }} />
                                 <Stack.Screen name="design-library" options={{ title: "Designs" }} />
                                 <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
@@ -224,6 +238,7 @@ export default function Layout() {
                                 <Stack.Screen name="pr-file" options={{ title: "" }} />
                               </Stack>
                             </SplitShell>
+                            <FleetRequests />
                             <SidePanelsHost />
                             <HardwareShortcuts />
                           </FrameShell>

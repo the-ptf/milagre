@@ -311,7 +311,7 @@ function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, act
             <TabMenu
               at={menuAt}
               parent={menuParent}
-              beside={menuTab.kind === "browser" || menuTab.kind === "designs" || menuTab.kind === "terminal" ? Boolean(menuTab.beside) : undefined}
+              beside={menuTab.kind === "browser" || menuTab.kind === "designs" ? Boolean(menuTab.beside) : undefined}
               onBeside={() => {
                 updateTabSet(workspace, (current) => setBeside(current, menuAt.id, !menuTab.beside));
                 focus(menuTab);

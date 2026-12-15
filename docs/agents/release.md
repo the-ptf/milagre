@@ -41,6 +41,31 @@ Mobile OTA reads the checked-out `app.json`. The key reaches only the signing ch
 
 Never commit the private key. `eas update` looks for `private-key.pem` next to the certificate when no path is given, so never put a copy in `apps/mobile/certs/`. `apps/mobile/.gitignore` ignores `*.pem`; add the certificate with `git add -f`, because changing that `.gitignore` changes the fingerprint.
 
+### Local native builds
+
+**Mobile release (local)** (`.github/workflows/mobile-release-local.yml`) builds the phone app on the maintainer's MacBook Pro instead of EAS: iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release. It is the native build path that runs alongside Mobile release until the first local build ships. Like Mobile release it is dispatched by hand from `main` or a `release/native-*` branch and waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch it and never run its script against production.
+
+It builds only a branch on [Hot Updater](https://hot-updater.dev): it fails before installing anything when `apps/mobile` doesn't depend on `@hot-updater/react-native`, and after `npm ci` when `npx hot-updater fingerprint create` changes the committed `apps/mobile/fingerprint.json`, because OTA bundles target that file's hash. `main` still runs `expo-updates`, so the workflow refuses it until `release/native-1` merges back; self-hosted OTA updates through Hot Updater land with that merge-back.
+
+The job runs on the self-hosted runner `mbp` (`runs-on: [self-hosted, macOS, mbp]`), a LaunchAgent of the logged-in user so the login keychain is unlocked, in the concurrency group `mobile-mbp`: runs never overlap, and a newer queued run replaces an older queued one. It removes its build output when it ends, even after a failure.
+
+`scripts/mobile-build-local.mjs --platform <ios|android>` does the build: `expo prebuild --clean` into `apps/mobile/ios` or `android` (it refuses to run when either exists and removes them afterwards), then:
+
+- **iOS**: `pod install`, `xcodebuild archive` and `-exportArchive` with `method` `app-store-connect`, **automatic signing** for team `9J2K2AFDLJ` with `-allowProvisioningUpdates` and the App Store Connect API key, which covers the app (`com.victorlucas.milagre`) and its Live Activity extension (`.LiveActivity`). Xcode signs with the Apple Distribution certificate in the runner user's login keychain, or with a cloud-managed one when the key has the Admin role. `--upload` sends the IPA to TestFlight with `xcrun altool --upload-app`, which finds the key through a temporary `API_PRIVATE_KEYS_DIR`.
+- **Android**: sets `versionCode`, appends a release `signingConfig` that Gradle reads from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, then `./gradlew app:assembleRelease app:bundleRelease`. It fails unless the `plugins/with-abi-split-apks.cjs` split wrote all three ABI APKs. The workflow attaches them to the newest GitHub release under the names Mobile release uses and keeps the AAB as a 14-day run artifact, for upload to Google Play by hand.
+
+Both platforms embed `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, the client key the app sends to `updates.milagre.cloud`. A build without it never checks for updates, so the script refuses to build without it.
+
+The build number is one past the highest of App Store Connect's builds (every page of them). `--number-only` prints it and stops, and the workflow's optional `build_number` input overrides it. Both platforms of one run share it. App Store Connect never sees an Android number, so before building Android the workflow reads the `versionCode` of the newest published `-android` APK with `aapt2` and, when the number isn't above it, raises it to one past that, or fails when `build_number` asked for it: Android won't install an APK over one with a higher `versionCode`.
+
+Publishing, checking and rolling back OTA bundles for these builds is Hot Updater's flow, documented with it on `release/native-1`.
+
+| Environment      | Secrets                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mobile-release` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY`, `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
+
+No keystore lives on the MacBook Pro. `ANDROID_KEYSTORE_BASE64` is the upload keystore, base64-encoded: before checkout the workflow decodes it into a mode-600 `mktemp` file under the runner's temp directory, passes that path to the script as `ANDROID_KEYSTORE_PATH`, and deletes it in an `always()` step. The runner needs Xcode, CocoaPods, a JDK 17 and the Android SDK.
+
 ## Desktop packages
 
 macOS is available through the [public Homebrew tap](https://github.com/the-ptf/homebrew-tap):
@@ -139,7 +164,7 @@ Installed builds up to this release read their update feed from `the-ptf/milagre
 
 Desktop checks at launch, every five minutes, when a window regains focus, and when the computer wakes. Automatic checks are throttled to one per minute; a manual check bypasses that throttle. Checks share one pending request and leave a downloading or downloaded update intact.
 
-Downloads run in the background. A ready update opens a dismissible card with its release notes and an explicit **Install & restart** action. Dismissal leaves a dot on the Settings gear and on Settings › About, and the gear opens About while an update waits. Install & restart there (and on a paired computer's page, and the phone's App update row) installs on the first click: the row itself says running Chats resume after the restart, so no card or confirmation sits in between. Installation saves and stops the shared host first; failed shutdown leaves the downloaded update available for retry. Normal quit never installs an update. These client checks do not change the publication schedules above.
+Downloads run in the background. A ready update opens a dismissible card with its release notes and an explicit **Install & restart** action. Closing the card leaves the update in Settings › About and in Computers beside the Settings gear. Computers also lists Claude CLI and Antigravity CLI updates on connected computers. The phone shows the same list in the Chats toolbar. Dismissing a computer or tool hides it on that device for 48 hours and excludes it from **Update All**. This leaves the host’s automatic update preference unchanged. Each paired computer restarts after its own selected CLI requests finish. The desktop waits for accepted CLI work and paired restart requests in Computers before quitting, including when the restart starts in About or the update card. The host checks for pending CLI work both when a paired computer requests a restart and immediately before shutting down for an update. Switching the active computer on the phone keeps pending updates with their original pairing. If a reply is lost, Computers checks the destination for the result of that specific CLI request or the running Milagre version. The host keeps the last 256 CLI requests in memory. If the result is unavailable, Computers waits up to six minutes before offering a retry. Computers requires a host that checks the selected CLI release before installation. Install & restart there (and on a paired computer's page, and the phone's App update row) installs on the first click: the row itself says running Chats resume after the restart, so no card or confirmation sits in between. Installation saves and stops the shared host first; failed shutdown leaves the downloaded update available for retry. Normal quit never installs an update. These client checks do not change the publication schedules above.
 
 ### Runtime
 

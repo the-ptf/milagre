@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, UsageSnapshot } from "@milagre/shared/model";
-import { openAccounts, type AccountTone } from "@milagre/shared/account-list";
+import { applyAccountAssignment, type AccountAssignment, openAccounts, type AccountTone } from "@milagre/shared/account-list";
 import { useAccountUsage } from "@milagre/shared/use-account-usage";
 import { allComputers, useComputerViews } from "./all-computers";
 import { useSession } from "./session";
@@ -120,7 +120,11 @@ export function useAccountScopes(client: Client | null) {
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { scopes, error, reload };
+  const afterAssignment = (assignment: AccountAssignment) => {
+    setScopes((current) => applyAccountAssignment(current, assignment));
+    return reload();
+  };
+  return { scopes, error, afterAssignment };
 }
 
 export function useClientUsage(client: Client | null) {

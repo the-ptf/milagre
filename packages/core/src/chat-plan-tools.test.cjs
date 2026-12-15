@@ -40,11 +40,13 @@ test("tasks_set writes the tree and returns it with ids", async () => {
   assert.equal(plans.get("/p#1").source, "milagre");
 });
 
-test("task_update ticks a leaf and the parent follows", async () => {
+test("task_update ticks a leaf and the parent follows, answering with only that branch", async () => {
   const { call } = harness();
-  await call("tasks_set", { tasks: [{ title: "Persist", children: [{ title: "Save" }, { title: "Restore" }] }] });
+  await call("tasks_set", { tasks: [{ title: "Persist", children: [{ title: "Save" }, { title: "Restore" }] }, { title: "Ship" }] });
   const result = await call("task_update", { id: "1.1", status: "completed" });
-  assert.equal(result.text, "[~] 1 Persist\n  [x] 1.1 Save\n  [ ] 1.2 Restore");
+  assert.equal(result.text, "[~] 1 Persist\n  [x] 1.1 Save");
+  assert.equal((await call("phase_set", { phase: "test" })).text, "Phase: test");
+  assert.equal((await call("tasks_read")).text, "Phase: test\n[~] 1 Persist\n  [x] 1.1 Save\n  [ ] 1.2 Restore\n[ ] 2 Ship");
 });
 
 test("writes to one Chat run in order", async () => {

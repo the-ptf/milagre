@@ -91,7 +91,8 @@ async function browserChecks() {
       await delay(150);
       await evaluate(`document.querySelector('button[aria-label="Collapse sidebar"]').click()`);
       await delay(150);
-      await check(["4", "2", "3", "1"]);
+      await check(["4", "3", "1"]);
+      assert.equal(await evaluate(`!!document.querySelector('[data-rail-scope$="#2"]')`), false, "The collapsed rail folds the Subchat into its parent's icon");
       await evaluate(`document.querySelector('button[aria-label="Expand sidebar"]').click()`);
       await delay(150);
       await check(["4", "1", "3"]);

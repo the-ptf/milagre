@@ -18,6 +18,7 @@ export type ProviderAccount = {
 export type AccountsSnapshot = { providers: { provider: ModelProvider; installed?: boolean; selectedId: string; accounts: ProviderAccount[] }[] };
 
 export type ProjectAccountScope = {
+  cleanupWarnings?: Partial<Record<ModelProvider, string>>;
   key: string;
   name: string;
   kind: "project" | "link";
@@ -26,6 +27,8 @@ export type ProjectAccountScope = {
   accounts?: Partial<Record<ModelProvider, string>>;
 };
 export type ProjectAccountsSnapshot = {
+  cleanupWarnings?: Partial<Record<ModelProvider, string>>;
+  cleanupWarning?: string;
   scopeKey: string;
   providers: { provider: ModelProvider; accountId: string | null; effectiveId: string; defaultId: string; accounts: ProviderAccount[] }[];
 };

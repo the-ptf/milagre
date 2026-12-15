@@ -496,3 +496,22 @@ test("notification schedules silence waiting and completion alerts while retaini
   assert.equal(notifier.notify({ ...notice, chatId: "/shop#4" }), true);
   assert.equal(shown.length, 1);
 });
+
+test("a ready PR opens its Chat without registering a pending question", () => {
+  const { notifier, shown, opened } = setup();
+  const ready = { ...notice, requestId: "babysit-ready:r1" };
+  assert.equal(notifier.notify(ready), true);
+  assert.equal(notifier.notify(ready), false);
+  assert.equal(notifier.open.size, 0);
+  shown[0].emit("click");
+  assert.equal(notifier.notify(ready), true);
+  notifier.isHidden = () => true;
+  notifier.hiddenChanged();
+  assert.equal(shown[1].closed, true);
+  notifier.isHidden = () => false;
+  assert.equal(notifier.notify(ready), true);
+  notifier.closeAll();
+  assert.equal(shown[2].closed, true);
+  assert.deepEqual(opened, [notice.chatId]);
+  assert.equal(notifier.notify(notice), false);
+});

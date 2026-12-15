@@ -214,7 +214,13 @@ test("a dropped channel fails its calls and says close once", async () => {
   let closes = 0;
   client.on("close", () => closes++);
   const slow = client.call("slow");
+  const sent = client.call("app-update:install-version", ["1.2.3"]);
+  const install = client.call("agent:install-offer", ["claude", "1.2.3"]);
   mac.sockets[0].closeWith(1006);
+  assert.deepEqual(await sent, { delivery: "unknown" });
+  assert.deepEqual(await install, { ok: false, delivery: "unknown" });
+  await assert.rejects(client.call("agent:install-offer", ["claude", "1.2.3"]), /closed/);
+  await assert.rejects(client.call("app-update:install-version", ["1.2.3"]), /closed/);
   await assert.rejects(slow, /closed/);
   await until(() => closes === 1, "close");
   client.close();

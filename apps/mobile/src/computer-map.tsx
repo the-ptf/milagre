@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import * as SecureStore from "expo-secure-store";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
+import Animated, { Easing, ReduceMotion, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { ComputerIcon, LaptopIcon, Search01Icon, SmartPhone01Icon, Tablet01Icon } from "./icon-data";
 import {
   ROW_SIZES,
@@ -17,7 +18,9 @@ import {
 import type { Reachability } from "./computer-actions";
 import type { SavedHost } from "./hosts-store";
 import { seenAgo } from "./seen-ago";
-import { Icon } from "./icons";
+import { Icon, SpinnerRing } from "./icons";
+import { useReducedMotion } from "./motion";
+import { useScreenActive } from "./display-clock";
 import { DISABLED_OPACITY, Field, pressStyle } from "./ui";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme, type Palette } from "./theme";
@@ -30,6 +33,59 @@ const LEGEND: { label: string; state: MapLineState }[] = [
   { label: "Offline", state: "offline" },
 ];
 const DASH: Partial<Record<MapLineState, string>> = { offline: "4 4" };
+const CONNECTING_DASH = "3 5";
+const FLEET_LEGEND: { label: string; state: MapLineState }[] = [
+  { label: "In use", state: "active" },
+  { label: "Standby", state: "standby" },
+  { label: "Offline", state: "offline" },
+];
+const FLEET_STATE_LABEL: Record<MapLineState, string> = { active: "in use", standby: "standby", offline: "offline", degraded: "refused" };
+const DOT = 6;
+
+function useLoop(duration: number, enabled: boolean) {
+  const progress = useSharedValue(0);
+  const reduced = useReducedMotion();
+  const active = useScreenActive();
+  const running = enabled && active && !reduced;
+  useEffect(() => {
+    if (!running) return;
+    progress.set(0);
+    progress.set(withRepeat(withTiming(1, { duration, easing: Easing.linear, reduceMotion: ReduceMotion.System }), -1, false));
+    return () => cancelAnimation(progress);
+  }, [progress, running, duration]);
+  return { progress, running };
+}
+
+/** The dot that runs down the trunk and along a line in use, showing traffic to that computer. */
+function TrafficDot({ from, corner, to }: { from: { x: number; y: number }; corner: { x: number; y: number }; to: { x: number; y: number } }) {
+  const { colors } = useTheme();
+  const { progress, running } = useLoop(1800, true);
+  const down = corner.y - from.y;
+  const across = to.x - corner.x;
+  const style = useAnimatedStyle(() => {
+    const distance = progress.get() * (down + across);
+    const x = distance <= down ? from.x : corner.x + distance - down;
+    const y = distance <= down ? from.y + distance : corner.y;
+    return { transform: [{ translateX: x - DOT / 2 }, { translateY: y - DOT / 2 }] };
+  });
+  if (!running) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[{ position: "absolute", left: 0, top: 0, width: DOT, height: DOT, borderRadius: radius.full, backgroundColor: colors.green }, style]}
+    />
+  );
+}
+
+function Breath({ color }: { color: string }) {
+  const { progress, running } = useLoop(2400, true);
+  const style = useAnimatedStyle(() => ({
+    opacity: 0.6 * (1 - Math.min(1, progress.get() / 0.7)),
+    transform: [{ scale: 1 + 1.4 * Math.min(1, progress.get() / 0.7) }],
+  }));
+  if (!running) return null;
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius.full, backgroundColor: color }, style]} />;
+}
 
 const stroke = (colors: Palette, state: MapLineState) => (state === "active" ? colors.green : state === "degraded" ? colors.red : colors.ink4);
 
@@ -62,7 +118,7 @@ export function hostMachine(host: SavedHost, reachability: Reachability, route: 
   };
 }
 
-function Tile({ kind, state, hub = false }: { kind: MapMachineKind; state?: MapLineState; hub?: boolean }) {
+function Tile({ kind, state, hub = false, live = false }: { kind: MapMachineKind; state?: MapLineState; hub?: boolean; live?: boolean }) {
   const { colors } = useTheme();
   return (
     <View
@@ -77,6 +133,11 @@ function Tile({ kind, state, hub = false }: { kind: MapMachineKind; state?: MapL
       }}
     >
       <Icon icon={KIND_ICON[kind]} size={16} color={hub ? colors.onInk : colors.ink2} />
+      {live && state === "active" ? (
+        <View pointerEvents="none" style={{ position: "absolute", right: -2, bottom: -2, width: 10, height: 10 }}>
+          <Breath color={colors.green} />
+        </View>
+      ) : null}
       {state && (
         <View
           style={{
@@ -100,6 +161,7 @@ function Card({
   title,
   detail,
   state,
+  stateLabel = STATE_LABEL,
   children,
   left,
   top,
@@ -111,6 +173,7 @@ function Card({
   title: string;
   detail: string;
   state?: MapLineState;
+  stateLabel?: Record<MapLineState, string>;
   children: ReactNode;
   left: number;
   top: number;
@@ -123,7 +186,7 @@ function Card({
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
-      accessibilityLabel={state ? `${title}, ${STATE_LABEL[state]}. ${detail}` : `${title}. ${detail}`}
+      accessibilityLabel={state ? `${title}, ${stateLabel[state]}. ${detail}` : `${title}. ${detail}`}
       onPress={onPress}
       disabled={!onPress}
       style={({ pressed }) => [
@@ -161,19 +224,25 @@ function Card({
 
 /**
  * The Computers screen's map: this phone across the top and every paired computer in a row below it, each line named
- * by the route it takes (LAN, Tailscale or the relay). Fits the screen's width, so it scrolls with the page.
+ * by the route it takes (LAN, Tailscale or the relay). Fits the screen's width, so it scrolls with the page. `fleet`
+ * draws the Fleet's look: Standby for an idle computer, a spinner on a line still connecting, traffic on lines in use.
  */
 export function ComputerMap({
   hubName,
   hubLabel,
   machines,
   onOpen,
+  fleet,
 }: {
   hubName: string;
   hubLabel: string;
   machines: MapMachine[];
   onOpen: (id: string) => void;
+  fleet?: { connecting: ReadonlySet<string> };
 }) {
+  const legend = fleet ? FLEET_LEGEND : LEGEND;
+  const labels = fleet ? FLEET_STATE_LABEL : STATE_LABEL;
+  const connecting = (id: string) => fleet?.connecting.has(id) ?? false;
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const [query, setQuery] = useState("");
@@ -182,7 +251,7 @@ export function ComputerMap({
   const matching = useMemo(() => new Set(machines.filter((machine) => matchesMachine(machine, query)).map((machine) => machine.id)), [machines, query]);
   return (
     <View style={{ gap: space.md }}>
-      {machines.length > 1 && (
+      {!fleet && machines.length > 1 && (
         <Field
           label="Find a computer"
           hideLabel
@@ -228,7 +297,7 @@ export function ComputerMap({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <Path d={edge.path} strokeDasharray={DASH[edge.state]} />
+                    <Path d={edge.path} strokeDasharray={connecting(edge.id) ? CONNECTING_DASH : DASH[edge.state]} />
                     <Path d={`M ${end - 6} ${edge.mid.y - 4} L ${end - 1} ${edge.mid.y} L ${end - 6} ${edge.mid.y + 4}`} />
                   </G>
                 );
@@ -253,25 +322,56 @@ export function ComputerMap({
                   }}
                 >
                   <View style={{ borderRadius: radius.full, backgroundColor: colors.surface }}>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        paddingHorizontal: space.sm,
-                        borderRadius: radius.full,
-                        overflow: "hidden",
-                        backgroundColor: look.backgroundColor,
-                        color: look.color,
-                        fontSize: type.caption2,
-                        lineHeight: lineHeight.subheadline,
-                        fontWeight: "500",
-                      }}
-                    >
-                      {edge.label}
-                    </Text>
+                    {connecting(edge.id) ? (
+                      <View
+                        accessibilityLabel="Connecting"
+                        style={{
+                          height: lineHeight.subheadline,
+                          paddingHorizontal: space.sm,
+                          justifyContent: "center",
+                          borderRadius: radius.full,
+                          backgroundColor: colors.field,
+                        }}
+                      >
+                        <SpinnerRing size={12} stroke={1.5} />
+                      </View>
+                    ) : (
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          paddingHorizontal: space.sm,
+                          borderRadius: radius.full,
+                          overflow: "hidden",
+                          backgroundColor: look.backgroundColor,
+                          color: look.color,
+                          fontSize: type.caption2,
+                          lineHeight: lineHeight.subheadline,
+                          fontWeight: "500",
+                        }}
+                      >
+                        {edge.label}
+                      </Text>
+                    )}
                   </View>
                 </View>
               );
             })}
+            {fleet &&
+              layout.edges
+                .filter((edge) => edge.state === "active")
+                .map((edge) => {
+                  const machine = layout.machines.find((item) => item.id === edge.id)!;
+                  const trunk = layout.hub.x + ROW_SIZES.trunkInset;
+                  const y = machine.rect.y + machine.rect.height / 2;
+                  return (
+                    <TrafficDot
+                      key={`dot-${edge.id}`}
+                      from={{ x: trunk, y: layout.hub.y + layout.hub.height }}
+                      corner={{ x: trunk, y }}
+                      to={{ x: machine.rect.x, y }}
+                    />
+                  );
+                })}
             <Card title={hubName} detail={hubLabel} left={layout.hub.x} top={layout.hub.y} width={layout.hub.width} height={layout.hub.height}>
               <Tile kind={machineKindOf(hubName, { phone: true })} hub />
             </Card>
@@ -281,6 +381,7 @@ export function ComputerMap({
                 title={machine.name}
                 detail={machine.detail}
                 state={machine.state}
+                stateLabel={labels}
                 left={machine.rect.x}
                 top={machine.rect.y}
                 width={machine.rect.width}
@@ -288,17 +389,17 @@ export function ComputerMap({
                 dimmed={searching && !matching.has(machine.id)}
                 onPress={() => onOpen(machine.id)}
               >
-                <Tile kind={machine.kind} state={machine.state} />
+                <Tile kind={machine.kind} state={machine.state} live={!!fleet} />
               </Card>
             ))}
           </>
         )}
       </View>
       <View
-        accessibilityLabel={`Lines: ${LEGEND.map((item) => `${item.label} ${STATE_LABEL[item.state]}`).join(", ")}`}
+        accessibilityLabel={`Lines: ${legend.map((item) => `${item.label} ${labels[item.state]}`).join(", ")}`}
         style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg, paddingHorizontal: space.lg }}
       >
-        {LEGEND.map((item) => (
+        {legend.map((item) => (
           <View key={item.state} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
             <Svg width={20} height={10}>
               <Path d="M 2 5 L 18 5" stroke={stroke(colors, item.state)} strokeWidth={1.6} strokeDasharray={DASH[item.state]} />

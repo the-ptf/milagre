@@ -155,7 +155,45 @@ function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, lab
   };
 }
 
+function flowOutputTool(chatId, scheduler) {
+  return {
+    name: "flow_step_output",
+    description:
+      "Hand back the fields this Routine flow step asks for, once, when the work is done. The step's message lists the fields and their types; send them as `fields`. A step with no fields takes an empty object.",
+    input: { fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).describe("Each field the step asks for, by name.") },
+    readOnly: false,
+    run: async ({ fields }) => {
+      const result = scheduler.flowOutput(chatId, fields ?? {});
+      if (!result.ok) throw new Error(result.error);
+      return result.text;
+    },
+  };
+}
+
+const WITHHELD = new Set(["heartbeat_create", "routine_create", "routine_run_now", "routine_update", "routine_delete"]);
+
+function runTools(tools, chatId, store, scheduler, ownsStopRule) {
+  const allowed = tools.filter((tool) => !WITHHELD.has(tool.name));
+  allowed.push(flowOutputTool(chatId, scheduler));
+  const watched = store.list().find((routine) => ownsStopRule(chatId, routine));
+  if (watched)
+    allowed.push({
+      ...tools.find((tool) => tool.name === ROUTINE_DELETE),
+      description: "Stop this PR's babysitting when the owner's stop rule is met.",
+      run: async ({ id }) => {
+        const current = store.get(id);
+        if (id === watched.id && current?.completedAt != null) throw new Error("This PR watch has already ended.");
+        if (id !== watched.id || !ownsStopRule(chatId, current)) throw new Error("This Run can only stop its own babysitting Routine.");
+        store.complete(id, "own-rule");
+        return "Stopped babysitting this PR.";
+      },
+    });
+  return allowed;
+}
+
 function createRoutineTools({
+  startedByRoutine = () => false,
+  ownsStopRule = () => false,
   store,
   scheduler,
   chatSettings,
@@ -375,7 +413,7 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
-          remove(id, { byChat: chatId });
+          await remove(id, { byChat: chatId });
           return `Deleted "${routine.name}".`;
         },
       },
@@ -398,7 +436,8 @@ function createRoutineTools({
         },
       },
     ];
-    return tools;
+    if (!startedByRoutine(chatId)) return tools;
+    return runTools(tools, chatId, store, scheduler, ownsStopRule);
   }
   return { definitions };
 }

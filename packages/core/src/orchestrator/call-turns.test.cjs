@@ -101,3 +101,147 @@ test("on a call, stopping a question still being decided lets the next one route
   assert.equal(store.read().messages.find((message) => message.answers === asked.id)?.text, "Stopped");
   assert.equal(await orchestrator.stopMessage(asked.id), false, "nothing is left to stop");
 });
+
+test("on a call, words sent before the continuation hold ended start nothing until it passes, and a stop in it starts nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { orchestrator, store, ports } = setup(t);
+  let routed = 0;
+  ports.routerCall = () => async () => {
+    routed += 1;
+    return JSON.stringify(BRIEFED);
+  };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  const dropped = await orchestrator.send("dark mode on bankline", { call: "call-1", holdMs: 450 });
+  const asked = store.read().messages.find((message) => message.role === "user" && message.taskId === dropped.id);
+  await until(() => routed === 1);
+  for (let index = 0; index < 20; index += 1) await tick();
+  assert.equal(
+    store.read().messages.some((message) => message.text === "On it."),
+    false,
+    "nothing lands during the hold",
+  );
+  assert.equal(await orchestrator.stopMessage(asked.id), true);
+  t.mock.timers.tick(1050);
+  await until(() => store.task(dropped.id) === null);
+  assert.equal(
+    store.read().messages.some((message) => message.text === "On it."),
+    false,
+  );
+
+  const kept = await orchestrator.send("dark mode on bankline settings", { call: "call-1", holdMs: 450 });
+  await until(() => routed === 2);
+  for (let index = 0; index < 20; index += 1) await tick();
+  assert.equal(store.task(kept.id).state === "waiting", false);
+  t.mock.timers.tick(1050);
+  await until(() => store.task(kept.id)?.state === "waiting");
+});
+
+const BOARD = {
+  chats: [{ title: "Fix login", project: "rdfood", status: "working" }],
+  pullRequests: { total: 1, items: [{ repo: "me/rdfood", title: "Dark mode", status: "PR #4 open, checks failing" }] },
+};
+const ACK = "I'll have a build agent add dark mode to rdfood's settings and tell you in the chat when it's done.";
+const spokenTo = (store, text) => store.read().messages.find((message) => message.role === "user" && message.text === text);
+
+test("on a call, the fast model answers a board question at once from the real board and the router never runs", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  let routed = 0;
+  const asked = [];
+  ports.routerCall = () => async () => {
+    routed += 1;
+    return JSON.stringify(BRIEFED);
+  };
+  ports.board = async () => BOARD;
+  ports.triageCall = () => async (request) => {
+    asked.push(request.prompt);
+    return JSON.stringify({ action: "answer", reply: "One PR is open, and its checks are failing.", confidence: 0.9 });
+  };
+  const task = await orchestrator.send("how many PRs are open?", { call: "call-1" });
+  await until(() => store.read().messages.some((message) => message.role === "bot"));
+  const said = spokenTo(store, "how many PRs are open?");
+  const reply = store.read().messages.find((message) => message.answers === said.id);
+  assert.equal(reply.text, "One PR is open, and its checks are failing.");
+  assert.equal(said.pending, false);
+  assert.equal(store.task(task.id), null, "no task is left behind");
+  assert.match(asked[0], /me\/rdfood \| Dark mode \| PR #4 open, checks failing/);
+  assert.match(asked[0], /Fix login \| rdfood \| working/);
+  for (let index = 0; index < 20; index += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(routed, 0);
+});
+
+test("on a call, a bigger ask is acknowledged at once with what will happen, then routed as before into the chat", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  const routerRequests = [];
+  ports.board = async () => BOARD;
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: ACK, confidence: 0.3 });
+  ports.routerCall = () => async (request) => {
+    routerRequests.push(request);
+    return JSON.stringify(BRIEFED);
+  };
+  const task = await orchestrator.send("add dark mode to rdfood settings", { call: "call-1" });
+  await until(() => store.task(task.id)?.state === "waiting");
+  const said = spokenTo(store, "add dark mode to rdfood settings");
+  const answers = store.read().messages.filter((message) => message.answers === said.id);
+  assert.deepEqual(
+    answers.map((message) => message.text),
+    [ACK, "On it."],
+    "the call hears the acknowledgement first; the router's reply lands in the chat after it",
+  );
+  assert.equal(routerRequests[0].onText, undefined, "the router's reply is no longer spoken as it is written");
+  assert.match(routerRequests[0].prompt, /On the call you already told the developer: "I'll have a build agent add dark mode/);
+});
+
+test("on a call, the fast model unsure, or a typed message, keeps today's path", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  let triaged = 0;
+  ports.triageCall = () => async () => {
+    triaged += 1;
+    return JSON.stringify({ action: "answer", reply: "Maybe two?", confidence: 0.3 });
+  };
+  ports.routerCall = () => async (request) => {
+    request.onText?.('{"intent":"chat","reply":"Two tasks are running.');
+    return JSON.stringify({ intent: "chat", reply: "Two tasks are running." });
+  };
+  await orchestrator.send("what is running?", { call: "call-1" });
+  await until(() => store.read().messages.some((message) => message.text === "Two tasks are running."));
+  assert.equal(triaged, 1);
+  assert.equal(
+    store.read().messages.some((message) => message.text === "Maybe two?"),
+    false,
+  );
+
+  await orchestrator.send("what is running now?");
+  await until(() => store.read().messages.filter((message) => message.text === "Two tasks are running.").length === 2);
+  assert.equal(triaged, 1, "typed messages never go to the fast model");
+});
+
+test("on a call, an acknowledgement waits out the continuation hold, and a stop in it leaves nothing behind", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { orchestrator, store, ports } = setup(t);
+  let routed = 0;
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: ACK, confidence: 0.3 });
+  ports.routerCall = () => async () => {
+    routed += 1;
+    return JSON.stringify(BRIEFED);
+  };
+  const task = await orchestrator.send("add dark mode to rdfood", { call: "call-1", holdMs: 450 });
+  const said = spokenTo(store, "add dark mode to rdfood");
+  await until(() => spokenTo(store, "add dark mode to rdfood").replyDraft === ACK);
+  assert.equal(
+    store.read().messages.some((message) => message.answers === said.id),
+    false,
+    "nothing lands during the hold; the call speaks the draft once the hold passes",
+  );
+  assert.equal(await orchestrator.stopMessage(said.id), true);
+  t.mock.timers.tick(1050);
+  await until(() => store.task(task.id) === null);
+  assert.deepEqual(
+    store
+      .read()
+      .messages.filter((message) => message.answers === said.id)
+      .map((message) => message.text),
+    ["Stopped"],
+  );
+  assert.equal(routed, 0);
+});

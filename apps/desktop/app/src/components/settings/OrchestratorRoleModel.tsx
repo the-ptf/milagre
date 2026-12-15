@@ -1,4 +1,3 @@
-import { modelMatches } from "../../model";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
@@ -14,7 +13,8 @@ import { layerHost } from "../primitives/Tooltip";
 
 const EDGE = 8;
 const GAP = 6;
-const HEIGHT = 380;
+const HEIGHT = 420;
+const WIDTH = 360;
 const NO_SETTINGS: ModelCapability = { efforts: [], ultracode: false, fastMode: false };
 
 type Route = Pick<OrchestratorRole, "provider" | "model" | "effort">;
@@ -30,8 +30,6 @@ function roleModel(role: OrchestratorRole, models: ModelOption[]): ModelOption |
     }
   );
 }
-
-const widthFor = (capability: Pick<ModelCapability, "efforts">) => (capability.efforts.length > 0 ? 580 : 300);
 
 function place(trigger: HTMLElement, width: number): CSSProperties {
   const box = trigger.getBoundingClientRect();
@@ -52,10 +50,8 @@ export function RoleModelPicker({ role, models, onChange }: { role: Orchestrator
   const providers = PROVIDERS.filter((provider) => provider === role.provider || models.some((entry) => entry.provider === provider));
   const [provider, setProvider] = useState<ModelProvider>(role.provider ?? providers[0] ?? "claude");
   const capability = model ? { ...capabilityFor(model, null), ultracode: false, fastMode: false } : NO_SETTINGS;
-  const width = widthFor(capability);
   const effort = role.effort && capability.efforts.includes(role.effort) ? role.effort : undefined;
-  const rows = models.filter((entry) => entry.provider === provider && modelMatches(entry, query));
-  const follow = (to = width) => trigger.current && setStyle(place(trigger.current, to));
+  const follow = (to = WIDTH) => trigger.current && setStyle(place(trigger.current, to));
   const close = () => setHost(null);
 
   useDismiss(
@@ -76,14 +72,13 @@ export function RoleModelPicker({ role, models, onChange }: { role: Orchestrator
     window.addEventListener("keydown", escape, true);
     return () => window.removeEventListener("keydown", escape, true);
   }, [open]);
-  const pick = (next: ModelOption) => {
+  const pick = (next: ModelOption, level?: EffortLevel) => {
     const levels = capabilityFor(next, null).efforts;
     setProvider(next.provider);
-    follow(widthFor({ efforts: levels }));
     onChange({
       provider: next.provider,
       model: next.id,
-      effort: role.effort && levels.includes(role.effort as EffortLevel) ? role.effort : (levels.at(-2) ?? levels[0] ?? null),
+      effort: level ?? (role.effort && levels.includes(role.effort as EffortLevel) ? role.effort : (levels.at(-2) ?? levels[0] ?? null)),
     });
   };
 
@@ -99,7 +94,7 @@ export function RoleModelPicker({ role, models, onChange }: { role: Orchestrator
           if (open) return close();
           setProvider(role.provider ?? providers[0] ?? "claude");
           setQuery("");
-          setStyle(place(event.currentTarget, width));
+          setStyle(place(event.currentTarget, WIDTH));
           setHost(layerHost(event.currentTarget));
         }}
         className="flex h-7 min-w-0 items-center gap-1 rounded-control px-1.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink"
@@ -123,7 +118,7 @@ export function RoleModelPicker({ role, models, onChange }: { role: Orchestrator
             providers={providers}
             provider={provider}
             onProviderChange={setProvider}
-            models={rows}
+            models={models}
             query={query}
             onQueryChange={setQuery}
             cliStatus={null}
@@ -132,6 +127,7 @@ export function RoleModelPicker({ role, models, onChange }: { role: Orchestrator
             capability={capability}
             effort={effort}
             onEffortChange={(level) => onChange({ provider: role.provider, model: role.model, effort: level })}
+            onDone={close}
           />,
           host,
         )}

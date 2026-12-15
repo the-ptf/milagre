@@ -213,6 +213,25 @@ test("a project with no command runs nothing; a repo or typed command always run
   assert.deepEqual(ran, ["make a", "make b"]);
 });
 
+test("a setup command waits for the turn's undo capture before it touches the Worktree", async () => {
+  const ran = [];
+  const setups = new WorktreeSetups({
+    send: () => {},
+    run: async ({ command }) => (ran.push(command), { status: "done", exitCode: 0, output: "", durationMs: 1 }),
+  });
+  await setups.prepare({ worktreePath: "/w/a", projectPath: "/p", resolved: { source: "repo", command: "make a" } });
+  let captured;
+  const capture = new Promise((resolve) => {
+    captured = resolve;
+  });
+  const turn = setups.beforeTurn("p#1", "/w/a", capture);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ran, []);
+  captured();
+  await turn;
+  assert.deepEqual(ran, ["make a"]);
+});
+
 test("a worktree made through a symlink still runs its setup when the chat names its real path", async (t) => {
   const real = await tempDir(t);
   const link = path.join(await tempDir(t, "milagre-link-"), "worktrees");

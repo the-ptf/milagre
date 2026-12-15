@@ -162,8 +162,17 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   suggestSeparateWorkInChats: false,
   suggestionScope: "personal",
   learnFromChat: true,
+  babysitTasks: true,
+  babysitSidebarChats: false,
+  babysitTakeOver: "idle",
+  babysitMemory: true,
+  babysitLearn: false,
+  babysitNotifyReady: true,
   tourDone: false,
 });
+
+/** When Angelo takes a sidebar Chat's PR: once the Chat is idle, after asking in the Chat, or right away (reporting only while the Chat works). */
+export const BABYSIT_TAKE_OVER = Object.freeze(["idle", "ask", "now"]);
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
@@ -258,6 +267,12 @@ export function normalizeOrchestratorSettings(raw) {
     suggestSeparateWorkInChats: value.suggestSeparateWorkInChats === true,
     suggestionScope: value.suggestionScope === "all" ? "all" : "personal",
     learnFromChat: value.learnFromChat !== false,
+    babysitTasks: value.babysitTasks !== false,
+    babysitSidebarChats: value.babysitSidebarChats === true,
+    babysitTakeOver: oneOf(value.babysitTakeOver, BABYSIT_TAKE_OVER, ORCHESTRATOR_DEFAULTS.babysitTakeOver),
+    babysitMemory: value.babysitMemory !== false,
+    babysitLearn: value.babysitLearn === true,
+    babysitNotifyReady: value.babysitNotifyReady !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
     tourDone: value.tourDone === true,
@@ -294,6 +309,7 @@ export function normalizeOrchestratorTask(raw) {
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
     execution: raw.execution === true,
+    ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
     executionGrant: normalizeExecutionGrant(raw.executionGrant),
     analysis:
