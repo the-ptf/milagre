@@ -1,5 +1,5 @@
 diff --git a/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscription.mm b/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscription.mm
-index c0f036c..95ac3c9 100644
+index bc69f72..9b46889 100644
 --- a/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscription.mm
 +++ b/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscription.mm
 @@ -54,7 +54,7 @@ - (void)installJSIBindingsWithRuntime:(facebook::jsi::Runtime &)rt callInvoker:(
@@ -39,22 +39,23 @@ index c0f036c..95ac3c9 100644
                  auto jsResult = react::TurboModuleConvertUtils::convertObjCObjectToJSIValue(rt, result);
                  resolveFunc.call(rt, jsResult);
 diff --git a/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscriptionImpl.swift b/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscriptionImpl.swift
-index 188371a..52aa478 100644
+index f360a16..8ce2488 100644
 --- a/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscriptionImpl.swift
 +++ b/node_modules/@react-native-ai/apple/ios/transcription/AppleTranscriptionImpl.swift
-@@ -4,6 +4,10 @@
+@@ -4,6 +4,11 @@
  //
  //  Created by Mike Grabowski on 01/08/2025.
  //
 +//  Milagre patch: DictationTranscriber (system dictation's on-device models, every language Siri dictates offline, and the
-+//  only module that reads contextual strings) instead of SpeechTranscriber; the locale resolved to a supported one at
-+//  every step; "" meaning the phone's own language; the project's words passed as contextual strings.
++//  only module that reads contextual strings) instead of SpeechTranscriber for prepare, transcribe and getModelInfo; the
++//  locale resolved to a supported one at every step; "" meaning the phone's own language; the project's words passed as
++//  contextual strings. Live and stream sessions keep SpeechTranscriber.
 +//
  
  import Foundation
  import Speech
-@@ -14,20 +18,26 @@ import UniformTypeIdentifiers
- public class AppleTranscriptionImpl: NSObject {
+@@ -18,16 +23,22 @@ public class AppleTranscriptionImpl: NSObject {
+   
  
    @available(iOS 26, *)
 -  private func createTranscriber(for locale: Locale) -> SpeechTranscriber {
@@ -81,15 +82,25 @@ index 188371a..52aa478 100644
 +    return await DictationTranscriber.supportedLocales.first { $0.language.languageCode == code }
    }
 +
-   @objc
-   public func isAvailable(_ language: String) -> Bool {
-     if #available(iOS 26, *) {
--      return SpeechTranscriber.isAvailable
-+      return true
-     } else {
-       return false
+   /// The transcriber times each run of the text, which is a word or a few
+   /// characters of punctuation
+   @available(iOS 26, *)
+@@ -55,11 +66,11 @@ public class AppleTranscriptionImpl: NSObject {
+       return
      }
-@@ -38,31 +48,24 @@ public class AppleTranscriptionImpl: NSObject {
+     Task {
+-      let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language))
++      let locale = await supportedLocale(language)
+       var info: [String: Any] = [
+-        "isAvailable": SpeechTranscriber.isAvailable,
++        "isAvailable": true,
+         "supportsLocale": locale != nil,
+-        "supportedLocales": await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted(),
++        "supportedLocales": await DictationTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted(),
+       ]
+       if let locale {
+         info["locale"] = locale.identifier(.bcp47)
+@@ -85,31 +96,24 @@ public class AppleTranscriptionImpl: NSObject {
      if #available(iOS 26, *) {
        Task {
          do {
@@ -128,7 +139,7 @@ index 188371a..52aa478 100644
            }
          } catch {
            reject("AppleTranscription", "Failed to prepare assets: \(error.localizedDescription)", error)
-@@ -73,72 +76,69 @@ public class AppleTranscriptionImpl: NSObject {
+@@ -120,80 +124,69 @@ public class AppleTranscriptionImpl: NSObject {
      }
    }
  
@@ -176,7 +187,13 @@ index 188371a..52aa478 100644
  
 -        Task {
 -          do {
--            let transcriber = createTranscriber(for: Locale(identifier: language))
+-            // Resolves the locale like prepare() does, so "en" and "en_US" work too
+-            guard let supportedLocale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) else {
+-              try? FileManager.default.removeItem(at: fileURL)
+-              reject("AppleTranscription", "Locale not supported: \(language)", nil)
+-              return
+-            }
+-            let transcriber = createTranscriber(for: supportedLocale)
 -            
 -            let analyzer = SpeechAnalyzer(modules: [transcriber])
 -            
@@ -184,10 +201,11 @@ index 188371a..52aa478 100644
 -              try? FileManager.default.removeItem(at: fileURL)
 -            }
 -            
-+          let collect = Task { () -> [[String: Any]] in
-             var segments: [[String: Any]] = []
--            
--            Task {
+-            // Collect results concurrently and await them after the analyzer finishes,
+-            // so segments that arrive while finalizing are not dropped
+-            let resultsTask = Task {
+-              var segments: [[String: Any]] = []
+-              var words: [[String: Any]] = []
 -              for try await result in transcriber.results {
 -                if result.isFinal {
 -                  let segment: [String: Any] = [
@@ -196,8 +214,10 @@ index 188371a..52aa478 100644
 -                    "endSecond": CMTimeGetSeconds(CMTimeRangeGetEnd(result.range))
 -                  ]
 -                  segments.append(segment)
+-                  words.append(contentsOf: Self.timedWords(in: result.text))
 -                }
 -              }
+-              return (segments, words)
 -            }
 -            
 -            let lastSampleTime = try await analyzer.analyzeSequence(from: audioFile)
@@ -206,20 +226,26 @@ index 188371a..52aa478 100644
 -              try await analyzer.finalizeAndFinish(through: lastSampleTime)
 -            } else {
 -              await analyzer.cancelAndFinishNow()
++          let collect = Task { () -> ([[String: Any]], [[String: Any]]) in
++            var segments: [[String: Any]] = []
++            var timedWords: [[String: Any]] = []
 +            for try await result in transcriber.results where result.isFinal {
 +              segments.append([
 +                "text": String(result.text.characters),
 +                "startSecond": CMTimeGetSeconds(result.range.start),
 +                "endSecond": CMTimeGetSeconds(CMTimeRangeGetEnd(result.range)),
 +              ])
++              timedWords.append(contentsOf: Self.timedWords(in: result.text))
              }
-+            return segments
++            return (segments, timedWords)
 +          }
  
+-            let (segments, words) = try await resultsTask.value
 -            let totalDuration = if let lastSampleTime { CMTimeGetSeconds(lastSampleTime) } else { 0.0 }
 -            
 -            let result: [String: Any] = [
 -              "segments": segments,
+-              "words": words,
 -              "duration": totalDuration
 -            ]
 -            
@@ -233,9 +259,10 @@ index 188371a..52aa478 100644
 +            await analyzer.cancelAndFinishNow()
            }
 +          // Every final result is in once the results end with the analysis.
-+          let segments = try await collect.value
++          let (segments, timedWords) = try await collect.value
 +          resolve([
 +            "segments": segments,
++            "words": timedWords,
 +            "duration": lastSampleTime.map { CMTimeGetSeconds($0) } ?? 0.0,
 +          ])
 +        } catch {
@@ -246,7 +273,3 @@ index 188371a..52aa478 100644
        }
      } else {
        reject("AppleTranscription", "Not available on this platform", nil)
-     }
-   }
- }
--
