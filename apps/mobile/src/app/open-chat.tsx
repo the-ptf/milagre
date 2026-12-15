@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
+import { LinkScreen } from "../link-screen";
 import { openChat } from "../tab-navigation";
 import { parseChatLink } from "@milagre/shared/chat-link";
 import { createClient } from "../client";
@@ -9,13 +9,10 @@ import { useSession } from "../session";
 import { relayRuntime } from "../relay-native";
 import { pushStore } from "../push-native";
 import { findChatOnPhone } from "../chat-link-open";
-import { ErrorNotice, PageScroll, PillButton, useStyles } from "../ui";
-import { SpinnerRing } from "../icons";
 
 export default function OpenChatLinkScreen() {
   const params = useLocalSearchParams<{ project?: string; id?: string; computer?: string }>();
   const session = useSession();
-  const styles = useStyles();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!session.booted) return;
@@ -42,22 +39,5 @@ export default function OpenChatLinkScreen() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens once per link; the session changing while it opens must not open it again
   }, [session.booted, params.project, params.id, params.computer]);
-  return (
-    <>
-      <Stack.Screen options={{ title: "Open Chat" }} />
-      <PageScroll>
-        {error ? (
-          <>
-            <ErrorNotice message={error} />
-            <PillButton title="Open computers" secondary onPress={() => router.replace("/")} />
-          </>
-        ) : (
-          <View style={{ alignItems: "center", gap: 12, paddingTop: 24 }}>
-            <SpinnerRing size={24} />
-            <Text style={styles.muted}>Opening Chat…</Text>
-          </View>
-        )}
-      </PageScroll>
-    </>
-  );
+  return <LinkScreen title="Open Chat" opening="Opening Chat…" error={error} />;
 }

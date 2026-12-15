@@ -4,8 +4,16 @@ const path = require("node:path");
 const NAME = "MilagreAgentActivity";
 const GROUPS = "com.apple.security.application-groups";
 const MODULE_FILES = ["AgentActivityAttributes.swift", "WidgetShare.swift"];
-const APP_FILES = ["MilagreAnswerIntent.swift", "MilagreQuickIntents.swift", "WidgetSnapshot.swift"];
-const WIDGET_FILES = [...APP_FILES, "AgentActivityWidget.swift", "MilagreWidgets.swift", "WidgetConfiguration.swift", "WidgetStyle.swift", "WidgetViews.swift"];
+const APP_FILES = ["CallAngeloIntent.swift", "MilagreAnswerIntent.swift", "MilagreQuickIntents.swift", "WidgetSnapshot.swift"];
+const WIDGET_FILES = [
+  ...APP_FILES,
+  "AgentActivityWidget.swift",
+  "CallAngeloWidget.swift",
+  "MilagreWidgets.swift",
+  "WidgetConfiguration.swift",
+  "WidgetStyle.swift",
+  "WidgetViews.swift",
+];
 module.exports = function withLiveActivity(config) {
   const group = `group.${config.ios.bundleIdentifier}`;
   const eas = config.extra?.eas ?? {};

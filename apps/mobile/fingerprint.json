@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "4b9fd6cc016a20332cbfa269fa8416f28b5a94a0338b36866cdfe89e66027cc6",
+    "hash": "f33ba60ee4f26af53704f2ce715a2d0a33e952ad795baa6641d63e6cd529178d",
     "sources": [
       {
         "type": "contents",
@@ -630,7 +630,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "9ccdf84b7ebecc1548d52b11d52d59bffcc95db2ac0fa0a14cd499367436f213"
+        "hash": "48b10e9710132deeb38d58962cf07b3bb653ce295f053208b081bd0d8adc1573"
       },
       {
         "type": "file",
@@ -638,7 +638,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "2ab24e2a923edafe1b1c9c8311f0f50b613ab9f66232903dd7f170c69f7ca05a"
+        "hash": "147ea081610c6004ee8e869595896c429c60b00bff55509c68e9f07f5aa416a4"
       },
       {
         "type": "file",
