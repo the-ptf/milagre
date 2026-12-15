@@ -4,6 +4,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
+const CONSOLE = "https://console.milagre.cloud/api/load";
 const CPU_WINDOW = 2000;
 const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", timeout: 5000 });
 
@@ -38,7 +39,7 @@ export function power(batteryStatus) {
 
 async function report() {
   process.loadEnvFile(join(os.homedir(), ".private_keys", "milagre-console.env"));
-  const { CONSOLE_URL = "https://console.milagre.cloud", CONSOLE_COMPUTER, CONSOLE_CLIENT_ID, CONSOLE_CLIENT_SECRET } = process.env;
+  const { CONSOLE_COMPUTER, CONSOLE_CLIENT_ID, CONSOLE_CLIENT_SECRET } = process.env;
   const disk = statfsSync(os.homedir());
   const body = {
     computer: CONSOLE_COMPUTER,
@@ -50,7 +51,7 @@ async function report() {
     chip: os.cpus()[0]?.model ?? "",
     ...power(run("/usr/bin/pmset", "-g", "batt")),
   };
-  const answer = await fetch(new URL("/api/load", CONSOLE_URL), {
+  const answer = await fetch(CONSOLE, {
     method: "POST",
     headers: { "content-type": "application/json", "cf-access-client-id": CONSOLE_CLIENT_ID, "cf-access-client-secret": CONSOLE_CLIENT_SECRET },
     body: JSON.stringify(body),

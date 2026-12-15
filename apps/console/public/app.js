@@ -21,13 +21,16 @@ const PAGES = {
 };
 
 const pageNow = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "runners");
+const dataKey = (page, range) => (page === "runners" ? `${page}-${range}` : page);
+let updateTurns = 0;
 const state = { page: pageNow(), range: "hour", platform: "all", open: new Set(), data: {}, error: "", saving: false };
 
 const mark = (name) =>
   name === "running"
     ? h("span", { class: "running", role: "img", "aria-label": "Running" })
     : h("span", { role: "img", "aria-label": STATES[name].name }, icon(STATES[name].icon, name));
-const link = (href, className, ...children) => h("a", { href, class: className, target: "_blank", rel: "noreferrer" }, ...children);
+const link = (href, className, ...children) =>
+  h("a", { href, class: className, "data-key": `${className} ${href}`, target: "_blank", rel: "noreferrer" }, ...children);
 const lines = (title, detail, className = "clip") =>
   h("div", { class: "grow" }, h("div", { class: className }, title), h("div", { class: "small clip" }, detail));
 const label = (title, detail = "") => h("div", { class: "label" }, h("span", {}, title), h("span", {}, detail));
@@ -126,7 +129,7 @@ function computerCard({ name, online, load, job }, now) {
   const detail = !load
     ? "Not sending its load yet"
     : quiet
-      ? `Last load ${duration(now - load.latest.at)} ago. It may be asleep or offline.`
+      ? `Last load ${duration(now - load.latest.at)} ago.${online ? "" : " It may be asleep or offline."}`
       : [load.latest.chip, power].filter(Boolean).join(" · ");
   return h(
     "div",
@@ -228,7 +231,7 @@ function runnersPage({ computers, runs, more, at }) {
       : empty("Nothing is running."),
     ...(waiting.length
       ? [
-          label("Waiting to start", more > 0 ? `${more} more on GitHub` : ""),
+          label("Waiting to start"),
           h(
             "div",
             { class: "card" },
@@ -236,6 +239,7 @@ function runnersPage({ computers, runs, more, at }) {
           ),
         ]
       : []),
+    more > 0 && h("div", { class: "small" }, `${more} more on GitHub`),
     ...computers
       .filter((computer) => computer.finished.length)
       .flatMap((computer) => [
@@ -353,6 +357,7 @@ async function ask(path, options) {
 }
 
 async function turn(update, enabled) {
+  updateTurns += 1;
   change({ saving: true });
   try {
     const data = await ask(`updates/${update.id}`, {
@@ -365,15 +370,17 @@ async function turn(update, enabled) {
   } catch (error) {
     state.error = error.message;
   }
+  updateTurns += 1;
   change({ saving: false });
 }
 
 async function refresh() {
   const { page, range } = state;
+  const turns = updateTurns;
   try {
     const data = await ask(PAGES[page].path());
-    if (page === "runners" && range !== state.range) return;
-    state.data[page] = data;
+    if (page === "updates" && turns !== updateTurns) return;
+    state.data[dataKey(page, range)] = data;
     if (page === state.page) state.error = "";
   } catch (error) {
     if (page === state.page) state.error = error instanceof TypeError ? "Can't reach the console. Check your connection." : error.message;
@@ -396,7 +403,7 @@ function draw() {
   const main = document.querySelector("main");
   const { scrollTop } = main;
   const { name, draw: page } = PAGES[state.page];
-  const data = state.data[state.page];
+  const data = state.data[dataKey(state.page, state.range)];
   document.title = `${name} · Milagre console`;
   document
     .querySelector("nav")

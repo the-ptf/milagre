@@ -55,7 +55,8 @@ interface ApiRun {
   pull_requests?: { number: number }[];
 }
 
-const ACTIVE = ["waiting", "in_progress", "queued"];
+const ACTIVE = ["in_progress", "queued", "pending"];
+const NEEDS_APPROVAL = "waiting";
 const RUNS_WITH_JOBS = 12;
 const GITHUB_RUNNER = /^GitHub Actions /;
 
@@ -96,10 +97,11 @@ const toRun = (run: ApiRun, jobs: Job[]): Run => ({
   state: runState(run, jobs),
   createdAt: run.created_at,
   url: run.html_url,
-  jobs: jobs.filter((job) => job.state !== "stopped"),
+  jobs,
 });
 
 export class GitHubError extends Error {}
+
 export function github(repository: string, token: string, fetcher: typeof fetch = (...args) => fetch(...args)) {
   async function get<T>(path: string): Promise<T> {
     const answer = await fetcher(`https://api.github.com/repos/${repository}/actions/${path}`, {
@@ -113,7 +115,8 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
     if (!answer.ok) throw new GitHubError(`GitHub answered ${answer.status}`);
     return (await answer.json()) as T;
   }
-  const jobsOf = async (run: ApiRun) => (await get<{ jobs: ApiJob[] }>(`runs/${run.id}/jobs?per_page=100`)).jobs.map(toJob);
+  const jobsOf = async (run: ApiRun) =>
+    (await get<{ jobs: ApiJob[] }>(`runs/${run.id}/jobs?per_page=100`)).jobs.filter((job) => job.conclusion !== "skipped").map(toJob);
   const withJobs = (runs: ApiRun[]) => Promise.all(runs.map(async (run) => toRun(run, await jobsOf(run))));
   return {
     async runners(): Promise<Runner[]> {
@@ -121,11 +124,13 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
       return runners.map(({ name, status, busy }) => ({ name, online: status === "online", busy }));
     },
     async activeRuns(): Promise<{ runs: Run[]; more: number }> {
-      const pages = await Promise.all(ACTIVE.map((status) => get<{ workflow_runs: ApiRun[] }>(`runs?per_page=50&status=${status}`)));
-      const runs = [
-        ...new Map(pages.flatMap((page) => page.workflow_runs.sort((a, b) => b.created_at.localeCompare(a.created_at))).map((run) => [run.id, run])).values(),
-      ];
-      return { runs: await withJobs(runs.slice(0, RUNS_WITH_JOBS)), more: Math.max(0, runs.length - RUNS_WITH_JOBS) };
+      const runsIn = async (status: string) => (await get<{ workflow_runs: ApiRun[] }>(`runs?per_page=50&status=${status}`)).workflow_runs;
+      const [approvals, ...pages] = await Promise.all([NEEDS_APPROVAL, ...ACTIVE].map(runsIn));
+      const runs = [...new Map(pages.flatMap((page) => page.sort((a, b) => b.created_at.localeCompare(a.created_at))).map((run) => [run.id, run])).values()];
+      return {
+        runs: [...approvals!.map((run) => toRun(run, [])), ...(await withJobs(runs.slice(0, RUNS_WITH_JOBS)))],
+        more: Math.max(0, runs.length - RUNS_WITH_JOBS),
+      };
     },
     async latestRuns(workflow: string, count: number): Promise<Run[]> {
       const { workflow_runs } = await get<{ workflow_runs: ApiRun[] }>(`workflows/${workflow}/runs?per_page=${count}`);

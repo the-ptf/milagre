@@ -75,6 +75,7 @@ function setup(caller: Caller | null = { kind: "person" }) {
     "runners?per_page=100": { runners: [{ name: "mbp", status: "online", busy: true }] },
     "runs?per_page=50&status=in_progress": { workflow_runs: [run(1)] },
     "runs?per_page=50&status=queued": { workflow_runs: [] },
+    "runs?per_page=50&status=pending": { workflow_runs: [] },
     "runs?per_page=50&status=waiting": { workflow_runs: [run(2, { status: "waiting", name: "Mobile release (local)" })] },
     "runs/1/jobs?per_page=100": {
       jobs: [
@@ -161,6 +162,30 @@ test("a queued run counts as running once one of its jobs has started", async ()
   const { runs } = await (await call("GET", "/api/runners")).json();
   const states = new Map(runs.map((item: { id: number; state: string }) => [item.id, item.state]));
   assert.deepEqual([states.get(4), states.get(5)], ["running", "waiting"]);
+});
+
+test("runs that wait for approval never crowd out running ones, and a run held by another is waiting", async () => {
+  const { call, answers } = setup();
+  answers["runs?per_page=50&status=waiting"] = { workflow_runs: Array.from({ length: 15 }, (_, index) => run(100 + index, { status: "waiting" })) };
+  answers["runs?per_page=50&status=pending"] = { workflow_runs: [run(4, { status: "pending" })] };
+  const { runs, more } = await (await call("GET", "/api/runners")).json();
+  assert.deepEqual(
+    runs.slice(15).map((item: { id: number; state: string }) => [item.id, item.state]),
+    [
+      [1, "running"],
+      [4, "waiting"],
+    ],
+  );
+  assert.equal(more, 0);
+});
+
+test("a cancelled build stays in Builds, without the jobs it skipped", async () => {
+  const { call, answers } = setup();
+  answers["workflows/mobile-release.yml/runs?per_page=8"] = { workflow_runs: [run(6, { status: "completed", conclusion: "cancelled" })] };
+  answers["runs/6/jobs?per_page=100"] = { jobs: [job({ conclusion: "cancelled" }), job({ name: "Release android", conclusion: "skipped" })] };
+  const { builds } = await (await call("GET", "/api/builds")).json();
+  const stopped = builds.find((item: { id: number }) => item.id === 6);
+  assert.deepEqual([stopped.state, stopped.jobs.map((item: { name: string }) => item.name)], ["stopped", ["Release ios"]]);
 });
 
 test("open pages share one read of GitHub until it is old, and a failed read is tried again", async () => {

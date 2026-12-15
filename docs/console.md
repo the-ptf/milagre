@@ -38,8 +38,8 @@ CONSOLE_CLIENT_ID=<service token id>
 CONSOLE_CLIENT_SECRET=<service token secret>
 ```
 
-`CONSOLE_COMPUTER` must equal the runner's name, or its load shows as a second computer. A LaunchAgent with `StartInterval` 30 runs it with Node 24. launchd doesn't run it while the computer sleeps, so the page says how old the last report is.
+`CONSOLE_COMPUTER` must equal the runner's name, or its load shows as a second computer. A LaunchAgent with `StartInterval` 30 runs it with Node 24.2 or newer. launchd doesn't run it while the computer sleeps, so the page says how old the last report is.
 
 ## Running it locally
 
-Put `GITHUB_TOKEN`, and any value for `ACCESS_ISSUER` (a URL), `ACCESS_AUDIENCE` and `LOAD_CLIENT_ID`, in `apps/console/.dev.vars`, then `npm run dev --workspace @milagre/console`. It skips the sign-in only on localhost, and uses an empty local database and bucket, never the live updates.
+Put `GITHUB_TOKEN`, and any value for `ACCESS_ISSUER` (a URL), `ACCESS_AUDIENCE` and `LOAD_CLIENT_ID`, in `apps/console/.dev.vars`, then `npm run dev --workspace @milagre/console`. It skips the sign-in only on localhost, and uses a local database and bucket, never the live updates. Updates answers an error until that database has Hot Updater's tables: in `apps/console`, run `npx wrangler@4.147.0 d1 execute milagre-updates --local --file <file>` for each file in `node_modules/@hot-updater/cloudflare/worker/migrations` at the repository root, in order.
