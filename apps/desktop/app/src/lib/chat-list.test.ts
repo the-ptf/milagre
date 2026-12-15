@@ -49,9 +49,6 @@ test("orderChats sorts newest first by start, or by latest message", () => {
     chats.map((c) => c.name),
     ["old but active", "newest", "middle"],
   );
-  const withEmpty = [...chats, chat("no message yet", [])];
-  assert.equal(orderChats(withEmpty, "created")[0].name, "no message yet");
-  assert.equal(orderChats(withEmpty, "recent").at(-1)?.name, "no message yet");
 });
 
 test("orderChats keeps pinned chats on top in their own order, whatever their activity", () => {

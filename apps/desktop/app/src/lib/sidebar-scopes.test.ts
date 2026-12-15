@@ -260,15 +260,14 @@ test("one list: newest Chat first orders across Projects by when each Chat began
   // /a's Chat 90 began before /b's Chat 2, though its id is larger and it was active more recently.
   const merged = mergeScopeChats(
     [
-      { key: "/a", rows: [flatRow("91", undefined), flatRow("90", 900, {}, 100), flatRow("80", 800, {}, 50)] },
+      { key: "/a", rows: [flatRow("90", 900, {}, 100), flatRow("80", 800, {}, 50)] },
       { key: "/b", rows: [flatRow("3", 300, {}, 400), flatRow("2", 200, {}, 300)] },
     ],
     "created",
-    1000,
   );
   assert.deepEqual(
     merged.map(({ scopeKey, row }) => `${scopeKey}${row.id}`),
-    ["/a91", "/b3", "/b2", "/a90", "/a80"],
+    ["/b3", "/b2", "/a90", "/a80"],
   );
 });
 
@@ -301,9 +300,9 @@ test("one list: a Chat without firstAt goes by its latest activity under newest 
 });
 
 /** The merge as it was before the heap: every scope scanned for every row. The oracle for the heap one. */
-function mergeByScan(scopes: readonly { key: string; rows: readonly SidebarRecent[] }[], order: "created" | "recent", now: number) {
+function mergeByScan(scopes: readonly { key: string; rows: readonly SidebarRecent[] }[], order: "created" | "recent") {
   const merged: { scopeKey: string; row: SidebarRecent }[] = [];
-  const timeOf = (row: SidebarRecent) => (order === "created" ? (row.details?.firstAt ?? row.details?.lastAt ?? now) : (row.details?.lastAt ?? 0));
+  const timeOf = (row: SidebarRecent) => (order === "created" ? (row.details?.firstAt ?? row.details?.lastAt) : row.details?.lastAt) ?? 0;
   for (const pinned of [true, false]) {
     const queues = scopes.map(({ key, rows }) => ({ key, rows: rows.filter((row) => Boolean(row.pinned) === pinned), at: 0 }));
     const first = (a: SidebarRecent, b: SidebarRecent) => (pinned ? (a.pinOrder ?? 0) - (b.pinOrder ?? 0) : timeOf(b) - timeOf(a));
@@ -349,8 +348,8 @@ test("one list: the heap merge gives what a scan of every scope gave, on random 
       ),
     }));
     for (const order of ["recent", "created"] as const) {
-      const heap = mergeScopeChats(scopes, order, 5);
-      const scan = mergeByScan(scopes, order, 5);
+      const heap = mergeScopeChats(scopes, order);
+      const scan = mergeByScan(scopes, order);
       assert.equal(heap.length, scan.length);
       heap.forEach((entry, at) => {
         assert.equal(entry.scopeKey, scan[at].scopeKey, `round ${round} ${order} #${at}`);

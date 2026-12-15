@@ -1,10 +1,10 @@
 import { comparePins } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 
-type Timed = { count?: number; firstAt?: number; lastAt?: number };
+type Timed = { firstAt?: number; lastAt?: number };
 type Ordered = { rank: number; chat: Pick<AgentSession, "pinned" | "pin_order"> & { summary?: Timed } };
 
-const startedAt = (chat: Ordered["chat"]) => chat.summary?.firstAt ?? chat.summary?.lastAt ?? (chat.summary?.count === 0 ? Number.MAX_SAFE_INTEGER : 0);
+const startedAt = (chat: Ordered["chat"]) => chat.summary?.firstAt ?? chat.summary?.lastAt ?? 0;
 
 export function compareAcross(a: Ordered, b: Ordered): number {
   return comparePins(a.chat, b.chat) || startedAt(b.chat) - startedAt(a.chat) || a.rank - b.rank;

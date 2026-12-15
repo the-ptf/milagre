@@ -27,8 +27,6 @@ test("the Chat that began later comes first, whatever its last activity; a host 
     ["a-new", "a-old", "b-new", "b-old"],
     "rows with no time keep each Project's own order and its place in the list",
   );
-  const empty = { name: "no message yet", rank: 1, chat: { summary: { count: 0 } } };
-  assert.ok(compareAcross(empty, chat("busy", 0, 99, { firstAt: 50 })) < 0, "a Chat with no message yet counts as the newest");
 });
 
 test("each Project keeps its own order and the lists interleave by the next Chat of each", () => {
