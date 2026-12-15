@@ -65,21 +65,11 @@ private extension Image {
 
 struct CallAngeloView: View {
   let look: AngeloLook
-  @Environment(\.widgetFamily) private var family
   var body: some View {
     Button(intent: CallAngeloIntent()) {
-      Group {
-        if family == .accessoryCircular {
-          ZStack {
-            AccessoryWidgetBackground()
-            Image(systemName: "phone.and.waveform.fill").font(.title2).widgetAccentable().accessibilityLabel(look.call)
-          }
-        } else {
-          card
-        }
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(look.call)
+      card
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(look.call)
     }
     .buttonStyle(.plain)
   }
@@ -108,7 +98,7 @@ struct CallAngeloWidget: Widget {
     }
     .configurationDisplayName("Call Angelo")
     .description("Opens Angelo and starts a voice call.")
-    .supportedFamilies([.systemSmall, .accessoryCircular])
+    .supportedFamilies([.systemSmall])
     .contentMarginsDisabled()
   }
 }
