@@ -54,6 +54,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
     "app/(tabs)/(settings)/orchestrator-settings.tsx",
     "orchestrator-settings-section.tsx",
     "orchestrator-voice-section.tsx",
+    "orchestrator-realtime-section.tsx",
     "orchestrator-section.tsx",
     "orchestrator-roles-section.tsx",
     "orchestrator-projects-section.tsx",

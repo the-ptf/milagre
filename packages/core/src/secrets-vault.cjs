@@ -142,6 +142,28 @@ function createUseLog({ dataDir, logFile, now }) {
   return { readLog, loadLastUsed, record, lastUsed };
 }
 
+/** What the host itself reads from the vault and never hands to a client: every value for redaction, and a key it uses itself. */
+function hostMethods({ serial, unlocked, read, record, now, computerId }) {
+  return {
+    /** Every value, for redaction only. Empty while locked. */
+    values: () =>
+      serial(async () => {
+        if (!(await unlocked())) return [];
+        const current = await read();
+        return Object.entries(current.secrets).map(([name, secret]) => ({ name, kind: secret.kind, value: secret.value }));
+      }),
+    /** A text secret's value for the host's own use, such as the realtime voice key, logged; null when missing, not text or locked. */
+    hostValue: (name, use) =>
+      serial(async () => {
+        if (!(await unlocked())) return null;
+        const secret = (await read()).secrets[name];
+        if (secret?.kind !== "text") return null;
+        await record({ at: now(), names: [name], chatId: null, computer: computerId(), command: use, delivery: "host" });
+        return secret.value;
+      }),
+  };
+}
+
 /**
  * Named secrets, sealed with the computer vault's master key (`masterKey`, null while locked) in their own file and AAD.
  * Values leave only through `deliver` (for one command or an agent's environment) and `values` (redaction).
@@ -306,13 +328,6 @@ function createSecretsVault({ dataDir, masterKey, computerId = () => "local", no
         await persist({ secrets, tombstones: { ...current.tombstones, [name]: { version: previous.version + 1, changedOn: computerId(), updatedAt: now() } } });
         return { removed: true };
       }),
-    /** Every value, for redaction only. Empty while locked. */
-    values: () =>
-      serial(async () => {
-        if (!(await unlocked())) return [];
-        const current = await read();
-        return Object.entries(current.secrets).map(([name, secret]) => ({ name, kind: secret.kind, value: secret.value }));
-      }),
     /** Summaries of the secrets a Chat may use. */
     reachable: (target) =>
       serial(async () => {
@@ -365,6 +380,7 @@ function createSecretsVault({ dataDir, masterKey, computerId = () => "local", no
           });
         return chosen.map(([name, secret]) => ({ name, kind: secret.kind, fileName: secret.fileName, value: secret.value }));
       }),
+    ...hostMethods({ serial, unlocked, read, record, now, computerId }),
     /** A login's origin, username and password for the browser to type, if this Chat may use it; the use is logged. */
     login: ({ name, target, chatId }) =>
       serial(async () => {

@@ -14,6 +14,7 @@ const { createFirstReply, prepareTriage, quickEligible } = require("./call-triag
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
 const BOARD_MS = 1500;
+const STATUSES_MS = 2500;
 
 /** A task that hasn't started, in the words the router reads statuses in. */
 function beforeStart(task) {
@@ -334,11 +335,26 @@ function createRouteContext({ store, ports, settings, now, projectList, statuses
     const board = withBoard ? (ready?.board ?? readBoard()) : null;
     return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services, board]);
   }
-  return { warmCall, routingContext };
+  /** What a realtime call opens with and reads again on request: Projects, task statuses, the board and the conversation. */
+  async function callBoard() {
+    const tasks = store.read().tasks.filter((task) => !(task.scopeQuestion && task.state === "routing"));
+    const recent = tasks.slice(-ROUTED_TASKS);
+    const [projects, known, board] = await Promise.all([
+      projectList(),
+      statuses ? ports.withTimeout(statuses(recent), STATUSES_MS).catch(() => new Map()) : new Map(),
+      ports.board ? ports.withTimeout(ports.board(), BOARD_MS).catch(() => null) : null,
+    ]);
+    return { projects, tasks: taskLines(recent, projects, known), board, conversation: conversationLines(store.read().messages) };
+  }
+  return { warmCall, routingContext, callBoard };
 }
+
+/** What a realtime call told the caller will happen, kept as the message's first reply; empty when it promised nothing. */
+const promisedText = (options) => (typeof options?.promised === "string" ? options.promised.trim().slice(0, 400) : "");
 
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
+  const promises = new Map();
   const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
 
   function settle(messageId) {
@@ -348,7 +364,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
 
   const { draftReply, useVoices } = createReplyDrafts({ store, ports, calls: timings.calls });
   const stops = createStops({ store, ports, settle, say, assistant, now });
-  const { warmCall, routingContext } = createRouteContext({ store, ports, settings, now, projectList, statuses, assistant, useVoices });
+  const { warmCall, routingContext, callBoard } = createRouteContext({ store, ports, settings, now, projectList, statuses, assistant, useVoices });
   const firstReply = createFirstReply({
     store,
     ports,
@@ -454,7 +470,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const said = store.read().messages.find((message) => message.id === messageId);
-      const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      const promised = promises.get(messageId) || null;
+      promises.delete(messageId);
+      const drafting = !task.analysis && said?.call && messageId && !promised ? draftReply(messageId) : null;
       const [projects, known, services, board] = await routingContext(others, Boolean(drafting) && quickEligible(task, said));
       timings.enter(taskId, "router");
       timings.calls?.stamp(messageId, "context");
@@ -462,7 +480,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const history = store.read().messages.filter((message) => message.id !== messageId);
       deciding(store, said);
       const tasks = taskLines(others, projects, known);
-      const first = await firstReply({ task, said, taskId, messageId, drafting, reply, projects, tasks, board, history });
+      const first = promised
+        ? keepPromise(messageId, promised, reply)
+        : await firstReply({ task, said, taskId, messageId, drafting, reply, projects, tasks, board, history });
       if (first?.answer || !store.task(taskId) || stops.dropped(taskId, messageId)) return null;
       const voiced = first ? null : drafting;
       const routed = await routeTask(routerRequest({ store, ports, config, task, taskId, said, asked, history, projects, tasks, services, first, voiced }));
@@ -580,7 +600,26 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     if (!assistant.cancelQueued(chatId, receipt.clientMessageId, receipt.body)) cancelSavedLookup({ store, ports, settle, say }, chatId, receipt);
   }
 
-  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved, stopMessage: stops.stop, holdEffects: stops.hold };
+  /** A realtime call already said what will happen: that is the message's first reply, as a fast model's handoff would be. */
+  function keepPromise(messageId, promised, reply) {
+    timings.calls?.routed(messageId, "handoff");
+    reply({ role: "bot", text: promised });
+    return { handoff: promised };
+  }
+
+  return {
+    say,
+    announce,
+    routeAndStart,
+    go,
+    warmCall,
+    callBoard,
+    actions,
+    queueRemoved,
+    stopMessage: stops.stop,
+    holdEffects: stops.hold,
+    promise: (messageId, options) => promises.set(messageId, promisedText(options)),
+  };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

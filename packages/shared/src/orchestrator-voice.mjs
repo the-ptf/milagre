@@ -38,6 +38,45 @@ export function normalizeCallSpeed(raw) {
   return CALL_SPEEDS.includes(raw) ? raw : 1;
 }
 
+/** OpenAI Realtime models a call can talk through instead of Whisper, Angelo's router and Kokoro; the first is the default. */
+export const REALTIME_MODELS = Object.freeze([
+  { id: "gpt-realtime-2.1-mini", name: "GPT Realtime 2.1 mini", description: "Fastest, about a second to answer" },
+  { id: "gpt-realtime-2.1", name: "GPT Realtime 2.1", description: "Smarter, a little slower" },
+]);
+
+export function normalizeRealtimeModel(raw) {
+  return REALTIME_MODELS.some((model) => model.id === raw) ? raw : REALTIME_MODELS[0].id;
+}
+
+/** The secret on the host that holds the OpenAI API key realtime calls use; it never leaves that computer. */
+export const REALTIME_KEY_SECRET = "REALTIME_VOICE_KEY";
+
+/** Settings copy for realtime voice, the same on desktop and phone. */
+export const REALTIME_COPY = Object.freeze({
+  description: "Calls talk through an OpenAI realtime model and answer in about a second. Your voice and the board go to OpenAI.",
+  model: "Model",
+  key: "OpenAI API key",
+  keyDescription: "Kept in your computer's secrets, never sent to your phone",
+  keyMissing: "Not saved",
+  keyPlaceholder: "sk-…",
+  save: "Save key",
+});
+
+/** How the saved key shows in Settings: its last four characters, or that none is saved. */
+export function realtimeKeyStatus(secrets) {
+  const saved = Array.isArray(secrets) ? secrets.find((secret) => secret?.name === REALTIME_KEY_SECRET) : null;
+  if (!saved) return REALTIME_COPY.keyMissing;
+  return saved.hint ? `Saved, ends in ${saved.hint}` : "Saved";
+}
+
+/** The `secrets:set` input that saves the key, keeping the reach and use rules the secret already has. */
+export function realtimeKeyInput(value, existing) {
+  const input = { name: REALTIME_KEY_SECRET, value: String(value).trim() };
+  if (!existing) return { ...input, projects: "all", note: "OpenAI key for Angelo's realtime voice calls" };
+  const { projects, delivery, askEachUse, unattended, note } = existing;
+  return { ...input, projects, delivery, askEachUse, unattended, note };
+}
+
 export const VOICE_DEFAULTS = Object.freeze({ en: CALL_VOICES.en[0].id, pt: CALL_VOICES.pt[0].id });
 
 /** The saved voices, each one Kokoro has for its language, or the default. */

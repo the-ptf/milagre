@@ -66,6 +66,14 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 9999 }).startDelaySeconds, 600);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: "15" }).startDelaySeconds, 10);
   assert.deepEqual(odd.computerPreferences, { studio: "prefer" });
+  assert.equal(settings.realtimeVoice, false);
+  assert.equal(settings.realtimeModel, "gpt-realtime-2.1-mini");
+  assert.equal(normalizeOrchestratorSettings({ realtimeVoice: "yes" }).realtimeVoice, false);
+  assert.deepEqual(
+    [normalizeOrchestratorSettings({ realtimeVoice: true, realtimeModel: "gpt-realtime-2.1" })].map((saved) => [saved.realtimeVoice, saved.realtimeModel]),
+    [[true, "gpt-realtime-2.1"]],
+  );
+  assert.equal(normalizeOrchestratorSettings({ realtimeModel: "gpt-4o" }).realtimeModel, "gpt-realtime-2.1-mini");
 });
 
 test("the Orchestrator name is trimmed to one line of at most 40 characters and falls back when empty", () => {
