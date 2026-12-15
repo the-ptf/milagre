@@ -72,7 +72,7 @@ export function readsOnPick({ onScreen, picked, unread }: { onScreen: string | n
   return unread && onScreen === picked;
 }
 
-/** What the window shows, for notifications: the Chat on screen, and whether Angelo's conversation is. */
-export function notificationView(screen: Parameters<typeof chatOnScreen>[0]) {
-  return { activeChatId: chatOnScreen(screen), angeloShown: screen.view === "orchestrator" };
+/** What the window shows, for notifications: the Chat on screen, and whether Angelo's conversation is (not its Board or Routines). */
+export function notificationView(screen: Parameters<typeof chatOnScreen>[0] & { angeloView: string }) {
+  return { activeChatId: chatOnScreen(screen), angeloShown: screen.view === "orchestrator" && screen.angeloView === "chat" };
 }

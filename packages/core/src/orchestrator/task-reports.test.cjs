@@ -123,3 +123,36 @@ test("background work that fails after the turn ended reports the failure, not t
     ["Merge the approved PR stopped: CI watcher failed. Open its Chat to see what happened."],
   );
 });
+
+test("a turn whose background work outlives it keeps its report when the next request starts before that work ends", (t) => {
+  const { store, reports, asked, said } = setup(t);
+  reports.observe(CHAT, { type: "message-sent" });
+  reports.observe(CHAT, { type: "turn-started" });
+  reports.observe(CHAT, { type: "subagent-update", agent: { id: "a1", title: "CI watcher", background: true, status: "running" } });
+  reports.observe(CHAT, { type: "text-delta", text: "Waiting for CI.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  const followUp = store.addMessage({ role: "user", text: "and post the link", taskId: "t1" });
+  reports.observe(CHAT, { type: "message-sent" });
+  reports.observe(CHAT, { type: "turn-started" });
+  reports.observe(CHAT, { type: "text-delta", text: "Posted it.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  assert.equal(said.length, 0, "the first turn's background work still runs");
+  reports.observe(CHAT, { type: "subagent-update", agent: { id: "a1", title: "CI watcher", background: true, status: "completed" } });
+  assert.deepEqual(
+    said.map((message) => [message.answers, message.text]),
+    [
+      [asked.id, "Merge the approved PR finished: Waiting for CI."],
+      [followUp.id, "Merge the approved PR finished: Posted it."],
+    ],
+  );
+});
+
+test("a turn seen only from its end, as after a restart, still reports to the task's latest request", (t) => {
+  const { reports, asked, said } = setup(t);
+  reports.observe(CHAT, { type: "text-delta", text: "Merged.", startsMessage: true });
+  reports.observe(CHAT, { type: "turn-completed" });
+  assert.deepEqual(
+    said.map((message) => [message.answers, message.text]),
+    [[asked.id, "Merge the approved PR finished: Merged."]],
+  );
+});

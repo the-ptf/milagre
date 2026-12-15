@@ -36,8 +36,14 @@ const subscribe = (listener: () => void) => {
 };
 const readHome = () => home;
 
-/** Shows `hostId`'s Angelo from now on, as when a notification about its conversation is opened. */
-export const showOrchestratorOn = (hostId: string) => setHome(hostId);
+/**
+ * Shows `hostId`'s Angelo from now on, as when a notification about its conversation is opened. False when the phone
+ * holds no connection to that computer (a hidden one): the caller connects to it, which makes it the open computer.
+ */
+export function showOrchestratorOn(hostId: string): boolean {
+  setHome(hostId);
+  return allComputers.clientFor(hostId) !== null;
+}
 
 /** The computer whose Angelo conversation the phone shows (see `useOrchestratorClient`), without reading its state. */
 export function useShownOrchestratorHost(): string | null {

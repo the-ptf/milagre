@@ -9533,7 +9533,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -9553,9 +9553,17 @@ function pushHost(t, initial = "index") {
   const opening = deferred(),
     opens = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
+  const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
+  const angeloHomes = [],
+    connects = [];
   const session = {
     booted: true,
-    hosts: [host],
+    hosts: [host, hidden],
+    connect: async (link, remember) => {
+      connects.push([link.id, remember]);
+      session.client = { url: link.id };
+      return true;
+    },
     snapshot: snapshot("/project"),
     client: { url: host.id },
     claimAutoOpen() {},
@@ -9577,11 +9585,12 @@ function pushHost(t, initial = "index") {
       "react/jsx-runtime": { jsx },
       "react-native": { Alert: { alert() {} }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-router": { router, usePathname: () => pathname, useGlobalSearchParams: () => params },
-      "./client": {},
+      "./client": { hostUrl: (link) => link.address },
       "./relay-native": { relayRuntime: {} },
       "./routes-native": routesNative(),
-      "./hosts-native": { savedHosts: { list: async () => [host] } },
+      "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
+      "./use-orchestrator-client": { useShownOrchestratorHost: () => host.id, showOrchestratorOn: (id) => (angeloHomes.push(id), id !== hidden.id) },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -9613,6 +9622,13 @@ function pushHost(t, initial = "index") {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
       render();
     },
+    tapAngelo: (hostId) => {
+      receive({ kind: "milagre-angelo", hostId, eventId: `angelo:${hostId}` });
+      render();
+    },
+    hidden,
+    angeloHomes,
+    connects,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9629,6 +9645,20 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an Angelo notice opens that computer's Angelo, connecting first to a computer hidden from the phone's list", async (t) => {
+  const screen = pushHost(t);
+  screen.tapAngelo("https://mac.example");
+  await settle();
+  assert.deepEqual(screen.connects, [], "a computer the phone already holds opens without a new connection");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  screen.back();
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
+  assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");

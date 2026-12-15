@@ -636,9 +636,10 @@ test("a hidden Angelo Chat's completion push gives way to Angelo's notice about 
   push.observe(chatId, { type: "turn-started", turnId: "turn-3" });
   push.observe(chatId, { type: "turn-failed", message: "gh: authentication required" });
   await new Promise((resolve) => setImmediate(resolve));
+  push.observe(chatId, { type: "turn-started", turnId: "turn-4" });
   t.mock.timers.tick(5000);
   await push.settled();
-  assert.equal(messages.length, 3, "a turn the owner started in the Chat itself, which Angelo doesn't report, still pushes");
+  assert.equal(messages.length, 3, "a turn Angelo doesn't report still pushes, even once the next turn started during the wait");
   assert.equal(messages[2].data.kind, "milagre-chat");
 });
 

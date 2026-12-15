@@ -93,6 +93,8 @@ test("the Chat panel buttons hide on the Orchestrator's board and on Pull reques
 
 test("notifications learn when Angelo's conversation is on screen, so its replies stay quiet only then", () => {
   const at = { projectPath: "/code/a", sessionId: 9 };
-  assert.deepEqual(notificationView({ view: "orchestrator", runPane: null, ...at }), { activeChatId: null, angeloShown: true });
-  assert.deepEqual(notificationView({ view: "chat", runPane: null, ...at }), { activeChatId: "/code/a#9", angeloShown: false });
+  assert.deepEqual(notificationView({ view: "orchestrator", angeloView: "chat", runPane: null, ...at }), { activeChatId: null, angeloShown: true });
+  assert.equal(notificationView({ view: "orchestrator", angeloView: "board", runPane: null, ...at }).angeloShown, false, "the Board replaces the conversation");
+  assert.equal(notificationView({ view: "orchestrator", angeloView: "routines", runPane: null, ...at }).angeloShown, false);
+  assert.deepEqual(notificationView({ view: "chat", angeloView: "chat", runPane: null, ...at }), { activeChatId: "/code/a#9", angeloShown: false });
 });

@@ -164,8 +164,10 @@ function usePushState() {
       if (pending.ticket !== ticket.current || pending.navigationVersion !== sessionRef.current.navigationVersion()) return;
       const angelo = angeloNotificationHost(pending.data, hosts);
       if (angelo) {
-        showOrchestratorOn(hostUrl(angelo));
-        return openChat("/orchestrator");
+        const url = hostUrl(angelo);
+        if (!showOrchestratorOn(url) && sessionRef.current.client?.url !== url && !(await sessionRef.current.connect(angelo, false))) return;
+        if (pending.ticket === ticket.current) openChat("/orchestrator");
+        return;
       }
       const target = notificationTarget(pending.data, hosts);
       if (!target) throw new Error("This notification belongs to a computer that is no longer paired. Pair it again to open its Chat.");

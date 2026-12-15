@@ -162,9 +162,11 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       const metadata = await context(chatId);
       if (!metadata) return;
       if (!requestId && !completion?.failed && metadata.snoozedUntil > occurredAt) return;
-      if (!requestId && metadata.reportedByAngelo && (await angeloNotices.replacedBy(chatId, occurredAt))) return;
+      const waited = !requestId && metadata.reportedByAngelo;
+      if (waited && (await angeloNotices.replacedBy(chatId, occurredAt))) return;
       const notice = requestId ? attentionNotice(event, metadata) : completionNotice(metadata.chatTitle, completion);
-      const validEvent = () => epoch === version && chats.get(chatId) === run && (requestId ? !run.ended && run.requests.has(requestId) : run.ended);
+      const validEvent = () =>
+        epoch === version && (waited || (chats.get(chatId) === run && (requestId ? !run.ended && run.requests.has(requestId) : run.ended)));
       if (!notice || !validEvent()) return;
       for (const device of devices.values()) {
         if (!(requestId ? device.notifyWhenWaiting : device.notifyOnCompletion) || !notificationAllowed(device.schedule, occurredAt)) continue;

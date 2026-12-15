@@ -142,16 +142,18 @@ finished: <the agent's first paragraph, as plain text>" (the thread doesn't rend
 "<title> stopped: <why>. Open its Chat to see what happened.", also when the turn ended well but background work it left
 running failed afterwards (the tracker alone keeps the turn's outcome). The report answers the request that had reached
 the agent when that work started (the latest at its `message-sent`), not the newest message: a follow-up Kiro or Grok
-queued behind a running turn gets its own report when its turn ends. Once per request, so the owner's own turns in that
+queued behind a running turn gets its own report when its turn ends, and a request that arrives while the turn before
+it still has background work keeps that turn's report owed until the work settles. Once per request, so the owner's own turns in that
 Chat and the checks' fix rounds don't post again. A turn stopped by a usage limit is moved to another account, not
 reported.
 
 Each such message notifies on its own: the wiring's `notify` port (`angeloNotice` in `orchestrator-wiring.cjs`) sends a
 waiting notice for `ANGELO_NOTICE_CHAT` with an `angelo:<message id>` request id and the Chat that did the work as
 `source`. Finished work from a Chat the owner snoozed sends none, as that Chat's own push wouldn't; a failure still
-does. Desktop shows it as a completion notification (Notify on completion), quiet only while Angelo's conversation is on
-screen in the front window (`angeloShown`), and opens Angelo on click. The daemon pushes it to phones with Notify on
-completion as `milagre-angelo`; tapping it makes that computer Angelo's home and opens its conversation, and it stays
+does. Desktop shows it as a completion notification (Notify on completion), quiet only while Angelo's conversation (its Chat
+view, not Board or Routines) is on screen in the front window (`angeloShown`), and opens Angelo on click. The daemon pushes it to phones with Notify on
+completion as `milagre-angelo`; tapping it makes that computer Angelo's home and opens its conversation, connecting to it first when the phone holds no
+connection to it (a computer hidden from its list), and it stays
 quiet while the phone shows that computer's Angelo (the home, not the open Chat's computer). The hidden Chats behind it
 (this one, and a hidden task Chat Angelo started from the owner's message on this computer: `reportedByAngelo` in
 `mobile-push.cjs`) hold their own completion push for up to 5 s and drop it when Angelo's notice for that `source`

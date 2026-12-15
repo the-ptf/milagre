@@ -1,4 +1,5 @@
-const { createActivityTracker, outlivesTurn } = require("@milagre/shared/chat-activity");
+const { activityBusy, createActivityTracker, notificationPreview, outlivesTurn } = require("@milagre/shared/chat-activity");
+const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { plainAnswer } = require("./assistant.cjs");
 
 const REPORT_MAX = 400;
@@ -34,43 +35,67 @@ function reportText(task, { failed, body }) {
   return said ? cut(`${task.title} finished: ${said}`) : `${task.title} finished its turn.`;
 }
 
-/** The background work of a turn that failed after it ended (the agent's process quit under it), named for the report. */
-function failedWork(event) {
-  const agent = event?.type === "subagent-update" ? event.agent : null;
-  return agent && outlivesTurn(agent) && agent.status === "failed" ? agent.title || "its background work" : null;
-}
-
 /**
- * A task Angelo runs on this computer reports back in the conversation once its work for the owner's request ends: what
- * its agent said, or why its turn or its background work failed, as the reply to that request. The request is the one
- * that had reached the agent when that work started (a follow-up a provider that can't steer queued behind it gets its
- * own report later). One report per request, so the owner's own turns in the task's Chat and the checks' fix rounds
- * don't post again. A turn stopped by a usage limit is moved, not reported.
+ * A task Angelo runs on this computer reports back in the conversation once its work for each of the owner's requests
+ * ends: what its agent said, or why its turn or the background work that turn started failed, as the reply to that
+ * request. The request is the one that had reached the agent when the turn started (`message-sent` fires only when a
+ * message starts or steers into a turn, never while it is queued), so a follow-up queued behind a running turn gets its
+ * own report. A turn that ends while its background work goes on owes its report until the Chat settles, even when the
+ * next request starts meanwhile. One report per request, so the owner's own turns in the task's Chat and the checks' fix
+ * rounds don't post again. A turn stopped by a usage limit is moved, not reported.
  */
 function createTaskReports({ store, chatKeyOf, say }) {
   const activity = createActivityTracker();
-  const running = new Map();
+  const chats = new Map();
   const taskOf = (chatKey) => store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey) ?? null;
+  const chatOf = (chatKey) => {
+    if (!chats.has(chatKey)) chats.set(chatKey, { request: undefined, preview: "", owed: [], owners: new Map(), failures: new Map() });
+    return chats.get(chatKey);
+  };
+  function begin(chat, chatKey, event, fresh = true) {
+    if (event.type === "turn-started" && chat.request !== undefined) return;
+    const task = taskOf(chatKey);
+    chat.request = (task && requestOf(store.read().messages, task.id)?.id) ?? null;
+    if (fresh) chat.preview = "";
+  }
+  function background(chat, agent) {
+    if (!outlivesTurn(agent)) return;
+    if (!chat.owners.has(agent.id)) chat.owners.set(agent.id, chat.request ?? null);
+    const owner = chat.owners.get(agent.id);
+    if (agent.status === "failed" && owner && !chat.failures.has(owner)) chat.failures.set(owner, agent.title || "its background work");
+  }
+  function ended(chat, chatKey, event) {
+    const failed = event.type === "turn-failed";
+    if (chat.request === undefined) begin(chat, chatKey, { type: "message-sent" }, false);
+    if (event.type !== "turn-cancelled" && !event.quiet && !(failed && event.limit) && chat.request)
+      chat.owed.push({ id: chat.request, failed, body: failed ? event.message : chat.preview });
+    chat.request = undefined;
+    chat.preview = "";
+  }
+  function settle(chat, chatKey) {
+    const task = taskOf(chatKey);
+    const owed = chat.owed.splice(0);
+    if (!task) return;
+    for (const entry of owed) {
+      const { messages } = store.read();
+      const asked = messages.find((message) => message.id === entry.id);
+      if (!asked || messages.some((message) => message.answers === asked.id && message.report)) continue;
+      const work = chat.failures.get(entry.id);
+      const outcome = !entry.failed && work ? { failed: true, body: `${work} failed` } : entry;
+      say({ role: "bot", taskId: task.id, text: reportText(task, outcome), answers: asked.id, report: true }, { source: chatKey, urgent: outcome.failed });
+    }
+    chat.owners.clear();
+    chat.failures.clear();
+  }
   return {
     observe(chatKey, event) {
-      if (event?.type === "message-sent" || event?.type === "turn-started") {
-        const task = taskOf(chatKey);
-        const asked = task && requestOf(store.read().messages, task.id);
-        if (event.type === "message-sent" || !running.get(chatKey)?.id) running.set(chatKey, { id: asked?.id ?? null, failed: null });
-      }
-      const failed = failedWork(event);
-      if (failed && running.has(chatKey)) running.get(chatKey).failed ??= failed;
-      const { completion } = activity.observe(chatKey, event);
-      if (!completion || (completion.failed && completion.event?.limit)) return;
-      const turn = running.get(chatKey);
-      running.delete(chatKey);
-      const task = taskOf(chatKey);
-      if (!task) return;
-      const { messages } = store.read();
-      const asked = (turn?.id && messages.find((message) => message.id === turn.id)) || requestOf(messages, task.id);
-      if (!asked || messages.some((message) => message.answers === asked.id && message.report)) return;
-      const outcome = !completion.failed && turn?.failed ? { failed: true, body: `${turn.failed} failed` } : completion;
-      say({ role: "bot", taskId: task.id, text: reportText(task, outcome), answers: asked.id, report: true }, { source: chatKey, urgent: outcome.failed });
+      const chat = chatOf(chatKey);
+      if (event?.type === "message-sent" || event?.type === "turn-started") begin(chat, chatKey, event);
+      else if (event?.type === "text-delta") chat.preview = notificationPreview(chat.preview, event.text, event.startsMessage);
+      else if (event?.type === "subagent-update") background(chat, event.agent ?? {});
+      else if (isTurnEnd(event)) ended(chat, chatKey, event);
+      const { previous, next } = activity.observe(chatKey, event);
+      if (previous !== next && activityBusy(previous) && !activityBusy(next) && chat.owed.length) settle(chat, chatKey);
     },
   };
 }
