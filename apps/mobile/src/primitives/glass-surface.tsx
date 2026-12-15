@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, View } from "react-native";
-import { LiquidGlassView } from "@sbaiahmed1/react-native-blur";
+import Animated, { createAnimatedComponent, useAnimatedProps, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
+import { BlurView, LiquidGlassView } from "@sbaiahmed1/react-native-blur";
 import { radius as radii } from "../design-tokens";
 import { useTheme } from "../theme";
 
@@ -20,5 +21,30 @@ export function GlassSurface({ radius = radii.full }: { radius?: number }) {
       reducedTransparencyFallbackColor={colors.surface}
       style={[StyleSheet.absoluteFill, shape]}
     />
+  );
+}
+
+const AnimatedBlur = createAnimatedComponent(BlurView);
+
+function pickerStrength(progress: number) {
+  "worklet";
+  const amount = Math.min(1, Math.max(0, -progress));
+  return amount * (2 - amount);
+}
+
+export function PickerBackdrop({ progress }: { progress: SharedValue<number> }) {
+  const { colors, scheme } = useTheme();
+  const fade = useAnimatedStyle(() => ({ opacity: pickerStrength(progress.get()) }));
+  const blur = useAnimatedProps(() => ({ blurAmount: 50 * pickerStrength(progress.get()) }));
+  return Platform.OS === "ios" ? (
+    <AnimatedBlur
+      pointerEvents="none"
+      blurType={scheme === "dark" ? "dark" : "light"}
+      animatedProps={blur}
+      reducedTransparencyFallbackColor={colors.page}
+      style={[StyleSheet.absoluteFill, fade]}
+    />
+  ) : (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.page }, fade]} />
   );
 }

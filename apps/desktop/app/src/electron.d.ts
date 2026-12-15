@@ -263,6 +263,8 @@ export type ComputersApi = {
   /** A label on this Mac only. */
   rename: (id: string, name: string) => Promise<ComputersSnapshot>;
   remove: (id: string) => Promise<ComputersSnapshot>;
+  /** Dials an offline computer now and waits a moment for it to answer. */
+  redial: (id: string) => Promise<ComputersSnapshot>;
   setEnabled: (on: boolean) => Promise<void>;
   /** One daemon call on the computer. */
   invoke: <Result = unknown>(id: string, method: string, args?: unknown[]) => Promise<Result>;

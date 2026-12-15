@@ -9,12 +9,15 @@ export const ThisComputer = isMac ? "This Mac" : "This computer";
 export const computerNoun = isMac ? "Mac" : "computer";
 /** The app that shows a folder: Finder, File Explorer, or the file manager of a Linux desktop. */
 export const fileManager = isMac ? "Finder" : isWindows ? "File Explorer" : "file manager";
-let visible = false;
+
+type Modifiers = Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+const modifiers = new Set(["Meta", "Control", "Alt", "Shift"]);
+let held: Modifiers | null = null;
 const listeners = new Set<() => void>();
 
-function setVisible(next: boolean) {
-  if (visible === next) return;
-  visible = next;
+function setHeld(next: Modifiers | null) {
+  if (held === next) return;
+  held = next;
   listeners.forEach((notify) => notify());
 }
 
@@ -35,30 +38,36 @@ function subscribe(notify: () => void) {
     window.removeEventListener("blur", reset);
     window.removeEventListener("pointerdown", reset, true);
     document.removeEventListener("visibilitychange", reset);
-    visible = false;
+    held = null;
   };
 }
 
 function reset() {
-  setVisible(false);
+  setHeld(null);
 }
+
+function updateModifiers({ metaKey, ctrlKey, altKey, shiftKey }: Modifiers) {
+  setHeld(metaKey || ctrlKey || altKey || shiftKey ? { metaKey, ctrlKey, altKey, shiftKey } : null);
+}
+
 function keydown(event: KeyboardEvent) {
-  const modifier = isMac ? "Meta" : "Control";
-  if (event.key === modifier && !event.repeat && !event.isComposing && !event.altKey && !event.shiftKey && !(isMac ? event.ctrlKey : event.metaKey)) {
-    setVisible(true);
-  } else if (event.key !== modifier) {
-    reset();
-  }
+  if (!modifiers.has(event.key) || event.isComposing) return reset();
+  if (!event.repeat) updateModifiers(event);
 }
+
 function keyup(event: KeyboardEvent) {
-  if (event.key === (isMac ? "Meta" : "Control") || !(isMac ? event.metaKey : event.ctrlKey)) reset();
+  if (held) updateModifiers(event);
+}
+
+function primaryModifierOnly({ metaKey, ctrlKey, altKey, shiftKey }: Modifiers) {
+  return !altKey && !shiftKey && (isMac ? metaKey && !ctrlKey : ctrlKey && !metaKey);
 }
 
 /** Capture-phase listeners also see releases inside dialogs that consume keyboard events. */
-export function useShortcutHints() {
+export function useShortcutHints(matches: (keys: Modifiers) => boolean = primaryModifierOnly) {
   return useSyncExternalStore(
     subscribe,
-    () => visible,
+    () => held !== null && matches(held),
     () => false,
   );
 }

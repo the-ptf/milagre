@@ -95,6 +95,31 @@ test("a setting shows at once and a sent task lands before the host lists it", a
   );
 });
 
+test("Angelo navigation follows saved settings through a failed enable and a successful retry", async () => {
+  const mac = host(snapshot({ enabled: false }));
+  let reject = true;
+  const store = createOrchestratorStore(
+    {
+      ...mac.client,
+      call: <T>(method: string, args: unknown[]) =>
+        reject && method === "orchestrator:settings:save" ? Promise.reject(new Error("Enable failed")) : mac.client.call<T>(method, args),
+    },
+    appState,
+  );
+  await store.refresh();
+  const failed = store.saveSettings({ enabled: true });
+  assert.equal(store.get().snapshot?.settings.enabled, true);
+  assert.equal(store.get().savedSettings?.enabled, false);
+  await assert.rejects(failed, /Enable failed/);
+  assert.equal(store.get().savedSettings?.enabled, false);
+  reject = false;
+  const retry = store.saveSettings({ enabled: true });
+  assert.equal(store.get().savedSettings?.enabled, false);
+  mac.release();
+  await retry;
+  assert.equal(store.get().savedSettings?.enabled, true);
+});
+
 test("an older computer without the Orchestrator reads as unavailable", async () => {
   const store = createOrchestratorStore(
     {
@@ -250,4 +275,72 @@ test("after a restart, a stop the caller left on a new send goes to that send's 
   assert.deepEqual(refs.unstopped.current, [shown]);
   const saved = { id: "m2", role: "user", text: "how is the PR?", call: "call-2", sentAs: shown };
   assert.deepEqual(dueStops([older, saved], refs), ["m2"]);
+});
+
+test("after a seed or hours away, Angelo shows no question until a read confirms it, and a failed read tries again", async () => {
+  const asking = { id: "q", title: "Q", state: "needs-answer", createdAt: 1, question: { text: "Red or Blue?" } } as OrchestratorTask;
+  const mac = host(snapshot({ enabled: true }, [asking]));
+  let failing = false;
+  const client = {
+    ...mac.client,
+    call: <T>(method: string, args: unknown[]) =>
+      failing && method === "orchestrator:read" ? Promise.reject(new Error("Connection lost")) : mac.client.call<T>(method, args),
+  };
+  let clock = 1_000_000;
+  let foreground: (active: boolean) => void = () => {};
+  const app = {
+    subscribe: (listener: (active: boolean) => void) => {
+      foreground = listener;
+      return () => {};
+    },
+  };
+  const waiting: (() => void)[] = [];
+  const timers = {
+    setTimeout: (run: () => void) => (waiting.push(run), run),
+    clearTimeout: (handle: unknown) => {
+      const at = waiting.indexOf(handle as () => void);
+      if (at >= 0) waiting.splice(at, 1);
+    },
+  };
+  const asked = () =>
+    store
+      .get()
+      .snapshot?.tasks.filter((task) => task.state === "needs-answer")
+      .map((task) => task.id);
+  const store = createOrchestratorStore(client, app, snapshot({ enabled: true }, [asking]), undefined, () => clock, timers);
+  assert.deepEqual(asked(), [], "a snapshot another connection read is not shown as asking");
+  assert.equal(store.get().confirmed, false, "nor are the questions its Chats show");
+  assert.equal(store.get().savedSettings, null, "a replacement client has not yet read its own settings");
+  const release = store.acquire();
+  await store.refresh();
+  assert.deepEqual(asked(), ["q"]);
+  assert.equal(store.get().confirmed, true);
+
+  foreground(false);
+  clock += 5_000;
+  foreground(true);
+  assert.deepEqual(asked(), ["q"], "a quick trip away keeps the question while it is read again");
+  await settle();
+
+  foreground(false);
+  clock += 3 * 60 * 60 * 1000;
+  failing = true;
+  mac.set(snapshot({ enabled: true }, [{ ...asking, state: "started" }]));
+  foreground(true);
+  assert.deepEqual(asked(), [], "after hours away the old question is hidden at once");
+  assert.equal(store.get().confirmed, false);
+  await settle();
+  assert.deepEqual(asked(), []);
+  assert.match(store.get().error, /Connection lost/);
+  assert.equal(store.get().savedSettings?.enabled, true, "the offline conversation was read on this connection");
+  assert.equal(waiting.length, 1, "the failed read is tried again");
+
+  failing = false;
+  waiting.shift()!();
+  await settle();
+  assert.deepEqual(asked(), []);
+  assert.equal(store.get().snapshot?.tasks[0]?.state, "started");
+  assert.equal(store.get().confirmed, true);
+  assert.equal(store.get().error, "");
+  release();
 });

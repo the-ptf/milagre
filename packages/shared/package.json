@@ -47,6 +47,7 @@
     "src/use-account-usage.ts",
     "src/token-usage.ts",
     "src/computer-map.ts",
+    "src/fleet-devices.ts",
     "src/settings-search.ts",
     "src/main-sync.ts",
     "src/auto-update.ts",
@@ -186,6 +187,7 @@
     "./model": "./src/model.ts",
     "./token-usage": "./src/token-usage.ts",
     "./computer-map": "./src/computer-map.ts",
+    "./fleet-devices": "./src/fleet-devices.ts",
     "./settings-search": "./src/settings-search.ts",
     "./subagent-glance": {
       "types": "./src/subagent-glance.d.mts",
@@ -607,6 +609,7 @@
     },
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
+    "./voice-speculation": "./src/voice-speculation.ts",
     "./call-mascot": "./src/call-mascot.ts",
     "./mascot-avatars": "./src/mascot-avatars.ts",
     "./project-origin": {

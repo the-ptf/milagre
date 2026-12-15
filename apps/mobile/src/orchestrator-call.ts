@@ -13,7 +13,6 @@ import {
   createLoudnessSpeech,
   createTurnTracker,
   earlyTranscript,
-  heardOwnVoice,
   speakReply,
   replyTimeout,
   callPlayback,
@@ -22,11 +21,11 @@ import {
   spokenRequest,
   type CallRefs,
   type CallWaiting,
-  onlyFiller,
   pcm16,
   waveLevel,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
+import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
 import { readDictationModel } from "./hosts-native";
@@ -128,7 +127,7 @@ function synthesizeOn({ client, voices }: { client: Client | null; voices: Voice
 }
 
 /** Without Smart Turn on the phone, a turn ends after this much quiet. */
-const TURN_SILENCE_MS = 650;
+const TURN_SILENCE_MS = 500;
 const REPLY_WAIT_MS = 90_000;
 
 type Language = "en" | "pt";
@@ -196,7 +195,7 @@ function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => v
 export function useOrchestratorCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
-  send: (text: string, call: string) => Promise<unknown>,
+  send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
   voices: Voices,
   terms: readonly string[] = [],
   stopMessage: (messageId: string) => Promise<unknown> = () => Promise.resolve(),
@@ -290,25 +289,22 @@ export function useOrchestratorCall(
       tracker.current.reset();
       const interrupted = Boolean(playback.current?.paused);
       const turn = voiceTiming("phone", tracker.current.lastVoiceAt);
-      const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
-        fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
-        return "";
-      });
-      const ready = text.then((value) => {
-        turn.transcribed();
-        return value;
-      });
+      const ready = (written ?? transcribe(audio))
+        .catch((cause: unknown) => (fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`), ""))
+        .then((value) => (turn.transcribed(), value));
       const ended = request.current.end(ready, interrupted || !audio.length ? 0 : undefined, interrupted ? resumeSpeaking : undefined);
-      const heard = await ended.text;
-      if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
-      if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!carryOn() && live.current === "listening") listen();
-        return;
-      }
-      setError(null);
-      response().send(heard, turn, known.current, config.current.send);
+      await sendTurn({
+        ended,
+        request: request.current,
+        interrupted,
+        refs,
+        messages: () => known.current,
+        response,
+        carryOn: () => carryOn() || (live.current === "listening" && listen()),
+        send: (heard, holdMs) => (setError(null), response().send(heard, turn, known.current, config.current.send, holdMs)),
+      });
     },
-    [carryOn, fail, listen, response, resumeSpeaking, setError, transcribe],
+    [carryOn, fail, listen, refs, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
@@ -316,6 +312,7 @@ export function useOrchestratorCall(
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
+        if (request.current.resume()) dropEarly(refs, () => response().abandon(known.current));
         playback.current?.pause();
         move("listening");
       } else if (now !== "listening" && now !== "speaking") return;
@@ -336,7 +333,7 @@ export function useOrchestratorCall(
       if (event.type === "pause" && !confirming.current) early.current.start(turn, event.voiced, () => transcribe(tracker.current.heard()));
       if (event.type === "timeout") void endTurn(event.audio, early.current.take(turn, event.voiced));
     },
-    [carryOn, endTurn, move, refs, transcribe],
+    [carryOn, endTurn, move, refs, response, transcribe],
   );
 
   /** Whether a voice over the reply lasted long enough to stop it, or was only a bump: lowered, then judged. */
@@ -476,5 +473,5 @@ export function useConversationCall(
   const { projects, tasks } = hints;
   const terms = useMemo(() => callTerms({ name, projects, tasks }), [name, projects, tasks]);
   const stop = useCallback((messageId: string) => store.act("orchestrator:message:stop", [messageId]), [store]);
-  return useOrchestratorCall(client, messages, (text, id) => store.send(text, { call: id }), voices, terms, stop);
+  return useOrchestratorCall(client, messages, (text, id, holdMs) => store.send(text, { call: id, ...(holdMs ? { holdMs } : {}) }), voices, terms, stop);
 }

@@ -48,6 +48,8 @@ CI runs the same comparison as the `Mobile fingerprint` check: a PR into `main` 
 
 Run EAS CLI as `npx eas-cli@latest <command>` and substitute that for bare `eas` in docs examples. Docs: https://docs.expo.dev/eas/index.md
 
+**Mobile release (local)** (`mobile-release-local.yml`) makes the same native build on the maintainer's MacBook Pro runner and runs alongside Mobile release until the first local build ships. It builds only a branch on Hot Updater whose `fingerprint.json` is current, so it refuses `main` until `release/native-1` merges back; OTA updates through Hot Updater land with that merge-back. The same approval rule applies: never dispatch it or run `scripts/mobile-build-local.mjs` yourself. See [docs/agents/release.md](../../docs/agents/release.md#local-native-builds).
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.

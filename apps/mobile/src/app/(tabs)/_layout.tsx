@@ -13,7 +13,9 @@ import { useUnreadRuns } from "../../tab-badges";
 import { updatePending, useAppUpdates } from "../../update-sheet";
 import { useTheme } from "../../theme";
 import { setSearchOrigin, type SearchOrigin } from "../../search-origin";
-import { AndroidTabs } from "../../android-tabs";
+import { FloatingTabs } from "../../floating-tabs";
+
+const PAD_TAB_BAR_WIDTH = 440;
 
 const ORIGINS: Record<string, SearchOrigin> = { "(chats)": "chats", "(routines)": "routines", "(pull-requests)": "pull-requests", "(settings)": "settings" };
 
@@ -32,9 +34,11 @@ export default function TabsLayout() {
     const origin = tab && ORIGINS[tab];
     if (origin) setSearchOrigin(origin);
   }, [tab]);
-  if (Platform.OS === "android")
+  const pad = Platform.OS === "ios" && Platform.isPad;
+  if (Platform.OS === "android" || pad)
     return (
-      <AndroidTabs
+      <FloatingTabs
+        maxWidth={pad ? PAD_TAB_BAR_WIDTH : undefined}
         tabs={[
           { name: "(chats)", label: "Chats", icon: CHATS_ICON, shown: true, badge: null },
           { name: "(routines)", label: "Routines", icon: ROUTINES_ICON, shown: routines, badge: unreadRuns ? "unread" : null },

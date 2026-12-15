@@ -221,10 +221,21 @@ and send the selected scope to the assistant Chat.
 
 ## What a call hears
 
-Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
-Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
-continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
-next sound is only a cough, the call sends the words it already held.
+Smart Turn on desktop and 500 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes, and send the words the moment they are written down (`sendTurn` in `voice-speculation.ts`), so
+the router works through the continuation hold instead of after it. The hold (900 ms on desktop, 450 ms on the phone)
+now only gates what the answer does. The early message carries `holdMs`: the host routes it at once, but a route that
+would start, run or look anything up waits out the hold plus a 600 ms margin (`heldBack` in `task-flow.cjs`) and then
+starts nothing if the message was stopped. The client's wait is `gated`, so `speakReply` plays nothing of the answer
+until the hold ends with nothing more said, or the caller mutes (`openGate` opens only the wait it sent). If the
+caller resumes during the hold, `dropEarly` stops the early message at once, `spokenRequest` keeps the words, and the
+next turn sends them joined; a cough after that resends the same words. A host older than this ignores `holdMs`, so an
+early message's task can start before a continuation stops it.
+
+Once a question stands, the call says a short word in the call language ("Okay.", "Hmm.", "Tá.", made by Kokoro at
+setup, `call-acks.ts`, and kept per call rather than per playback) unless some of the answer is already playing
+(`acknowledge`). It goes through the reply's
+speaker, so the phone's echo check and barge-in treat it like any line, and the answer's first sentence follows it.
 
 While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
 echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
@@ -252,6 +263,23 @@ with the phase: that also cancels a cue still waiting to start, and on desktop t
 fade. The loop also stops when the call ends.
 
 ## What a call says
+
+Each call turn first goes to a fast model on the host (`call-triage.cjs`): Haiku 4.5 when the router runs on Claude,
+GPT-6-Luna when it runs on Codex, none on other providers. It reads the board as it stands: the Projects, the task
+list with each Chat's status and PRs (the router's own lines), this computer's other Chats that are working or waiting
+on an approval or question (`call-board.cjs`), the Pull requests page's open PRs from its cache, and the last few lines
+of the conversation. The call's warm-up starts its process and reads the board while the caller is still talking. It
+returns `answer` only when the board answers the message (counts, statuses, what needs the owner, small talk) and it is
+sure (confidence 0.7); the answer is the reply to the message and the router never runs. Anything else is `handoff`:
+one sentence that names the task, PR, Project or service and says Angelo will tell them in the chat, spoken at once as
+the message's draft and saved as its reply once the call's hold passes, so the call stops waiting and its thinking
+music stops. The message stays `pending`, and the router then routes it as before, told what the call promised, with
+no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading.
+A part of the board it couldn't read (the read timed out, or the PR list came back with errors) is "not known right
+now", never empty, and with no board at all it can only hand off. A typed message, a reply to a message, photos,
+videos, a Routine Run, an execution handoff, an analysis or a message over 2,000 characters skip it, and a fast model
+that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
+Both apps wait for the first bot message that `answers` the caller's message, so neither changed for it.
 
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
 over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece

@@ -67,7 +67,7 @@ export const CORNER_PITCH = 40;
 const LEADING = new Set<PanelName>(["details", "terminal"]);
 
 /** The panels Workspace tabs open as tabs instead: their buttons leave the title bar while tabs show. */
-const TABBED = new Set<PanelName>(["terminal", "artifacts", "browser"]);
+const TABBED = new Set<PanelName>(["artifacts", "browser"]);
 const shownButtons = (shown: Partial<Record<PanelName, SidePanel>>, tabbed: boolean) =>
   BUTTONS.filter(({ name }) => shown[name] && !(tabbed && TABBED.has(name)));
 

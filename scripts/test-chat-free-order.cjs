@@ -78,8 +78,26 @@ async function browserChecks() {
       `[...document.querySelectorAll(${JSON.stringify(`${within} [data-chat-id]`)})].filter((node) => !node.closest("[inert]")).map((node) => node.textContent.trim().split("\\n")[0].trim()).filter(Boolean)`,
     );
   const titlesIn = async (within) => (await order(within)).map((text) => Object.values(TITLES).find((title) => text.includes(title)) ?? text);
-  // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the drop line, and drops it there.
-  const drag = async (id, onto, zone, shot) => {
+  // Where the dragged row's gap is drawn among the rows of `onto`'s list: the index of the first row drawn below a
+  // space as tall as the lifted row, once every row has finished sliding.
+  const gapAt = (onto) =>
+    evaluate(`(() => {
+      const lifted = document.querySelector("[data-lifted]");
+      const target = document.querySelector(${JSON.stringify(shopRow(onto))});
+      if (!lifted || !target) return null;
+      const flat = target.closest("[data-chat-list-flat]");
+      const frame = flat ?? target.parentElement;
+      const rows = [...(flat ? flat.querySelectorAll("[data-chat-id]") : frame.children)].filter((row) => row !== lifted && row.matches("[data-chat-id]"));
+      if (rows.some((row) => row.getAnimations().length)) return null;
+      const drawn = rows.map((row) => ({ id: row.dataset.chatId, ...row.getBoundingClientRect().toJSON() })).sort((a, b) => a.top - b.top);
+      const tall = lifted.getBoundingClientRect().height - 2;
+      const box = frame.getBoundingClientRect();
+      const gap = drawn.findIndex((row, at) => row.top - (at ? drawn[at - 1].bottom : box.top) >= tall);
+      return { gap: gap === -1 ? (box.bottom - drawn.at(-1).bottom >= tall ? drawn.length : -1) : gap, at: drawn.findIndex((row) => row.id === "${onto}") };
+    })()`);
+  // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the rows to open its gap there, and
+  // drops it. Free order draws no drop line: the rows sliding aside show where the Chat lands.
+  const drag = async (id, onto, zone, shot, { settle = true, pinnedHeadingOf } = {}) => {
     const from = await rect(shopRow(id));
     const end = async () => {
       const to = await rect(shopRow(onto));
@@ -88,32 +106,41 @@ async function browserChecks() {
     let to = await end();
     mouse("mouseMove", from.x, from.y);
     mouse("mouseDown", from.x, from.y);
+    mouse("mouseMove", from.x, from.y + (to.y > from.y ? 6 : -6));
+    await waitFor(`!!document.querySelector('${shopRow(id)}[data-lifted]')`);
     for (let step = 1; step <= 12; step++) {
       mouse("mouseMove", from.x, Math.round(from.y + ((to.y - from.y) * step) / 12));
       await delay(16);
     }
-    for (let attempt = 0; !(await evaluate(`!!document.querySelector("[data-drop-line]")`)); attempt++) {
-      if (attempt === 25) throw new Error(`Timed out waiting for the drop line dragging ${id} ${zone} ${onto}`);
-      to = await end();
-      mouse("mouseMove", to.x + (attempt % 2), to.y);
-      await delay(120);
-    }
-    // Moves coalesce in a hidden window: settle on the target until the line sits on its edge.
-    const edge = async () => {
-      const target = await rect(shopRow(onto));
-      return zone === "before" ? target.top : target.bottom;
-    };
+    // Moves coalesce in a hidden window: settle on the target until the gap opens on its edge.
     for (let attempt = 0; ; attempt++) {
       to = await end();
       mouse("mouseMove", to.x + (attempt % 2), to.y);
       await delay(120);
-      const line = await evaluate(`document.querySelector("[data-drop-line]")?.getBoundingClientRect().top ?? null`);
-      if (line !== null && Math.abs(line + 1 - (await edge())) <= 3) break;
-      if (attempt === 25) throw new Error(`The drop line never reached ${zone} ${onto}: at ${line}, edge ${await edge()}`);
+      const drawn = await gapAt(onto);
+      if (drawn && drawn.gap === drawn.at + (zone === "after" ? 1 : 0)) break;
+      if (attempt === 25) throw new Error(`The rows never opened a gap ${zone} ${onto} dragging ${id}: ${JSON.stringify(drawn)}`);
     }
-    await screenshot(shot);
+    assert.equal(await evaluate(`document.querySelectorAll("[data-drop-line]").length`), 0, "Free order shows the gap, not a drop line");
+    if (shot) await screenshot(shot);
+    if (pinnedHeadingOf) {
+      const off = await rect(`[data-chat-list-pins][data-chat-scope="${pinnedHeadingOf}"] .sidebar-copy`);
+      for (let attempt = 0; ; attempt++) {
+        to = { x: off.x + (attempt % 2), y: off.y };
+        mouse("mouseMove", to.x, to.y);
+        await delay(120);
+        const home = await evaluate(
+          `!document.querySelector("[data-lifted]") && ![...document.querySelectorAll("[data-chat-id]")].some((row) => row.style.transform || row.getAnimations().length)`,
+        );
+        if (home) break;
+        if (attempt === 25) throw new Error(`The Chat never went back to its place with the pointer on the Pinned heading`);
+      }
+    }
     mouse("mouseUp", to.x, to.y);
-    await waitFor(`!document.querySelector("[data-drop-line]")`);
+    if (!settle) return waitFor(`!document.querySelector("[data-reordering]")`);
+    await waitFor(
+      `!document.querySelector("[data-lifted], [data-reordering]") && ![...document.querySelectorAll("[data-chat-id]")].some((row) => row.style.transform)`,
+    );
     await delay(150);
   };
   const ranked = () => evaluate(`Object.keys(JSON.parse(localStorage.getItem("milagre.chatFreeOrder") ?? "{}")).sort()`);
@@ -175,6 +202,23 @@ async function browserChecks() {
     assert.deepEqual(await titlesIn("[data-chat-list-flat]"), [T15, T14, T11, T13, T12, ATLAS], "List after a reload");
     await screenshot("list-after-reload");
     console.log("PASS: after a reload Free is still picked and every layout shows the order the Chats were dragged into");
+
+    await drag(11, 13, "after", null, { settle: false });
+    await drag(12, 15, "before", null);
+    assert.deepEqual(await titlesIn("[data-chat-list-flat]"), [T12, T15, T14, T13, T11, ATLAS]);
+    assert.equal(
+      await evaluate(`document.querySelectorAll("[data-lifted]").length`),
+      0,
+      "the first Chat lands even though the second was picked up while it settled",
+    );
+    console.log("PASS: List: picking up a Chat while another settles leaves no Chat lifted");
+
+    await evaluate(`window.setChatList("grouped")`);
+    await waitFor(`!!document.querySelector('[data-sidebar-scope="/work/shop"] [data-chat-id="13"]')`);
+    assert.deepEqual(await titlesIn(shopScope), [T12, T15, T14, T13, T11]);
+    await drag(13, 15, "before", null, { pinnedHeadingOf: "/work/shop" });
+    assert.deepEqual(await titlesIn(shopScope), [T12, T15, T14, T13, T11], "dropping off the rows leaves the order alone");
+    console.log("PASS: By Project: a Chat dropped on the Pinned heading after opening a gap stays where it was");
 
     assert.deepEqual(errors, []);
     await evaluate(`sessionStorage.clear(); localStorage.removeItem("milagre.chatFreeOrder")`);

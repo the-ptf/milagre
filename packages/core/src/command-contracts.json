@@ -5057,6 +5057,17 @@
         }
       ]
     },
+    "computers:redial": {
+      "parameters": [
+        {
+          "name": "id",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "computers:set-enabled": {
       "parameters": [
         {
@@ -6592,6 +6603,10 @@
         "sentAs": {
           "type": "string",
           "description": "The temporary id the app showed the message under while it was on its way, kept on the saved message."
+        },
+        "holdMs": {
+          "type": "number",
+          "description": "A call sent the words before its continuation hold ran out: what they set off waits this long, unless they are stopped."
         }
       },
       "additionalProperties": false

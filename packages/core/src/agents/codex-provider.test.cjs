@@ -25,7 +25,18 @@ const TURN = { prompt: "Hi", images: [], model: "gpt-6-sol", permissionMode: "au
 
 function codex(
   t,
-  { scenario = "reply", resumeId, analysisOnly, executionAdvisor, linked, mcpExtras, command = process.execPath, interruptGraceMs, refuse = () => null } = {},
+  {
+    scenario = "reply",
+    resumeId,
+    analysisOnly,
+    executionAdvisor,
+    linked,
+    mcpExtras,
+    command = process.execPath,
+    interruptGraceMs,
+    refuse = () => null,
+    signedInHomes = new Set(),
+  } = {},
 ) {
   const events = [];
   const requests = [];
@@ -39,6 +50,7 @@ function codex(
     command,
     clientVersion: "test",
     interruptGraceMs,
+    signedInHomes,
     emit: (event) => events.push(event),
     createRpc: (options) => {
       const rpc = new CodexRpc({ ...options, args: [FAKE], env: { ...process.env, FAKE_SCENARIO: scenario } });
@@ -678,6 +690,22 @@ test("a logged-out Codex fails the turn at once with the login message", async (
   await session.startTurn(TURN);
   assert.deepEqual(events, [failedWith(loginMessage("codex"), { login: true })]);
   assert.equal(session.closed, true);
+});
+
+test("a Codex home whose login passed starts its next thread without waiting for the check, and a logout found then is remembered", async (t) => {
+  const signedInHomes = new Set();
+  const first = codex(t, { signedInHomes });
+  await first.session.startTurn(TURN);
+  await ended(first.events);
+  assert.deepEqual([...signedInHomes], [process.env.CODEX_HOME ?? ""]);
+  const { session, events } = codex(t, { scenario: "logged-out", signedInHomes });
+  await session.startTurn(TURN);
+  await ended(events);
+  assert.deepEqual(events.at(-1), { type: "turn-completed" });
+  assert.equal(signedInHomes.size, 0);
+  const again = codex(t, { scenario: "logged-out", signedInHomes });
+  await again.session.startTurn(TURN);
+  assert.deepEqual(again.events, [failedWith(loginMessage("codex"), { login: true })]);
 });
 
 test("a Codex on a provider that needs no OpenAI login isn't held up", async (t) => {

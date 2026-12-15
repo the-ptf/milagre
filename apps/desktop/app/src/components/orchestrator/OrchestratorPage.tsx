@@ -2,7 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
-import { assistantChatKey, followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
+import {
+  assistantChatKey,
+  followTask,
+  followedTask,
+  requestTaskOpen,
+  selectAngeloView,
+  sendOrchestratorTask,
+  useOrchestratorNav,
+  type AngeloView,
+} from "../../lib/orchestrator-store";
 import { undoHistory } from "../../lib/undo-history";
 import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
@@ -12,7 +21,7 @@ import { chipClass } from "../primitives/Chip";
 import { Dialog } from "../primitives/Dialog";
 import { EmptyState } from "../primitives/EmptyState";
 import { useAnswerQueue } from "./answer-queue";
-import { AngeloPill, type AngeloView } from "./AngeloPill";
+import { AngeloPill } from "./AngeloPill";
 import { FirstRunTour } from "./FirstRunTour";
 import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
@@ -26,12 +35,11 @@ import type { ModelOption } from "@milagre/shared/model";
 const PILL_ROOM = 136;
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
-type View = AngeloView;
 const NO_MODELS: ModelOption[] = [];
 const openable = () => true;
 
 function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) => void) {
-  const { pendingOpen, boxFocus } = useOrchestratorNav();
+  const { pendingOpen, ...page } = useOrchestratorNav();
   const following = followedTask();
   const followedKey = cards.find((card) => card.task.id === following?.taskId && card.key && card.key !== following.leaving)?.key ?? null;
   useEffect(() => {
@@ -47,7 +55,7 @@ function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) =
     }, 0);
     return () => window.clearTimeout(timer);
   }, [pendingOpen, onOpenTask]);
-  return boxFocus;
+  return page;
 }
 
 export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null; corner: number; onOpen: (key: string) => void }) {
@@ -63,9 +71,8 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     },
     [cards, onOpen],
   );
-  const boxFocus = useOpenRequests(cards, onOpenTask);
+  const { boxFocus, view, boardProject } = useOpenRequests(cards, onOpenTask);
   const queue = useAnswerQueue(cardsIn(cards, "needs").filter((card) => card.kind !== "answer"));
-  const [view, setView] = useState<View>("chat");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
@@ -82,7 +89,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     () => callTerms({ name: settings.name, projects: names.projects.map((project) => project.name), tasks: orchestrator.tasks.map((task) => task.title) }),
     [settings.name, names.projects, orchestrator.tasks],
   );
-  const call = useVoiceCall(messages, (text, id) => sendOrchestratorTask(text, [], undefined, id), voices, terms);
+  const call = useVoiceCall(messages, (text, id, holdMs) => sendOrchestratorTask(text, [], undefined, id, [], holdMs), voices, terms);
   useEffect(() => {
     if (call.error) undoHistory.notify(call.error.text);
   }, [call.error]);
@@ -136,7 +143,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
         needs={cardsIn(cards, "needs").length}
         view={view}
         boardShown={!settings.boardHidden}
-        onView={setView}
+        onView={selectAngeloView}
         corner={pane ? corner : null}
         onAssistant={() =>
           void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
@@ -156,7 +163,14 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
           />
         </div>
       ) : board ? (
-        <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
+        <OrchestratorBoard
+          cards={cards}
+          env={env}
+          project={boardProject}
+          onProject={(path) => selectAngeloView("board", path)}
+          hiddenTask={null}
+          onOpen={onOpenTask}
+        />
       ) : (
         <div className="flex min-h-0 flex-1">
           <div ref={threadPane} className="relative flex min-w-0 flex-1 flex-col">
@@ -267,9 +281,9 @@ function OrchestratorHeader({
   color: string;
   projects: number;
   needs: number;
-  view: View;
+  view: AngeloView;
   boardShown: boolean;
-  onView: (view: View) => void;
+  onView: (view: AngeloView) => void;
   corner: number | null;
   onAssistant: () => void;
 }) {

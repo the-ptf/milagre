@@ -41,7 +41,7 @@ function Fixture() {
   return (
     <div style={{ display: 'flex', gap: 12, height: '100vh', padding: 12 }}>
       <SettingsNav section={section} onSelect={setSection} onSelectProject={() => {}} onBack={() => {}} showProjectSettings={false} />
-      <main style={{ flex: 1, minWidth: 0 }}><SettingsPanel section={section} models={[]} update={null} /></main>
+      <main style={{ flex: 1, minWidth: 0 }}><SettingsPanel section={section} models={[]} newChat={{ capabilities: null, key: '#new' }} update={null} /></main>
       <aside style={{ width: 340, display: 'grid', alignContent: 'start', gap: 16 }}>
         <div data-reply="many"><ActivityBlock entries={entries} /></div>
         <div data-reply="lone"><ActivityBlock entries={lone} /></div>

@@ -793,6 +793,46 @@ test("a read cut off by the app leaving the foreground does not count toward off
   assert.equal(store.viewOf("https://a")?.state, "online");
 });
 
+test("after a long time away an offline computer shows as checking until a read settles it either way", async () => {
+  let down = false;
+  const mac = fakeClient("https://a", { fail: () => down });
+  const { store, timers, settle, clock } = setup({ "https://a": mac });
+  store.sync([host("https://a")], null);
+  store.show();
+  await settle();
+  down = true;
+  for (let tries = 0; tries < 2; tries++) {
+    timers.findLast((timer) => timer.live)!.run();
+    await settle();
+    await settle();
+  }
+  assert.equal(store.viewOf("https://a")?.state, "offline");
+
+  store.setForeground(false);
+  clock.now += 30_000;
+  store.setForeground(true);
+  assert.equal(store.viewOf("https://a")?.state, "offline", "a quick trip away keeps what was known");
+  await settle();
+  await settle();
+
+  store.setForeground(false);
+  clock.now += 3 * 60 * 60 * 1000;
+  store.setForeground(true);
+  assert.equal(store.viewOf("https://a")?.state, "checking", "hours later, an old offline is not shown as current");
+  await settle();
+  await settle();
+  assert.equal(store.viewOf("https://a")?.state, "offline", "one failed read back confirms a computer that is really offline");
+
+  store.setForeground(false);
+  clock.now += 3 * 60 * 60 * 1000;
+  down = false;
+  store.setForeground(true);
+  assert.equal(store.viewOf("https://a")?.state, "checking");
+  await settle();
+  await settle();
+  assert.equal(store.viewOf("https://a")?.state, "online");
+});
+
 test("identical polls keep views, versions and copy identities while lastSuccess advances", async () => {
   const mac = fakeClient("https://a");
   const { store, settle, timers, clock } = setup({ "https://a": mac });
