@@ -49,7 +49,7 @@ struct AccountRing: View {
 struct RingTrack: View {
   static let width: CGFloat = 5
   @Environment(\.widgetRenderingMode) private var mode
-  var body: some View { Circle().stroke(mode == .fullColor ? Ink.field : .white.opacity(0.2), lineWidth: Self.width) }
+  var body: some View { Circle().stroke(mode == .fullColor ? Ink.ink.opacity(0.1) : .white.opacity(0.2), lineWidth: Self.width) }
 }
 
 struct AccountsView: View {
