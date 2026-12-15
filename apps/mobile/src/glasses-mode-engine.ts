@@ -16,6 +16,11 @@ import type { Client } from "./client";
 const KEEP_AWAKE = "glasses-mode";
 const TURN_SILENCE_MS = 900;
 const NO_SPEECH_MS = 8000;
+/** About 0.8 s of samples that are all exactly zero: the input died on a route change. A quiet room is never this silent. */
+const DEAD_MIC_FRAMES = 25;
+const REVIVE_SETTLE_MS = 500;
+/** The route changes of a reopened microphone send play/pause commands for about a second afterwards. */
+const REVIVE_GUARD_MS = 1500;
 const TITLE = "Milagre";
 const IDLE_LABEL = "Glasses mode";
 const LISTENING_LABEL = "Listening";
@@ -103,7 +108,7 @@ export function createGlassesEngine(input: {
     current.done();
   };
 
-  const speak = async (line: string) => {
+  const speak = async (line: string, onStart?: () => void) => {
     const { client, voices } = context();
     if (!ready || !client || !voices || !line.trim()) return;
     stopSpeaker();
@@ -117,7 +122,11 @@ export function createGlassesEngine(input: {
         if (speaker?.done === done) speaker = null;
         resolve();
       };
-      const playback = createPhoneSpeaker({ synthesize, onStart: touch, onDone: done, onSkipped: done, level });
+      const started = () => {
+        touch();
+        onStart?.();
+      };
+      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: done, onSkipped: done, level });
       speaker = { playback, done };
       playback.add(line);
       playback.finish();
@@ -133,7 +142,7 @@ export function createGlassesEngine(input: {
     return onlyFiller(said) ? "" : said;
   };
 
-  const chime = (kind: "start" | "end") => ownAudio(() => playCallChime(kind));
+  const chime = (kind: "tap" | "start" | "end") => ownAudio(() => playCallChime(kind));
   const think = (signal: AbortSignal) => {
     touch();
     signal.addEventListener("abort", touch, { once: true });
@@ -143,7 +152,7 @@ export function createGlassesEngine(input: {
   const ptt = createGlassesPtt({
     now: () => Date.now(),
     ready: () => ready,
-    ownAudioAt: () => ownAudioAt,
+    ownAudioAt: () => (reviving || Date.now() - revivedAt < REVIVE_GUARD_MS ? Date.now() : ownAudioAt),
     speaking: () => !!speaker,
     stopSpeaking: stopSpeaker,
     chime,
@@ -166,8 +175,41 @@ export function createGlassesEngine(input: {
     onError: input.onError,
   });
 
+  let deadFrames = 0;
+  let reviving = false;
+  let revivedAt = Number.NEGATIVE_INFINITY;
+  const reviveMic = async () => {
+    reviving = true;
+    const current = mic;
+    mic = null;
+    try {
+      if (current) await ownAudio(() => current.close().catch(() => {}));
+      await new Promise((resolve) => setTimeout(resolve, REVIVE_SETTLE_MS));
+      if (ptt.phase !== "listening") return;
+      touch();
+      const reopened = await openGlassesMic(onFrame);
+      touch();
+      if (ptt.phase !== "listening") {
+        await reopened.close().catch(() => {});
+        return;
+      }
+      mic = reopened;
+      tracker.reset();
+      armQuiet();
+    } finally {
+      deadFrames = 0;
+      revivedAt = Date.now();
+      reviving = false;
+    }
+  };
+
   function onFrame(frame: Float32Array) {
-    if (ptt.phase !== "listening") return;
+    if (ptt.phase !== "listening" || reviving) return;
+    deadFrames = frame.some((sample) => sample !== 0) ? 0 : deadFrames + 1;
+    if (deadFrames >= DEAD_MIC_FRAMES) {
+      void reviveMic().catch(() => {});
+      return;
+    }
     const loud = loudness(frame);
     const chance = vad ? vad.feed(frame) : loud.chance;
     const event = tracker.feed(frame, chance);
