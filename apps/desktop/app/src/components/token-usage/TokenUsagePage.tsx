@@ -39,6 +39,7 @@ import { bridgeFor } from "../../lib/computer-bridge";
 import { useComputers } from "../../lib/computers";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { Select } from "../primitives/Select";
+import { SettingsTitle } from "../settings/SettingsTitle";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { ProviderLogo } from "../ProviderLogo";
 import { AccountUsageSection } from "../usage/AccountUsageSection";
@@ -556,27 +557,30 @@ export function TokenUsagePage({
   return (
     <ScrollArea className="flex h-full flex-col">
       <div data-token-usage-page className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-4 px-6 pt-14 pb-10">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-22 font-semibold tracking-[-0.02em] text-ink">Usage</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {computers.length > 0 && (
-              <Select
-                label="Computer"
-                value={picked}
-                width={200}
-                compact
-                options={[
-                  { value: LOCAL_COMPUTER, label: thisMac || "This Mac" },
-                  ...computers.map((computer) => ({ value: computer.id, label: computer.name })),
-                ]}
-                onChange={(value) => {
-                  setComputerId(value);
-                  setDays(null);
-                }}
-              />
-            )}
-          </div>
-        </div>
+        <SettingsTitle
+          title="Usage"
+          wrap
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              {computers.length > 0 && (
+                <Select
+                  label="Computer"
+                  value={picked}
+                  width={200}
+                  compact
+                  options={[
+                    { value: LOCAL_COMPUTER, label: thisMac || "This Mac" },
+                    ...computers.map((computer) => ({ value: computer.id, label: computer.name })),
+                  ]}
+                  onChange={(value) => {
+                    setComputerId(value);
+                    setDays(null);
+                  }}
+                />
+              )}
+            </div>
+          }
+        />
 
         <div data-usage-toolbar className="flex items-center gap-4">
           <div

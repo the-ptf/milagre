@@ -11,6 +11,7 @@ import { SectionLabel } from "./primitives/SectionLabel";
 import { SpinnerRing } from "./primitives/SpinnerRing";
 import { thisComputer } from "../lib/shortcut-hints";
 import { SETTINGS_CARD } from "./settings/SettingsGroup";
+import { SettingsTitle } from "./settings/SettingsTitle";
 
 const keyOf = (account: Pick<McpAccount, "provider" | "accountId">) => `${account.provider}:${account.accountId}`;
 type Entry = { account: McpAccount; check: McpAccountCheck | null; checking: boolean };
@@ -147,10 +148,7 @@ export function McpSettings({ bridge = window.milagre, remote = false, title }: 
     <div data-mcp-page className={title ? "" : "mt-6"}>
       {title ? (
         <>
-          <div className="flex items-center justify-between gap-4">
-            <h1 className="text-22 font-semibold tracking-[-0.02em] text-ink">{title}</h1>
-            {actions}
-          </div>
+          <SettingsTitle title={title} action={actions} />
           <div className="mt-5">{intro}</div>
         </>
       ) : (
