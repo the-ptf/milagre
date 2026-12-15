@@ -48,6 +48,7 @@ const microphone = createMicrophone();
  * Backgrounding the app, leaving the screen or a recorder failure throws the take away. `available` is false where the phone
  * cannot transcribe on device (a build without a usable native recognizer). A take whose Whisper model isn't on the phone
  * yet downloads it first (`downloading`) and records once it lands; `download` is how far that download is, 0..1, or null.
+ * The download outlives the take and the screen: every mic shows a running one, and only cancelling it stops it.
  */
 export function useVoiceDictation(onTranscript: (text: string, anchor: DictationAnchor, correction: DictationCorrection | null) => void, chat?: DictationChat) {
   const [enabled] = useDictationEnabled();
@@ -77,6 +78,8 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
   } | null>(null);
   const counter = useRef(0);
   const meter = useRef<ReturnType<typeof setInterval> | null>(null);
+  const shownModel = downloading ?? Object.keys(models).find((id) => models[id]?.received != null) ?? speechModelFor("phone", model).id;
+  const received = models[shownModel]?.received ?? null;
   const deliver = useRef(onTranscript);
   const chatRef = useRef(chat);
   useEffect(() => {
@@ -129,6 +132,10 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
     move({ type: "done" });
     return gone;
   }, [abandon, move, release]);
+
+  const cancelDownload = useCallback(() => {
+    if (received !== null) cancelWhisperModel(shownModel);
+  }, [received, shownModel]);
 
   useEffect(() => {
     if (!enabled) void cancel();
@@ -286,24 +293,23 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
 
   useEffect(
     () => () => {
-      if (fetching.current) cancelWhisperModel(fetching.current.model);
       fetching.current = null;
       void abandon();
     },
     [abandon],
   );
 
-  const received = downloading ? models[downloading]?.received : null;
   return {
     available: transcriber !== null,
     phase: state.phase,
     error: state.error,
-    download: state.phase === "downloading" && downloading ? (received ?? 0) / speechModelFor("phone", downloading).size : null,
+    download: (state.phase === "downloading" && downloading) || received !== null ? (received ?? 0) / speechModelFor("phone", shownModel).size : null,
     partial,
     level,
     start,
     stop,
     cancel,
+    cancelDownload,
     dismiss: useCallback(() => move({ type: "dismiss" }), [move]),
   };
 }

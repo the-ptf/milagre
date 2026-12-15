@@ -67,6 +67,7 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_PROMPT = 20000;
 export const ORCHESTRATOR_MAX_VIDEOS = 3;
 /** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
 export const ANGELO_UPLOAD_SCOPE = "angelo";
@@ -309,9 +310,9 @@ export function normalizeOrchestratorTask(raw) {
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
-    prompt: raw.prompt.slice(0, 20000),
+    prompt: raw.prompt.slice(0, ORCHESTRATOR_MAX_PROMPT),
     ...sourceChat(raw),
-    request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    request: typeof raw.request === "string" ? raw.request.slice(0, ORCHESTRATOR_MAX_PROMPT) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     ...projectField(raw, "scopeProjectPath"),
     ...projectField(raw, "pinnedProjectPath"),
@@ -327,7 +328,8 @@ export function normalizeOrchestratorTask(raw) {
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     checks: normalizeBriefChecks(raw.checks),
     rulesApproved: raw.rulesApproved === true,
-    fixRounds: Number.isInteger(raw.fixRounds) && raw.fixRounds > 0 ? raw.fixRounds : 0,
+    fixRounds: Number.isInteger(raw.fixRounds) ? Math.max(raw.fixRounds, 0) : 0,
+    reroutes: Number.isInteger(raw.reroutes) ? Math.max(raw.reroutes, 0) : 0,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,

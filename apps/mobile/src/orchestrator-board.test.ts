@@ -40,6 +40,7 @@ const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask => ({
   checks: [],
   rulesApproved: false,
   fixRounds: 0,
+  reroutes: 0,
   state: "started",
   error: null,
   createdAt: 1000,

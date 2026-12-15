@@ -161,6 +161,8 @@ export interface OrchestratorTask {
   rulesApproved: boolean;
   /** Times Angelo sent the agent back because a rule check failed after its turn. */
   fixRounds: number;
+  /** Times the owner moved this task to another Project, role, Chat or computer. */
+  reroutes: number;
   state: OrchestratorTaskState;
   /** While `state` is "routing" after the route is decided: what starting it is doing now. */
   step?: OrchestratorStartStep | null;
@@ -353,6 +355,8 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+/** The longest prompt a task keeps; words past it are cut. */
+export const ORCHESTRATOR_MAX_PROMPT: number;
 export const ORCHESTRATOR_MAX_VIDEOS: number;
 export const ANGELO_UPLOAD_SCOPE: string;
 export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];

@@ -68,6 +68,7 @@ export function useDictation(
   useEffect(() => {
     deliver.current = onTranscript;
   });
+  const received = models[model.id]?.received ?? null;
 
   const move = useCallback((action: DictationAction) => {
     phase.current = dictationReducer(phase.current, action);
@@ -88,12 +89,12 @@ export function useDictation(
   }, []);
 
   const cancel = useCallback(() => {
-    if (phase.current.phase === "downloading") void window.milagre.dictation.cancel(model.id).catch(() => {});
+    if (phase.current.phase === "downloading" || received !== null) void window.milagre.dictation.cancel(model.id).catch(() => {});
     counter.current += 1;
     abandon();
     setPartial(NO_PARTIAL);
     move({ type: "done" });
-  }, [abandon, model.id, move]);
+  }, [abandon, model.id, move, received]);
 
   useEffect(() => {
     if (!dictationEnabled && phase.current.phase !== "idle") cancel();
@@ -282,11 +283,10 @@ export function useDictation(
 
   useEscapeToCancel(state.phase, cancel);
 
-  const downloading = models[model.id]?.received;
   return {
     phase: state.phase,
     error: state.error,
-    download: state.phase === "downloading" ? { received: downloading ?? 0, total: model.size } : null,
+    download: state.phase === "downloading" || received !== null ? { received: received ?? 0, total: model.size } : null,
     partial,
     setMeter: useCallback((node: HTMLElement | null) => {
       meter.current = node;
@@ -319,7 +319,7 @@ function useEscapeToCancel(phase: Dictation["phase"], cancel: () => void) {
   useEffect(() => {
     if (phase !== "preparing" && phase !== "downloading") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || (event.target instanceof Element && event.target.closest("dialog"))) return;
       event.preventDefault();
       cancel();
     };

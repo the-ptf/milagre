@@ -237,14 +237,15 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
       prompt: `${REASKED}\n\n${entry.prompt}`,
       clientMessageId: entry.chatMessageId,
       delivery: "now",
-      images: [],
+      images: entry.images,
       files: [],
     });
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted, existingOnly }) {
+  async function deliver(request) {
+    const { messageId, text, images = [], permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted, existingOnly } = request;
     const completion = retryable ? Promise.withResolvers() : null;
-    const entry = { messageId, text, permissionMode, prompt, rest, chat: null, status, failed, where, completion };
+    const entry = { messageId, text, images, permissionMode, prompt, rest, chat: null, status, failed, where, completion };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
@@ -272,7 +273,7 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
             clientMessageId: messageId,
             delivery: "now",
             canStart: () => !entry.cancelled,
-            images: [],
+            images,
             files: [],
           });
       entry.accepted = true;
@@ -304,11 +305,11 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
   }
 
   /** Runs what the owner asked in the Project's own Chat, under that Project's rules; the result arrives through `observe`. */
-  function run({ messageId, text, permissionMode, project, spoken = null, conversation = [], status = null, rest = null }) {
+  function run({ project, spoken = null, conversation = [], ...request }) {
     const name = settings().name;
-    const prompt = runPrompt({ name, text, conversation, spoken, project });
+    const prompt = runPrompt({ name, text: request.text, conversation, spoken, project });
     const failed = `I couldn't run that in ${project.name}`;
-    return deliver({ messageId, text, permissionMode, status, rest, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
+    return deliver({ ...request, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
   }
 
   /** One message asked again at a time per Chat, oldest first, so the asks don't steer past each other. */

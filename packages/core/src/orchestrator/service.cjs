@@ -190,6 +190,7 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
     }
     rerouting.add(taskId);
     try {
+      store.updateTask(taskId, (current) => ({ reroutes: (current.reroutes ?? 0) + 1 }));
       if (task.remoteTaskId && !change.projectPath) {
         if ((await placement.rerouteThere(taskId, change)) !== false) learn(change.role ? "role" : "project");
         return store.task(taskId);
@@ -310,7 +311,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     sendFirst: (chatKey, send) => limitWatch.sendFirst(chatKey, send),
   });
 
-  async function messageTask(taskId, text, files = []) {
+  async function messageTask(taskId, text, files = [], images = []) {
     const task = store.task(taskId);
     if (!task) throw new Error("That task is gone.");
     if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
@@ -326,7 +327,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       permissionMode: task.permissionMode,
       body: text,
       prompt: task.analysis ? analysisPrompt(text) : text,
-      images: [],
+      images,
       files,
     });
     return store.task(taskId);
@@ -351,6 +352,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     settings,
     now,
     starting,
+    rerouting,
     timings,
     projectList,
     access,

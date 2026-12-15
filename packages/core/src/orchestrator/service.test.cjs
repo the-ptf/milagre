@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createOrchestrator } = require("./service.cjs");
-const { createTaskImages } = require("./images.cjs");
+const { createTaskImages, joinImages } = require("./images.cjs");
 const { routeTask } = require("./router.cjs");
 const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator");
 
@@ -958,6 +958,319 @@ test("a follow-up the router sends to a task that hasn't started joins its promp
   assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
 });
 
+test("photos sent with a follow-up reach the task's Chat, whether it started or still waits", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const screen = { id: "a", name: "Screen.png", dataUrl: PNG };
+  await orchestrator.send("still broken, see", { images: [screen] });
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.read().tasks.length, 1, "no new task");
+  assert.deepEqual(calls.sent[1].images, [screen], "the started task's Chat gets the photos with the words");
+
+  store.update((current) => ({ ...current, settings: { ...current.settings, autoStart: false } }));
+  reply = BRIEFED;
+  const waiting = await orchestrator.send("dark mode on the onboarding", { images: [screen] });
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  reply = { intent: "followup", task: waiting.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const more = { id: "b", name: "More.png", dataUrl: PNG };
+  await orchestrator.send("and this one", { images: [more] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("Added that to"));
+  assert.equal(store.task(waiting.id).images, 2);
+  await orchestrator.startNow(waiting.id);
+  assert.deepEqual(calls.sent.at(-1).images, [screen, more], "the waiting task starts with its own photos and the follow-up's");
+
+  reply = BRIEFED;
+  const shots = Array.from({ length: 9 }, (_, index) => ({ id: `s${index}`, name: `Shot ${index}.png`, dataUrl: PNG }));
+  const full = await orchestrator.send("dark mode on billing", { images: shots });
+  await until(() => store.task(full.id)?.state === "waiting");
+  reply = { intent: "followup", task: full.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const over = await orchestrator.send("and these", { images: [screen, more] });
+  await settled(orchestrator, over.id);
+  assert.equal(store.task(full.id).images, 9, "a follow-up that would pass the photo cap leaves the waiting task as it was");
+  assert.equal(store.task(over.id)?.images, 2, "and starts a task of its own that keeps every photo");
+
+  reply = BRIEFED;
+  const lost = await orchestrator.send("dark mode on reports", { images: [screen] });
+  await until(() => store.task(lost.id)?.state === "waiting");
+  ports.images.drop(lost.id);
+  reply = { intent: "followup", task: lost.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("plus this", { images: [more] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add that"));
+  assert.match(store.read().messages.at(-1).text, /images are gone/, "a task whose photos are gone says so instead of starting with only the new ones");
+  assert.equal(ports.images.load(lost.id), null);
+
+  const sentBefore = calls.sent.length;
+  store.update((current) => ({ ...current, settings: { ...current.settings, whenUnsure: "guess" } }));
+  const route = ports.routerCall;
+  ports.routerCall = () => async () => {
+    store.updateTask(first.id, () => ({ projectPath: "/p/elsewhere", sessionId: "rerouted" }));
+    return JSON.stringify({
+      intent: "followup",
+      task: first.id,
+      reply: "Passed it on.",
+      project: null,
+      prompt: null,
+      summary: null,
+      question: null,
+      assumptions: [],
+    });
+  };
+  const late = await orchestrator.send("one more", { images: [screen] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(late.id)?.state, "needs-project", "a follow-up to a task rerouted while the router thought waits for the owner to pick a Project");
+  assert.equal(store.task(late.id).images, 1);
+  assert.match(store.read().messages.at(-1).text, /moved while I read this/);
+  assert.equal(calls.sent.length, sentBefore, "and nothing reaches the rerouted task's new Chat");
+  const { projectPath, sessionId } = store.task(first.id);
+  store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t8" }));
+  ports.routerCall = () => async () => {
+    store.updateTask(first.id, () => ({ remoteComputerId: null, remoteTaskId: null, projectPath, sessionId }));
+    return JSON.stringify({
+      intent: "followup",
+      task: first.id,
+      reply: "Passed it on.",
+      project: null,
+      prompt: null,
+      summary: null,
+      question: null,
+      assumptions: [],
+    });
+  };
+  const home = await orchestrator.send("and here", { images: [screen] });
+  await settled(orchestrator, home.id);
+  assert.equal(
+    store.task(home.id)?.state,
+    "needs-project",
+    "a task moved here from another computer counts as moved, even with the same Project and Chat number",
+  );
+  assert.equal(calls.sent.length, sentBefore);
+  const followUp = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  for (const [change, why] of [
+    [{ remoteComputerId: "studio" }, "a task moved from here to another computer with the same Project and Chat number counts as moved"],
+    [{ role: "research" }, "a task rerouted to another role in the same Project counts as moved"],
+  ]) {
+    store.updateTask(first.id, () => ({ remoteComputerId: null, remoteTaskId: null, role: "build" }));
+    ports.routerCall = () => async () => {
+      store.updateTask(first.id, () => change);
+      return JSON.stringify(followUp);
+    };
+    const next = await orchestrator.send("this one too", { images: [screen] });
+    await settled(orchestrator, next.id);
+    assert.equal(store.task(next.id)?.state, "needs-project", why);
+    assert.equal(calls.sent.length, sentBefore);
+  }
+  ports.routerCall = route;
+
+  store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  const elsewhere = await orchestrator.send("this too", { images: [screen] });
+  await settled(orchestrator, elsewhere.id);
+  assert.equal(store.task(elsewhere.id)?.images, 1, "photos for a task on another computer start a new task that keeps them");
+});
+
+test("a follow-up waits for the owner when its task was rerouted, even to the same Project and role, while Angelo decided", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, autoStart: false, whenUnsure: "guess" } }));
+  const waiting = await orchestrator.send("dark mode on the onboarding");
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  const before = calls.sent.length;
+  reply = async () => {
+    await orchestrator.reroute(waiting.id, { role: store.task(waiting.id).role });
+    await until(() => store.task(waiting.id)?.state === "started");
+    return JSON.stringify({
+      intent: "followup",
+      task: waiting.id,
+      reply: "Passed it on.",
+      project: null,
+      prompt: null,
+      summary: null,
+      question: null,
+      assumptions: [],
+    });
+  };
+  const late = await orchestrator.send("and this", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(late.id)?.state, "needs-project", "the rerouted task's first Chat is not the one the owner sent this to");
+  assert.equal(calls.sent.slice(before).filter((request) => request.images?.length).length, 0, "no photos reach it");
+});
+
+test("a follow-up whose photos are gone while Angelo decided says so instead of sending only its words", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  const before = calls.sent.length;
+  reply = () => {
+    ports.images.drop(store.read().tasks.find((task) => task.state === "routing").id);
+    return JSON.stringify({
+      intent: "followup",
+      task: first.id,
+      reply: "Passed it on.",
+      project: null,
+      prompt: null,
+      summary: null,
+      question: null,
+      assumptions: [],
+    });
+  };
+  const late = await orchestrator.send("still broken, see", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await until(() => store.task(late.id)?.state === "failed");
+  assert.match(store.task(late.id).error, /images are gone/);
+  assert.equal(calls.sent.length, before, "the started task gets nothing, not the words without their photos");
+});
+
+const followUpTo = (taskId) =>
+  JSON.stringify({ intent: "followup", task: taskId, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] });
+
+test("a follow-up waits for the owner when its task is still being rerouted as Angelo decides", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, whenUnsure: "guess" } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  const before = calls.sent.length;
+  let release;
+  ports.stop = () => new Promise((resolve) => (release = resolve));
+  const moving = orchestrator.reroute(first.id, { role: "security" });
+  await until(() => release);
+  reply = () => followUpTo(first.id);
+  const late = await orchestrator.send("still broken, see", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(late.id)?.state, "needs-project", "the Chat it would reach is on its way out");
+  assert.equal(calls.sent.slice(before).filter((request) => request.images?.length).length, 0, "no photos reach it");
+  release();
+  await moving;
+});
+
+test("a photo follow-up whose words its waiting task can't keep starts a task of its own", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, autoStart: false, whenUnsure: "guess" } }));
+  const waiting = await orchestrator.send("dark mode on the onboarding");
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  store.updateTask(waiting.id, () => ({ prompt: "x".repeat(19_990) }));
+  reply = () => followUpTo(waiting.id);
+  const late = await orchestrator.send("and match this screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(waiting.id).images, 0, "the waiting task gets no photos it has no words for");
+  assert.equal(store.task(late.id)?.images, 1);
+  assert.match(store.task(late.id).prompt, /match this screen/);
+});
+
+test("a photo follow-up whose answer its asking task can't keep starts a task of its own", async (t) => {
+  const question = {
+    text: "Which screen?",
+    options: [
+      { label: "Settings", description: "" },
+      { label: "Profile", description: "" },
+    ],
+  };
+  let reply = { ...BRIEFED, question };
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, whenUnsure: "guess" } }));
+  const asking = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(asking.id)?.state === "needs-answer");
+  store.updateTask(asking.id, () => ({ prompt: "x".repeat(19_970) }));
+  reply = () => followUpTo(asking.id);
+  const late = await orchestrator.send("use the blue screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(asking.id).state, "needs-answer", "an answer cut short doesn't answer the question");
+  assert.equal(store.task(asking.id).images, 0);
+  assert.equal(store.task(late.id)?.images, 1);
+});
+
+test("a follow-up's photos join a waiting task only with its words, and a write that fails says so", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, autoStart: false, whenUnsure: "guess" } }));
+  const waiting = await orchestrator.send("dark mode on the onboarding");
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  const prompt = store.task(waiting.id).prompt;
+  const update = store.updateTask;
+  reply = () => {
+    store.updateTask = (id, change) => {
+      if (id !== waiting.id || !("prompt" in change(store.task(id)))) return update(id, change);
+      store.updateTask = update;
+      throw new Error("disk full");
+    };
+    return followUpTo(waiting.id);
+  };
+  await orchestrator.send("and match this screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add that to"));
+  assert.match(store.read().messages.at(-1).text, /disk full/);
+  assert.equal(store.task(waiting.id).prompt, prompt);
+  assert.equal(store.task(waiting.id).images, 0);
+  assert.equal(ports.images.load(waiting.id), null, "its photos don't stay behind without their words");
+});
+
+test("a follow-up's photos its task can't record are taken back, so sending them again adds them once", (t) => {
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-join-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const port = createTaskImages({ dir });
+  const first = { id: "a", name: "A.png", dataUrl: PNG };
+  const failing = (task) => ({
+    task: () => task,
+    updateTask: () => {
+      throw new Error("disk full");
+    },
+  });
+  port.save("kept", [first]);
+  assert.throws(() => joinImages(port, failing({ id: "kept", images: 1 }), "kept", [{ ...first, id: "b" }]), /disk full/);
+  assert.deepEqual(port.load("kept"), [first]);
+  assert.throws(() => joinImages(port, failing({ id: "empty", images: 0 }), "empty", [first]), /disk full/);
+  assert.equal(port.load("empty"), null);
+});
+
+test("a reroute whose count can't be saved lets a later reroute through", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  const task = await orchestrator.send("fix happiergym timer");
+  await settled(orchestrator, task.id);
+  const update = store.updateTask;
+  store.updateTask = () => {
+    store.updateTask = update;
+    throw new Error("disk full");
+  };
+  await assert.rejects(orchestrator.reroute(task.id, { role: "security" }), /disk full/);
+  await orchestrator.reroute(task.id, { role: "security" });
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.task(task.id).role, "security");
+});
+
+test("photos reach the Project's own Chat when Angelo runs the message there", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Running it in rdfood.", project: "/p/rdfood" });
+  const sent = [];
+  const { orchestrator, store } = setup(t, {
+    extraPorts: { routerCall: () => call, chatExists: async () => false, send: async (request) => sent.push(request), replyAfter: async () => null },
+  });
+  const screen = { id: "a", name: "Screen.png", dataUrl: PNG };
+  await orchestrator.send("run this in @project:rdfood", { images: [screen] });
+  await until(() => sent.length === 1);
+  assert.deepEqual(sent[0].images, [screen]);
+
+  const unnamed = await orchestrator.send("run this in rdfood", { images: [screen] });
+  await settled(orchestrator, unnamed.id);
+  await until(() => store.task(unnamed.id)?.state === "started");
+  assert.equal(sent.filter((request) => request.worktreeId === "main").length, 1, "photos reach a Project's runner only when the owner named that Project");
+  assert.deepEqual(
+    sent.filter((request) => request.worktreeId !== "main").map((request) => request.images),
+    [[screen]],
+    "a photo message the router would run in a Project the owner didn't name becomes a task, whose own Chat gets them",
+  );
+});
+
 test("a task whose start fails says so in the conversation", async (t) => {
   const { orchestrator, store } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
@@ -1725,4 +2038,13 @@ test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) =>
   const { orchestrator, store } = setup(t, { enabled: false });
   await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn Angelo on/);
   assert.equal(store.read().tasks.length, 0);
+});
+
+test("a typed reply to a started task stays in the conversation and reaches its Chat", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  const task = await orchestrator.send("fix happiergym timer");
+  await settled(orchestrator, task.id);
+  await orchestrator.replyToTask(store.task(task.id), "also the pause button", null);
+  assert.ok(store.read().messages.some((message) => message.role === "user" && message.text === "also the pause button"));
+  assert.ok(calls.sent.some((request) => request.body?.includes?.("also the pause button") || request.prompt?.includes?.("also the pause button")));
 });

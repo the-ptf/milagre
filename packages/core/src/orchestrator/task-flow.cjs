@@ -1,17 +1,20 @@
 const { chatLink } = require("@milagre/shared/chat-link");
 const { projectMentionTokens } = require("@milagre/shared/prompt-parts");
+const { mentionedProject } = require("@milagre/shared/prompt-mentions");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
-const { ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
+const { ORCHESTRATOR_MAX_PROMPT, ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
+const { JOINS_IMAGES, joinImages, MAX_TASK_IMAGES, savedImages } = require("./images.cjs");
 const { createFirstReply, prepareTriage, quickEligible } = require("./call-triage.cjs");
 
 const ROUTED_TASKS = 20;
+const ANSWER_LIMIT = 2000;
 const WARM_MS = 20_000;
 const BOARD_MS = 1500;
 
@@ -135,10 +138,11 @@ function joinVideos(store, target, videos = []) {
   return videos.map((video) => video.path);
 }
 
-async function deliverAnswer(assistant, project, route, { task, messageId, config, history, drafting, projects, decided }, store) {
+async function deliverAnswer(assistant, project, route, { task, messageId, config, history, drafting, projects, decided, images }, store) {
   const request = {
     messageId,
     text: task.request ?? task.prompt,
+    images,
     permissionMode: task.permissionMode,
     spoken: drafting ? config.callLanguage : null,
     conversation: conversationLines(history),
@@ -191,6 +195,58 @@ function restoreTasks(store, schedule, settle) {
   }
 }
 
+/**
+ * Words and photos only reach a Chat the owner chose. A follow-up whose task is being rerouted, or was (even back to the
+ * same place) while the router read it, waits for the owner to pick a Project; one whose photos can't go, to another
+ * computer, past a waiting task's cap or with words its prompt can't keep, starts a task of its own, and so does a photo
+ * message the router would run in a Project the owner didn't name with `@project:`.
+ */
+function standAlone({ store, others, rerouting }, task, routed, projects) {
+  if (routed.intent === "run" && task.images && mentionedProject(task.request ?? task.prompt, projects)?.path !== routed.projectPath)
+    return { ...routed, intent: "task", reply: null };
+  if (routed.intent !== "followup") return routed;
+  const target = store.task(routed.followUp);
+  const seen = others.find((entry) => entry.id === routed.followUp);
+  const changed = (key) => seen?.[key] && seen[key] !== target?.[key];
+  const moved =
+    target &&
+    (rerouting.has(target.id) ||
+      (seen &&
+        (changed("projectPath") ||
+          changed("role") ||
+          changed("sessionId") ||
+          (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null) ||
+          (seen.reroutes ?? 0) !== (target.reroutes ?? 0))));
+  if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
+  const said = task.request ?? task.prompt;
+  const asked = target?.state === "needs-answer" && target.question;
+  const added = asked ? `${target.question.text} ${said.trim()}` : said;
+  const words = `${target?.prompt}\n\n${added}`.length > ORCHESTRATOR_MAX_PROMPT || (asked && said.trim().length > ANSWER_LIMIT);
+  const full = task.images && JOINS_IMAGES.includes(target?.state) && ((target.images ?? 0) + task.images > MAX_TASK_IMAGES || words);
+  return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
+}
+
+/** A follow-up's words, videos and photos go to the task it continues: its question, its prompt while it waits, or its Chat. */
+function passFollowUp({ store, actions, messageTask, reply }, target, { task, text, messageId, images, told }) {
+  const files = joinVideos(store, target, task.videos);
+  if (target.state !== "started") return actions.replyToTask(target, text, null, true, messageId, null, files, images);
+  return messageTask(target.id, text, files, images).then(
+    () => reply({ role: "bot", taskId: target.id, text: told ?? `Sent to ${target.title}.` }),
+    (error) =>
+      reply({
+        role: "bot",
+        taskId: target.id,
+        text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
+      }),
+  );
+}
+
+/** What Angelo asks when a task waits for its Project: always for a follow-up whose task moved, else when the router named none and the owner wants to be asked. */
+function projectQuestion(route, projects, config) {
+  if (route.moved) return `${route.moved} moved while I read this. Which Project is it for?`;
+  return !route.projectPath && projects.length !== 1 && config.whenUnsure === "ask" ? "Which Project is this for?" : null;
+}
+
 /** What the router model reads for a message: the request, the conversation around it, the tasks and Projects. */
 function routerRequest({ store, ports, config, task, taskId, said, asked, history, projects, tasks, services, first, voiced }) {
   return {
@@ -215,7 +271,7 @@ function routerRequest({ store, ports, config, task, taskId, said, asked, histor
   };
 }
 
-function routeForTask(task, routed, projects, computer) {
+function routeForTask(task, routed, projects, computer, seen) {
   const route = task.analysis
     ? {
         ...routed,
@@ -226,7 +282,7 @@ function routeForTask(task, routed, projects, computer) {
         question: null,
         reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
       }
-    : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, computer);
+    : placeableRoute(requiredTask(standAlone(seen, task, routed, projects), task), task.request ?? task.prompt, computer);
   const pinned = task.pinnedProjectPath ?? (task.sourceChatId ? projectOfKey(task.sourceChatId) : null);
   if (pinned && projects.some((project) => project.path === pinned)) route.projectPath = pinned;
   return route;
@@ -337,7 +393,22 @@ function createRouteContext({ store, ports, settings, now, projectList, statuses
   return { warmCall, routingContext };
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
+function createTaskFlow({
+  store,
+  ports,
+  settings,
+  now,
+  starting,
+  rerouting,
+  timings,
+  projectList,
+  access,
+  start,
+  placeElsewhere,
+  messageTask,
+  statuses,
+  assistant,
+}) {
   const timers = new Map();
   const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
 
@@ -411,12 +482,13 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     const { taskId, messageId, task, drafting, reply, projects, decided } = context;
     const text = task.request ?? task.prompt;
     const project = route.intent === "run" ? projects.find((entry) => entry.path === route.projectPath) : null;
+    const images = savedImages(ports.images, task);
     if (assistant && (project || route.intent === "assist")) {
       if (!task.scopeQuestion) {
         dropRouted({ store, ports }, taskId, messageId, null);
         decided();
       }
-      await deliverAnswer(assistant, project, route, context, store);
+      await deliverAnswer(assistant, project, route, { ...context, images }, store);
       if (task.scopeQuestion) dropRouted({ store, ports }, taskId, messageId, null);
       return true;
     }
@@ -427,17 +499,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     if (!target) {
       drafting?.rest(route.reply);
       reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [], choices: route.choices ?? [] });
-    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId, null, joinVideos(store, target, task.videos));
-    else
-      await messageTask(target.id, text, joinVideos(store, target, task.videos)).then(
-        () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
-        (error) =>
-          reply({
-            role: "bot",
-            taskId: target.id,
-            text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
-          }),
-      );
+    } else await passFollowUp({ store, actions, messageTask, reply }, target, { task, text, messageId, images, told: route.reply });
     return true;
   }
 
@@ -469,7 +531,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId) || stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
-      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, { store, others, rerouting });
       if (await answered(route, { taskId, messageId, task, said, drafting: voiced, history, reply, config, projects, decided })) return null;
       if (!store.task(taskId)) return null;
       settle(messageId);
@@ -483,10 +545,11 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         reason: { ...task.reason, project: route.reason },
         ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
-      if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
+      const unplaced = projectQuestion(route, projects, config);
+      if (unplaced) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
-        tellTask(told, taskId, "needs-project", "Which Project is this for?");
+        tellTask(told, taskId, "needs-project", unplaced);
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
@@ -514,13 +577,13 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   restoreTasks(store, schedule, settle);
 
   const actions = {
-    async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null) {
+    async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null, images = []) {
       const task = store.task(taskId);
-      const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
+      const label = typeof answer === "string" ? answer.trim().slice(0, ANSWER_LIMIT) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
       if (!label) throw new Error("Pick an answer or type one.");
       if (!said) say({ role: "user", kind: "answer", taskId, text: label, replyTo });
-      store.updateTask(taskId, (current) => ({
+      joinImages(ports.images, store, taskId, images, (current) => ({
         prompt: `${current.prompt}\n\n${current.question.text} ${label}`,
         question: null,
         state: "routing",
@@ -529,17 +592,26 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return waitOrStart(taskId, true);
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
-    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = []) {
-      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
-      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
+    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = [], images = []) {
+      const unsaved = (error) => {
+        say({ role: "bot", taskId: task.id, text: `I couldn't add that to ${task.title} (${error?.message ?? error}). Send it again.`, answers });
+        return store.task(task.id);
+      };
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply, images).catch(unsaved);
       if (task.state === "waiting" || task.state === "needs-project") {
         const startAt = task.state === "waiting" && task.startAt != null ? Math.max(task.startAt, now() + settings().startDelaySeconds * 1000) : null;
-        store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}`, ...(startAt === null ? {} : { startAt }) }));
+        try {
+          joinImages(ports.images, store, task.id, images, (current) => ({ prompt: `${current.prompt}\n\n${text}`, ...(startAt === null ? {} : { startAt }) }));
+        } catch (error) {
+          return unsaved(error);
+        }
+        if (!said) say({ role: "user", taskId: task.id, text, replyTo });
         if (startAt !== null) schedule(task.id, startAt);
         say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);
       }
-      await messageTask(task.id, text, files).then(
+      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
+      await messageTask(task.id, text, files, images).then(
         () => say({ role: "bot", taskId: task.id, text: reply ?? `Sent to ${task.title}.`, answers }),
         (error) =>
           say({

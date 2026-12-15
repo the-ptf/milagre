@@ -37,6 +37,7 @@ import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { ProviderSetupBar } from "./composer/ProviderSetupBar";
 import { useFileDrop } from "./composer/use-file-drop";
+import { FileDropOverlay } from "./FileDropZone";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
 import { NewChatHeading } from "./NewChatHeading";
@@ -328,7 +329,7 @@ export function ChatComposer({
   });
 
   const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
-  const fileDrop = useFileDrop(imageDraft, store);
+  const fileDrop = useFileDrop(imageDraft, store, root);
 
   return (
     <ReplyProviders
@@ -343,11 +344,11 @@ export function ChatComposer({
     >
       <PullRequestLinkContext.Provider value={pullRequestLink}>
         <div
-          ref={root}
+          ref={fileDrop.ref}
           onClickCapture={(event) => openPullRequestOnClick(event, pullRequestLink)}
           className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "group/new-chat isolate justify-center" : ""}`}
-          {...fileDrop}
         >
+          <FileDropOverlay zone={fileDrop.zone} over={fileDrop.over} />
           {!isNewChat && (
             <div
               ref={topBandRef}
