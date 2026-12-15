@@ -515,3 +515,21 @@ test("a ready PR opens its Chat without registering a pending question", () => {
   assert.deepEqual(opened, [notice.chatId]);
   assert.equal(notifier.notify(notice), false);
 });
+
+test("a reply Angelo posts after working in the background notifies like a finished turn and opens the conversation", () => {
+  const { notifier, shown, opened, state } = setup();
+  const reply = { chatId: "milagre-angelo", requestId: "angelo:m1", title: "Angelo", body: "Three open issues are yours." };
+  assert.equal(notifier.notify(reply), true);
+  assert.equal(shown[0].options.title, "Angelo");
+  shown[0].emit("click");
+  assert.deepEqual(opened, ["milagre-angelo"]);
+  state.focused = true;
+  notifier.sync({ activeChatId: "/p#2" });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m2" }), true, "Milagre is in front on another Chat");
+  notifier.sync({ activeChatId: null, angeloShown: true });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m3" }), false, "not while the conversation is on screen");
+  state.focused = false;
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m4" }), true, "on screen in a window in the background");
+  notifier.sync({ notifyOnCompletion: false });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m5" }), false, "Notify when done is off");
+});

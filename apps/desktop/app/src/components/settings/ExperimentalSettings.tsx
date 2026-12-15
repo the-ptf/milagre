@@ -9,6 +9,7 @@ import { OrchestratorRow, OrchestratorSettingsPage } from "./OrchestratorSetting
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { updateSettings, useSettings } from "../../lib/settings";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
 
@@ -28,7 +29,7 @@ export function ExperimentalSettings({ title, models, onOpenKeybindings }: { tit
   if (page === "orchestrator") return <OrchestratorSettingsPage models={models} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
   return (
     <>
-      <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       <p className="mt-1 text-13 text-ink-2">Features still taking shape. They may change or go away.</p>
       <Group title="Beta">
         <Row label="Fleet" description={FLEET_SETTING_DESCRIPTION}>

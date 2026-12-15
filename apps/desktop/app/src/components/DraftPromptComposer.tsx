@@ -14,7 +14,7 @@ type DraftProps = Omit<ComponentProps<typeof PromptComposer>, "draft" | "onDraft
  * its answer instead, and the draft waits in the store until the question is answered or skipped.
  */
 export function DraftPromptComposer({ store, question, ...props }: DraftProps) {
-  if (question) return <QuestionPromptComposer key={question.request.requestId} question={question} {...props} />;
+  if (question) return <QuestionPromptComposer key={question.selectionKey ?? question.request.requestId} question={question} {...props} />;
   return <StoredPromptComposer store={store} {...props} />;
 }
 

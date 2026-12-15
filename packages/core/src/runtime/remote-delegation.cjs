@@ -17,4 +17,18 @@ function createRemoteDelegation({ dataDir, remoteComputers }) {
   return { settings, remote };
 }
 
-module.exports = { createRemoteDelegation };
+/** Delegation reports from paired computers: taken as they come, collected when a computer comes back online, settled when one is removed. */
+function followRemoteDelegations(remoteComputers, linked) {
+  remoteComputers?.onEvent?.((computerId, channel, payload) => {
+    if (channel === "delegation:report")
+      void linked.remoteFinished(computerId, payload).catch((error) => console.warn("Milagre couldn't take a Delegation report:", error.message));
+  });
+  remoteComputers?.onOnline?.((computerId) => {
+    void linked.catchUp(computerId).catch((error) => console.warn("Milagre couldn't collect Delegation reports:", error.message));
+  });
+  remoteComputers?.onRemoved?.((computerId) => {
+    void linked.computerRemoved(computerId).catch((error) => console.warn("Milagre couldn't settle a removed computer's Delegations:", error.message));
+  });
+}
+
+module.exports = { createRemoteDelegation, followRemoteDelegations };

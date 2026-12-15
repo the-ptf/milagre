@@ -3,6 +3,7 @@ const { antigravityWindowQuota } = require("../antigravity-usage.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
+const { ANGELO_NOTICE_CHAT, ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
 const os = require("node:os");
 const path = require("node:path");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -20,6 +21,8 @@ const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
+const { TRIAGE_SCHEMA, triageModel } = require("../orchestrator/call-triage.cjs");
+const { readBoard } = require("../orchestrator/call-board.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 const { pullRequestUrls } = require("../merged-work.cjs");
@@ -64,6 +67,11 @@ function routerAccount(snapshot, provider) {
   const chosen = group.accounts.find((account) => account.id === group.selectedId);
   if (chosen?.state !== "signed-out") return group.selectedId;
   return group.accounts.find((account) => account.state === "ready")?.id ?? null;
+}
+
+function claudeSignedIn(snapshot) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === "claude");
+  return Boolean(group && group.installed !== false && routerAccount(snapshot, "claude") !== null);
 }
 
 const ACCOUNT_RECHECK_MS = 60_000;
@@ -259,6 +267,15 @@ function isTaskChat(store, projectPath, session, taskId) {
   );
 }
 
+/**
+ * The notice for a reply Angelo posted after working on it, or null: the Chat that did the work (`source`) may be snoozed,
+ * which holds back finished work but not a failure (`urgent`), as for that Chat's own push.
+ */
+function angeloNotice(message, { source = null, urgent = false } = {}, { name, sessionOf, now = Date.now() }) {
+  if (!urgent && source && Number(sessionOf(source)?.snoozed_until) > now) return null;
+  return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: name, body: message.text, ...(source && { source }) };
+}
+
 function registerOrchestrator(
   { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
@@ -274,6 +291,7 @@ function registerOrchestrator(
     remote,
     git,
     routines,
+    notifyWaiting,
   },
   { heldState, loadState, executionScopeForChat },
 ) {
@@ -359,6 +377,19 @@ function registerOrchestrator(
         await markTaskChat(updateProject, projectPath, sessionId, { column: column === "done" ? undefined : column });
       },
       routerCall: (router) => routerCall(router),
+      triageCall: (router) => {
+        const fast = triageModel(router, { claude: claudeSignedIn(accounts.snapshot()) });
+        return fast ? routerCall(fast, TRIAGE_SCHEMA) : null;
+      },
+      board: () =>
+        readBoard({
+          busy: chats.busyChats?.() ?? new Set(),
+          runs: chats.runs ?? {},
+          sessionOf: (key) => states.states.get(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)],
+          projectName,
+          pullRequests: commands.get("pull-requests:list") ? () => commands.get("pull-requests:list")({}, { state: "open" }) : null,
+          withTimeout,
+        }),
       chatsHome: async () => (await commands.get("chats:ensure")({})).path,
       chatExists: async ({ projectPath, sessionId }) => {
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
@@ -375,6 +406,11 @@ function registerOrchestrator(
           .map((connector) => connector.name)
           .filter(Boolean),
       speakAhead: (lines, voices) => voice.ahead(lines, voices),
+      notify: (message, meta) => {
+        const sessionOf = (key) => heldState(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)];
+        const notice = angeloNotice(message, meta, { name: store.read().settings.name, sessionOf });
+        if (notice) notifyWaiting?.(notice);
+      },
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
@@ -487,7 +523,18 @@ function registerOrchestrator(
   };
 }
 
-module.exports = { isTaskChat, lookupQueue, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = {
+  angeloNotice,
+  claudeSignedIn,
+  isTaskChat,
+  lookupQueue,
+  readAssistantReply,
+  registerOrchestrator,
+  routerAccount,
+  routerModels,
+  signedInAccountUsage,
+  withTaskChat,
+};
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {

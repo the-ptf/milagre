@@ -590,3 +590,73 @@ test("ready pushes respect hidden Projects", async (t) => {
   await push.settled();
   assert.deepEqual(messages, []);
 });
+
+test("an Angelo reply notifies devices that want completions, opens the conversation, and not while the phone shows it", async (t) => {
+  const { push, messages } = await fixture(t);
+  await push.register(registration({ notifyWhenWaiting: false }));
+  push.notice("milagre-angelo", { requestId: "angelo:m1", title: "Angelo", body: "Three open issues are yours." });
+  await push.settled();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].title, "Angelo");
+  assert.equal(messages[0].body, "Three open issues are yours.");
+  assert.deepEqual(Object.keys(messages[0].data).sort(), ["eventId", "hostId", "kind"]);
+  assert.equal(messages[0].data.kind, "milagre-angelo");
+  push.focus({ deviceId, chatId: "milagre-angelo" });
+  push.notice("milagre-angelo", { requestId: "angelo:m2", title: "Angelo", body: "again" });
+  await push.settled();
+  assert.equal(messages.length, 1);
+  push.focus({ deviceId, chatId: null });
+  await push.register(registration({ notifyOnCompletion: false }));
+  push.notice("milagre-angelo", { requestId: "angelo:m3", title: "Angelo", body: "off" });
+  await push.settled();
+  assert.equal(messages.length, 1);
+});
+
+test("a hidden Angelo Chat's completion push gives way to Angelo's notice about it, but not when Angelo says nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { push, messages } = await fixture(t, { context: async () => ({ chatTitle: "Angelo", provider: "claude", reportedByAngelo: true }) });
+  await push.register(registration());
+  push.observe(chatId, { type: "turn-started", turnId: "turn-1" });
+  push.observe(chatId, { type: "text-delta", text: "Three open issues are yours." });
+  push.observe(chatId, { type: "turn-completed" });
+  push.notice("milagre-angelo", { requestId: "angelo:r1", title: "Angelo", body: "Three open issues are yours.", source: chatId });
+  await push.settled();
+  assert.deepEqual(
+    messages.map((message) => message.data.kind),
+    ["milagre-angelo"],
+    "one notice, from Angelo's conversation",
+  );
+
+  push.observe(chatId, { type: "turn-started", turnId: "turn-2" });
+  push.observe(chatId, approval);
+  await push.settled();
+  assert.equal(messages.length, 2);
+  assert.match(messages[1].body, /needs approval/);
+
+  push.observe(chatId, { type: "turn-started", turnId: "turn-3" });
+  push.observe(chatId, { type: "turn-failed", message: "gh: authentication required" });
+  await new Promise((resolve) => setImmediate(resolve));
+  push.observe(chatId, { type: "turn-started", turnId: "turn-4" });
+  t.mock.timers.tick(5000);
+  await push.settled();
+  assert.equal(messages.length, 3, "a turn Angelo doesn't report still pushes, even once the next turn started during the wait");
+  assert.equal(messages[2].data.kind, "milagre-chat");
+});
+
+test("Angelo posts the results of its hidden assistant Chat and of task Chats it started here for the owner, not of others", () => {
+  const { reportedByAngelo } = require("./mobile-push.cjs");
+  const angelo = {
+    tasks: [{ id: "t1" }, { id: "t2", remoteTaskId: "t2" }, { id: "t3" }],
+    messages: [
+      { role: "user", taskId: "t1" },
+      { role: "user", taskId: "t2" },
+    ],
+  };
+  assert.equal(reportedByAngelo({ taskId: "orchestrator-assistant", hidden: true }, null), true);
+  assert.equal(reportedByAngelo({ taskId: "orchestrator-assistant", hidden: false }, angelo), false, "a Project's runner Chat is in the sidebar");
+  assert.equal(reportedByAngelo({ taskId: "t1", hidden: true }, angelo), true);
+  assert.equal(reportedByAngelo({ taskId: "t1", hidden: false }, angelo), false, "moved to the sidebar");
+  assert.equal(reportedByAngelo({ taskId: "t2", hidden: true }, angelo), false, "placed on another computer");
+  assert.equal(reportedByAngelo({ taskId: "t3", hidden: true }, angelo), false, "a task another computer placed here");
+  assert.equal(reportedByAngelo(undefined, angelo), false);
+});

@@ -21,6 +21,37 @@ import type { ChatComposerProps } from "../composer/chat-composer-props";
 const TAIL_FIRST = 6;
 
 const PAGE = 40;
+const TRIM_AFTER_SCROLL_MS = 1500;
+
+/**
+ * Runs `trim` when a message arrives and once the Conversation the returned marker sits in stops scrolling, so reading
+ * back through a long Chat and returning to its end lets go of the earlier pages again.
+ */
+function useTrimToTail(chatId: number | string, count: number, trim: () => void) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const seen = useRef({ chat: chatId, count });
+  useEffect(() => {
+    const grew = seen.current.chat === chatId && count > seen.current.count;
+    seen.current = { chat: chatId, count };
+    if (grew) trim();
+  }, [chatId, count, trim]);
+  const holdsHistory = count > PAGE * 2;
+  useEffect(() => {
+    const viewport = marker.current?.closest<HTMLElement>('[aria-label="Conversation"]');
+    if (!viewport || !holdsHistory) return;
+    let timer: number | undefined;
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(trim, TRIM_AFTER_SCROLL_MS);
+    };
+    viewport.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      viewport.removeEventListener("scroll", onScroll);
+    };
+  }, [chatId, holdsHistory, trim]);
+  return marker;
+}
 
 function useTailFirst(chatId: number | string, length: number, following: ContextType<typeof MessageFollowContext>) {
   const [fullChat, setFullChat] = useState<number | string | null>(null);
@@ -204,14 +235,12 @@ export const MessageTranscript = memo(function MessageTranscript({
   });
   const following = useContext(MessageFollowContext);
   const canTrim = useEvent(() => !findOpen && following?.current === true && !historyRead.current && !anchor.current);
-  const seen = useRef({ chat: chatId, count: messages.length });
-  useEffect(() => {
-    const grew = seen.current.chat === chatId && messages.length > seen.current.count;
-    seen.current = { chat: chatId, count: messages.length };
-    if (!grew || !canTrim()) return;
+  const trimToTail = useEvent(() => {
+    if (!canTrim()) return;
     if (messages.length - start > PAGE * 2) setPage({ chat: chatId, firstId: messages[messages.length - PAGE]?.id });
     trimHistory?.(canTrim);
-  }, [messages, chatId, start, canTrim, trimHistory]);
+  });
+  const columnMarker = useTrimToTail(chatId, messages.length, trimToTail);
   useEffect(() => {
     const viewport = earlierButton.current?.closest<HTMLElement>('[aria-label="Conversation"]');
     if (!viewport || start + remote <= 0 || findOpen) return;
@@ -251,6 +280,7 @@ export const MessageTranscript = memo(function MessageTranscript({
           {historyLoading ? "Loading earlier messages…" : `Show earlier messages (${start + remote})`}
         </Button>
       )}
+      <span ref={columnMarker} hidden />
       {cut && <span ref={tailMarker} hidden />}
       {shown.map(({ message, merged, exchange }) => {
         const issueRun = isRoutineRun(message) ? null : routineRunOf(message);

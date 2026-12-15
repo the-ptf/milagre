@@ -43,8 +43,13 @@ async function connect(url) {
     if (reply.error) request.reject(new Error(reply.error.message));
     else request.resolve(reply.result);
   });
+  socket.addEventListener("close", () => {
+    for (const request of pending.values()) request.reject(new Error(`DevTools connection closed: ${url}`));
+    pending.clear();
+  });
   const call = (method, params = {}) =>
     new Promise((resolve, reject) => {
+      if (socket.readyState !== WebSocket.OPEN) return reject(new Error(`DevTools connection closed: ${url}`));
       pending.set(++id, { resolve, reject });
       socket.send(JSON.stringify({ id, method, params }));
     });

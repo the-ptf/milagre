@@ -14,6 +14,7 @@ import { Select } from "../primitives/Select";
 import { Segmented } from "../primitives/Segmented";
 import { ThisMacMap, useComputersView, type ComputersView } from "./ThisMacMap";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { ComputerResourceList, type ResourceComputer } from "./ComputerResources";
 import { SimlockSettings } from "./SimlockSettings";
 import { PendingDevicesGroup } from "./PendingDevicesGroup";
@@ -42,7 +43,7 @@ export function PublishedPagesSettings() {
 export function PhoneSharingPage({ title }: { title?: string }) {
   return (
     <>
-      <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       <DevicesSettings />
       <Group title="Simulators">
         <BaguetteSettings />
@@ -61,7 +62,7 @@ export function ThisMacPage({ title, onAddComputer }: { title?: string; onAddCom
   if (page === "computer-use") return <ComputerUseSettings parent={title} onBack={() => setPage("this-mac")} />;
   return (
     <div data-this-mac-settings>
-      <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       <DeviceResources />
       <OtherComputersSetting onAddComputer={onAddComputer} />
       <Group title="Automation">

@@ -493,6 +493,12 @@ html[data-popover-open] .title-drag {
   -webkit-app-region: no-drag;
 }
 
+[data-new-tab-page],
+[data-slot="browser-dock"][data-full],
+[data-slot="artifact-dock"][data-full] {
+  margin-bottom: var(--terminal-dock, 0px);
+}
+
 /* A docked simulator (SimulatorTrack), the Browser panel and an open design (ArtifactCard) sit in this space beside the chat. A chat pane
    inside the workspace already has it from the workspace; reserving it twice would leave the chat no room. */
 [data-workspace-main],
@@ -628,8 +634,41 @@ a {
 .scroll-fade[data-fade-bottom] {
   --fade-bottom: var(--scroll-fade-size, 28px);
 }
+/* The sidebar is always on screen: its fades are drawn in its own colour instead of masked, for the reason above
+ * .chat-edge-band. */
+.scroll-fade.scroll-fade-painted,
+.scroll-fade.scroll-fade-painted:is([data-fade-top], [data-fade-bottom]) {
+  mask-image: none;
+}
+.scroll-fade-painted::before,
+.scroll-fade-painted::after {
+  content: "";
+  position: sticky;
+  z-index: 40;
+  display: block;
+  height: var(--scroll-fade-size, 28px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.scroll-fade-painted::before {
+  top: 0;
+  margin-bottom: calc(-1 * var(--scroll-fade-size, 28px));
+  background: linear-gradient(to bottom, var(--scroll-fade-color, var(--surface)), transparent);
+}
+.scroll-fade-painted::after {
+  bottom: 0;
+  margin-top: calc(-1 * var(--scroll-fade-size, 28px));
+  background: linear-gradient(to top, var(--scroll-fade-color, var(--surface)), transparent);
+}
+.scroll-fade-painted[data-fade-top]::before,
+.scroll-fade-painted[data-fade-bottom]::after {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: reduce) {
-  .scroll-fade {
+  .scroll-fade,
+  .scroll-fade-painted::before,
+  .scroll-fade-painted::after {
     transition: none;
   }
 }
@@ -770,11 +809,12 @@ a {
     0 3px 9px oklch(0.24 0.008 258 / 0.055);
 }
 
-/* With the transcript at its end the dock floats over the empty bottom pad, where a blur changes nothing on screen. Any
+/* With the transcript at its end, or on a new Chat's empty page, the bar floats where a blur changes nothing on screen. Any
  * backdrop-filter on screen stops Chromium on macOS from handing layers to Core Animation: it composites the whole window
  * into its own buffers instead, about 170 MB more in the GPU process (scripts/perf: `stream --visible`, gpu footprint).
  * An opened pill's panel reaches up over the text, so it keeps its glass. */
 [data-composer-dock][data-at-end] .promptbar-surface,
+:root[data-welcome-sky] .promptbar-surface,
 [data-composer-dock][data-at-end]:not(:has([data-expanded])) .status-pill {
   backdrop-filter: none;
 }
@@ -1015,8 +1055,20 @@ a {
   background: linear-gradient(to bottom, var(--chat-bg, var(--page)) calc(100% - 24px), transparent);
 }
 
-[data-chat-to-edge] .chat-edge-fade {
-  mask-image: linear-gradient(to bottom, black calc(100% - var(--chat-edge-fade, 0px)), transparent);
+/* Painted over the transcript rather than masking it: a mask on a scroller gives it its own render pass, which keeps the
+ * whole window out of Core Animation, about 40 MB more in the GPU process (scripts/perf/memory.cjs large-chat). */
+.chat-edge-band {
+  display: none;
+}
+[data-chat-to-edge] .chat-edge-band {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  display: block;
+  height: var(--chat-edge-fade);
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--chat-bg, var(--page)));
 }
 
 [data-slot="message"]:not([data-streaming]) {
@@ -1154,6 +1206,19 @@ a {
   width: calc(100% - 16px);
   transition-duration: var(--sidebar-copy-duration);
   transition-timing-function: var(--sidebar-easing);
+}
+
+[data-reordering] {
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] {
+  z-index: 40;
+  opacity: 1;
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] [data-row] {
+  background-color: var(--surface);
+  box-shadow: var(--shadow-raised);
 }
 
 .sidebar-copy {
@@ -2059,7 +2124,9 @@ a {
  * time. Neutral ink, no colour: it should be noticed on the second look, not the first.
  * It plays for the first half minute or so and then rests. The sparkles are SVG, which the compositor can't animate, so a
  * loop that never ended repainted the whole window every frame: a window left on a new Chat used a quarter of a core
- * (GPU plus renderer) while nothing happened (scripts/perf: `idle --visible --new-chat`). */
+ * (GPU plus renderer) while nothing happened (scripts/perf: `idle --visible --new-chat`). A blend mode or mask on it keeps
+ * the window out of Core Animation like a backdrop-filter does, and finished sparkles are removed: their filled animations
+ * kept the page on its own window-sized layer (scripts/perf/memory.cjs new-chat, GPU process). */
 .welcome-sky {
   --sky-light: color-mix(in srgb, var(--accent) 11%, transparent);
   --sky-sparkle: var(--ink-4);
@@ -2082,17 +2149,6 @@ a {
     transparent
   );
   animation: welcome-sky-wash 10s ease-in-out 3 alternate;
-}
-.welcome-sky-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.05;
-  mix-blend-mode: overlay;
-  mask-image: radial-gradient(85% 75% at 50% 0%, #000 55%, transparent);
-  will-change: transform;
-}
-.dark .welcome-sky-grain {
-  opacity: 0.14;
 }
 .welcome-sky-sparkle {
   position: absolute;

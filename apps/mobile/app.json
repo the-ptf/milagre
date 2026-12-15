@@ -39,7 +39,7 @@
         "expo-camera",
         {
           "cameraPermission": "Milagre uses the camera to scan your computer's pairing code and to take photos for a Chat.",
-          "microphonePermission": "Milagre uses the microphone when you dictate a message. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
           "recordAudioAndroid": false
         }
       ],
@@ -71,10 +71,10 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Milagre uses the microphone when you dictate a message. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
           "recordAudioAndroid": true,
-          "enableBackgroundPlayback": false,
-          "enableBackgroundRecording": false
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": true
         }
       ],
       "./plugins/with-live-activity.cjs",

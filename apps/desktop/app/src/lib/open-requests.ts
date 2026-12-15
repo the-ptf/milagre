@@ -6,10 +6,12 @@ import { readFleetSetting } from "./fleet-setting";
 import { openFleetInvitation } from "./fleet-invitation";
 import { useComputers } from "./computers.ts";
 import { onOpenRequests } from "./design-library-page.ts";
+import { ANGELO_NOTICE_CHAT } from "@milagre/shared/orchestrator";
+import { requestOrchestratorPage } from "./orchestrator-store";
 
 const linkBridge = () => window.milagre as typeof window.milagre & ChatLinkBridge;
 
-/** Opens the Chats asked for by notifications, the Designs page and `milagre://chat` links, and Link settings asked for by the page. */
+/** Opens the Chats (or Angelo's conversation) asked for by notifications, the Designs page and `milagre://chat` links, and Link settings asked for by the page. */
 export function useOpenRequests(
   openChat: (chatKey: string) => void,
   editLink: (linkId: string) => void,
@@ -26,7 +28,7 @@ export function useOpenRequests(
     () =>
       onOpenRequests(
         window.milagre.onOpenChat,
-        (key) => latest.current.openChat(key),
+        (key) => (key === ANGELO_NOTICE_CHAT ? requestOrchestratorPage() : latest.current.openChat(key)),
         (id) => latest.current.editLink(id),
         (text) => latest.current.startDraft(text),
       ),

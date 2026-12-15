@@ -136,3 +136,177 @@ test("on a call, words sent before the continuation hold ended start nothing unt
   t.mock.timers.tick(1050);
   await until(() => store.task(kept.id)?.state === "waiting");
 });
+
+const BOARD = {
+  chats: [{ title: "Fix login", project: "rdfood", status: "working" }],
+  pullRequests: { total: 1, items: [{ repo: "me/rdfood", title: "Dark mode", status: "PR #4 open, checks failing" }] },
+};
+const ACK = "I'll have a build agent add dark mode to rdfood's settings and tell you in the chat when it's done.";
+const spokenTo = (store, text) => store.read().messages.find((message) => message.role === "user" && message.text === text);
+
+test("on a call, the fast model answers a board question at once from the real board and the router never runs", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  let routed = 0;
+  const asked = [];
+  ports.routerCall = () => async () => {
+    routed += 1;
+    return JSON.stringify(BRIEFED);
+  };
+  ports.board = async () => BOARD;
+  ports.triageCall = () => async (request) => {
+    asked.push(request.prompt);
+    return JSON.stringify({ action: "answer", reply: "One PR is open, and its checks are failing.", confidence: 0.9 });
+  };
+  const task = await orchestrator.send("how many PRs are open?", { call: "call-1" });
+  await until(() => store.read().messages.some((message) => message.role === "bot"));
+  const said = spokenTo(store, "how many PRs are open?");
+  const reply = store.read().messages.find((message) => message.answers === said.id);
+  assert.equal(reply.text, "One PR is open, and its checks are failing.");
+  assert.equal(said.pending, false);
+  assert.equal(store.task(task.id), null, "no task is left behind");
+  assert.match(asked[0], /me\/rdfood \| Dark mode \| PR #4 open, checks failing/);
+  assert.match(asked[0], /Fix login \| rdfood \| working/);
+  for (let index = 0; index < 20; index += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(routed, 0);
+});
+
+test("on a call, a bigger ask is acknowledged at once with what will happen, then routed as before into the chat", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  const routerRequests = [];
+  ports.board = async () => BOARD;
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: ACK, confidence: 0.3 });
+  ports.routerCall = () => async (request) => {
+    routerRequests.push(request);
+    return JSON.stringify(BRIEFED);
+  };
+  const task = await orchestrator.send("add dark mode to rdfood settings", { call: "call-1" });
+  await until(() => store.task(task.id)?.state === "waiting");
+  const said = spokenTo(store, "add dark mode to rdfood settings");
+  const answers = store.read().messages.filter((message) => message.answers === said.id);
+  assert.deepEqual(
+    answers.map((message) => message.text),
+    [ACK, "On it."],
+    "the call hears the acknowledgement first; the router's reply lands in the chat after it",
+  );
+  assert.equal(routerRequests[0].onText, undefined, "the router's reply is no longer spoken as it is written");
+  assert.match(routerRequests[0].prompt, /On the call you already told the developer: "I'll have a build agent add dark mode/);
+});
+
+test("on a call, the fast model unsure, or a typed message, keeps today's path", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  let triaged = 0;
+  ports.triageCall = () => async () => {
+    triaged += 1;
+    return JSON.stringify({ action: "answer", reply: "Maybe two?", confidence: 0.3 });
+  };
+  ports.routerCall = () => async (request) => {
+    request.onText?.('{"intent":"chat","reply":"Two tasks are running.');
+    return JSON.stringify({ intent: "chat", reply: "Two tasks are running." });
+  };
+  await orchestrator.send("what is running?", { call: "call-1" });
+  await until(() => store.read().messages.some((message) => message.text === "Two tasks are running."));
+  assert.equal(triaged, 1);
+  assert.equal(
+    store.read().messages.some((message) => message.text === "Maybe two?"),
+    false,
+  );
+
+  await orchestrator.send("what is running now?");
+  await until(() => store.read().messages.filter((message) => message.text === "Two tasks are running.").length === 2);
+  assert.equal(triaged, 1, "typed messages never go to the fast model");
+});
+
+test("on a call, an acknowledgement waits out the continuation hold, and a stop in it leaves nothing behind", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { orchestrator, store, ports } = setup(t);
+  let routed = 0;
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: ACK, confidence: 0.3 });
+  ports.routerCall = () => async () => {
+    routed += 1;
+    return JSON.stringify(BRIEFED);
+  };
+  const task = await orchestrator.send("add dark mode to rdfood", { call: "call-1", holdMs: 450 });
+  const said = spokenTo(store, "add dark mode to rdfood");
+  await until(() => spokenTo(store, "add dark mode to rdfood").replyDraft === ACK);
+  assert.equal(
+    store.read().messages.some((message) => message.answers === said.id),
+    false,
+    "nothing lands during the hold; the call speaks the draft once the hold passes",
+  );
+  assert.equal(await orchestrator.stopMessage(said.id), true);
+  t.mock.timers.tick(1050);
+  await until(() => store.task(task.id) === null);
+  assert.deepEqual(
+    store
+      .read()
+      .messages.filter((message) => message.answers === said.id)
+      .map((message) => message.text),
+    ["Stopped"],
+  );
+  assert.equal(routed, 0);
+});
+
+function lookupPorts(t, extra = {}) {
+  const sent = [];
+  const notified = [];
+  const { orchestrator, store, ports } = setup(t, {
+    extraPorts: {
+      routerCall: () => async () => JSON.stringify({ intent: "assist", reply: "Checking your Linear workspace." }),
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => ({ outcome: "completed", text: "Three open issues are yours, RDP-3214 is urgent." }),
+      notify: (message) => notified.push(message),
+      ...extra,
+    },
+  });
+  return { orchestrator, store, ports, sent, notified };
+}
+
+test("on a call, a lookup handed off is reported back later as a new reply to the question, and the owner is notified", async (t) => {
+  const { orchestrator, store, ports, sent, notified } = lookupPorts(t);
+  const handoff = "I'll check your Linear workspace and tell you in the chat.";
+  ports.triageCall = () => async () => JSON.stringify({ action: "handoff", reply: handoff, confidence: 0.3 });
+  await orchestrator.send("check my linear for open issues", { call: "call-1", permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  const said = spokenTo(store, "check my linear for open issues");
+  assert.equal(sent[0].clientMessageId, said.id);
+  assert.deepEqual(
+    store
+      .read()
+      .messages.filter((message) => message.answers === said.id)
+      .map((message) => message.text),
+    [handoff],
+    "the call heard the handoff while the lookup runs",
+  );
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.filter((message) => message.answers === said.id).length === 2);
+  const [first, result] = store.read().messages.filter((message) => message.answers === said.id);
+  assert.equal(first.report, undefined);
+  assert.equal(result.text, "Three open issues are yours, RDP-3214 is urgent.");
+  assert.equal(result.report, true, "the result lands as its own reply, shown outside the call's row and spoken on the call");
+  assert.equal(spokenTo(store, "check my linear for open issues").pending, false);
+  assert.deepEqual(
+    notified.map((message) => message.id),
+    [result.id],
+  );
+});
+
+test("a typed question looked up in Angelo's Chat gets the result as its reply, and the owner is notified", async (t) => {
+  const { orchestrator, store, sent, notified } = lookupPorts(t);
+  await orchestrator.send("check my linear for open issues", { permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  const said = spokenTo(store, "check my linear for open issues");
+  assert.equal(said.pending, true, "the working line shows until the result is in");
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  const replies = store.read().messages.filter((message) => message.answers === said.id);
+  assert.deepEqual(
+    replies.map((message) => [message.text, message.report]),
+    [["Three open issues are yours, RDP-3214 is urgent.", undefined]],
+  );
+  assert.deepEqual(
+    notified.map((message) => message.id),
+    [replies[0].id],
+  );
+});

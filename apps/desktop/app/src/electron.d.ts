@@ -1001,6 +1001,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   syncNotifications: (state: {
     projectPath: string;
     activeChatId: string | null;
+    /** Angelo's conversation is on screen: its replies don't notify while the window is in front. */
+    angeloShown?: boolean;
     unread: string[];
     notifyOnCompletion: boolean;
     showDockBadge: boolean;

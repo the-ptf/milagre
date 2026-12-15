@@ -70,7 +70,7 @@ import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
 import { settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
-import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
+import { jumpChatRows, railFamilies, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
@@ -793,11 +793,11 @@ export default memo(function SidebarNav({
       ).map((chat) => (offlineHomes.has(chat.scopeKey) ? { ...chat, offline: true } : chat))
     : [];
   const railItems: RailScope[] | null = railByChat
-    ? [
+    ? railFamilies([
         ...homeGroups.flatMap(({ key, pinned }) => pinned.map((row) => ({ scopeKey: key, row }))),
         ...groups.flatMap(({ scope, pinned }) => pinned.map((row) => ({ scopeKey: scope.key, row }))),
         ...flatChats,
-      ].map(({ scopeKey, row }) => {
+      ]).map(({ scopeKey, row, family }) => {
         const scope = scopes.find((item) => item.key === scopeKey);
         const current = scopeKey === currentKey;
         const hintIndex = current && showHints ? jumpIds.indexOf(row.id) : -1;
@@ -805,9 +805,9 @@ export default memo(function SidebarNav({
           key: `${scopeKey}#${row.id}`,
           name: scope?.name ?? CHATS_GROUP_LABEL,
           icon: scope ? scopeIcon(scope, current) : <Icon icon={BubbleChatIcon} size={18} />,
-          current: current && (activeId !== undefined ? isRowOf(row, activeId) : false),
-          status: railLive([row]).status,
-          chats: [row],
+          current: current && activeId !== undefined && family.some((item) => isRowOf(item, activeId)),
+          status: railLive(family).status,
+          chats: family,
           chat: { scopeKey, id: row.id },
           shortcutHint: hintIndex >= 0 && hintIndex < 9 ? keys.jump(hintIndex) : undefined,
         };
@@ -1160,7 +1160,7 @@ export default memo(function SidebarNav({
             onScroll={(event) => {
               if (event.currentTarget.isConnected && restoreScroll.current === null) scrollPositions.set(scrollKey, event.currentTarget.scrollTop);
             }}
-            className="sidebar-scroll flex-1 overflow-x-hidden"
+            className="sidebar-scroll scroll-fade-painted flex-1 overflow-x-hidden"
           >
             <SidebarLinksProvider scopes={linkScopes} projects={registeredProjects} onAskChat={onAskChat}>
               {showAll ? (
