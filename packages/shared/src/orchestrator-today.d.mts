@@ -59,10 +59,7 @@ export type TodaySections = { needs: TodayItem[]; queue: TodayItem[]; working: T
 
 export function todayAgo(at: number, now: number): string;
 export function nextRunText(at: number, now: number): string;
-export function todayPlace(
-  task: Pick<OrchestratorTask, "state" | "startAt">,
-  card: Pick<TodayTask, "column" | "kind">,
-): Pick<TodayTask, "column" | "kind">;
+export function todayPlace(task: Pick<OrchestratorTask, "state" | "startAt">, card: Pick<TodayTask, "column" | "kind">): Pick<TodayTask, "column" | "kind">;
 export function todayAsk(ask: PendingAsk<{ requestId: string; questions?: { question: string }[] }> | null, chatId: string | null): TodayAsk | null;
 export function todaySections(input: {
   tasks?: TodayTask[];
