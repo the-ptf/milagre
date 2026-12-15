@@ -3,6 +3,7 @@ import type { OrchestratorSettings } from "@milagre/shared/orchestrator";
 import { CALL_LANGUAGES, CALL_SPEEDS, CALL_VOICES, normalizeCallLanguage } from "@milagre/shared/orchestrator-voice";
 import type { Client } from "./client";
 import { createPhoneSpeaker } from "./orchestrator-call-audio";
+import { realtimeVoiceRows } from "./orchestrator-realtime-section";
 import { MenuRow } from "./orchestrator-section";
 import { Group, Row } from "./settings-list";
 
@@ -11,7 +12,10 @@ const SAMPLES = {
   pt: "O modo escuro está perguntando se deve seguir o celular. Quer que eu responda?",
 } as const;
 
-/** Settings › Orchestrator › Voice calls: the one language calls are held in, its voice with a sample, and the pace. */
+/**
+ * Settings › Orchestrator › Voice calls: the one language calls are held in, its voice with a sample, the pace, and
+ * whether calls go through an OpenAI Realtime model instead.
+ */
 export function OrchestratorVoiceSection({
   settings,
   client,
@@ -63,6 +67,7 @@ export function OrchestratorVoiceSection({
         onSelect={(id) => save({ callSpeed: Number(id) })}
       />
       <Row title="Play a sample" value={playing ? "Playing…" : undefined} chevron={false} disabled={playing} onPress={play} />
+      {realtimeVoiceRows({ settings, save })}
     </Group>
   );
 }

@@ -439,6 +439,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     statuses: () => taskStatuses.here(),
     warmCall: (options) => flow.warmCall(callOptions(options)),
+    callBoard: () => flow.callBoard(),
+    /** A turn a realtime call answered itself: what the caller said and the answer, folded into the call's row. */
+    recordCallTurn(call, heard, said) {
+      const id = typeof call === "string" ? call.slice(0, 64) : "";
+      const words = typeof heard === "string" ? heard.trim().slice(0, 4000) : "";
+      const answer = typeof said === "string" ? said.trim().slice(0, 4000) : "";
+      if (!id || !words || !answer) return;
+      const asked = say({ role: "user", text: words, call: id });
+      if (asked) say({ role: "bot", text: answer, answers: asked.id });
+    },
     capacity: () => placement.capacity(),
     heldFiles: (request) => placement.heldFiles(request),
     startHere: (request) => placement.startHere(request),

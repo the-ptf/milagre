@@ -192,6 +192,44 @@ test("on a call, a bigger ask is acknowledged at once with what will happen, the
   assert.match(routerRequests[0].prompt, /On the call you already told the developer: "I'll have a build agent add dark mode/);
 });
 
+test("a realtime call's handoff keeps the line it already said as the first reply, with no fast model, then routes as before", async (t) => {
+  const { orchestrator, store, ports } = setup(t);
+  let triaged = 0;
+  const routerRequests = [];
+  ports.board = async () => BOARD;
+  ports.triageCall = () => async () => {
+    triaged += 1;
+    return JSON.stringify({ action: "answer", reply: "Nothing to do.", confidence: 1 });
+  };
+  ports.routerCall = () => async (request) => {
+    routerRequests.push(request);
+    return JSON.stringify(BRIEFED);
+  };
+  const task = await orchestrator.send("add dark mode to rdfood settings", { call: "call-1", promised: ACK });
+  await until(() => store.task(task.id)?.state === "waiting");
+  const said = spokenTo(store, "add dark mode to rdfood settings");
+  assert.deepEqual(
+    store
+      .read()
+      .messages.filter((message) => message.answers === said.id)
+      .map((message) => message.text),
+    [ACK, "On it."],
+  );
+  assert.equal(triaged, 0);
+  assert.equal(said.replyDraft, null, "nothing is drafted for Kokoro to speak");
+  assert.match(routerRequests[0].prompt, /On the call you already told the developer: "I'll have a build agent add dark mode/);
+});
+
+test("a realtime turn the model answered itself lands in the call's row: what was heard and what it said", (t) => {
+  const { orchestrator, store } = setup(t);
+  orchestrator.recordCallTurn("call-1", " How many PRs are open? ", "Two are open.");
+  orchestrator.recordCallTurn("call-1", "", "dropped without words");
+  const [asked, answered] = store.read().messages;
+  assert.equal(store.read().messages.length, 2);
+  assert.deepEqual([asked.role, asked.text, asked.call, asked.pending], ["user", "How many PRs are open?", "call-1", false]);
+  assert.deepEqual([answered.role, answered.text, answered.answers], ["bot", "Two are open.", asked.id]);
+});
+
 test("on a call, the fast model unsure, or a typed message, keeps today's path", async (t) => {
   const { orchestrator, store, ports } = setup(t);
   let triaged = 0;

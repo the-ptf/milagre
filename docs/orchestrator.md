@@ -303,6 +303,31 @@ call would leave nothing on screen until hang-up. `threadRows` also gives each t
 Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
 the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
+## Realtime voice
+
+Settings › Angelo › Voice calls › Realtime voice (Experimental, off by default, desktop and phone) sends calls through
+an OpenAI Realtime model instead of Whisper, the router and Kokoro: about a second to an answer instead of several. It
+takes a model (`REALTIME_MODELS`, GPT Realtime 2.1 mini by default) and an OpenAI API key, saved as the
+`REALTIME_VOICE_KEY` secret on the host. The key never leaves the host: `vault.hostValue` reads it for the host's own
+use and logs it with delivery `host`, and both apps only write it.
+
+`orchestrator:realtime:start` (`realtime.cjs`) mints a 120-second client secret whose session carries the call persona,
+the board as the call's triage reads it (`callBoard`, `boardText`), the call language and speed, and two tools:
+`read_board` and `handoff`. Desktop sends its WebRTC offer and gets the answer back, because the renderer's CSP allows
+no connection to OpenAI; the host posts the offer with the client secret. The phone has no WebRTC without a native
+dependency, so it takes the client secret and opens a WebSocket itself (React Native's takes headers), streams its
+16 kHz call microphone resampled to 24 kHz, and plays the reply's PCM as short WAV files (`createPcmPlayer`). Frames
+that are only Angelo's own voice go as silence (`createEchoGate`), or the server's voice detection would cut the reply.
+
+Both transports share one state machine, `createRealtimeCall` in `realtime-voice.ts`: phases, tool calls answered by
+`orchestrator:realtime:tool`, talking over a reply (WebSocket truncates the item at what was heard; WebRTC cancels and
+clears the output buffer), and each answered turn saved through `orchestrator:realtime:turn` (`recordCallTurn`) as a
+user line with `call` and a bot line that answers it, so it folds into the "Call with Angelo" row. `handoff` sends the
+request with `{ call, promised }`: the message goes to the router like a call turn, but `flow.promise` makes the
+promise the model just said its first reply (`keepPromise`), with no triage and no draft, and the router is told it.
+Later bot replies to a handed-off message (`lateAnswers`) are said on the call once it is quiet. If the call can't
+start (off, no key, OpenAI refuses it, no network) the app shows why and starts the local call instead.
+
 ## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
