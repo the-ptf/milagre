@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "c8848ecc5f2107ab11da5bfeac2e223173912af1de3425b97bdadc20560ab9cf",
+    "hash": "9f5d5b294bbff35d921efe0c57bfc5a0ee7a9f82146c559c685fcf430a1fc2f5",
     "sources": [
       {
         "type": "contents",
@@ -33,20 +33,20 @@
       {
         "type": "contents",
         "id": "dependency:@hot-updater/react-native",
-        "contents": "@hot-updater/react-native@1.2.0",
+        "contents": "@hot-updater/react-native@1.2.2",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "bd2301e1cc923811dc44729d7f28f718e064caed0f0fc73dff5c5cfbc17b3318"
+        "hash": "745080218586912667d67632d85232b51e00a8fa79895ca7b7fbc9125f430209"
       },
       {
         "type": "contents",
         "id": "dependency:@react-native-ai/apple",
-        "contents": "@react-native-ai/apple@0.12.0",
+        "contents": "@react-native-ai/apple@0.13.0",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "3061d4cdefee2a3f6444211fd4f9509fa39b49cbc628a2b5ecbeb7abbb5064be"
+        "hash": "46ede6e367c1f6f93461e47d41fc322888605c234562cac7462f667e77ead03f"
       },
       {
         "type": "contents",
@@ -60,11 +60,11 @@
       {
         "type": "contents",
         "id": "dependency:@sbaiahmed1/react-native-blur",
-        "contents": "@sbaiahmed1/react-native-blur@6.0.3",
+        "contents": "@sbaiahmed1/react-native-blur@7.0.0",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "d00c7c9e0e1e5dc7ffb46ec9c300167a311a458dd376835dcd1664ebfaccdb3c"
+        "hash": "1ec9e30a7ed1b243a920cd58251b1307dece70d7071061ece78ea8ed3df8d187"
       },
       {
         "type": "contents",
@@ -375,11 +375,11 @@
       {
         "type": "contents",
         "id": "dependency:react-native-svg",
-        "contents": "react-native-svg@15.16.0",
+        "contents": "react-native-svg@15.16.2",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "9d7550726703785331903dc79a22f9292282c2ec77ff2de0e163af5b589ee9b6"
+        "hash": "b1ac16043621cc4f630f2561a2335830cd5013d64b8c426c9c5cd411dd866256"
       },
       {
         "type": "contents",
@@ -666,11 +666,11 @@
       },
       {
         "type": "file",
-        "filePath": "patches/@react-native-ai+apple+0.12.0.patch",
+        "filePath": "patches/@react-native-ai+apple+0.13.0.patch",
         "reasons": [
           "native-dependency-patch"
         ],
-        "hash": "107d314494d4458d9e59e4a0a289af2958b3093357f0ce52785bec63b10c7175"
+        "hash": "d49228cfd160ace40b0af3c26295299cdcd61b5252d95f9946c575ea14ea49e5"
       },
       {
         "type": "file",
@@ -700,7 +700,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "fed71eac7409742a7086461a1da7567411747d326f347d3900cf43a38431aca6",
+    "hash": "9b7bd70c0128ab5db10eaf217fe26573d8a1d20ec7dafd84c997eded2cc5a301",
     "sources": [
       {
         "type": "contents",
@@ -732,11 +732,11 @@
       {
         "type": "contents",
         "id": "dependency:@hot-updater/react-native",
-        "contents": "@hot-updater/react-native@1.2.0",
+        "contents": "@hot-updater/react-native@1.2.2",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "bd2301e1cc923811dc44729d7f28f718e064caed0f0fc73dff5c5cfbc17b3318"
+        "hash": "745080218586912667d67632d85232b51e00a8fa79895ca7b7fbc9125f430209"
       },
       {
         "type": "contents",
@@ -750,11 +750,11 @@
       {
         "type": "contents",
         "id": "dependency:@sbaiahmed1/react-native-blur",
-        "contents": "@sbaiahmed1/react-native-blur@6.0.3",
+        "contents": "@sbaiahmed1/react-native-blur@7.0.0",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "d00c7c9e0e1e5dc7ffb46ec9c300167a311a458dd376835dcd1664ebfaccdb3c"
+        "hash": "1ec9e30a7ed1b243a920cd58251b1307dece70d7071061ece78ea8ed3df8d187"
       },
       {
         "type": "contents",
@@ -1056,11 +1056,11 @@
       {
         "type": "contents",
         "id": "dependency:react-native-svg",
-        "contents": "react-native-svg@15.16.0",
+        "contents": "react-native-svg@15.16.2",
         "reasons": [
           "native-dependency"
         ],
-        "hash": "9d7550726703785331903dc79a22f9292282c2ec77ff2de0e163af5b589ee9b6"
+        "hash": "b1ac16043621cc4f630f2561a2335830cd5013d64b8c426c9c5cd411dd866256"
       },
       {
         "type": "contents",

@@ -660,7 +660,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openuidev/lang-core": "^1.2.0",
+    "@openuidev/lang-core": "1.3.0",
     "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
     "qrcode": "^1.5.4",
