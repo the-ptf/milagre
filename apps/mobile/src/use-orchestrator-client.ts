@@ -54,17 +54,6 @@ export function useShownOrchestratorHost(): string | null {
 }
 const readLoaded = () => loaded;
 
-/** Show `hostId`'s Angelo from now on, as when the owner opens a notification from it. */
-export const setOrchestratorHome = setHome;
-
-/** The computer whose Angelo the phone shows, picked as useOrchestratorClient picks it, without reading its state. */
-export function useOrchestratorHostId(): string | null {
-  const current = useSession().client?.url ?? null;
-  const saved = useSyncExternalStore(subscribe, readHome);
-  useSyncExternalStore(allComputers.subscribe, allComputers.versions);
-  return saved !== null && (saved === current || allComputers.clientFor(saved)) ? saved : current;
-}
-
 const reading = (state: OrchestratorState): OrchestratorReading => (state.snapshot ? state.snapshot.settings.enabled : state.unavailable ? false : undefined);
 
 /** `recent` is the home computer's Projects, for names and icons until the Orchestrator lists its own. */
