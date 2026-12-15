@@ -1,4 +1,6 @@
 import Foundation
+import os
+import SwiftUI
 #if !WIDGET_EXTENSION
 internal import MilagreLiveActivity
 #endif
@@ -31,6 +33,10 @@ struct WidgetSnapshot: Codable {
       return !online || failed || reset || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter
     }
   }
+  struct Theme: Codable, Hashable {
+    var mode: String; var light: [String: String]; var dark: [String: String]
+    var scheme: ColorScheme? { mode == "dark" ? .dark : mode == "light" ? .light : nil }
+  }
   var version: Int
   var updatedAt: Double
   var hideTitles: Bool
@@ -40,11 +46,16 @@ struct WidgetSnapshot: Codable {
   var running: [Chat]
   var needsYou: [Chat]
   var accounts: [Account]?
+  var theme: Theme?
 
   static let empty = WidgetSnapshot(version: 1, updatedAt: 0, hideTitles: false, computers: [], projects: [], worktrees: [], running: [], needsYou: [])
 
+  private static let loadedTheme = OSAllocatedUnfairLock<Theme?>(initialState: nil)
+  static var shownTheme: Theme? { loadedTheme.withLock { $0 } }
+
   static func load() -> WidgetSnapshot {
     guard let data = WidgetShare.read(.snapshot), let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data), snapshot.version == 1 else { return .empty }
+    loadedTheme.withLock { $0 = snapshot.theme }
     return snapshot
   }
 

@@ -25584,6 +25584,7 @@ test("a widget's call starts once on Angelo's page, and a link to the page never
       },
     },
     "./session": { useSession: () => ({ hosts: [] }) },
+    "./theme-store": {},
     "./widget-usage-native": {},
   });
   widgetReact.begin();

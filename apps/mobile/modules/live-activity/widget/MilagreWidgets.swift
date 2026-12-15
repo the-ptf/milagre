@@ -96,7 +96,7 @@ struct WorktreesProvider: AppIntentTimelineProvider {
 struct RunningNowWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreRunningNow", intent: ComputerConfiguration.self, provider: ComputerProvider()) { entry in
-      RunningNowView(entry: entry).containerBackground(Ink.page, for: .widget)
+      RunningNowView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Running now")
     .description("How many agents are running, what needs you, and the newest Chat.")
@@ -107,7 +107,7 @@ struct RunningNowWidget: Widget {
 struct WorktreesWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreWorktrees", intent: WorktreesConfiguration.self, provider: WorktreesProvider()) { entry in
-      WorktreesView(entry: entry).containerBackground(Ink.page, for: .widget)
+      WorktreesView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Worktrees")
     .description("Three Worktrees with their branch, status and changes.")
@@ -118,7 +118,7 @@ struct WorktreesWidget: Widget {
 struct OverviewWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreOverview", intent: ComputerConfiguration.self, provider: ComputerProvider()) { entry in
-      OverviewView(entry: entry).containerBackground(Ink.page, for: .widget)
+      OverviewView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Overview")
     .description("Running Chats, what needs you, and quick actions.")

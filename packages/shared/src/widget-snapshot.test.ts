@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRun } from "./agent-runs.mjs";
 import type { AgentSession, ProviderUsage, QuestionRequest, UsageSnapshot } from "./model.ts";
-import { newChatLink, widgetAccounts, widgetSnapshot, type WidgetSource } from "./widget-snapshot.ts";
+import { themes } from "./themes/index.ts";
+import { newChatLink, widgetAccounts, widgetSnapshot, widgetTheme, type WidgetSource } from "./widget-snapshot.ts";
 
 const MINUTE = 60_000;
 const NOW = 100 * MINUTE + 1234;
@@ -217,4 +218,17 @@ test("accounts are added to a version 1 snapshot without an email, and only for 
   assert.equal(snapshot.version, 1);
   assert.deepEqual(snapshot.accounts, accounts);
   assert.doesNotMatch(JSON.stringify(snapshot), /example\.com/);
+});
+
+test("the snapshot carries the phone's theme as plain hex colors a widget can read, for every theme and a custom one", () => {
+  const custom = { light: { background: "#fff8f0", text: "#2a1a10", accent: "#c2410c" }, dark: { background: "#1a1210", text: "#f5e6dc", accent: "#fb923c" } };
+  const all = [...themes.map((theme) => ({ colorTheme: theme.id, customTheme: null })), { colorTheme: "custom" as const, customTheme: custom }];
+  for (const choice of all) {
+    const theme = widgetTheme({ mode: "system", ...choice });
+    for (const color of [...Object.values(theme.light), ...Object.values(theme.dark)]) assert.match(color, /^#[0-9a-f]{6}$/i, choice.colorTheme);
+  }
+  const theme = widgetTheme({ mode: "dark", colorTheme: "custom", customTheme: custom });
+  assert.deepEqual([theme.mode, theme.light.page, theme.dark.page], ["dark", "#fff8f0", "#1a1210"]);
+  assert.deepEqual(widgetSnapshot([], { now: NOW, hideTitles: false, theme }).theme, theme);
+  assert.equal("theme" in widgetSnapshot([], { now: NOW, hideTitles: false }), false);
 });

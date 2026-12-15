@@ -70,6 +70,11 @@ struct AccountQuery: EntityQuery {
   func suggestedEntities() async throws -> [AccountEntity] { (WidgetSnapshot.load().accounts ?? []).map(AccountEntity.init) }
 }
 
+struct SeveralComputers: DynamicOptionsProvider {
+  func results() async throws -> [String] { WidgetSnapshot.load().computers.count > 1 ? ["yes"] : [] }
+  func defaultResult() async -> String? { try? await results().first }
+}
+
 struct AccountOptions: DynamicOptionsProvider {
   @IntentParameterDependency<AccountsConfiguration>(\.$computers) var filter
 
@@ -98,6 +103,18 @@ struct WorktreesConfiguration: WidgetConfigurationIntent {
 struct AccountsConfiguration: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Accounts"
   static var description = IntentDescription("Shows the accounts you pick, or the ones of the computers you choose, or of the computer that was active most recently.")
+  @Parameter(title: "Several computers", optionsProvider: SeveralComputers()) var several: String?
   @Parameter(title: "Computers") var computers: [ComputerEntity]?
   @Parameter(title: "Accounts", optionsProvider: AccountOptions()) var accounts: [AccountEntity]?
+
+  static var parameterSummary: some ParameterSummary {
+    When(\.$several, .hasAnyValue) {
+      Summary {
+        \.$computers
+        \.$accounts
+      }
+    } otherwise: {
+      Summary { \.$accounts }
+    }
+  }
 }

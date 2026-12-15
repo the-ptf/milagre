@@ -2,26 +2,41 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-  private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
-    Color(UIColor { $0.userInterfaceStyle == .dark ? color(dark) : color(light) })
+  private static func pair(_ name: String, _ light: UInt32, _ dark: UInt32, darkName: String? = nil) -> Color {
+    let theme = WidgetSnapshot.shownTheme
+    let light = theme?.light[name].flatMap(value) ?? light
+    let dark = theme?.dark[darkName ?? name].flatMap(value) ?? dark
+    return Color(UIColor { color($0.userInterfaceStyle == .dark ? dark : light) })
   }
   private static func color(_ hex: UInt32) -> UIColor {
     UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
   }
-  static func hex(_ string: String) -> Color { Color(color(UInt32(string.dropFirst(), radix: 16) ?? 0)) }
-  static let page = pair(0xf4f9fe, 0x0d1624)
-  static let field = pair(0xe8edf2, 0x212c3c)
-  static let disc = pair(0xe8edf2, 0x0d1624)
-  static let ink = pair(0x1c222b, 0xe9eff7)
-  static let ink2 = pair(0x4b515a, 0xabb2bd)
-  static let ink3 = pair(0x60656d, 0x939ca9)
-  static let ink4 = pair(0x8c929a, 0x646c79)
-  static let green = pair(0x199a4d, 0x3cbb72)
-  static let greenInk = pair(0x00792e, 0x3cbb72)
-  static let orange = pair(0xef720d, 0xf68f3c)
-  static let orangeInk = pair(0xba4100, 0xf68f3c)
-  static let red = pair(0xe3474c, 0xee5c61)
-  static let redInk = pair(0xc62935, 0xfd696d)
+  private static func value(_ string: String) -> UInt32? { string.count == 7 ? UInt32(string.dropFirst(), radix: 16) : nil }
+  static func hex(_ string: String) -> Color { Color(color(value(string) ?? 0)) }
+  static var page: Color { pair("page", 0xf4f9fe, 0x0d1624) }
+  static var field: Color { pair("field", 0xe8edf2, 0x212c3c) }
+  static var disc: Color { pair("field", 0xe8edf2, 0x0d1624, darkName: "page") }
+  static var ink: Color { pair("ink", 0x1c222b, 0xe9eff7) }
+  static var ink2: Color { pair("ink2", 0x4b515a, 0xabb2bd) }
+  static var ink3: Color { pair("ink3", 0x60656d, 0x939ca9) }
+  static var ink4: Color { pair("ink4", 0x8c929a, 0x646c79) }
+  static var green: Color { pair("green", 0x199a4d, 0x3cbb72) }
+  static var greenInk: Color { pair("greenInk", 0x00792e, 0x3cbb72) }
+  static var orange: Color { pair("orange", 0xef720d, 0xf68f3c) }
+  static var orangeInk: Color { pair("orangeInk", 0xba4100, 0xf68f3c) }
+  static var red: Color { pair("red", 0xe3474c, 0xee5c61) }
+  static var redInk: Color { pair("redInk", 0xc62935, 0xfd696d) }
+}
+
+private struct MilagreScheme: ViewModifier {
+  @Environment(\.colorScheme) private var phone
+  func body(content: Content) -> some View { content.environment(\.colorScheme, WidgetSnapshot.shownTheme?.scheme ?? phone) }
+}
+
+extension View {
+  func milagrePage() -> some View {
+    modifier(MilagreScheme()).containerBackground(for: .widget) { Ink.page.modifier(MilagreScheme()) }
+  }
 }
 
 enum Status {

@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Linking } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import { widgetSnapshot, type WidgetSource } from "@milagre/shared/widget-snapshot";
+import { widgetSnapshot, widgetTheme, type WidgetSource } from "@milagre/shared/widget-snapshot";
 import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
 import { AngeloWidgetLook } from "./angelo-widget-look";
 import { callWhenReady } from "./call-when-ready";
 import { nativeActivity } from "./live-activity-native";
 import { useSession } from "./session";
+import { getThemeSettings, subscribeTheme } from "./theme-store";
 import { widgetUsage } from "./widget-usage-native";
 
 const HIDE_TITLES_KEY = "milagre.widgets.hide-titles.v1";
@@ -52,7 +53,7 @@ function useSnapshotWriter(hideTitles: boolean | null) {
       timer = setTimeout(() => {
         const views = allComputers.views().filter((view) => !hiddenComputers.has(view.hostId));
         refreshUsage(views);
-        const json = JSON.stringify(widgetSnapshot(widgetSources(views), { now: Date.now(), hideTitles }));
+        const json = JSON.stringify(widgetSnapshot(widgetSources(views), { now: Date.now(), hideTitles, theme: widgetTheme(getThemeSettings()) }));
         if (json === written) return;
         written = json;
         native.writeWidgetsAsync(json).catch(() => {
@@ -72,7 +73,7 @@ function useSnapshotWriter(hideTitles: boolean | null) {
       if (!stopped) write();
       return undefined;
     });
-    const unsubscribe = allComputers.subscribe(() => write());
+    const unsubscribe = [allComputers.subscribe(() => write()), subscribeTheme(() => write())];
     const tick = setInterval(() => write(), REFRESH_EVERY);
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "inactive") write(0);
@@ -81,7 +82,7 @@ function useSnapshotWriter(hideTitles: boolean | null) {
       stopped = true;
       clearTimeout(timer);
       clearInterval(tick);
-      unsubscribe();
+      unsubscribe.forEach((stop) => stop());
       appState.remove();
     };
   }, [hideTitles, hidden]);

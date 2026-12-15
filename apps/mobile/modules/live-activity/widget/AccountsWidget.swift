@@ -211,7 +211,7 @@ struct AccountsView: View {
 struct AccountsWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreAccounts", intent: AccountsConfiguration.self, provider: AccountsProvider()) { entry in
-      AccountsView(entry: entry).containerBackground(Ink.page, for: .widget)
+      AccountsView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Accounts")
     .description("How much of each account's usage limit is used.")

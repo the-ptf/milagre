@@ -4,6 +4,7 @@ import { chatLink } from "./chat-link.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import type { AgentSession, CoordinatorState, UsageSnapshot } from "./model.ts";
 import { PROVIDERS, providerName } from "./providers.mjs";
+import { resolvePalette, type CustomTheme, type Scheme, type ThemeChoice } from "./themes/index.ts";
 import { usageTone, type UsageTone } from "./usage.ts";
 
 export type WidgetStatus = "running" | "needs-you" | "done" | "failed" | "idle";
@@ -48,6 +49,11 @@ export type WidgetAccount = {
   failed: boolean;
 };
 
+const THEME_COLORS = ["page", "field", "ink", "ink2", "ink3", "ink4", "green", "greenInk", "orange", "orangeInk", "red", "redInk"] as const;
+type WidgetColors = Record<(typeof THEME_COLORS)[number], string>;
+/** The phone's color theme. `mode` is the owner's choice, so a widget stays dark when Milagre does. */
+export type WidgetTheme = { mode: "system" | Scheme; light: WidgetColors; dark: WidgetColors };
+
 /** What the home screen and lock screen widgets show, written to the App Group container. Titles only, no Chat text. */
 export type WidgetSnapshot = {
   version: 1;
@@ -59,6 +65,7 @@ export type WidgetSnapshot = {
   running: WidgetChat[];
   needsYou: WidgetChat[];
   accounts: WidgetAccount[];
+  theme?: WidgetTheme;
 };
 
 export type WidgetSourceProject = {
@@ -174,9 +181,20 @@ export function widgetAccounts(
     .slice(0, LIMIT.accounts);
 }
 
+export function widgetTheme(settings: { mode: WidgetTheme["mode"]; colorTheme: ThemeChoice; customTheme: CustomTheme | null }): WidgetTheme {
+  const colors = (scheme: Scheme) => {
+    const palette = resolvePalette(settings.colorTheme, scheme, settings.customTheme);
+    return Object.fromEntries(THEME_COLORS.map((name) => [name, palette[name]])) as WidgetColors;
+  };
+  return { mode: settings.mode, light: colors("light"), dark: colors("dark") };
+}
+
 /** The widget snapshot for these computers, most recently active first. Times are whole minutes, so an unchanged
  * computer writes the same snapshot until a minute passes. */
-export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitles }: { now: number; hideTitles: boolean }): WidgetSnapshot {
+export function widgetSnapshot(
+  sources: readonly WidgetSource[],
+  { now, hideTitles, theme }: { now: number; hideTitles: boolean; theme?: WidgetTheme },
+): WidgetSnapshot {
   const computers: { computer: WidgetComputer; lastAt: number }[] = [];
   const projects: WidgetProject[] = [];
   const worktrees: WidgetWorktree[] = [];
@@ -220,5 +238,6 @@ export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitl
       .toSorted((a, b) => a.since - b.since)
       .slice(0, LIMIT.chats),
     accounts: sources.flatMap((source) => source.accounts ?? []),
+    ...(theme ? { theme } : {}),
   };
 }
