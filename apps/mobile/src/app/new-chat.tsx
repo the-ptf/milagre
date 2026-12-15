@@ -1,19 +1,16 @@
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
+import { LinkScreen } from "../link-screen";
 import { openChat } from "../tab-navigation";
 import { savedHosts } from "../hosts-native";
 import { useSession } from "../session";
 import { pushStore } from "../push-native";
 import { dictateWhenReady } from "../dictation-shortcut";
-import { ErrorNotice, PageScroll, PillButton, useStyles } from "../ui";
-import { SpinnerRing } from "../icons";
 
 /** Opens a new Chat from a widget: in a Project, or one of its Worktrees, on a paired computer, dictating with `voice`. */
 export default function NewChatLinkScreen() {
   const params = useLocalSearchParams<{ computer?: string; project?: string; worktree?: string; voice?: string }>();
   const session = useSession();
-  const styles = useStyles();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!session.booted) return;
@@ -36,22 +33,5 @@ export default function NewChatLinkScreen() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- opens once per link; the session changing while it opens must not open it again
   }, [session.booted, params.computer, params.project, params.worktree, params.voice]);
-  return (
-    <>
-      <Stack.Screen options={{ title: "New Chat" }} />
-      <PageScroll>
-        {error ? (
-          <>
-            <ErrorNotice message={error} />
-            <PillButton title="Open computers" secondary onPress={() => router.replace("/")} />
-          </>
-        ) : (
-          <View style={{ alignItems: "center", gap: 12, paddingTop: 24 }}>
-            <SpinnerRing size={24} />
-            <Text style={styles.muted}>Opening a new Chat…</Text>
-          </View>
-        )}
-      </PageScroll>
-    </>
-  );
+  return <LinkScreen title="New Chat" opening="Opening a new Chat…" error={error} />;
 }

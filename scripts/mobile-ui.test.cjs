@@ -25545,6 +25545,107 @@ test("an iPad dictation shortcut reaches one focused composer and ignores unavai
   assert.equal(calls.length, 2, "a route that lost focus no longer receives shortcuts");
 });
 
+test("a widget's call starts once on Angelo's page, and a link to the page never starts one", async () => {
+  const react = hookHost();
+  const waiting = load("call-when-ready.ts", { react, "expo-router": { useFocusEffect: react.effect } });
+  let calls = 0;
+  const start = () => calls++;
+  const focusPage = (ready) => {
+    react.cleanup();
+    react.begin();
+    waiting.useWaitingCall(ready, start);
+    react.flush();
+  };
+  let saved = "milagre://call-angelo";
+  let routeSaved;
+  const opened = [];
+  const widgetReact = { ...hookHost({ effects: true }), createContext: () => ({ Provider: "Provider" }), useContext() {} };
+  const AppState = { currentState: "background", addEventListener: () => ({ remove() {} }) };
+  const { WidgetsProvider } = load("widgets.tsx", {
+    react: widgetReact,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { AppState, Linking: { openURL: async (url) => opened.push(url) } },
+    "expo-secure-store": { getItemAsync: () => new Promise(() => {}) },
+    "@milagre/shared/widget-snapshot": {},
+    "./all-computers": {},
+    "./angelo-widget-look": { AngeloWidgetLook: "AngeloWidgetLook" },
+    "./call-when-ready": waiting,
+    "./live-activity-native": {
+      nativeActivity: {
+        addListener: (event, listener) => {
+          if (event === "widgetRoute") routeSaved = listener;
+          return { remove() {} };
+        },
+        takeWidgetRouteAsync: async () => {
+          const route = saved;
+          saved = null;
+          return route;
+        },
+      },
+    },
+    "./session": { useSession: () => ({ hosts: [] }) },
+  });
+  widgetReact.begin();
+  WidgetsProvider({ children: null });
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, [], "the route waits until the app is in front");
+  AppState.currentState = "active";
+  routeSaved();
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, ["milagre://call-angelo"]);
+  focusPage(false);
+  assert.equal(calls, 0, "the call waits for the computer");
+  focusPage(true);
+  focusPage(true);
+  assert.equal(calls, 1);
+  waiting.callWhenReady(Date.now() - 31_000);
+  focusPage(true);
+  assert.equal(calls, 1, "a request from too long ago is dropped");
+  react.cleanup();
+});
+
+test("calling Angelo from a closed app takes over the launch, and returns to Angelo's page when it is open", async () => {
+  const open = async ({ client = null, hosts = [{ id: "studio" }, { id: "mac" }], routes = [], restore = async () => {} }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const { default: CallAngelo } = load("app/call-angelo.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { router: { dismissTo: (href) => went.push(`back:${href}`) }, useNavigation: () => ({ getState: () => ({ routes }) }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../session": {
+        useSession: () => ({
+          booted: true,
+          client,
+          hosts,
+          lastLocation: { hostId: "mac" },
+          cancelNavigation: () => went.push("cancel"),
+          restoreHost: async (host) => {
+            went.push(`restore:${host.id}`);
+            await restore();
+          },
+        }),
+      },
+      "../tab-navigation": { openChat: (href) => went.push(`open:${href}`) },
+    });
+    react.begin();
+    CallAngelo();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: CallAngelo().props.error };
+  };
+  assert.deepEqual((await open({})).went, ["cancel", "restore:mac", "open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {} })).went, ["open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {}, routes: [{ name: "orchestrator" }, { name: "call-angelo" }] })).went, ["back:/orchestrator"]);
+  assert.match((await open({ hosts: [] })).error, /Pair a computer/);
+  const offline = await open({
+    restore: async () => {
+      throw new Error("Your computer didn't answer.");
+    },
+  });
+  assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
+});
+
 test("flow drafts serialize edits before Publish and keep failed saves available for retry", async () => {
   const react = { useCallback: (fn) => fn, useSyncExternalStore() {} };
   const { useFlowDraft } = load("flow-draft.ts", { react });

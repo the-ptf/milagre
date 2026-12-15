@@ -141,6 +141,7 @@ export default function Layout() {
                                   <Stack.Screen name="pair" options={{ title: "Pairing" }} />
                                   <Stack.Screen name="design-library" options={{ title: "Designs" }} />
                                   <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
+                                  <Stack.Screen name="call-angelo" options={{ title: "Angelo", animation: "none" }} />
                                   <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
                                   <Stack.Screen name="orchestrator-board" options={{ title: "Board" }} />
                                   <Stack.Screen

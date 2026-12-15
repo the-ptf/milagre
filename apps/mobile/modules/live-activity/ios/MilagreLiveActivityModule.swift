@@ -57,9 +57,14 @@ import WidgetKit
 
 public class MilagreLiveActivityModule: Module {
   @MainActor private var retainedHosts = Set<String>()
+  private var routeObserver: NSObjectProtocol?
   public func definition() -> ModuleDefinition {
     Name("MilagreLiveActivity")
-    Events("answerRequest", "pushToken")
+    Events("answerRequest", "pushToken", "widgetRoute")
+    OnCreate {
+      self.routeObserver = NotificationCenter.default.addObserver(forName: WidgetShare.routeSaved, object: nil, queue: .main) { [weak self] _ in self?.sendEvent("widgetRoute") }
+    }
+    OnDestroy { self.routeObserver.map(NotificationCenter.default.removeObserver) }
     OnStartObserving {
       Task { @MainActor [weak self] in
         ActivityAnswers.emit = { [weak self] action in self?.sendEvent("answerRequest", action) }
@@ -83,8 +88,13 @@ public class MilagreLiveActivityModule: Module {
       await self.end(hostId)
     }
     AsyncFunction("writeWidgetsAsync") { (json: String) in
-      try WidgetShare.write(json)
+      try WidgetShare.write(json, to: .snapshot)
       WidgetCenter.shared.reloadAllTimelines()
+    }
+    AsyncFunction("writeAngeloAsync") { (json: String) in
+      try WidgetShare.write(json, to: .angelo)
+      WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.angeloKind)
+      if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: WidgetShare.angeloControlKind) }
     }
     AsyncFunction("takeWidgetRouteAsync") { () -> String? in WidgetShare.takeRoute() }
   }

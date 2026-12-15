@@ -8,8 +8,10 @@ enum Ink {
   private static func color(_ hex: UInt32) -> UIColor {
     UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
   }
+  static func hex(_ string: String) -> Color { Color(color(UInt32(string.dropFirst(), radix: 16) ?? 0)) }
   static let page = pair(0xf4f9fe, 0x0d1624)
   static let field = pair(0xe8edf2, 0x212c3c)
+  static let disc = pair(0xe8edf2, 0x0d1624)
   static let ink = pair(0x1c222b, 0xe9eff7)
   static let ink2 = pair(0x4b515a, 0xabb2bd)
   static let ink3 = pair(0x60656d, 0x939ca9)

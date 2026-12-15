@@ -4,12 +4,15 @@ import * as SecureStore from "expo-secure-store";
 import { widgetSnapshot, type WidgetSource } from "@milagre/shared/widget-snapshot";
 import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
+import { AngeloWidgetLook } from "./angelo-widget-look";
+import { callWhenReady } from "./call-when-ready";
 import { nativeActivity } from "./live-activity-native";
 import { useSession } from "./session";
 
 const HIDE_TITLES_KEY = "milagre.widgets.hide-titles.v1";
 const WRITE_AFTER = 1000;
 const REFRESH_EVERY = 60_000;
+const CALL_LINK = "milagre://call-angelo";
 
 const Context = createContext({ available: false, hideTitles: false, error: "", setHideTitles: async (_hide: boolean) => {} });
 export const useWidgets = () => useContext(Context);
@@ -75,17 +78,21 @@ function useSnapshotWriter(hideTitles: boolean | null) {
 
 function useWidgetRoutes() {
   useEffect(() => {
+    const native = nativeActivity;
+    if (!native) return;
     const take = () => {
-      void nativeActivity
-        ?.takeWidgetRouteAsync()
-        .then((url) => (url ? Linking.openURL(url) : undefined))
+      if (AppState.currentState !== "active") return;
+      void native
+        .takeWidgetRouteAsync()
+        .then((url) => {
+          if (url === CALL_LINK) callWhenReady();
+          return url ? Linking.openURL(url) : undefined;
+        })
         .catch(() => {});
     };
     take();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") take();
-    });
-    return () => subscription.remove();
+    const subscriptions = [AppState.addEventListener("change", take), native.addListener("widgetRoute", take)];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
 }
 
@@ -113,5 +120,10 @@ export function WidgetsProvider({ children }: { children: ReactNode }) {
     () => ({ available: !!nativeActivity && hideTitles !== null, hideTitles: !!hideTitles, error, setHideTitles }),
     [hideTitles, error, setHideTitles],
   );
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={value}>
+      {children}
+      <AngeloWidgetLook />
+    </Context.Provider>
+  );
 }

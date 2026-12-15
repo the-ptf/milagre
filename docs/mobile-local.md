@@ -242,13 +242,17 @@ Simulator notification injection bypasses Expo/APNs transport. Live APNs/FCM del
 
 ## Home Screen and Lock Screen widgets (iOS)
 
-The widget extension that draws the Live Activity also holds four widgets: **Running now** (small), **Worktrees** (medium), **Overview** (large) and a Lock Screen accessory (circular and rectangular). Long-press a widget and choose Edit Widget to pick the computer and, for Worktrees, which Worktrees it lists; left unset, it follows the most recently active computer and its three most recent Worktrees.
+The widget extension that draws the Live Activity also holds five widgets: **Running now** (small), **Worktrees** (medium), **Overview** (large), a Lock Screen accessory (circular and rectangular) and **Call Angelo** (small and Lock Screen circular). Long-press a widget and choose Edit Widget to pick the computer and, for Worktrees, which Worktrees it lists; left unset, it follows the most recently active computer and its three most recent Worktrees.
 
 The phone app builds a `WidgetSnapshot` (`@milagre/shared/widget-snapshot`) from every remembered computer it reads: per computer its name, online state and when it was last seen, then the Projects, Worktrees and the Chats that are running or wait for you, each with a `milagre://` link. It carries titles, Project names, branches and line counts only: no tokens and no Chat text. The app writes it to `widget-snapshot.json` in the App Group `group.<bundle id>` a second after it changes (and once a minute while open), then reloads the widget timelines; answering a Live Activity question reloads them too. Widgets never reach a computer themselves, so they say when the data was last updated and show an offline computer muted with its last state.
 
 **Settings › Notifications › Hide Chat titles in widgets** leaves titles out of the snapshot; widgets show the Project and branch instead.
 
-The Overview buttons (New Chat, Needs you, Dictate) are App Intents that only open the app: a widget intent saves its route in the App Group, and the app opens it when it comes to the front. `milagre://new-chat?computer=<id>&project=<path>[&worktree=<id>][&voice=1]` opens the composer, starting dictation with `voice=1`. Nothing a widget does stops, approves or sends anything.
+The Overview buttons (New Chat, Needs you, Dictate) and Call Angelo are App Intents that only open the app: the intent saves its route in the App Group for a minute, and the app takes it once it is in front, whether it was closed, in the background or already open. `milagre://new-chat?computer=<id>&project=<path>[&worktree=<id>][&voice=1]` opens the composer, starting dictation with `voice=1`. Nothing a widget does stops, approves or sends anything.
+
+**Call Angelo** opens Angelo and starts a voice call from the small widget, the Lock Screen circle, a control for Control Center and the Action button (iOS 18), Siri and Shortcuts, all through one `CallAngeloIntent`. The app draws the owner's mascot and writes it with Angelo's name and color to `widget-angelo.json` in the App Group once per launch and after a change, because the extension can't render its SVG. Only a route taken from the App Group starts the call: `milagre://call-angelo` is also a plain link that any app or web page can open, so as a link it opens Angelo and never turns the microphone on. A call waits up to 30 seconds for the computer to answer, and a tap during a call returns to it.
+
+App Intents need the `com.apple.linkd` service, which `simslim` turns off: on a slim simulator the widgets draw, but their buttons, the control and Shortcuts do nothing. Widgets that open a link instead of an intent still work there.
 
 The App Group is a new capability: the App ID and the widget extension's App ID need it in the Apple Developer portal before a signed build (EAS syncs it from the entitlements).
 
