@@ -7,6 +7,7 @@ const { readMcpExtras } = require("../mcp/extras.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { claudeCall, turnGuards } = require("../escalation-guard.cjs");
 const { OWNER_VARIABLE } = require("../browser-owner.cjs");
+const { withoutScratch } = require("../chat-scratch.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { leaseOpenCodeServer, locationQuery, realDirectory } = require("./opencode-server.cjs");
 const { asClaudeTool, closeThinking, contextUsage, errorText, isLoginError, isUsageLimit, limitReset, mapOpenCodeEvent } = require("./opencode-events.cjs");
@@ -81,10 +82,11 @@ function mcpConfig(def) {
 
 const shellEnvironment = (env) => Object.fromEntries(Object.entries(env ?? {}).filter(([, value]) => typeof value === "string"));
 
-// The shared server runs every Chat's shells, so the Chat's own browser token goes in per session, not in its env.
+// The shared server runs every Chat's shells, so the Chat's own browser token and scratch folder go in per session,
+// not in its env.
 function serverEnvironment(env) {
   const { [OWNER_VARIABLE]: _owner, AGENT_BROWSER_SESSION: _browser, ...rest } = env ?? process.env;
-  return rest;
+  return withoutScratch(rest);
 }
 
 /** A form's answers as OpenCode takes them: an option's value for its label, or the text typed in. */

@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { MAX_IDLE_MS, createChatScratch, scratchInstructions, withScratch } = require("./chat-scratch.cjs");
+const { MAX_IDLE_MS, createChatScratch, scratchInstructions, withScratch, withoutScratch } = require("./chat-scratch.cjs");
 const { SessionManager } = require("./agents/session-manager.cjs");
 
 const tempRoot = async (t) => {
@@ -82,6 +82,14 @@ test("the agent's environment points its temporary directory at the scratch fold
   });
   const unchanged = { PATH: "/bin" };
   assert.equal(withScratch(unchanged, null), unchanged);
+});
+
+test("a process several Chats share gets back the computer's temporary directory, not one Chat's scratch folder", () => {
+  const folder = "/home/me/.milagre/scratch/abc";
+  const env = withScratch({ PATH: "/bin", TMPDIR: "/var/tmp" }, folder);
+  assert.deepEqual(withoutScratch(env, { TMPDIR: "/var/tmp", TEMP: "C:\\Temp" }), { PATH: "/bin", TMPDIR: "/var/tmp", TEMP: "C:\\Temp" });
+  const own = { PATH: "/bin", TMPDIR: "/custom" };
+  assert.equal(withoutScratch(own), own);
 });
 
 test("the instructions name the folder, and on Windows warn against /tmp inside scripts", () => {

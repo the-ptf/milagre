@@ -24,12 +24,26 @@ function scratchInstructions(folder, platform = process.platform) {
 /** The agent's environment with the scratch folder as MILAGRE_SCRATCH and as its temporary directory. */
 function withScratch(env = process.env, folder) {
   if (!folder) return env;
-  return { ...env, MILAGRE_SCRATCH: folder, TMPDIR: folder, TEMP: folder, TMP: folder };
+  return { ...env, MILAGRE_SCRATCH: folder, ...Object.fromEntries(TEMP_VARIABLES.map((name) => [name, folder])) };
 }
 
 // Owner only: the folder holds query results, production logs and backups, and ~/.milagre/scratch is not under the
 // app's private data folder.
 const PRIVATE = 0o700;
+
+const TEMP_VARIABLES = ["TMPDIR", "TEMP", "TMP"];
+
+/** The environment without a Chat's scratch folder, for a process several Chats share (OpenCode's server). */
+function withoutScratch(env = process.env, fallback = process.env) {
+  const { MILAGRE_SCRATCH: folder, ...rest } = env;
+  if (!folder) return env;
+  for (const name of TEMP_VARIABLES) {
+    if (rest[name] !== folder) continue;
+    if (fallback[name] && fallback[name] !== folder) rest[name] = fallback[name];
+    else delete rest[name];
+  }
+  return rest;
+}
 
 function createChatScratch({ root, now = () => Date.now(), platform = process.platform }) {
   const folderFor = (chatId) => path.join(root, folderName(chatId));
@@ -97,4 +111,4 @@ function startChatScratch(root) {
   return scratch;
 }
 
-module.exports = { MAX_IDLE_MS, createChatScratch, scratchInstructions, startChatScratch, withScratch };
+module.exports = { MAX_IDLE_MS, createChatScratch, scratchInstructions, startChatScratch, withScratch, withoutScratch };
