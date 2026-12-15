@@ -1,8 +1,9 @@
 import { preferenceStorage as localStorage } from "./preference-storage.ts";
 import { useSyncExternalStore } from "react";
 import type { TerminalInfo } from "@milagre/shared/terminal";
-import { sessionIdFromKey } from "./agent-runs";
-import { requestClose } from "./workspace-stage";
+import { chatKey, projectOfKey, sessionIdFromKey } from "./agent-runs";
+import { useSettings } from "./settings";
+import { tabWorktree } from "@milagre/shared/workspace-tabs";
 
 const TERMINAL_HEIGHT_KEY = "milagre.terminal.height";
 export const TERMINAL_HEIGHT = { initial: 280, min: 120 };
@@ -27,13 +28,47 @@ function set(next: State) {
   state = next;
   listeners.forEach((listener) => listener());
 }
+let recent: string[] = [];
 function patchChat(chatId: string, patch: Partial<ChatTerminals>) {
   const current = state.chats[chatId] ?? EMPTY;
-  set({ ...state, chats: { ...state.chats, [chatId]: { ...current, ...patch } } });
+  const next = { ...current, ...patch };
+  if (patch.open === true || (!next.terminals.length && !next.picking)) {
+    recent = recent.filter((key) => key !== chatId);
+    if (patch.open) recent.unshift(chatId);
+  }
+  set({ ...state, chats: { ...state.chats, [chatId]: next } });
 }
 
 export function chatTerminals(chatId: string | null): ChatTerminals {
   return (chatId && state.chats[chatId]) || EMPTY;
+}
+
+type TerminalOwner = { id: number; archived?: boolean; done_at?: number; worktree_id?: number };
+
+/** Keep the shell with its original Chat while another tab in the same Worktree or Link is in front. */
+export function useTerminalOwner<T extends TerminalOwner>(
+  project: string | undefined,
+  sessions: Record<string, T> | undefined,
+  selected: T | undefined,
+  place: { id: number; path: string } | "link" | undefined,
+  enabled: boolean,
+) {
+  const { workspaceTabs } = useSettings();
+  const terminalOwner = useSyncExternalStore(subscribe, () => {
+    if (!enabled || !project || selected?.archived) return undefined;
+    const worktree = place === "link" ? place : tabWorktree(project, place);
+    if (!workspaceTabs || !sessions || worktree === null) return selected;
+    for (const key of recent) {
+      if (projectOfKey(key) !== project) continue;
+      const owner = sessions[sessionIdFromKey(key)];
+      if (!owner || owner.archived || (owner.done_at && owner.id !== selected?.id)) continue;
+      if (worktree === "link" || owner.worktree_id === worktree) return owner;
+    }
+    return selected;
+  });
+  const terminalChatId = terminalOwner && project ? chatKey(project, terminalOwner.id) : null;
+  const newTerminalChatId = terminalChatId && project && selected && selected.id > 0 ? chatKey(project, selected.id) : null;
+  return { terminalChatId, newTerminalChatId, terminalOpen: useChatTerminals(terminalChatId).open };
 }
 
 export function useChatTerminals(chatId: string | null) {
@@ -56,11 +91,8 @@ export function saveTerminalHeight() {
 
 export function applyTerminalList(chatId: string, terminals: TerminalInfo[]) {
   const current = state.chats[chatId] ?? EMPTY;
-  for (const gone of current.terminals)
-    if (!terminals.some((terminal) => terminal.id === gone.id))
-      requestClose(chatId, { kind: "terminal", chatId: sessionIdFromKey(chatId), terminalId: gone.id });
   const active = terminals.some((terminal) => terminal.id === current.active) ? current.active : (terminals.at(-1)?.id ?? null);
-  patchChat(chatId, { terminals, active, open: current.open && (terminals.length > 0 || current.picking) });
+  patchChat(chatId, terminals.length || current.picking ? { terminals, active } : { terminals, active, open: false });
 }
 
 export function addTerminal(terminal: TerminalInfo) {
@@ -96,5 +128,5 @@ export function setTerminalPanelOpen(chatId: string, open: boolean) {
 
 export function setTerminalPicking(chatId: string, picking: boolean) {
   const current = state.chats[chatId] ?? EMPTY;
-  patchChat(chatId, { picking, open: picking || (current.open && current.terminals.length > 0) });
+  patchChat(chatId, !picking && current.terminals.length ? { picking } : { picking, open: picking });
 }

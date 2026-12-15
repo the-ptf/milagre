@@ -3,7 +3,7 @@ import type { WorkspaceTab } from "@milagre/shared/workspace-tabs";
 import { getSettings, useSettings } from "./settings";
 
 /**
- * The Workspace tab in front when it is not a Chat: the Browser page, design page or Terminal the window shows instead
+ * The Workspace tab in front when it is not a Chat: the Browser or design page the window shows instead
  * of the Chat (or beside it), and the Chat it belongs to. The panels read it to show themselves; the tab strip writes it.
  */
 export type Stage = { chatKey: string | null; tab: WorkspaceTab; beside: boolean } | null;
@@ -28,7 +28,7 @@ export function useStage(): Stage {
 let hosts = 0;
 let hostsVersion = 0;
 
-/** The strip mounting: while one shows, the Browser, Artifact and Terminal panels follow the tabs instead of their toggles. */
+/** The strip mounting: while one shows, the Browser and Artifact panels follow the tabs instead of their toggles. */
 export function hostTabs() {
   hosts += 1;
   hostsVersion += 1;

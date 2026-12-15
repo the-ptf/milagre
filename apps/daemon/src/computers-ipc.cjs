@@ -40,7 +40,6 @@ function readOffline(cache, id, method, args) {
     if (options?.before !== undefined) return { messages: [], hasMore: false, total: kept?.total ?? 0 };
     return kept ? { messages: kept.messages, hasMore: false, total: kept.total } : { messages: [], hasMore: false, total: 0 };
   }
-  if (method === "chat:runs") return { runs: {}, seq: 0 };
   if (method === "agent:ports") return {};
   return null;
 }

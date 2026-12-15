@@ -99,6 +99,7 @@ function describe({
   seen = false,
   spoken = null,
   services = [],
+  promised = null,
 }) {
   const lines = ["Projects:"];
   for (const project of projects) lines.push(`- ${project.path} | ${project.name}${project.hints ? ` | ${project.hints.replace(/\s+/g, " ")}` : ""}`);
@@ -130,6 +131,10 @@ function describe({
   if (spoken)
     lines.push(
       `The developer is talking to you on a voice call and "reply" is read aloud: answer in ${CALL_LANGUAGES.find((language) => language.value === spoken)?.reply ?? "English"}, in one to three short spoken sentences, never a list, markdown, ids or links. Talk like a person on the phone, not a report: start with the answer itself in a short first sentence (it is spoken while you write the rest), no warm-up like "Okay, found it" and no filler sounds like "hmm", "uh" or "ah"; use contractions and everyday words; name at most three tasks and say how many more there are. Answer only what this message adds: never repeat a summary you already gave in the conversation (if nothing changed, say so in a few words), and a follow-up about one Project or task narrows to it. Asking you to do something ("review them", "start on it", "fix that") is a "task" on a call too. On a call the message is speech cut where the developer paused, so it often carries on from what they said just before: check that first. When it continues, adds to, narrows or corrects the work of a task set up from what they just said (newest in the task list, often "about to start" or "needs you … before it starts") or of a task they are talking about, it is "followup" for that task even when it sounds like a new request: its words join that task's instructions before it starts, or reach its Chat once it runs. Speech about something else is answered as "chat" or "assist", or is a new "task" or "run" only when it plainly asks for that other work now. Describing a problem or an idea without asking for it, a sentence that stops midway and a sound written down instead of words ("*clears throat*", "[coughs]") are "chat" unless they carry on a task like that: "reply" is a few words that keep the conversation going and, when it was about new work, asks whether to start it. "yes", "do it" or "start it" right after that asks for the work just discussed: "task", built from the conversation.`,
+    );
+  if (promised)
+    lines.push(
+      `On the call you already told the developer: "${promised.replace(/"/g, "'")}". Route the message so it does what you said: the same work, task and Project.`,
     );
   if (photos > 0)
     lines.push(
@@ -191,8 +196,8 @@ async function callWithTimeout(call, request, timeoutMs) {
       call({ ...request, signal: controller.signal }),
       new Promise((resolve) => {
         timer = setTimeout(() => {
-          controller.abort();
           resolve(null);
+          controller.abort();
         }, timeoutMs);
         timer.unref?.();
       }),
@@ -394,6 +399,7 @@ async function routeTask({
   images = [],
   name = "Angelo",
   services = [],
+  promised = null,
   timeoutMs = 60_000,
 }) {
   const keywords = keywordRoute(prompt, projects);
@@ -459,6 +465,7 @@ async function routeTask({
         seen,
         spoken,
         services,
+        promised,
       }),
       ...(onReply && !needsScope && !review ? { onText: (written) => onReply(draftOf(written)) } : {}),
     };
@@ -475,4 +482,4 @@ function prepareRoute(call, name = "Angelo") {
   call?.prepare?.(system(name));
 }
 
-module.exports = { routeTask, prepareRoute, ROUTE_SCHEMA, partialReply, namedProject };
+module.exports = { routeTask, prepareRoute, callWithTimeout, ROUTE_SCHEMA, partialReply, namedProject };
