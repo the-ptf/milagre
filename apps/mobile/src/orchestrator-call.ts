@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrchestratorMessage, OrchestratorSettings } from "@milagre/shared/orchestrator";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
-import { callTerms, speechModelFor } from "@milagre/shared/dictation";
+import { callTerms, snapCallTerms, speechModelFor } from "@milagre/shared/dictation";
 import {
   dueStops,
   holdThinking,
@@ -136,7 +136,8 @@ type Line = { audio: string; sampleRate: number };
 
 function transcribeCall(audio: Float32Array, config: { voices: Voices; terms: readonly string[] }, model: string) {
   const language = CALL_LANGUAGES.find((entry) => entry.value === config.voices.language)?.whisper ?? "en";
-  return getTranscriber()?.transcribe(pcm16(audio), { language, terms: [...config.terms], model }) ?? Promise.resolve("");
+  const heard = getTranscriber()?.transcribe(pcm16(audio), { language, terms: [...config.terms], model }) ?? Promise.resolve("");
+  return heard.then((text) => snapCallTerms(text, config.terms));
 }
 
 /** Everything a call needs before it listens: the microphone, Whisper, Silero and the computer's voice. */

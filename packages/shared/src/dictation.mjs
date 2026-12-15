@@ -105,6 +105,8 @@ const DEV_TERMS = [
 ];
 const NOISE = new Set(["src", "lib", "dist", "build", "test", "tests", "app", "apps", "packages", "index", "main", "utils", "scripts", "docs", "assets"]);
 const MAX_TERMS = 150;
+/** Task titles are long and change every day; past a few they crowd the names out of Whisper's prompt. */
+const CALL_TASKS = 5;
 const RECENT_FILES = 20;
 const CODE_NAME = /[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|[a-z]_[a-z]/;
 
@@ -352,13 +354,15 @@ function termShape(term) {
  * misheard sound is left for the AI fix-up. A two-word code name ("prompt editor") needs a word around it that says it is
  * code (hook, function, file...), because the same two words are ordinary speech.
  */
-export function snapTerms(text, terms) {
+export function snapTerms(text, terms, names = []) {
   const source = String(text ?? "");
   if (!source || !terms?.length) return source;
+  const named = new Set(names.map((name) => keyOf(String(name))));
   const shapes = new Map();
   const sounds = new Map();
   for (const term of terms) {
     const shape = termShape(String(term));
+    if (named.has(shape.key)) shape.brand = true;
     if (shape.key.length < 2 || shapes.has(shape.key)) continue;
     shapes.set(shape.key, shape);
     const sound = skeleton(shape.term);
@@ -388,34 +392,41 @@ export function snapTerms(text, terms) {
     }
     return null;
   };
+  const windowAt = (i, size) => {
+    const window = tokens.slice(i, i + size);
+    return window.some((token, index) => index > 0 && !joinable(window[index - 1], token)) ? null : window;
+  };
+  const exactAt = (i, size) => {
+    const window = windowAt(i, size);
+    if (!window) return null;
+    const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
+    const candidates = [keyOf(window.map((token) => token.text).join(""))];
+    if (spokenDot)
+      candidates.push(
+        keyOf(
+          window
+            .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
+            .map((token) => token.text)
+            .join(""),
+        ),
+      );
+    for (const [index, key] of candidates.entries()) {
+      const shape = shapes.get(key);
+      if (shape && (index === 0 || shape.file) && trusted(shape, i, size)) return { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
+    }
+    return null;
+  };
+  const soundAt = (i, size) => {
+    const window = windowAt(i, size);
+    const near = window && sounds.get(skeleton(window.map((token) => token.text).join("")));
+    if (!near || skeleton(near.term)[0] !== skeleton(window[0].text)[0]) return null;
+    return { start: window[0].start, end: window.at(-1).end, term: near.term, size };
+  };
   const edits = [];
   for (let i = 0; i < tokens.length;) {
     let matched = null;
-    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) {
-      const window = tokens.slice(i, i + size);
-      if (window.some((token, index) => index > 0 && !joinable(window[index - 1], token))) continue;
-      const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
-      const letters = window.map((token) => token.text).join("");
-      const candidates = [keyOf(letters)];
-      if (spokenDot)
-        candidates.push(
-          keyOf(
-            window
-              .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
-              .map((token) => token.text)
-              .join(""),
-          ),
-        );
-      for (const [index, key] of candidates.entries()) {
-        const shape = shapes.get(key);
-        if (!shape || (index > 0 && !shape.file) || !trusted(shape, i, size)) continue;
-        matched = { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
-        break;
-      }
-      if (matched || size > NEAR_WINDOW) continue;
-      const near = sounds.get(skeleton(letters));
-      if (near && skeleton(near.term)[0] === skeleton(window[0].text)[0]) matched = { start: window[0].start, end: window.at(-1).end, term: near.term, size };
-    }
+    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) matched = exactAt(i, size);
+    for (let size = 1; size <= Math.min(NEAR_WINDOW, tokens.length - i) && !matched; size++) matched = soundAt(i, size);
     const joined = !matched && glued(tokens[i]);
     if (joined) matched = { start: tokens[i].start, end: tokens[i].end, term: `${joined.prefix} ${joined.shape.term}`, size: 1 };
     if (matched) {
@@ -801,8 +812,19 @@ export function lastDictationStore(read, write) {
  * tasks, so "Milagre" or "rd-events" isn't heard as something close.
  */
 export function callTerms({ name = "", projects = [], tasks = [] } = {}) {
-  const terms = [name, ...projects, ...Array.from({ length: Math.min(30, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]), ...APP_TERMS].map(
-    (term) => String(term ?? "").trim(),
-  );
+  const recent = Array.from({ length: Math.min(CALL_TASKS, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]);
+  const terms = [name, ...projects, ...APP_TERMS, ...recent].map((term) => String(term ?? "").trim());
   return [...new Set(terms.filter(Boolean))].slice(0, MAX_TERMS);
+}
+
+/**
+ * A call's transcript with its one-word names (the Orchestrator's name, Project names, Milagre's own words) spelled as
+ * the call knows them, matched by sound too: a hands-free microphone turns "happiergym" into "HappyRgem".
+ */
+export function snapCallTerms(text, terms) {
+  return snapTerms(
+    text,
+    terms,
+    terms.filter((term) => !/\s/.test(String(term))),
+  );
 }

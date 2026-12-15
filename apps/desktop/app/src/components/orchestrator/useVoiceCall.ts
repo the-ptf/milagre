@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import captureWorklet from "../../lib/dictation-worklet.js?url&no-inline";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { speechModelFor, whisperLanguage, whisperPrompt } from "@milagre/shared/dictation";
+import { snapCallTerms, speechModelFor, whisperLanguage, whisperPrompt } from "@milagre/shared/dictation";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import {
   FRAME,
@@ -187,7 +187,7 @@ export function useVoiceCall(
     const { whisper: model, language, terms: hints } = config.current;
     return window.milagre.dictation
       .transcribe({ audio: pcm16(audio), language, prompt: whisperPrompt(hints, language), model: model.id })
-      .then((result) => result.text);
+      .then((result) => snapCallTerms(result.text, hints));
   }, []);
   useLayoutEffect(() => {
     known.current = messages;

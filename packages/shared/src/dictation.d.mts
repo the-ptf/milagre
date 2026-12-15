@@ -23,7 +23,8 @@ export function recognitionVocabulary(
 ): { readonly terms: string[]; preview(text: string): string; format(text: string): string };
 export function editedCorrection(before: string, after: string, selected?: string): VocabularyCorrection;
 export function formatDictation(text: string, corrections: readonly VocabularyCorrection[], symbols: boolean, terms?: readonly string[]): string;
-export function snapTerms(text: string, terms: readonly string[]): string;
+export function snapTerms(text: string, terms: readonly string[], names?: readonly string[]): string;
+export function snapCallTerms(text: string, terms: readonly string[]): string;
 export function whisperPrompt(terms: readonly string[], language?: string): string;
 export type SpeechModelFile = { file: string; size: number; sha256: string; url: string };
 export type SpeechModel = {
