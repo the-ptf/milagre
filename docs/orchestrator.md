@@ -196,8 +196,10 @@ asks for a reply.
 - **The owner.** Desktop shows a smiley beside Reply on hover; the phone shows React and Reply when a bubble is tapped
   (long press stays text selection). Both open the same bar: thumbs up, thumbs down, heart, laugh, party and More for
   24 others. One pick closes it, the same pick again takes the reaction off, and a chip under the message toggles it too.
-  Everything goes through `orchestrator:message:react` (`messageId`, emoji or null), which agents reach with
-  `orchestrator_react`, reacting for the owner.
+  Everything goes through `orchestrator:message:react` (`messageId`, emoji or null). Agents reach it with
+  `orchestrator_react`, reacting for the owner. The conversation isn't tied to one Project, so the tool needs a
+  connection granted All Projects. It answers with only the id and emoji it was sent, never stored state, and it is
+  refused while Angelo is off.
 - **Angelo.** The router may return `reaction`, one of the quick five, when a person would react (thanks, good news, a
   joke); the host puts it on the owner's message after routing and changes nothing else about the turn. Anything outside
   the five is dropped.

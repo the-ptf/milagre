@@ -51,7 +51,7 @@ test("only saved messages from either side take one emoji", async (t) => {
   assert.throws(() => orchestrator.react(event.id, "nice"), /one emoji/);
 });
 
-test("an agent reacts for the owner through orchestrator_react", async (t) => {
+test("an agent with an All Projects grant reacts for the owner through orchestrator_react, and gets back only what it sent", async (t) => {
   const { orchestratorMcpMethods } = require("./mcp.cjs");
   const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Done." } });
   await orchestrator.send("ship it");
@@ -59,13 +59,17 @@ test("an agent reacts for the owner through orchestrator_react", async (t) => {
   let enabled = true;
   const mcp = orchestratorMcpMethods({ react: orchestrator.react, read: async () => ({ settings: { enabled } }) });
   const messageId = botReply(store).id;
-  assert.deepEqual(await mcp.orchestratorReact({ messageId, emoji: "👍" }, () => {}), {
-    messageId,
-    reactions: [{ emoji: "👍", by: "user", at: 1000 }],
-  });
+  const everyProject = () => ({ projectPaths: "*", capabilities: ["create"] });
+  assert.deepEqual(await mcp.orchestratorReact({ messageId, emoji: "👍" }, () => {}, everyProject), { messageId, emoji: "👍" });
+  assert.deepEqual(botReply(store).reactions, [{ emoji: "👍", by: "user", at: 1000 }]);
+  const oneProject = () => ({ projectPaths: ["/repo"], capabilities: ["create"] });
+  await assert.rejects(
+    mcp.orchestratorReact({ messageId, emoji: null }, () => {}, oneProject),
+    /All Projects/,
+  );
   enabled = false;
   await assert.rejects(
-    mcp.orchestratorReact({ messageId, emoji: null }, () => {}),
+    mcp.orchestratorReact({ messageId, emoji: null }, () => {}, everyProject),
     /Angelo is off/,
   );
   assert.deepEqual(botReply(store).reactions, [{ emoji: "👍", by: "user", at: 1000 }]);

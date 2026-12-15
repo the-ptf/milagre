@@ -11,12 +11,17 @@ const EMOJI =
   "flex size-8 shrink-0 items-center justify-center rounded-full text-22 leading-none transition-[background-color,scale] duration-fast ease-enter hover:bg-hover-2 hover:scale-110 focus-visible:bg-hover-2 aria-pressed:bg-accent-tint";
 const MORE_COLUMNS = 8;
 
+function focusChoice(choice: HTMLElement | null | undefined) {
+  choice?.focus({ preventScroll: true });
+  choice?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function rove(event: KeyboardEvent<HTMLDivElement>, columns: number) {
   const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-reaction-choice]")];
   const next = items[rovingIndex(event.key, items.indexOf(document.activeElement as HTMLElement), items.length, { columns })];
   if (!next) return;
   event.preventDefault();
-  next.focus({ preventScroll: true });
+  focusChoice(next);
 }
 
 /** The smiley beside a message's Reply: opens the quick set (thumbs up, thumbs down, heart, laugh, party) and More for the rest; one choice closes it. */
@@ -37,10 +42,11 @@ export function ReactButton({
   useEffect(() => {
     const choices = bar.current?.parentElement;
     if (!open || !choices) return;
-    const target = more
-      ? choices.querySelector<HTMLElement>("[data-reaction-more] [data-reaction-choice]")
-      : (choices.querySelector<HTMLElement>(`[data-reaction-choice="${mine}"]`) ?? choices.querySelector<HTMLElement>("[data-reaction-choice]"));
-    target?.focus({ preventScroll: true });
+    focusChoice(
+      more
+        ? choices.querySelector<HTMLElement>("[data-reaction-more] [data-reaction-choice]")
+        : (choices.querySelector<HTMLElement>(`[data-reaction-choice="${mine}"]`) ?? choices.querySelector<HTMLElement>("[data-reaction-choice]")),
+    );
   }, [open, more, mine]);
   const close = () => {
     setOpen(false);

@@ -40,11 +40,13 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, react, runDi
       assertActive();
       return answer(taskId, text);
     },
-    async orchestratorReact({ messageId, emoji }, assertActive) {
+    async orchestratorReact({ messageId, emoji }, assertActive, currentScope) {
       assertActive();
+      if (currentScope?.()?.projectPaths !== "*")
+        throw new Error("Angelo's conversation spans every Project: reacting needs a connection granted All Projects in Milagre Settings > Milagre.");
       if (!(await read()).settings.enabled) throw new Error("Angelo is off.");
-      const { reactions = [] } = react(messageId, emoji);
-      return { messageId, reactions };
+      react(messageId, emoji);
+      return { messageId, emoji };
     },
     orchestratorSend: async ({ prompt, replyTo, analysis, execution, requestId }, assertActive, context) => {
       assertActive();
@@ -124,10 +126,10 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
     ),
     act(
       REACT_TOOL,
-      "Put the owner's emoji reaction on a message in their conversation with Angelo (an id from orchestrator_conversation), replacing their earlier one; emoji null takes it off. Shown under the message on desktop and phone. A reaction needs no reply.",
+      "Put the owner's emoji reaction on a message in their conversation with Angelo (an id from orchestrator_conversation), replacing their earlier one; emoji null takes it off. Shown under the message on desktop and phone. A reaction needs no reply. Needs a connection granted All Projects; fails while Angelo is off.",
       "create",
       { messageId: z.string().min(1), emoji: z.string().min(1).max(16).nullable() },
-      (args) => host.orchestratorReact(args, assertActive),
+      (args) => host.orchestratorReact(args, assertActive, currentScope),
     ),
     act(
       "orchestrator_send",
