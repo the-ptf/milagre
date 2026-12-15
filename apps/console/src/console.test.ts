@@ -166,7 +166,9 @@ test("a queued run counts as running once one of its jobs has started", async ()
 
 test("runs that wait for approval never crowd out running ones, and a run held by another is waiting", async () => {
   const { call, answers } = setup();
-  answers["runs?per_page=50&status=waiting"] = { workflow_runs: Array.from({ length: 15 }, (_, index) => run(100 + index, { status: "waiting" })) };
+  answers["runs?per_page=50&status=waiting"] = {
+    workflow_runs: Array.from({ length: 15 }, (_, index) => run(100 + index, { status: "waiting" })).concat(run(1, { status: "waiting" })),
+  };
   answers["runs?per_page=50&status=pending"] = { workflow_runs: [run(4, { status: "pending" })] };
   const { runs, more } = await (await call("GET", "/api/runners")).json();
   assert.deepEqual(

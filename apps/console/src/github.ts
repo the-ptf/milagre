@@ -127,8 +127,9 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
       const runsIn = async (status: string) => (await get<{ workflow_runs: ApiRun[] }>(`runs?per_page=50&status=${status}`)).workflow_runs;
       const [approvals, ...pages] = await Promise.all([NEEDS_APPROVAL, ...ACTIVE].map(runsIn));
       const runs = [...new Map(pages.flatMap((page) => page.sort((a, b) => b.created_at.localeCompare(a.created_at))).map((run) => [run.id, run])).values()];
+      const waiting = approvals!.filter((approval) => !runs.some((run) => run.id === approval.id));
       return {
-        runs: [...approvals!.map((run) => toRun(run, [])), ...(await withJobs(runs.slice(0, RUNS_WITH_JOBS)))],
+        runs: [...waiting.map((run) => toRun(run, [])), ...(await withJobs(runs.slice(0, RUNS_WITH_JOBS)))],
         more: Math.max(0, runs.length - RUNS_WITH_JOBS),
       };
     },

@@ -167,7 +167,7 @@ function cellsOf(jobs) {
 
 function runRows(run, now) {
   const key = `run-${run.id}`;
-  const done = run.jobs.filter((job) => job.state === "passed" || job.state === "failed").length;
+  const done = run.jobs.filter((job) => job.state !== "running" && job.state !== "waiting").length;
   return [
     expandable(
       key,
@@ -357,6 +357,7 @@ async function ask(path, options) {
 }
 
 async function turn(update, enabled) {
+  document.querySelector(`[data-key="update-${update.id}"]`)?.focus({ preventScroll: true });
   updateTurns += 1;
   change({ saving: true });
   try {
