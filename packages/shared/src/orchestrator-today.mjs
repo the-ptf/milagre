@@ -249,10 +249,11 @@ export function todaySections({ tasks = [], pullRequests = [], linear = [], gith
 
 const CLOSED_LINEAR = new Set(["completed", "canceled"]);
 
-/** The open issues assigned to the owner in every connected Linear workspace, or null when none could be read. `read` lists one workspace's, the last used without an id. */
+/** The open issues assigned to the owner in every connected Linear workspace, none when Linear is off or disconnected, or null when they couldn't be read. `read` lists one workspace's, the last used without an id. */
 export async function readTodayLinear(read) {
   const quiet = async (workspace) => {
     const result = await Promise.resolve(read(workspace)).catch(() => null);
+    if (result?.notConnected) return { issues: [] };
     return Array.isArray(result?.issues) ? result : null;
   };
   const first = await quiet();

@@ -195,7 +195,8 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
     { key: "B-1", title: "B-1", url: "https://linear.app/B-1" },
   ]);
   assert.deepEqual(asked, [undefined, "two", "three"]);
-  assert.deepEqual(await readTodayLinear(async () => ({ error: "Not connected" })), null);
+  assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear is off", notConnected: true })), []);
+  assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear didn't answer" })), null);
   assert.deepEqual(await readTodayLinear(() => null), null);
 });
 
