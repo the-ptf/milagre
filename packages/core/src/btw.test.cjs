@@ -54,7 +54,7 @@ test("replacement and Stop reject late output and stop only the side session", a
   assert.equal(sessions[1].closed, true);
 });
 
-test("completion closes its process, retains a readable answer, and a later ask takes fresh context", async (t) => {
+test("completion closes its process, retains a readable answer, and a later ask takes fresh context and its own tools", async (t) => {
   let context = "First context";
   const f = fixture(t, { contextFor: async () => ({ provider: "kiro", model: "m", transcript: context }) });
   await f.btw.ask(request);
@@ -65,10 +65,12 @@ test("completion closes its process, retains a readable answer, and a later ask 
   await waitUntil(() => f.sessions[0].closed);
   assert.equal(f.btw.read(request.chatId).text, "Answer");
   context = "New context";
-  await f.btw.ask(request);
+  const tool = { name: "orchestrator_propose_idea", readOnly: true };
+  await f.btw.ask(request, { tools: [tool] });
   await waitUntil(() => f.sessions[1]?.turns.length);
   assert.match(f.sessions[1].turns[0].prompt, /New context/);
   assert.doesNotMatch(f.sessions[1].turns[0].prompt, /First context/);
+  assert.deepEqual([f.sessions[0].options.tools, f.sessions[1].options.tools], [[], [tool]]);
 });
 
 test("Stop during launch closes the new process before sending a prompt", async (t) => {

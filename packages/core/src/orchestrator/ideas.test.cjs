@@ -67,6 +67,27 @@ test("Do it runs in the idea's Project even when routing would pick another", as
   assert.equal(store.task(idea.taskId).projectPath, "/p/rdfood");
 });
 
+test("Do it runs at the permission of the task the idea came from, unless the owner set one for Angelo", async (t) => {
+  const { orchestrator, store, ideaMessages } = ideasSetup(t);
+  store.update((current) => ({
+    ...current,
+    tasks: [...current.tasks, { id: "t0", prompt: "Fix #1702", title: "Fix #1702", state: "done", permissionMode: "full" }],
+  }));
+  const fromTask = (title) => orchestrator.proposeIdea({ ...IDEA, title }, { source: "follow-up", projectPath: "/p/rdfood", fromTaskId: "t0" });
+  const accepted = async (title) => {
+    fromTask(title);
+    const message = ideaMessages().find((entry) => entry.idea.title === title);
+    const { taskId } = orchestrator.resolveIdea(message.id, "accept");
+    await until(() => store.task(taskId)?.state === "waiting");
+    return store.task(taskId);
+  };
+  const same = await accepted("Same as the source task");
+  assert.deepEqual([same.permissionMode, same.executionGrant.permissionMode], ["full", "full"]);
+  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, permissionMode: "ask" }) }));
+  const set = await accepted("The owner's setting");
+  assert.deepEqual([set.permissionMode, set.executionGrant.permissionMode], ["ask", "ask"]);
+});
+
 test("the day's count, dropped ideas and Ask me tomorrow outlast the conversation's history", (t) => {
   const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { settings: { ideasPerDay: 3 } });
   for (const n of [1, 2]) propose({ ...IDEA, title: `Idea ${n}` });
@@ -95,14 +116,20 @@ test("the day's count, dropped ideas and Ask me tomorrow outlast the conversatio
   );
 });
 
-test("ideas wait in line up to a limit, and nothing posts while Angelo is off", (t) => {
-  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { clock: { now: at(14, 23) } });
+test("ideas wait in line up to a limit, Ask me tomorrow included, and nothing posts while Angelo is off", (t) => {
+  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { clock: { now: at(14, 12) } });
+  assert.equal(propose({ ...IDEA, title: "Posted now" }).status, "posted");
+  const [posted] = ideaMessages();
+  clock.now = at(14, 23);
   for (let n = 0; n < 30; n += 1) assert.equal(propose({ ...IDEA, title: `Idea ${n}` }).status, "held");
   assert.deepEqual(propose({ ...IDEA, title: "One more" }), { status: "full" });
+  assert.throws(() => orchestrator.resolveIdea(posted.id, "later"), /Too many ideas/);
+  assert.equal(ideaMessages()[0].idea.status, "open");
+  assert.equal(store.read().ideas.held.length, 30);
   store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled: false }) }));
   clock.now = at(15, 8);
   orchestrator.ideasTick();
-  assert.equal(ideaMessages().length, 0);
+  assert.equal(ideaMessages().length, 1);
 });
 
 test("past the day's cap and in quiet hours an idea waits, then posts when its time comes", (t) => {
@@ -196,41 +223,54 @@ test("an agent's yes through Angelo never answers the owner's idea", async (t) =
   assert.equal(ideaMessages()[0].idea.status, "open");
 });
 
-test("a finished task looks once for follow-ups, and only while they're on", async (t) => {
+test("a finished task looks once for follow-ups in a read-only side question, and only while they're on", async (t) => {
   const { store, orchestrator, ideaMessages } = ideasSetup(t, { settings: { ideasFollowUps: true } });
   store.update((current) => ({
     ...current,
     tasks: [
       ...current.tasks,
-      { id: "t1", prompt: "Fix #1702", title: "Fix #1702", state: "started", projectPath: "/p/rdfood", sessionId: 3, provider: "claude" },
+      {
+        id: "t1",
+        prompt: "Fix #1702",
+        title: "Fix #1702",
+        state: "started",
+        projectPath: "/p/rdfood",
+        sessionId: 3,
+        provider: "claude",
+        permissionMode: "full",
+      },
     ],
   }));
   const asked = [];
   let session = { id: 3 };
+  let sideQuestion = false;
   const followUps = createIdeaFollowUps({
     store,
     settings: () => store.read().settings,
     now: () => 5,
     taskOfChat: (chatId) => (chatId === "/p/rdfood#3" ? store.task("t1") : null),
     sessionOf: () => session,
-    messageTask: async (taskId, text) => asked.push([taskId, text]),
+    aside: { ask: async (chatId, prompt, tools) => asked.push([chatId, prompt, tools]), running: () => sideQuestion },
     ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin) },
   });
-  assert.deepEqual(followUps.tools("/p/rdfood#9"), []);
   session = { id: 3, orchestrator: { blocked: { reason: "Sign in" } } };
   followUps.observe("/p/rdfood#3", { type: "turn-completed" });
   session = { id: 3 };
+  sideQuestion = true;
+  followUps.observe("/p/rdfood#3", { type: "turn-completed" });
+  sideQuestion = false;
   followUps.observe("/p/rdfood#3", { type: "turn-failed" });
+  followUps.observe("/p/rdfood#9", { type: "turn-completed" });
   assert.equal(store.task("t1").followUpAt, undefined);
 
   followUps.observe("/p/rdfood#3", { type: "turn-completed" });
   followUps.observe("/p/rdfood#3", { type: "turn-completed" });
   await until(() => asked.length === 1);
-  assert.deepEqual(asked, [["t1", FOLLOW_UP_PROMPT]]);
+  const [[chatId, prompt, [tool, ...more]]] = asked;
+  assert.deepEqual([chatId, prompt, more.length], ["/p/rdfood#3", FOLLOW_UP_PROMPT, 0]);
   assert.equal(store.task("t1").followUpAt, 5);
+  assert.deepEqual([tool.name, tool.readOnly], ["orchestrator_propose_idea", true]);
 
-  const [tool] = followUps.tools("/p/rdfood#3");
-  assert.equal(tool.name, "orchestrator_propose_idea");
   session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702", "push:the-ptf/milagre:fix/sign-in"] } };
   await tool.run(IDEA);
   const [{ text, idea }] = ideaMessages();
@@ -238,5 +278,5 @@ test("a finished task looks once for follow-ups, and only while they're on", asy
   assert.deepEqual([idea.fromTaskId, idea.projectPath, idea.detail, idea.after], ["t1", "/p/rdfood", "SignInSheet.tsx:88", "#1702"]);
 
   store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: false }) }));
-  assert.deepEqual(followUps.tools("/p/rdfood#3"), []);
+  await assert.rejects(tool.run({ ...IDEA, title: "Another" }), /no longer an Angelo task/);
 });

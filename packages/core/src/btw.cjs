@@ -97,6 +97,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
         chatId: entry.chatId,
         requestId: entry.requestId,
         context: ctx,
+        tools: entry.tools,
         resumeId: forkSession ? ctx.parentNativeId : null,
         forkSession,
         emit: (event) => handleEvent(entry, event),
@@ -112,7 +113,8 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
       handleEvent(entry, { type: "turn-failed", message: ipcErrorMessage(error) });
     }
   }
-  function ask(request = {}) {
+  /** `tools` are extra read-only host tools for this side session; clients over IPC can't pass them. */
+  function ask(request = {}, { tools = [] } = {}) {
     const chatId = typeof request.chatId === "string" ? request.chatId : "";
     const question = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!chatId) return Promise.reject(new Error("Choose a Chat before asking a side question."));
@@ -133,6 +135,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
         model: ctx.model,
         startedAt: now(),
         session: null,
+        tools,
       };
       entries.set(chatId, entry);
       publish(entry);

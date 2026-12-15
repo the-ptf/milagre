@@ -284,7 +284,7 @@ function registerOrchestrator(
     git,
     routines,
   },
-  { heldState, scopeStates, executionScopeForChat, notifyWaiting },
+  { heldState, scopeStates, executionScopeForChat, notifyWaiting, aside },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -480,7 +480,7 @@ function registerOrchestrator(
     sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
   });
   commands.handle("orchestrator:suggestion:resolve", (_event, id, action) => suggestions.resolve(id, action));
-  const followUps = wireIdeas({ commands, store, orchestrator, heldState, shutdown });
+  const followUps = wireIdeas({ commands, store, orchestrator, heldState, shutdown, aside });
   const taskTools = createTaskTools({
     taskOf: (chatId) => states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator ?? null,
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
@@ -494,7 +494,7 @@ function registerOrchestrator(
       followUps.observe(chatId, event);
     },
     limitRouting: (chatId) => orchestrator.limitRouting(chatId),
-    tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...followUps.tools(chatId), ...orchestrator.assistantTools(chatId)],
+    tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
   validation?.useTaskChecks(
@@ -565,7 +565,7 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
 const IDEAS_TICK_MS = 60_000;
 
 /** Angelo's ideas: Do it and Not now from the apps, follow-up reviews after its tasks, and held ideas posted when their time comes. */
-function wireIdeas({ commands, store, orchestrator, heldState, shutdown }) {
+function wireIdeas({ commands, store, orchestrator, heldState, shutdown, aside }) {
   commands.handle("orchestrator:idea:resolve", (_event, messageId, action) => {
     if (!IDEA_ACTIONS.includes(action)) throw new Error("Unknown idea action.");
     return orchestrator.resolveIdea(String(messageId), action);
@@ -585,7 +585,7 @@ function wireIdeas({ commands, store, orchestrator, heldState, shutdown }) {
     now: () => Date.now(),
     taskOfChat: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
     sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
-    messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
+    aside,
     ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin) },
   });
 }

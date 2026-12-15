@@ -44,6 +44,7 @@ export const setOrchestratorHome = setHome;
 export function useOrchestratorHostId(): string | null {
   const current = useSession().client?.url ?? null;
   const saved = useSyncExternalStore(subscribe, readHome);
+  useSyncExternalStore(allComputers.subscribe, allComputers.versions);
   return saved !== null && (saved === current || allComputers.clientFor(saved)) ? saved : current;
 }
 

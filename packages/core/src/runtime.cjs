@@ -1535,7 +1535,7 @@ function createRuntime(options) {
       git,
       routines,
     },
-    { heldState, scopeStates, executionScopeForChat: localMcp.executionScopeForChat, notifyWaiting: options.notifyWaiting },
+    { heldState, scopeStates, executionScopeForChat: localMcp.executionScopeForChat, notifyWaiting: options.notifyWaiting, aside: btw.aside },
   );
   autopilot = taskRuntime.autopilot;
 

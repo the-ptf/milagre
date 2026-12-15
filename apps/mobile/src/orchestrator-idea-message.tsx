@@ -110,7 +110,10 @@ export function IdeaMessage({
       </View>
       <View
         accessible
-        accessibilityLabel={[idea.title, message.text, where].filter(Boolean).join(". ")}
+        accessibilityLabel={[idea.title, message.text, where]
+          .filter(Boolean)
+          .map((part) => part.replace(/[.\s]+$/, ""))
+          .join(". ")}
         accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }] : undefined}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === "reply") onReply?.();
@@ -122,7 +125,7 @@ export function IdeaMessage({
             <ProjectIcon client={client} path={idea.projectPath} name={project} size={20} />
           </View>
         ) : null}
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexShrink: 1 }}>
           <Text selectable style={[body, { color: faded ? colors.ink3 : colors.ink, fontWeight: "600" }]}>
             {idea.title}
           </Text>

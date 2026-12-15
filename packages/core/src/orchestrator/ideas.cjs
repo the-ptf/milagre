@@ -105,6 +105,8 @@ function createIdeas({ store, settings, now, startTask, notify }) {
   }
 
   function later(message) {
+    const waiting = store.read().ideas.held.filter((entry) => entry.id !== message.idea.id).length;
+    if (waiting >= IDEAS_WAITING_MAX) throw new Error("Too many ideas are already waiting for tomorrow. Answer one of them first.");
     const askAt = ideaTomorrow(settings().ideasQuiet, now());
     store.update((current) => {
       const next = withIdea(current, message.id, { status: "later", askAt });

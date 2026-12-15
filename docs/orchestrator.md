@@ -34,8 +34,8 @@ agents, so no agent can approve an idea for the owner.
 
 - **Do it** adds the owner's "Do it" message, quoting the idea, and starts an execution task briefed with the idea's title and brief. It
   runs in the idea's Project only (the task's `pinnedProjectPath`, which routing can't change, and an execution grant of that one
-  Project) at the task permission mode, or the mode of the task that
-  found it when the setting is "Same as the Chat". The usual start window, Start now and Cancel apply. Undo retracts it until the task
+  Project) at the task permission mode, like a task the owner types: the owner's Angelo setting when they chose one, else ("Same as
+  the Chat") the mode of the task that found it. The usual start window, Start now and Cancel apply. Undo retracts it until the task
   starts.
 - **Not now** drops it. **Ask me tomorrow** holds a copy in `ideas.held` (`again: true`) and asks again when tomorrow's quiet hours end
   (9:00 with quiet hours off), moving the message to the end of the conversation; the copy survives the 150-message history cap. **Don't suggest like this** adds an owner memory note ("Don't suggest ideas like …", source
@@ -45,15 +45,16 @@ agents, so no agent can approve an idea for the owner.
   desktop") joins the task's brief. Anything else, an agent's send, a call's speech and messages with attachments go to the router as
   usual. Answering several ideas in one free-form reply needs a router intent, which arrives with the daily scout.
 - **Follow-ups.** Settings › Church › Angelo › Ideas › Suggest follow-ups after my tasks (off by default): after a task Chat's first
-  completed turn that isn't blocked or queued, the host sends it one review turn (`FOLLOW_UP_PROMPT` in `idea-follow-ups.cjs`) and marks the
-  task `followUpAt` so it happens once. The task's agent gets `orchestrator_propose_idea` (title, a one-line text naming the
-  problem so the owner recognises it, an optional detail, and the brief the task would get) and calls it at most once, or says "Nothing to add." Remote, analysis, review and Routine tasks are skipped.
-  The review turn runs at the task's own permission mode: like an analysis task, it is told to only read, but no provider enforces a
-  read-only turn yet. The daily scout needs such a session anyway; follow-ups move to it then.
+  completed turn that isn't blocked or queued, the host asks it one side question (`FOLLOW_UP_PROMPT` in `idea-follow-ups.cjs`) and
+  marks the task `followUpAt` so it happens once. The side question is a /btw session (`btw.cjs`): forked from the task's Chat,
+  `analysisOnly` whatever the task's permission mode, so it reads and can't change anything, and it shows and stops like any side
+  question. Besides the reads it gets `orchestrator_propose_idea` (title, a one-line text naming the problem so the owner recognises
+  it, an optional detail, and the brief the task would get), which only that session has, and calls it at most once or says "Nothing
+  to add." A side question the owner already has running skips the look. Remote, analysis, review and Routine tasks are skipped.
 - **Noise guards.** At most `ideasPerDay` ideas post per local day (10 by default); past it, and during quiet hours (`ideasQuiet`, 22:00
   to 8:00 by default), an idea waits in `orchestrator.json`'s `ideas.held` and posts when its time comes (a one-minute tick in the
   wiring, which also posts waiting ones once quiet hours are turned off or the cap raised). At most 30 wait; past that Angelo turns new
-  ones away. Every posted idea's title and time go to `ideas.recent` (the last 300), which counts the day and outlasts the message
+  ones away and Ask me tomorrow refuses until the owner answers one. Every posted idea's title and time go to `ideas.recent` (the last 300), which counts the day and outlasts the message
   history: an idea whose title matches one posted lately, held, or in the conversation, whatever the owner said to it, is a duplicate
   and isn't posted. A move from held to the conversation is one write.
 - **Notifications.** With `ideasNotify` on, a posted idea notifies with request id `angelo-idea:<id>` and chat id
