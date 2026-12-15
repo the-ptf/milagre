@@ -140,7 +140,7 @@ index 7b8b421..d825dce 100644
  
  enum AudioStreamFileFormat: String, Enumerable {
 diff --git a/node_modules/expo-audio/ios/AudioStream.swift b/node_modules/expo-audio/ios/AudioStream.swift
-index b6face9..5b2c979 100644
+index b6face9..e850eb2 100644
 --- a/node_modules/expo-audio/ios/AudioStream.swift
 +++ b/node_modules/expo-audio/ios/AudioStream.swift
 @@ -10,14 +10,23 @@ class AudioStream: SharedObject {
@@ -205,7 +205,7 @@ index b6face9..5b2c979 100644
      try session.setPreferredSampleRate(requestedSampleRate)
      try session.setActive(true)
  
-@@ -64,13 +88,128 @@ class AudioStream: SharedObject {
+@@ -64,13 +88,132 @@ class AudioStream: SharedObject {
        )
      }
  
@@ -217,7 +217,7 @@ index b6face9..5b2c979 100644
  
 -    let bufferSize = AVAudioFrameCount(targetSampleRate * 0.1)
 +    installTap(on: inputNode, format: hardwareFormat, targetFormat: targetFormat, converter: converter)
-+
+ 
 +    self.audioEngine = engine
 +    self.targetFormat = targetFormat
 +    try startEngine(engine)
@@ -233,10 +233,14 @@ index b6face9..5b2c979 100644
 +    #if os(iOS)
 +    if voiceCall {
 +#if compiler(>=6.2) // Xcode 26
-+      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
++      let handsFree = AVAudioSession.CategoryOptions.allowBluetoothHFP
 +#else
-+      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
++      let handsFree = AVAudioSession.CategoryOptions.allowBluetooth
 +#endif
++      // iOS refuses to change the category of an active session in the background, so one that already fits stays.
++      if session.category != .playAndRecord || !session.categoryOptions.contains(handsFree) {
++        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, handsFree, .allowBluetoothA2DP])
++      }
 +      if #available(iOS 18.2, *), session.isEchoCancelledInputAvailable {
 +        try? session.setPrefersEchoCancelledInput(true)
 +      }
@@ -325,7 +329,7 @@ index b6face9..5b2c979 100644
 +    isStreaming = false
 +    emitStatus(error: message)
 +  }
- 
++
 +  private func installTap(
 +    on inputNode: AVAudioInputNode,
 +    format hardwareFormat: AVAudioFormat,
@@ -336,7 +340,7 @@ index b6face9..5b2c979 100644
      inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: hardwareFormat) {
        [weak self] (buffer, when) in
        guard let self else { return }
-@@ -79,21 +218,16 @@ class AudioStream: SharedObject {
+@@ -79,21 +222,16 @@ class AudioStream: SharedObject {
          self.startTimestamp = when
        }
  
@@ -360,7 +364,7 @@ index b6face9..5b2c979 100644
    private func startEngine(_ engine: AVAudioEngine) throws {
      do {
        try engine.start()
-@@ -101,31 +235,42 @@ class AudioStream: SharedObject {
+@@ -101,31 +239,42 @@ class AudioStream: SharedObject {
        engine.inputNode.removeTap(onBus: 0)
        engine.stop()
        audioEngine = nil
@@ -420,7 +424,7 @@ index b6face9..5b2c979 100644
    func startFileRecording(url: URL, format: AudioStreamFileFormat) throws -> String {
      guard fileWriter == nil else {
        throw AudioStreamFileException(
-@@ -228,10 +373,12 @@ class AudioStream: SharedObject {
+@@ -228,10 +377,12 @@ class AudioStream: SharedObject {
      }
    }
  

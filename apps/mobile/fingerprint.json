@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "15eafdba141e938e58642d8d8945a5ebbd9e2c25465b914d067d1a8734ae0e19",
+    "hash": "f33ba60ee4f26af53704f2ce715a2d0a33e952ad795baa6641d63e6cd529178d",
     "sources": [
       {
         "type": "contents",
@@ -514,6 +514,14 @@
       },
       {
         "type": "file",
+        "filePath": "modules/glasses-remote/ios/GlassesLink.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "f055d50459d5b13c5fa61238e6af1c8fd19a94e541a4d0b57f5611ef2c99db4b"
+      },
+      {
+        "type": "file",
         "filePath": "modules/glasses-remote/ios/MilagreGlassesRemote.podspec",
         "reasons": [
           "local-dependency-native"
@@ -526,7 +534,15 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "b206a60ecf8b71abda17e5b8a91942cbf08d573bd6992401416e73dbcbb1a858"
+        "hash": "245f54b158f5c026a6fee0c60470c7f5e879e06606f906e9241cbf872413b001"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/glasses-remote/ios/StandbyMicrophone.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "8e49f2d4fa58eb1791ad7d8b5e5a5b695d704c6062c415e287e2b7a45c99d962"
       },
       {
         "type": "file",
@@ -686,7 +702,7 @@
         "reasons": [
           "native-dependency-patch"
         ],
-        "hash": "ce0815a4ebdd57462d2e00d820ee5394fade3fbec7fb1956cd1f585060e33405"
+        "hash": "36c5144c1baadb9c72e9bcfa4f8bc5746f45b5216a529c4b336edc15e8cb7ba8"
       },
       {
         "type": "file",
@@ -700,7 +716,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "9b7bd70c0128ab5db10eaf217fe26573d8a1d20ec7dafd84c997eded2cc5a301",
+    "hash": "14ac3bb219e7bca91bace08694ca98d6a2c6a4fe25fe456392687bb66efe4a54",
     "sources": [
       {
         "type": "contents",
@@ -1170,7 +1186,7 @@
         "reasons": [
           "native-dependency-patch"
         ],
-        "hash": "ce0815a4ebdd57462d2e00d820ee5394fade3fbec7fb1956cd1f585060e33405"
+        "hash": "36c5144c1baadb9c72e9bcfa4f8bc5746f45b5216a529c4b336edc15e8cb7ba8"
       },
       {
         "type": "file",

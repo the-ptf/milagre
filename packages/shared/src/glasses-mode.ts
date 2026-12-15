@@ -125,6 +125,7 @@ const SPOKEN = {
       "not-understood": "I couldn't make that out.",
       "not-sent": "That didn't reach your computer.",
       "no-answer": "No answer yet. It will be in the chat.",
+      "no-microphone": "I can't use the microphone. Open Milagre on your phone, then try again.",
     },
   },
   pt: {
@@ -146,6 +147,7 @@ const SPOKEN = {
       "not-understood": "Não consegui entender.",
       "not-sent": "Isso não chegou ao seu computador.",
       "no-answer": "Ainda sem resposta. Vai aparecer na conversa.",
+      "no-microphone": "Não consigo usar o microfone. Abra o Milagre no celular e tente de novo.",
     },
   },
 } as const;
@@ -194,7 +196,7 @@ export function spokenGlassesListening(language: GlassesLanguage): string {
   return SPOKEN[language].listening;
 }
 
-export type GlassesProblem = "not-heard" | "not-understood" | "not-sent" | "no-answer";
+export type GlassesProblem = "not-heard" | "not-understood" | "not-sent" | "no-answer" | "no-microphone";
 
 export function spokenGlassesProblem(problem: GlassesProblem, language: GlassesLanguage): string {
   return SPOKEN[language].problems[problem];
