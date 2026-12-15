@@ -81,8 +81,6 @@ const NOT_INDEXED: Record<string, string> = {
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "voice: Meta glasses": "opens the Meta glasses page",
-  "meta-glasses: Speech model": "opens the Speech model page",
-  "meta-glasses: Angelo's voice and language": "opens the Angelo page",
   "accounts: Usage limits": "opens the Usage limits page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",

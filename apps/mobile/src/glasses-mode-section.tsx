@@ -1,14 +1,11 @@
 import { Text, View } from "react-native";
-import { router } from "expo-router";
-import { speechModelFor } from "@milagre/shared/dictation";
-import { useDictationModel } from "./chat-display-setting";
 import { space } from "./design-tokens";
 import { GlassesHowItWorks } from "./glasses-how-it-works";
 import { GLASSES_STANDBY_OPTIONS, glassesStandbyOption, useGlassesMode, useGlassesStandbyLimit } from "./glasses-mode-setting";
 import { useGlassesSession } from "./glasses-session";
 import { Findable } from "./settings-find";
 import { useTheme } from "./theme";
-import { Group, ListRow, PullDown, Toggle, useStyles } from "./ui";
+import { Group, PullDown, Toggle, useStyles } from "./ui";
 
 export function GlassesModeSection() {
   const styles = useStyles();
@@ -17,7 +14,6 @@ export function GlassesModeSection() {
   const [standby, setStandby] = useGlassesStandbyLimit();
   const session = useGlassesSession();
   const limit = glassesStandbyOption(standby);
-  const speechModel = speechModelFor("phone", useDictationModel()[0]);
   return (
     <View style={{ gap: space.section }}>
       <GlassesHowItWorks />
@@ -51,10 +47,6 @@ export function GlassesModeSection() {
             </PullDown>
           </View>
         </Findable>
-      </Group>
-      <Group inset={0}>
-        <ListRow title="Speech model" value={speechModel.name} onPress={() => router.push("/dictation-model")} />
-        <ListRow title="Angelo's voice and language" onPress={() => router.push("/orchestrator-settings")} />
       </Group>
     </View>
   );
