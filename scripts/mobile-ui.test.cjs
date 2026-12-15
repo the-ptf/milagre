@@ -11525,7 +11525,7 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     assert.equal(rows[4].props.subtitle, "kiro@example.test");
     assert.equal(rows[5].props.value, "Auto-switch on");
     assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
+    assert.ok(!find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"), "terminal logins sit in the one account list");
     rows[1].props.onPress();
     rows[4].props.onPress();
     rows[5].props.onPress();

@@ -54,10 +54,6 @@ export function AccountsSection({ client, current, hostId, computerName }: { cli
               />
             );
           })}
-        </Group>
-      ) : null}
-      {terminals.length ? (
-        <Group title="Signed in from a terminal">
           {terminals.map((row) => (
             <ListRow
               key={row.provider}
