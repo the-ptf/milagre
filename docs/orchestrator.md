@@ -135,16 +135,17 @@ Replies never send the owner to other apps or links, even ones in the owner memo
 Photos the owner sends reach the router when it can see images (a Claude router, `claudeModel` marks itself
 `seesImages`); a Codex router only learns how many there are. The router treats a message with photos as a task, but
 when it still picks a follow-up the photos go with the words: into the started task's Chat, or onto the task's own
-photos while it waits or asks, so its Chat gets them when it starts (`joinImages` in `images.cjs`). The relay to another
-computer carries only text, so a follow-up with photos to a task placed there starts a new task instead, as does one
-that would take a waiting task past its photo cap or its prompt past the length a task keeps. A follow-up whose task is
-being rerouted, or was while the router decided, even back to the same place, waits as a new task for the owner to pick
-its Project, so words and photos never reach a Chat or Project the owner didn't pick: each reroute bumps the task's
-`reroutes` count, which the router's snapshot compares. A follow-up whose photos are gone by then fails and says so
-instead of sending only its words. Photos reach a Project's own Chat in a run only when the owner named that Project
-with `@project:`; a photo message the router would run anywhere else becomes a task (`standAlone` in `task-flow.cjs`).
-Each message also keeps its photos in `orchestrator-message-images/` until it leaves the conversation, and
-`orchestrator:message:images` serves them to the thread, which shows them as Chats do.
+photos while it waits or asks, in the same write as its words, so its Chat gets both when it starts or neither
+(`joinImages` in `images.cjs`). The relay to another computer carries only text, so a follow-up with photos to a task
+placed there starts a new task instead, as does one that would take a waiting task past its photo cap or its prompt (or
+a question's answer) past the length a task keeps. A follow-up whose task is being rerouted, or was while the router
+decided, even back to the same place, waits as a new task for the owner to pick its Project, so words and photos never
+reach a Chat or Project the owner didn't pick: each reroute bumps the task's `reroutes` count, which the router's
+snapshot compares. A follow-up whose photos are gone by then fails and says so instead of sending only its words. Photos
+reach a Project's own Chat in a run only when the owner named that Project with `@project:`; a photo message the router
+would run anywhere else becomes a task (`standAlone` in `task-flow.cjs`). Each message also keeps its photos in
+`orchestrator-message-images/` until it leaves the conversation, and `orchestrator:message:images` serves them to the
+thread, which shows them as Chats do.
 On an iPad wide enough for a docked panel, the phone app shows the desktop layout: the conversation in a centered column
 with Today and the task list beside it, hidden and shown from the header.
 

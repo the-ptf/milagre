@@ -14,6 +14,7 @@ const { JOINS_IMAGES, joinImages, MAX_TASK_IMAGES, savedImages } = require("./im
 const { createFirstReply, prepareTriage, quickEligible } = require("./call-triage.cjs");
 
 const ROUTED_TASKS = 20;
+const ANSWER_LIMIT = 2000;
 const WARM_MS = 20_000;
 const BOARD_MS = 1500;
 
@@ -217,7 +218,10 @@ function standAlone({ store, others, rerouting }, task, routed, projects) {
           (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null) ||
           (seen.reroutes ?? 0) !== (target.reroutes ?? 0))));
   if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
-  const words = `${target?.prompt}\n\n${task.request ?? task.prompt}`.length > ORCHESTRATOR_MAX_PROMPT;
+  const said = task.request ?? task.prompt;
+  const asked = target?.state === "needs-answer" && target.question;
+  const added = asked ? `${target.question.text} ${said.trim()}` : said;
+  const words = `${target?.prompt}\n\n${added}`.length > ORCHESTRATOR_MAX_PROMPT || (asked && said.trim().length > ANSWER_LIMIT);
   const full = task.images && JOINS_IMAGES.includes(target?.state) && ((target.images ?? 0) + task.images > MAX_TASK_IMAGES || words);
   return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
 }
@@ -573,13 +577,13 @@ function createTaskFlow({
   restoreTasks(store, schedule, settle);
 
   const actions = {
-    async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null) {
+    async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null, images = []) {
       const task = store.task(taskId);
-      const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
+      const label = typeof answer === "string" ? answer.trim().slice(0, ANSWER_LIMIT) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
       if (!label) throw new Error("Pick an answer or type one.");
       if (!said) say({ role: "user", kind: "answer", taskId, text: label, replyTo });
-      store.updateTask(taskId, (current) => ({
+      joinImages(ports.images, store, taskId, images, (current) => ({
         prompt: `${current.prompt}\n\n${current.question.text} ${label}`,
         question: null,
         state: "routing",
@@ -589,18 +593,19 @@ function createTaskFlow({
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
     async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = [], images = []) {
-      if (JOINS_IMAGES.includes(task.state))
-        try {
-          joinImages(ports.images, store, task.id, images);
-        } catch (error) {
-          say({ role: "bot", taskId: task.id, text: `I couldn't add those photos to ${task.title} (${error?.message ?? error}). Send them again.`, answers });
-          return store.task(task.id);
-        }
-      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
-      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
+      const unsaved = (error) => {
+        say({ role: "bot", taskId: task.id, text: `I couldn't add that to ${task.title} (${error?.message ?? error}). Send it again.`, answers });
+        return store.task(task.id);
+      };
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply, images).catch(unsaved);
       if (task.state === "waiting" || task.state === "needs-project") {
         const startAt = task.state === "waiting" && task.startAt != null ? Math.max(task.startAt, now() + settings().startDelaySeconds * 1000) : null;
-        store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}`, ...(startAt === null ? {} : { startAt }) }));
+        try {
+          joinImages(ports.images, store, task.id, images, (current) => ({ prompt: `${current.prompt}\n\n${text}`, ...(startAt === null ? {} : { startAt }) }));
+        } catch (error) {
+          return unsaved(error);
+        }
+        if (!said) say({ role: "user", taskId: task.id, text, replyTo });
         if (startAt !== null) schedule(task.id, startAt);
         say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);

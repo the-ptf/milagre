@@ -1000,7 +1000,7 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
   ports.images.drop(lost.id);
   reply = { intent: "followup", task: lost.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
   await orchestrator.send("plus this", { images: [more] });
-  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add those photos"));
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add that"));
   assert.match(store.read().messages.at(-1).text, /images are gone/, "a task whose photos are gone says so instead of starting with only the new ones");
   assert.equal(ports.images.load(lost.id), null);
 
@@ -1166,6 +1166,54 @@ test("a photo follow-up whose words its waiting task can't keep starts a task of
   assert.equal(store.task(waiting.id).images, 0, "the waiting task gets no photos it has no words for");
   assert.equal(store.task(late.id)?.images, 1);
   assert.match(store.task(late.id).prompt, /match this screen/);
+});
+
+test("a photo follow-up whose answer its asking task can't keep starts a task of its own", async (t) => {
+  const question = {
+    text: "Which screen?",
+    options: [
+      { label: "Settings", description: "" },
+      { label: "Profile", description: "" },
+    ],
+  };
+  let reply = { ...BRIEFED, question };
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, whenUnsure: "guess" } }));
+  const asking = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(asking.id)?.state === "needs-answer");
+  store.updateTask(asking.id, () => ({ prompt: "x".repeat(19_970) }));
+  reply = () => followUpTo(asking.id);
+  const late = await orchestrator.send("use the blue screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(asking.id).state, "needs-answer", "an answer cut short doesn't answer the question");
+  assert.equal(store.task(asking.id).images, 0);
+  assert.equal(store.task(late.id)?.images, 1);
+});
+
+test("a follow-up's photos join a waiting task only with its words, and a write that fails says so", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => (typeof reply === "function" ? reply() : JSON.stringify(reply));
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0, autoStart: false, whenUnsure: "guess" } }));
+  const waiting = await orchestrator.send("dark mode on the onboarding");
+  await until(() => store.task(waiting.id)?.state === "waiting");
+  const prompt = store.task(waiting.id).prompt;
+  const update = store.updateTask;
+  reply = () => {
+    store.updateTask = (id, change) => {
+      if (id !== waiting.id || !("prompt" in change(store.task(id)))) return update(id, change);
+      store.updateTask = update;
+      throw new Error("disk full");
+    };
+    return followUpTo(waiting.id);
+  };
+  await orchestrator.send("and match this screen", { images: [{ id: "a", name: "Screen.png", dataUrl: PNG }] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add that to"));
+  assert.match(store.read().messages.at(-1).text, /disk full/);
+  assert.equal(store.task(waiting.id).prompt, prompt);
+  assert.equal(store.task(waiting.id).images, 0);
+  assert.equal(ports.images.load(waiting.id), null, "its photos don't stay behind without their words");
 });
 
 test("a follow-up's photos its task can't record are taken back, so sending them again adds them once", (t) => {
