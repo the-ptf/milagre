@@ -55,9 +55,9 @@ export function useBarTitleWidth(actionCount: number) {
   return headerTitleWidth(useChatWidth(), actionCount, useRail());
 }
 
-/** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
+/** The room the Workspace tabs get in the header: everything between its left button and the actions, wherever iOS stands that bar. */
 export function useHeaderStripWidth(actionCount: number) {
-  const { left, right } = headerButtonRoom(actionCount, useSideColumn() ? "column" : null);
+  const { left, right } = headerButtonRoom(actionCount, useTitleRail());
   return Math.max(0, useChatWidth() - left - right);
 }
 
