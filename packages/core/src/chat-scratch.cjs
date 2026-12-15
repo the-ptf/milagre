@@ -27,21 +27,46 @@ function withScratch(env = process.env, folder) {
   return { ...env, MILAGRE_SCRATCH: folder, TMPDIR: folder, TEMP: folder, TMP: folder };
 }
 
+// Owner only: the folder holds query results, production logs and backups, and ~/.milagre/scratch is not under the
+// app's private data folder.
+const PRIVATE = 0o700;
+
 function createChatScratch({ root, now = () => Date.now(), platform = process.platform }) {
   const folderFor = (chatId) => path.join(root, folderName(chatId));
+  // One operation per folder at a time, so the sweep never deletes a folder a turn has just prepared.
+  const locks = new Map();
+  const locked = (folder, fn) => {
+    const run = (locks.get(folder) ?? Promise.resolve()).catch(() => {}).then(fn);
+    const tail = run.catch(() => {});
+    locks.set(folder, tail);
+    void tail.then(() => locks.get(folder) === tail && locks.delete(folder));
+    return run;
+  };
+  // A deleted Chat's folder is never made again, even by an advisor that was still starting when the Chat went.
+  const deleted = new Set();
   return {
     root,
     folderFor,
     instructions: (folder) => scratchInstructions(folder, platform),
-    // Made on demand and touched on every start, so the sweep counts days since the Chat's agent last ran.
-    async prepare(chatId) {
+    // Made on demand and touched on every start, so the sweep counts days since the Chat's agent last ran. Null for a
+    // deleted Chat.
+    prepare(chatId) {
       const folder = folderFor(chatId);
-      await fs.mkdir(folder, { recursive: true });
-      const at = new Date(now());
-      await fs.utimes(folder, at, at).catch(() => {});
-      return folder;
+      return locked(folder, async () => {
+        if (deleted.has(chatId)) return null;
+        await fs.mkdir(folder, { recursive: true, mode: PRIVATE });
+        // mkdir leaves an existing folder's mode alone.
+        await fs.chmod(folder, PRIVATE);
+        const at = new Date(now());
+        await fs.utimes(folder, at, at).catch(() => {});
+        return folder;
+      });
     },
-    remove: (chatId) => fs.rm(folderFor(chatId), { recursive: true, force: true }),
+    remove(chatId) {
+      deleted.add(chatId);
+      const folder = folderFor(chatId);
+      return locked(folder, () => fs.rm(folder, { recursive: true, force: true }));
+    },
     /** Deletes the folders no agent has started in for `maxIdleMs`; returns how many went. */
     async sweep({ maxIdleMs = MAX_IDLE_MS } = {}) {
       const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
@@ -49,10 +74,15 @@ function createChatScratch({ root, now = () => Date.now(), platform = process.pl
       for (const entry of entries) {
         if (!entry.isDirectory() || !FOLDER_NAME.test(entry.name)) continue;
         const folder = path.join(root, entry.name);
-        const stat = await fs.stat(folder).catch(() => null);
-        if (!stat || now() - stat.mtimeMs < maxIdleMs) continue;
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
-        removed += 1;
+        const gone = await locked(folder, async () => {
+          const stat = await fs.stat(folder).catch(() => null);
+          if (!stat || now() - stat.mtimeMs < maxIdleMs) return false;
+          return fs.rm(folder, { recursive: true, force: true }).then(
+            () => true,
+            () => false,
+          );
+        });
+        if (gone) removed += 1;
       }
       return removed;
     },

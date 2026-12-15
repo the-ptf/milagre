@@ -25,6 +25,10 @@ function streamKey(event) {
 // period, and are replaced when they crash or the chat changes provider or working directory.
 
 const sameAmbientSecrets = (before, after) => (before?.MILAGRE_SECRETS_AMBIENT ?? null) === (after?.MILAGRE_SECRETS_AMBIENT ?? null);
+// An idle session is kept only when it was started the way this turn would start it. A scratch folder that failed
+// before and is there now (or the other way) restarts it, so its agent is told about the folder.
+const sameLaunch = (existing, { accountId, env, scratch }) =>
+  existing.accountId === accountId && sameAmbientSecrets(existing.env, env) && existing.scratch === scratch;
 class SessionManager {
   constructor({
     createSession,
@@ -116,7 +120,7 @@ class SessionManager {
     if (
       sameChat &&
       !existing.session.closed &&
-      ((existing.accountId === accountId && sameAmbientSecrets(existing.env, request.env)) || existing.session.turnActive || busyWithoutTurn(existing))
+      (sameLaunch(existing, { accountId, env: request.env, scratch }) || existing.session.turnActive || busyWithoutTurn(existing))
     )
       return existing;
     if (background && existing.provider === provider && existing.cwd === cwd) return existing;
@@ -133,6 +137,7 @@ class SessionManager {
       args: request.args,
       workspaceRoots,
       workspaceInstructions: request.workspaceInstructions,
+      scratch,
       session: null,
       idleTimer: null,
     };

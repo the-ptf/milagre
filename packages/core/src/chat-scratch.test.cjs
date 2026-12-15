@@ -45,6 +45,32 @@ test("the sweep deletes only scratch folders no agent started in for 30 days", a
   assert.equal(await exists(stranger), true, "a folder Milagre didn't name stays");
 });
 
+test("a scratch folder is private to its owner, even one made before", { skip: process.platform === "win32" && "POSIX modes" }, async (t) => {
+  const scratch = createChatScratch({ root: await tempRoot(t) });
+  const folder = scratch.folderFor("/repo#1");
+  await fs.mkdir(folder, { recursive: true, mode: 0o755 });
+  await fs.chmod(folder, 0o755);
+  await scratch.prepare("/repo#1");
+  assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
+});
+
+test("a deleted Chat's scratch folder is not made again by a late start", async (t) => {
+  const scratch = createChatScratch({ root: await tempRoot(t) });
+  const folder = await scratch.prepare("/repo#1");
+  await scratch.remove("/repo#1");
+  assert.equal(await scratch.prepare("/repo#1"), null);
+  assert.equal(await exists(folder), false);
+});
+
+test("the sweep never deletes a folder a turn prepares while it runs", async (t) => {
+  let clock = Date.now();
+  const scratch = createChatScratch({ root: await tempRoot(t), now: () => clock });
+  await scratch.prepare("old");
+  clock += MAX_IDLE_MS + 60_000;
+  const [, folder] = await Promise.all([scratch.sweep(), scratch.prepare("old")]);
+  assert.equal(await exists(folder), true);
+});
+
 test("the agent's environment points its temporary directory at the scratch folder", () => {
   const env = withScratch({ PATH: "/bin", TMPDIR: "/var/tmp" }, "/home/me/.milagre/scratch/abc");
   assert.deepEqual(env, {
@@ -110,19 +136,41 @@ test("a Chat's agent writes in its scratch folder, is told about it and has it a
   assert.equal(await exists(folder), false);
 });
 
-test("a Chat still starts when its scratch folder can't be made", async (t) => {
+test("a Chat still starts when its scratch folder can't be made, and gets it once it can", async (t) => {
   t.mock.method(console, "warn", () => {});
+  let full = true;
   const created = [];
   const manager = new SessionManager({
     send: () => {},
-    scratch: { prepare: async () => Promise.reject(new Error("disk full")), instructions: () => "", remove: async () => {} },
+    scratch: {
+      prepare: async () => (full ? Promise.reject(new Error("disk full")) : "/scratch/1"),
+      instructions: () => "Scratch folder",
+      remove: async () => {},
+    },
     createSession: (provider, options) => {
-      const session = { options, closed: false, startTurn: async () => ({ turnId: "t1" }), close: async () => {} };
+      const session = {
+        options,
+        closed: false,
+        startTurn: async () => ({ turnId: "t1" }),
+        close: async () => {
+          session.closed = true;
+        },
+      };
       created.push(session);
       return session;
     },
   });
-  await manager.startTurn({ chatId: "/repo#1", provider: "claude", cwd: "/repo", prompt: "hi", env: { PATH: "/bin" } });
+  const turn = { chatId: "/repo#1", provider: "claude", cwd: "/repo", prompt: "hi", env: { PATH: "/bin" } };
+  await manager.startTurn(turn);
   assert.equal(created[0].options.env.MILAGRE_SCRATCH, undefined);
   assert.equal(created[0].options.access.writable(), undefined);
+
+  full = false;
+  await manager.startTurn(turn);
+  assert.equal(created.length, 2, "the idle session restarts to learn about its folder");
+  assert.equal(created[0].closed, true);
+  assert.equal(created[1].options.env.MILAGRE_SCRATCH, "/scratch/1");
+
+  await manager.startTurn(turn);
+  assert.equal(created.length, 2, "the same folder keeps the session");
 });
