@@ -1,0 +1,217 @@
+import { startCountdown } from "./orchestrator-thread.mjs";
+import { clock } from "./routines.mjs";
+
+const MINUTE = 60_000;
+const PRIORITY_TAGS = { 1: "Urgent", 2: "High" };
+
+const startOfDay = (at) => new Date(at).setHours(0, 0, 0, 0);
+const sameDay = (at, now) => at !== null && at !== undefined && startOfDay(at) === startOfDay(now);
+
+/** "just now", "12 min", "3 h" or "2 d" since `at`. */
+export function todayAgo(at, now) {
+  const minutes = Math.floor((now - at) / MINUTE);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} d`;
+}
+
+/** "Next at 9:00", "Next at 9:00 tomorrow" or "Next on Fri 16:00". */
+export function nextRunText(at, now) {
+  const days = Math.round((startOfDay(at) - startOfDay(now)) / (24 * 60 * MINUTE));
+  const time = clock(at);
+  if (days <= 0) return `Next at ${time}`;
+  if (days === 1) return `Next at ${time} tomorrow`;
+  const day = new Intl.DateTimeFormat("en-US", days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" }).format(at);
+  return `Next on ${day} ${time}`;
+}
+
+/** Where Today lists a Board card. A task held for Start now needs the owner, though the Board keeps it with the running ones. */
+export function todayPlace(task, { column, kind }) {
+  return task.state === "waiting" && startCountdown(task) === null ? { column: "needs", kind: "held" } : { column, kind };
+}
+
+/** A Board card's pending ask (`pendingAsk` from subchat-states) as Today's row needs it; null when it asks nothing. */
+export function todayAsk(ask, chatId) {
+  if (!ask || !chatId) return null;
+  if (ask.kind === "approval")
+    return { kind: "approval", chatId, requestId: ask.request.requestId, text: ask.request.command?.split("\n")[0].slice(0, 80) || ask.request.title };
+  const question = ask.request.questions?.[0]?.question;
+  return { kind: "question", chatId, requestId: ask.request.requestId, text: question || "Answer its question" };
+}
+
+const plainTitle = (title) => title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "");
+const prProject = (pr) => pr.projects?.[0] ?? null;
+const prAction = (pr, kind, label) => ({ kind, label, url: pr.url, number: pr.number, cwd: prProject(pr)?.cwd ?? null });
+
+function taskNeed(task, now) {
+  const base = { key: `task:${task.id}`, projectPath: task.projectPath ?? null, taskId: task.id, at: task.since ?? now };
+  const ago = task.since ? todayAgo(task.since, now) : null;
+  const waiting = ago ? ` · ${ago === "just now" ? "asked" : "waiting"} ${ago}` : "";
+  if (task.ask?.kind === "approval" && task.ask.chatId && task.ask.requestId) {
+    const action = { kind: "allow", label: "Allow", chatId: task.ask.chatId, requestId: task.ask.requestId, taskId: task.id };
+    return { ...base, title: `Allow ${task.ask.text}?`, meta: `${task.title}${waiting}`, action };
+  }
+  if (task.ask?.kind === "question")
+    return { ...base, title: task.ask.text, meta: `${task.title}${waiting}`, action: { kind: "answer", label: "Answer", taskId: task.id } };
+  if (task.kind === "answer")
+    return {
+      ...base,
+      title: task.question || task.title,
+      meta: `${task.title}${waiting}`,
+      action: { kind: "answer", label: "Answer", taskId: task.id },
+    };
+  if (task.kind === "held")
+    return { ...base, title: task.title, meta: `Ready to start${ago ? ` · ${ago}` : ""}`, action: { kind: "start", label: "Start now", taskId: task.id } };
+  if (task.kind === "pick-project")
+    return {
+      ...base,
+      title: `Pick a Project for “${task.title}”`,
+      meta: task.detail || "Angelo isn't sure where it goes",
+      action: { kind: "open-task", label: "Pick", taskId: task.id },
+    };
+  return {
+    ...base,
+    title: task.title,
+    meta: task.detail || "Waiting for you",
+    action: { kind: "open-task", label: "Open", taskId: task.id },
+  };
+}
+
+function pullRequestNeed(pr) {
+  const base = { key: `pr:${pr.url}`, projectPath: prProject(pr)?.path ?? null, title: plainTitle(pr.title), at: Date.parse(pr.updatedAt) || 0, url: pr.url };
+  const number = `#${pr.number}`;
+  if (pr.mergeable === "CONFLICTING") return { ...base, meta: `${number} · has conflicts`, action: prAction(pr, "open-pr", "Open") };
+  if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
+  if (pr.checks?.state === "fail") return { ...base, meta: `${number} · checks failing`, action: prAction(pr, "open-pr", "Open") };
+  if (pr.reviewDecision === "APPROVED" && pr.mergeable === "MERGEABLE" && pr.checks?.state !== "running") {
+    return { ...base, meta: `${number} · ${pr.checks?.state === "pass" ? "checks passed" : "approved"}`, action: prAction(pr, "merge", "Merge") };
+  }
+  return null;
+}
+
+const given = (requests, url) => requests.some((text) => text.includes(url));
+
+function queueItems({ linear, github, reviews, requests }) {
+  const issues = linear
+    .filter((issue) => !given(requests, issue.url))
+    .sort((a, b) => (a.priority || 5) - (b.priority || 5))
+    .map((issue) => ({
+      key: `linear:${issue.key}`,
+      projectPath: null,
+      source: "linear",
+      title: issue.title,
+      meta: `${issue.key} · Linear`,
+      ...(PRIORITY_TAGS[issue.priority] ? { tag: PRIORITY_TAGS[issue.priority] } : {}),
+      url: issue.url,
+      action: { kind: "give", label: "Give to Angelo", url: issue.url, prompt: `Work on Linear issue ${issue.key}: ${issue.title}\n${issue.url}` },
+    }));
+  const tickets = github
+    .filter((issue) => !given(requests, issue.url))
+    .map((issue) => ({
+      key: `github:${issue.url}`,
+      projectPath: issue.projectPath,
+      source: "github",
+      title: issue.title,
+      meta: `#${issue.number} · GitHub`,
+      url: issue.url,
+      action: {
+        kind: "give",
+        label: "Give to Angelo",
+        url: issue.url,
+        prompt: `In ${issue.projectName}, fix GitHub issue #${issue.number}: ${issue.title}\n${issue.url}`,
+      },
+    }));
+  const asked = reviews.map((pr) => ({
+    key: `review:${pr.url}`,
+    projectPath: prProject(pr)?.path ?? null,
+    title: plainTitle(pr.title),
+    meta: `#${pr.number}${pr.author?.login ? ` · from ${pr.author.login}` : ""}`,
+    url: pr.url,
+    action: prAction(pr, "open-pr", "Review"),
+  }));
+  return [...issues, ...tickets, ...asked];
+}
+
+function workingItems({ tasks, routines, pullRequests, now }) {
+  const running = tasks
+    .filter((task) => task.column === "running")
+    .map((task) => ({
+      key: `task:${task.id}`,
+      projectPath: task.projectPath ?? null,
+      taskId: task.id,
+      title: task.title,
+      meta: [task.detail, task.since ? todayAgo(task.since, now) : null].filter(Boolean).join(" · ") || "Starting",
+    }));
+  const byUrl = new Map(pullRequests.map((pr) => [pr.url, pr]));
+  const watching = routines
+    .filter((routine) => routine.trigger?.kind === "pull-request" && routine.angelo && !routine.completedAt && routine.enabled !== false)
+    .map((routine) => {
+      const pr = byUrl.get(routine.trigger.url);
+      const left = pr?.checks?.running
+        ? `${pr.checks.running} ${pr.checks.running === 1 ? "check" : "checks"} left`
+        : pr?.reviewDecision === "APPROVED"
+          ? "Approved"
+          : "Waiting for review";
+      return {
+        key: `watch:${routine.id}`,
+        projectPath: (pr && prProject(pr)?.path) ?? null,
+        title: `Watching #${routine.trigger.number} until it merges`,
+        meta: left,
+        url: routine.trigger.url,
+      };
+    });
+  const scheduled = routines
+    .filter(
+      (routine) =>
+        routine.target?.kind === "orchestrator" &&
+        routine.trigger?.kind !== "pull-request" &&
+        routine.enabled !== false &&
+        routine.nextRunAt &&
+        !routine.completedAt,
+    )
+    .sort((a, b) => a.nextRunAt - b.nextRunAt)
+    .slice(0, 1)
+    .map((routine) => ({ key: `routine:${routine.id}`, projectPath: null, title: routine.name, meta: nextRunText(routine.nextRunAt, now), idle: true }));
+  return [...running, ...watching, ...scheduled];
+}
+
+function doneItems({ tasks, merged, now }) {
+  const finished = tasks
+    .filter((task) => task.column === "done" && sameDay(task.doneAt, now))
+    .map((task) => ({ key: `task:${task.id}`, projectPath: task.projectPath ?? null, taskId: task.id, title: task.title, at: task.doneAt }));
+  const prs = merged
+    .filter((pr) => sameDay(Date.parse(pr.mergedAt), now))
+    .map((pr) => ({
+      key: `pr:${pr.url}`,
+      projectPath: prProject(pr)?.path ?? null,
+      title: `Merged ${plainTitle(pr.title)}, #${pr.number}`,
+      url: pr.url,
+      at: Date.parse(pr.mergedAt),
+    }));
+  return [...finished, ...prs].sort((a, b) => b.at - a.at);
+}
+
+/**
+ * Today: what needs the owner, what they could hand Angelo, what Angelo is on and what got done today. Pure: each app maps
+ * its own Board tasks, PR list, assigned issues and Angelo's Routines in. `requests` are Angelo's task requests, so an
+ * issue already given to Angelo leaves Your queue. `project` keeps one Project's rows (rows without one drop out).
+ */
+export function todaySections({ tasks = [], pullRequests = [], linear = [], github = [], routines = [], requests = [], project = null, now }) {
+  const open = pullRequests.filter((pr) => pr.state === "OPEN" && !pr.isDraft);
+  const watched = new Set(routines.filter((routine) => routine.trigger?.kind === "pull-request" && !routine.completedAt).map((routine) => routine.trigger.url));
+  const taskNeeds = tasks.filter((task) => task.column === "needs").map((task) => taskNeed(task, now));
+  const prNeeds = open
+    .filter((pr) => pr.authored && !watched.has(pr.url))
+    .map(pullRequestNeed)
+    .filter(Boolean);
+  const reviews = open.filter((pr) => pr.reviewRequested && !pr.authored);
+  const merged = pullRequests.filter((pr) => pr.state === "MERGED" && pr.authored && pr.mergedAt);
+  const keep = (item) => !project || item.projectPath === project;
+  return {
+    needs: [...taskNeeds.sort((a, b) => a.at - b.at), ...prNeeds.sort((a, b) => a.at - b.at)].filter(keep),
+    queue: queueItems({ linear, github, reviews, requests }).filter(keep),
+    working: workingItems({ tasks, routines, pullRequests: open, now }).filter(keep),
+    done: doneItems({ tasks, merged, now }).filter(keep),
+  };
+}

@@ -46,7 +46,17 @@ export function linearStatusLine(status: LinearStatus, where: "mac" | "phone"): 
 
 export type LinearIssueState = { name: string; type: "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled"; color: string };
 /** `workspace` is the workspace the issue was read from; a Mac that predates workspaces sends none. */
-export type LinearIssue = { key: string; title: string; url: string; branchName: string; description?: string; state: LinearIssueState; workspace?: string };
+/** `priority` is Linear's: 1 urgent, 2 high, 3 medium, 4 low; absent for none. */
+export type LinearIssue = {
+  key: string;
+  title: string;
+  url: string;
+  branchName: string;
+  description?: string;
+  priority?: number;
+  state: LinearIssueState;
+  workspace?: string;
+};
 /** `workspace` is the one listed and `workspaces` every connected one, for the picker's tabs. */
 export type LinearIssuesResult =
   | { issues: LinearIssue[]; workspace?: string; workspaces?: { id: string; name: string }[] }

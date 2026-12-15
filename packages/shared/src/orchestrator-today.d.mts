@@ -1,0 +1,76 @@
+import type { OrchestratorTask } from "./orchestrator.mjs";
+import type { PendingAsk } from "./subchat-states.ts";
+import type { PullRequestListItem } from "./pull-request-list.d.mts";
+
+export type TodayAsk = { kind: "approval" | "question"; chatId: string; requestId: string; text: string };
+
+/** One Angelo task as both apps' Boards place it. `since` is when it started waiting or working; `doneAt` when it finished. */
+export type TodayTask = {
+  id: string;
+  title: string;
+  projectPath: string | null;
+  column: "running" | "needs" | "review" | "done";
+  kind: string;
+  ask: TodayAsk | null;
+  question?: string | null;
+  detail?: string;
+  since?: number | null;
+  doneAt?: number | null;
+};
+
+export type TodayLinearIssue = { key: string; title: string; url: string; priority?: number };
+export type TodayGithubIssue = { projectPath: string; projectName: string; number: number; title: string; url: string };
+
+/** A Routine as `routines:list` returns it, Angelo's PR watches (`trigger.kind: "pull-request"`, `angelo: true`) included. */
+export type TodayRoutine = {
+  id: string;
+  name: string;
+  trigger: { kind: string; url?: string; number?: number };
+  target?: { kind: string };
+  enabled?: boolean;
+  nextRunAt?: number | null;
+  completedAt?: number;
+  angelo?: boolean;
+};
+
+export type TodayAction =
+  | { kind: "allow"; label: string; chatId: string; requestId: string; taskId: string }
+  | { kind: "answer" | "open-task" | "start"; label: string; taskId: string }
+  | { kind: "merge" | "open-pr"; label: string; url: string; number: number; cwd: string | null }
+  | { kind: "give"; label: string; url: string; prompt: string };
+
+export type TodayItem = {
+  key: string;
+  projectPath: string | null;
+  title: string;
+  meta: string;
+  tag?: string;
+  url?: string;
+  taskId?: string;
+  source?: "linear" | "github";
+  action?: TodayAction;
+  /** Scheduled, not running now. */
+  idle?: boolean;
+};
+
+export type TodayDone = { key: string; projectPath: string | null; title: string; taskId?: string; url?: string; at: number };
+
+export type TodaySections = { needs: TodayItem[]; queue: TodayItem[]; working: TodayItem[]; done: TodayDone[] };
+
+export function todayAgo(at: number, now: number): string;
+export function nextRunText(at: number, now: number): string;
+export function todayPlace(
+  task: Pick<OrchestratorTask, "state" | "startAt">,
+  card: Pick<TodayTask, "column" | "kind">,
+): Pick<TodayTask, "column" | "kind">;
+export function todayAsk(ask: PendingAsk<{ requestId: string; questions?: { question: string }[] }> | null, chatId: string | null): TodayAsk | null;
+export function todaySections(input: {
+  tasks?: TodayTask[];
+  pullRequests?: PullRequestListItem[];
+  linear?: TodayLinearIssue[];
+  github?: TodayGithubIssue[];
+  routines?: TodayRoutine[];
+  requests?: string[];
+  project?: string | null;
+  now: number;
+}): TodaySections;
