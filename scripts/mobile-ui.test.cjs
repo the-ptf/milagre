@@ -11514,20 +11514,21 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     const rows = findAll(tree, (n) => n.type === "ListRow");
     assert.deepEqual(
       rows.map((row) => row.props.title),
-      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Codex", "Kiro", "Usage limits"],
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Kiro", "Usage limits"],
+      "Codex, a terminal provider that is not installed, stays out of the list",
     );
     const terminal = rows[0].props;
     assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
     assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
     assert.equal(rows[2].props.subtitle, "Not signed in");
     assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
-    assert.deepEqual([rows[4].props.subtitle, rows[5].props.subtitle], ["Not installed", "kiro@example.test"]);
-    assert.equal(rows[6].props.value, "Auto-switch on");
+    assert.equal(rows[4].props.subtitle, "kiro@example.test");
+    assert.equal(rows[5].props.value, "Auto-switch on");
     assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
     assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
     rows[1].props.onPress();
+    rows[4].props.onPress();
     rows[5].props.onPress();
-    rows[6].props.onPress();
     assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
       { pathname: "/account", params: { provider: "claude", id: "work" } },
       { pathname: "/account", params: { provider: "kiro", id: "default" } },

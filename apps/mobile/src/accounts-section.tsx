@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { accountRows, accountStatus, accountTitle, rowKey, terminalRows } from "@milagre/shared/account-list";
+import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { TONE_INK, useAccounts } from "./accounts-data";
 import type { Client } from "./client";
@@ -32,7 +32,7 @@ export function AccountsSection({ client, current, hostId, computerName }: { cli
   const autoSwitch = useAutoSwitch(client);
   if (!client) return <Text style={styles.muted}>Connect to a computer to manage its accounts.</Text>;
   const rows = accountRows(snapshot);
-  const terminals = terminalRows(snapshot);
+  const terminals = listedTerminalRows(snapshot);
   const open = (provider: string, id: string) => router.push({ pathname: "/account", params: { provider, id, ...(hostId ? { hostId } : {}) } });
   return (
     <View style={{ gap: 24 }}>
