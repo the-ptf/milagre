@@ -1,22 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { widgetSnapshot, widgetTheme, type WidgetSource } from "@milagre/shared/widget-snapshot";
 import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
 import { AngeloWidgetLook } from "./angelo-widget-look";
 import { callWhenReady } from "./call-when-ready";
-import { nativeActivity } from "./live-activity-native";
 import { useSession } from "./session";
 import { getThemeSettings, subscribeTheme } from "./theme-store";
 import { widgetTokens, widgetUsage } from "./widget-usage-native";
+import { nativeWidgets } from "./widgets-native";
 
 const HIDE_TITLES_KEY = "milagre.widgets.hide-titles.v1";
 const WRITE_AFTER = 1000;
 const REFRESH_EVERY = 60_000;
 const CALL_LINK = "milagre://call-angelo";
 
-const Context = createContext({ available: false, hideTitles: false, error: "", setHideTitles: async (_hide: boolean) => {} });
+const Context = createContext({ showsTitles: false, hideTitles: false, error: "", setHideTitles: async (_hide: boolean) => {} });
 export const useWidgets = () => useContext(Context);
 
 function widgetSources(views: readonly HostView[]): WidgetSource[] {
@@ -43,7 +43,7 @@ function useSnapshotWriter(hideTitles: boolean | null) {
     .map((host) => host.id)
     .join("\n");
   useEffect(() => {
-    const native = nativeActivity;
+    const native = nativeWidgets;
     if (!native || hideTitles === null) return;
     const hiddenComputers = new Set(hidden.split("\n").filter(Boolean));
     let written = "";
@@ -92,7 +92,7 @@ function useSnapshotWriter(hideTitles: boolean | null) {
 
 function useWidgetRoutes() {
   useEffect(() => {
-    const native = nativeActivity;
+    const native = nativeWidgets;
     if (!native) return;
     const take = () => {
       if (AppState.currentState !== "active") return;
@@ -131,7 +131,7 @@ export function WidgetsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const value = useMemo(
-    () => ({ available: !!nativeActivity && hideTitles !== null, hideTitles: !!hideTitles, error, setHideTitles }),
+    () => ({ showsTitles: Platform.OS === "ios" && !!nativeWidgets && hideTitles !== null, hideTitles: !!hideTitles, error, setHideTitles }),
     [hideTitles, error, setHideTitles],
   );
   return (

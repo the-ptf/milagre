@@ -264,6 +264,16 @@ App Intents need the `com.apple.linkd` service, which `simslim` turns off: on a 
 
 The App Group is a new capability: the App ID and the widget extension's App ID need it in the Apple Developer portal before a signed build (EAS syncs it from the entitlements).
 
+## Home Screen widgets (Android)
+
+Android has **Usage** and **Call Angelo**, in the local module `apps/mobile/modules/home-widgets` and drawn with Glance. They show the same snapshot and mascot picture as on iPhone: `widgets.tsx` writes both through `widgets-native.ts`, which is the Live Activity module on iPhone and `MilagreHomeWidgets` on Android. The files stay in the app's no-backup folder. The other iPhone widgets have no Android version, and neither shows a Chat title, so Settings › Notifications leaves **Hide Chat titles in widgets** out there.
+
+**Usage** picks its layout from its size in dp: up to 230 wide is the iPhone's small one, up to 270 tall the medium, anything larger the large. Its settings (Android 12 opens them from a long press, older versions when the widget is added) offer the same choices as Edit Widget, and the computer only when there are several. Android says which widget was tapped, so the title switches that widget alone, and saving its settings returns it to the page Show names. Between writes the phone redraws it every 30 minutes, the shortest Android allows, so an age or a reset can run that late.
+
+The launcher switches between light and dark without asking the app. Rings and the calendar are therefore white pictures that Glance tints with a light and a dark color, never pictures with the color drawn in; before Android 12 they change at the next redraw.
+
+**Call Angelo** starts `CallAngeloActivity`, which saves the route and opens the app. The activity isn't exported, so no other app can start a call.
+
 ## Images
 
 `GET /media?projectPath=<abs>&path=<abs>` streams an image file to the paired app through the same authenticated bridge (token, Host and Origin rules). It serves only png, jpeg, gif, webp and heic files (checked by extension and file header) up to 15 MiB, and only from inside the Project's Worktrees, the Project's `.milagre/images` folder, the host profile's `mobile-attachments` folder and the folders where agents save generated images. Paths are resolved through symlinks first. Anything else returns 403, a non-image returns 415 and a relative path returns 400.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="milagre_usage_widget">Usage</string>
+  <string name="milagre_usage_widget_description">What your agents used, or how much of each account\'s limits is used. Tap the title to switch.</string>
+  <string name="milagre_call_angelo_widget">Call Angelo</string>
+  <string name="milagre_call_angelo_widget_description">Opens Angelo and starts a voice call.</string>
+  <dimen name="milagre_widget_corner">20dp</dimen>
+  <style name="MilagreWidgetSettings" parent="android:Theme.Material.NoActionBar" />
+</resources>
