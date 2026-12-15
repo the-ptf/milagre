@@ -7,7 +7,7 @@ const draft = !operator || !email;
 ---
 <Legal title="Privacy policy" description="How Milagre handles project data, AI providers, paired devices and notifications." noindex={draft}>
   {draft && <p class="draft">Draft for review. Operator identity and a private contact address must be confirmed before this policy is published or used for an App Store submission.</p>}
-  <p>Updated October 28, 2026.</p>
+  <p>Updated December 15, 2026.</p>
   <p>Milagre lets you work with coding agents on your computer and continue from a paired phone or computer. {operator ? `${operator} operates Milagre.` : "This draft covers the Milagre apps, pairing relay and website."} You do not need to create a Milagre account.</p>
 
   <h2>Your computer and paired devices</h2>
@@ -19,11 +19,15 @@ const draft = !operator || !email;
   <p>Providers process this information to generate responses and run your requested work. Retention and any use for training depend on the provider, your plan and your account settings. Review the policies for <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, <a href="https://openai.com/policies/privacy-policy/">OpenAI</a> and <a href="https://policies.google.com/privacy">Google</a>.</p>
   <p>Tools you connect, such as GitHub, Linear or MCP servers, receive the information needed for actions you or your agents perform. Their own terms and privacy policies apply. Review the tools and permissions in your provider accounts and Milagre Settings before sharing sensitive material.</p>
 
+  <h2>Voice</h2>
+  <p>Milagre uses the microphone only while you dictate, are on a call with Angelo or have glasses mode on. Glasses mode keeps the microphone on while the app is in the background or the phone is locked, so a tap on your glasses can start a call. Until you tap, that audio is discarded at once: it is not saved, turned into text or sent anywhere. In Settings you choose how long the microphone stays on in the background without a call; opening Milagre turns it on again, and turning glasses mode off turns it off. Speech is turned into text by a model on your device or on your paired computer. Milagre does not receive the audio.</p>
+  <p>Realtime voice is off until you turn it on and save your own OpenAI API key. While it is on, each call sends OpenAI, under your OpenAI account, your voice, the call's transcript and what Angelo needs to answer you. That includes the names of your Projects and repositories, the titles and status of tasks, Chats and pull requests, recent messages of your conversation with Angelo and the answers Angelo brings back. Turn it off in Settings > Angelo > Voice calls.</p>
+
   <h2>Notifications and Live Activities</h2>
   <p>If you enable notifications, your computer stores your push token and sends notification content through Expo and Apple or Google. Notifications can include Project or Chat names, question or approval text and response previews. These deliveries are separate from the encrypted pairing relay. Lock-screen notifications and Live Activities can expose content to someone holding your phone. You can turn them off in Settings > Notifications.</p>
 
   <h2>Updates, website and support</h2>
-  <p>The apps contact update services, including Expo and GitHub, to check for and download releases. Those requests expose ordinary connection information such as an IP address and app/runtime version to the service. Visiting this website sends network and browser information to its Cloudflare hosting service. The site requests the public GitHub star count through its server.</p>
+  <p>The apps contact update services, including Milagre's own update server on Cloudflare, Expo and GitHub, to check for and download releases. Those requests expose ordinary connection information such as an IP address and app/runtime version to the service. Visiting this website sends network and browser information to its Cloudflare hosting service. The site requests the public GitHub star count through its server.</p>
   <p>If you contact support, we receive the information you choose to provide. Do not send provider credentials, pairing links or private project files. GitHub issues are public.</p>
 
   <h2>Retention, removal and your choices</h2>

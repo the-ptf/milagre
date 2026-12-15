@@ -95,6 +95,7 @@ test("independent quick checks run in parallel, while the site commands sharing 
     "npm run knip",
     "npm run typecheck:mobile",
     "npm run typecheck:relay",
+    "npm run typecheck:console",
     "npm run build:renderer --workspace milagre",
   ])
     assert.ok(commands.includes(command), command);

@@ -41,7 +41,7 @@
         "expo-camera",
         {
           "cameraPermission": "Milagre uses the camera to scan your computer's pairing code and to take photos for a Chat.",
-          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre listens when you dictate a message, call Angelo or use glasses mode. Your voice is turned into text on this device, unless you turn on Realtime voice, which sends your calls to OpenAI.",
           "recordAudioAndroid": false
         }
       ],
@@ -73,7 +73,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre listens when you dictate a message, call Angelo or use glasses mode. Your voice is turned into text on this device, unless you turn on Realtime voice, which sends your calls to OpenAI.",
           "recordAudioAndroid": true,
           "enableBackgroundPlayback": true,
           "enableBackgroundRecording": true
@@ -153,7 +153,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "Milagre connects to your computer directly when you are on the same network.",
-        "NSSpeechRecognitionUsageDescription": "Milagre turns your dictated message into text on this device. Your voice never leaves it."
+        "NSSpeechRecognitionUsageDescription": "Milagre turns your speech into text on this device with Apple's speech recognition."
       }
     },
     "android": {
