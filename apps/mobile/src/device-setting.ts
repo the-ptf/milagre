@@ -38,22 +38,32 @@ export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value
   return Object.assign(useSetting, { get, load });
 }
 
+type SettingStorage = {
+  getItemAsync: (key: string) => Promise<string | null>;
+  setItemAsync: (key: string, value: string) => Promise<void>;
+};
+
+const unlockedStorage: SettingStorage = {
+  getItemAsync: SecureStore.getItemAsync,
+  setItemAsync: (key, value) => SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
+};
+
 /** A value kept on this device only, loaded on first subscription. */
 export function deviceSetting<T>(
   key: string,
   initial: T,
   parse: (saved: string) => T,
   serialize: (value: T) => string,
-  { whenMissing = initial, reportFailures = false }: { whenMissing?: T; reportFailures?: boolean } = {},
+  { whenMissing = initial, reportFailures = false, storage = unlockedStorage }: { whenMissing?: T; reportFailures?: boolean; storage?: SettingStorage } = {},
 ) {
   return phoneSetting(
     initial,
     async () => {
-      const saved = await SecureStore.getItemAsync(key);
+      const saved = await storage.getItemAsync(key);
       return saved === null ? whenMissing : parse(saved);
     },
     async (next) => {
-      const saving = SecureStore.setItemAsync(key, serialize(next), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      const saving = storage.setItemAsync(key, serialize(next));
       await (reportFailures ? saving : saving.catch(() => {}));
     },
   );

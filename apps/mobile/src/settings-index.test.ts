@@ -23,7 +23,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
     shared("chat-row.ts"),
     shared("chat-display.ts"),
   ],
-  voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx"],
+  voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx", "glasses-mode-section.tsx"],
   "dictation-language": ["app/(tabs)/(settings)/dictation-language.tsx"],
   "dictation-model": ["app/(tabs)/(settings)/dictation-model.tsx"],
   notifications: ["app/(tabs)/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],

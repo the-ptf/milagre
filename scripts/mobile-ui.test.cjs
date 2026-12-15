@@ -346,6 +346,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
       // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
       // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
       if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
@@ -7367,6 +7369,31 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   });
   return { PullDown, PageScroll, sheets };
 }
+
+test("a row that scrolls sideways fades only the side with more content", () => {
+  const react = hookHost();
+  react.forwardRef = (fn) => fn;
+  const { PageScroll } = pullDownHost(react);
+  const render = () => {
+    react.begin();
+    return PageScroll({ horizontal: true, fadeEdges: true, children: "Tabs" }, null);
+  };
+  const row = () => find(render(), (node) => node.type === "GestureScrollView").props;
+  const faded = () => {
+    const { colors, start, end } = render().props.maskElement.props;
+    assert.deepEqual([start.x, start.y, end.x, end.y], [0, 0, 1, 0], "the fade runs sideways");
+    return [colors[0] !== colors[1], colors.at(-1) !== colors[1]];
+  };
+  row().onLayout({ nativeEvent: { layout: { width: 300, height: 36 } } });
+  row().onContentSizeChange(300, 36);
+  assert.deepEqual(faded(), [false, false], "tabs that fit stay whole");
+  row().onContentSizeChange(700, 36);
+  assert.deepEqual(faded(), [false, true], "more tabs wait on the right");
+  row().onScroll({ nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+  assert.deepEqual(faded(), [true, true]);
+  row().onScroll({ nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+  assert.deepEqual(faded(), [true, false], "the last tab stays clear at the end");
+});
 
 test("shared mobile scrolling fades only the edges with more content and keeps native callbacks and its ref", () => {
   const react = hookHost();
@@ -20312,6 +20339,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   for (const width of [320, 375, 402, 430]) {
     for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 16 + 72 <= width, `${width} pt`);
   }
+});
+
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
 });
 
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {

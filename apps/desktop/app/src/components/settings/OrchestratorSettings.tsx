@@ -26,6 +26,7 @@ import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { Mascot } from "../orchestrator/Mascot";
 import { AUTOPILOT_TITLES } from "../../lib/orchestrator-names";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { SettingsNavRow } from "./settings-parts";
 import { MODEL_SEPARATOR as SEP, modelOptions, splitModel } from "./orchestrator-models";
 import { OrchestratorMemoryRow, OrchestratorMemorySettings } from "./OrchestratorMemorySettings";
@@ -425,21 +426,23 @@ function OrchestratorForm({
 
 function PageTitle({ trail, back, onBack }: { trail: string[]; back: string; onBack: () => void }) {
   return (
-    <div className="flex items-center gap-3">
-      <IconButton label={back} icon={ArrowLeft01Icon} onClick={onBack} />
-      <h1 className="flex min-w-0 items-center gap-2 text-22 font-semibold tracking-[-0.02em] text-ink">
-        {trail.map((part, index) => (
-          <span key={part} className="flex items-center gap-2">
-            {index > 0 && (
-              <span className="text-ink-3">
-                <Icon icon={ArrowRight01Icon} size={16} />
-              </span>
-            )}
-            <span className={index < trail.length - 1 ? "text-ink-3" : ""}>{part}</span>
-          </span>
-        ))}
-      </h1>
-    </div>
+    <SettingsTitle
+      back={<IconButton label={back} icon={ArrowLeft01Icon} onClick={onBack} />}
+      title={
+        <>
+          {trail.map((part, index) => (
+            <span key={part} className="flex items-center gap-2">
+              {index > 0 && (
+                <span className="text-ink-3">
+                  <Icon icon={ArrowRight01Icon} size={16} />
+                </span>
+              )}
+              <span className={index < trail.length - 1 ? "text-ink-3" : ""}>{part}</span>
+            </span>
+          ))}
+        </>
+      }
+    />
   );
 }
 
