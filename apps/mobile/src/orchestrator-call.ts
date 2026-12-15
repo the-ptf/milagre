@@ -498,5 +498,11 @@ export function useConversationCall(
     request.current += 1;
     endCurrent();
   }, [endCurrent]);
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
   return useMemo(() => ({ ...current, start, end, error }), [current, start, end, error]);
 }

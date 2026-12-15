@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { useRealtimeCall } from "./useRealtimeCall";
 import { useVoiceCall } from "./useVoiceCall";
@@ -35,5 +35,11 @@ export function useAngeloCall(
     request.current += 1;
     endCurrent();
   }, [endCurrent]);
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
   return useMemo(() => ({ ...current, start, end, error }), [current, start, end, error]);
 }

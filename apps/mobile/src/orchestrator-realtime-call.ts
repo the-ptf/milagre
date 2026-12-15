@@ -63,12 +63,13 @@ function micSender(send: (audio: string) => void) {
   };
 }
 
-function hangUp(line: Line | null, after: Promise<unknown> = Promise.resolve()) {
+/** `keepSession` leaves the audio session to a newer call that already owns it. */
+function hangUp(line: Line | null, after: Promise<unknown> = Promise.resolve(), keepSession = false) {
   if (!line) return Promise.resolve();
   line.call.close();
   line.player.stop();
   line.socket.close();
-  return after.then(() => line.mic?.close());
+  return after.then(() => line.mic?.close({ keepSession }));
 }
 
 /**
@@ -180,7 +181,8 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
       return true;
     } catch (cause) {
       if (!current) opened?.close();
-      closing.current = hangUp(current);
+      const replaced = !settingUp() && live.current !== "off";
+      closing.current = hangUp(current, Promise.resolve(), replaced);
       if (settingUp()) {
         fail(`Realtime voice couldn't start: ${cause instanceof Error ? cause.message : String(cause)}`);
         move("off");
