@@ -13,7 +13,7 @@ const SAMPLES = {
 } as const;
 
 /**
- * Settings › Orchestrator › Voice calls: the one language calls are held in, its voice with a sample, the pace, and
+ * Settings › Angelo › Voice calls: the one language calls are held in, its voice with a sample, the pace, and
  * whether calls go through an OpenAI Realtime model instead.
  */
 export function OrchestratorVoiceSection({
@@ -41,7 +41,7 @@ export function OrchestratorVoiceSection({
     speaker.finish();
   };
   return (
-    <Group title="Voice calls" inset={0}>
+    <Group inset={0}>
       <MenuRow
         title="Language"
         subtitle="What you speak and what it answers"
