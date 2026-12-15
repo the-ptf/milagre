@@ -84,6 +84,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
   const level = useRef(0);
   const line = useRef<Line | null>(null);
   const live = useRef<CallPhase>("off");
+  const attempt = useRef(0);
   const micOff = useRef(false);
   const handoffs = useRef(new Set<string>());
   const said = useRef(new Set<string>());
@@ -97,6 +98,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
   }, []);
 
   const end = useCallback(() => {
+    attempt.current += 1;
     const current = line.current;
     line.current = null;
     const chime = current && live.current !== "setup" ? playCallChime("end").catch(() => {}) : Promise.resolve();
@@ -123,18 +125,24 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
   const start = useCallback(async () => {
     if (live.current !== "off") return true;
     if (!client) return false;
-    const settingUp = () => live.current === "setup";
+    const mine = ++attempt.current;
+    const settingUp = () => attempt.current === mine;
     setError(null);
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     handoffs.current = new Set();
     said.current = new Set();
     setCallId(id);
     move("setup");
+    let opened: WebSocket | null = null;
     let current: Line | null = null;
     try {
       await closing.current;
       if (!(await askForMicrophone()).granted) throw new Error("Allow the microphone to talk to Angelo.");
-      const socket = await connect(await client.call<Started>("orchestrator:realtime:start", [{}]));
+      const started = await client.call<Started>("orchestrator:realtime:start", [{}]);
+      if (!settingUp()) throw new Error("hung up");
+      const socket = await connect(started);
+      opened = socket;
+      if (!settingUp()) throw new Error("hung up");
       const send = (event: Record<string, unknown>) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(event));
       const player = createPcmPlayer({ level, onIdle: () => current?.call.played() });
       const call = createRealtimeCall({
@@ -144,7 +152,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
         interrupted: () => player.stop(),
         tool: async (name, args) => {
           const result = await client.call<RealtimeToolResult>("orchestrator:realtime:tool", [id, name, args]);
-          if (result.messageId) handoffs.current.add(result.messageId);
+          if (result.messageId && attempt.current === mine) handoffs.current.add(result.messageId);
           return result;
         },
         turn: (heard, spoken) => void client.call("orchestrator:realtime:turn", [id, heard, spoken]).catch(() => {}),
@@ -159,6 +167,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
       });
       current.mic = await openMic(current);
       if (!settingUp()) throw new Error("hung up");
+      if (socket.readyState !== WebSocket.OPEN) throw new Error("The realtime call dropped.");
       socket.addEventListener("close", () => {
         if (line.current?.socket !== socket) return;
         fail("The realtime call dropped.");
@@ -170,6 +179,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
       move("listening");
       return true;
     } catch (cause) {
+      if (!current) opened?.close();
       closing.current = hangUp(current);
       if (settingUp()) {
         fail(`Realtime voice couldn't start: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -226,6 +236,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
 
   useEffect(
     () => () => {
+      attempt.current += 1;
       void hangUp(line.current);
       line.current = null;
     },

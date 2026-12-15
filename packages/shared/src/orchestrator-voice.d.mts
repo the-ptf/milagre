@@ -1,3 +1,4 @@
+import type { SecretInput, SecretSummary } from "./secrets.mjs";
 export type CallLanguage = "en" | "pt";
 export interface CallVoice {
   id: string;
@@ -29,8 +30,8 @@ export const REALTIME_COPY: Readonly<{
 export function realtimeKeyStatus(secrets: readonly { name: string; hint: string | null }[] | null | undefined): string;
 export function realtimeKeyInput(
   value: string,
-  existing: { projects: "all" | string[]; note: string | null } | null | undefined,
-): { name: "REALTIME_VOICE_KEY"; value: string; projects: "all" | string[]; note: string };
+  existing: Pick<SecretSummary, "projects" | "delivery" | "askEachUse" | "unattended" | "note"> | null | undefined,
+): SecretInput & { name: "REALTIME_VOICE_KEY"; value: string };
 export const VOICE_DEFAULTS: Readonly<Record<CallLanguage, string>>;
 export function normalizeCallVoices(raw: unknown): Record<CallLanguage, string>;
 export function spokenLanguage(text: string): CallLanguage;

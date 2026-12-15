@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { useRealtimeCall } from "./useRealtimeCall";
 import { useVoiceCall } from "./useVoiceCall";
@@ -18,12 +18,22 @@ export function useAngeloCall(
 ) {
   const local = useVoiceCall(messages, send, voices, terms);
   const remote = useRealtimeCall(messages);
-  const { start: startLocal } = local;
-  const { start: startRemote } = remote;
+  const request = useRef(0);
+  const { start: startLocal, phase: localPhase } = local;
+  const { start: startRemote, phase: remotePhase } = remote;
+  const idle = localPhase === "off" && remotePhase === "off";
   const start = useCallback(async () => {
-    if (!realtime || !(await startRemote())) await startLocal();
-  }, [realtime, startLocal, startRemote]);
+    if (!idle) return;
+    const mine = ++request.current;
+    if (realtime && (await startRemote())) return;
+    if (request.current === mine) await startLocal();
+  }, [idle, realtime, startLocal, startRemote]);
   const error = [local.error, remote.error].filter((entry) => entry !== null).sort((a, b) => b.at - a.at)[0] ?? null;
-  const current = remote.phase !== "off" ? remote : local;
-  return useMemo(() => ({ ...current, start, error }), [current, start, error]);
+  const current = remotePhase !== "off" ? remote : local;
+  const { end: endCurrent } = current;
+  const end = useCallback(() => {
+    request.current += 1;
+    endCurrent();
+  }, [endCurrent]);
+  return useMemo(() => ({ ...current, start, end, error }), [current, start, end, error]);
 }

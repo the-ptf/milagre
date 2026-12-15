@@ -10,15 +10,15 @@ import { InlineError } from "../primitives/InlineError";
 import { Select } from "../primitives/Select";
 import { Row } from "./SettingsGroup";
 
-/** This computer's secrets, kept current: the key row reads whether the realtime key is saved. */
+/** This computer's secrets, kept current: the key row reads whether the realtime key is saved and what reach it has. */
 function useSecrets() {
-  const [secrets, setSecrets] = useState<SecretSummary[] | null>(null);
+  const [secrets, setSecrets] = useState<{ list: SecretSummary[] | null; error: string }>({ list: null, error: "" });
   useEffect(() => {
     const read = () =>
       void window.milagre.secrets
         .list()
-        .then(setSecrets)
-        .catch(() => setSecrets(null));
+        .then((list) => setSecrets({ list, error: "" }))
+        .catch((cause: unknown) => setSecrets({ list: null, error: ipcErrorMessage(cause) }));
     read();
     return window.milagre.secrets.onChanged(read);
   }, []);
@@ -27,7 +27,7 @@ function useSecrets() {
 
 /** Settings › Angelo › Voice calls: the realtime switch, its model and the OpenAI key the host keeps. */
 export function RealtimeVoiceSettings({ settings, save }: { settings: OrchestratorSettings; save: (patch: Partial<OrchestratorSettings>) => void }) {
-  const secrets = useSecrets();
+  const { list: secrets, error: readError } = useSecrets();
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -62,7 +62,7 @@ export function RealtimeVoiceSettings({ settings, save }: { settings: Orchestrat
               className="flex items-center gap-1.5"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (key.trim()) saveKey();
+                if (key.trim() && secrets && !saving) saveKey();
               }}
             >
               <Input
@@ -75,13 +75,13 @@ export function RealtimeVoiceSettings({ settings, save }: { settings: Orchestrat
                 className="w-44"
                 onChange={(event) => setKey(event.target.value)}
               />
-              <Button type="submit" variant="secondary" disabled={!key.trim() || saving}>
+              <Button type="submit" variant="secondary" disabled={!key.trim() || saving || !secrets}>
                 {REALTIME_COPY.save}
               </Button>
             </form>
           </Row>
           <InlineError size={12} className="px-4">
-            {error}
+            {error || readError}
           </InlineError>
         </div>
       )}

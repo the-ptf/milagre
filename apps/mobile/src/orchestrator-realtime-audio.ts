@@ -21,6 +21,7 @@ export function createPcmPlayer({ level, onIdle }: { level: { current: number };
   let itemId = "";
   let heardMs = 0;
   let piece: Piece | null = null;
+  let writing = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
 
@@ -55,11 +56,21 @@ export function createPcmPlayer({ level, onIdle }: { level: { current: number };
   async function playNext() {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (piece || !waitingBytes) return;
+    if (piece || writing || !waitingBytes) return;
     const mine = generation;
     const bytes = take();
-    const file = await soundFile(bytes, REALTIME_RATE);
-    if (mine !== generation) return void file.delete();
+    writing = true;
+    let file: File;
+    try {
+      file = await soundFile(bytes, REALTIME_RATE);
+    } finally {
+      writing = false;
+    }
+    if (mine !== generation) {
+      file.delete();
+      if (waitingBytes) void playNext();
+      return;
+    }
     const player = createAudioPlayer({ uri: file.uri });
     const loudness = envelope(new Int16Array(bytes.buffer, 0, bytes.byteLength >> 1), REALTIME_RATE);
     const current: Piece = {
@@ -87,7 +98,7 @@ export function createPcmPlayer({ level, onIdle }: { level: { current: number };
       const bytes = pcmBytes(base64);
       waiting.push(bytes);
       waitingBytes += bytes.length;
-      if (piece) return;
+      if (piece || writing) return;
       if (waitingBytes >= START_BYTES) void playNext();
       else timer ??= setTimeout(() => void playNext(), START_WAIT_MS);
     },
@@ -99,7 +110,7 @@ export function createPcmPlayer({ level, onIdle }: { level: { current: number };
       for (let index = Math.max(0, at - 8); index <= at + 1; index += 1) loudest = Math.max(loudest, piece.loudness[index] ?? 0);
       return loudest;
     },
-    playing: () => Boolean(piece) || waitingBytes > 0,
+    playing: () => Boolean(piece) || writing || waitingBytes > 0,
     /** Stops at once; what of the current item was heard, or null when nothing played. */
     stop() {
       generation += 1;
