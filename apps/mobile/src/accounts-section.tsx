@@ -40,10 +40,10 @@ function AccountLogo({ provider, isDefault }: { provider: ModelProvider; isDefau
           testID="default-badge"
           style={{
             position: "absolute",
-            right: -5,
-            bottom: -5,
-            width: 15,
-            height: 15,
+            right: -6,
+            bottom: -6,
+            width: 16,
+            height: 16,
             borderRadius: radius.full,
             borderWidth: 2,
             borderColor: colors.surface,
@@ -52,7 +52,7 @@ function AccountLogo({ provider, isDefault }: { provider: ModelProvider; isDefau
             justifyContent: "center",
           }}
         >
-          <Icon icon={Tick02Icon} color={colors.onGreen} size={8} strokeWidth={3} />
+          <Icon icon={Tick02Icon} color={colors.onGreen} size={12} strokeWidth={2.5} />
         </View>
       ) : null}
     </View>
