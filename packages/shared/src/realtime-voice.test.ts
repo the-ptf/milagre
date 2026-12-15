@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { OrchestratorMessage } from "./orchestrator.mjs";
+import { realtimeKeyInput } from "./orchestrator-voice.mjs";
 import { createRealtimeCall, lateAnswers, pcmBase64, pcmBytes, resample, type RealtimeToolResult } from "./realtime-voice.ts";
 
 function harness(tools: Record<string, (args: Record<string, unknown>) => RealtimeToolResult> = {}) {
@@ -148,9 +149,25 @@ test("late answers skip the spoken promise, task replies and anything already sa
     message({ id: "t", role: "bot", answers: "m1", text: "On it: Fix.", taskId: "t1" }),
     message({ id: "a", role: "bot", answers: "m1", text: "It's in auth.ts." }),
     message({ id: "x", role: "bot", answers: "m2", text: "Not a handoff." }),
+    message({ id: "f", role: "event", kind: "failed", answers: "m1", text: "No Project matched." }),
   ];
-  assert.deepEqual(lateAnswers(messages, new Set(["m1"]), said), ["It's in auth.ts."]);
+  assert.deepEqual(lateAnswers(messages, new Set(["m1"]), said), ["It's in auth.ts.", "The task couldn't start: No Project matched."]);
   assert.deepEqual(lateAnswers(messages, new Set(["m1"]), said), []);
+});
+
+test("replacing the realtime key keeps the reach and use rules the saved one has", () => {
+  const saved = { projects: ["github.com/acme/app"], delivery: "on-demand", askEachUse: true, unattended: false, note: "Mine" } as const;
+  assert.deepEqual(realtimeKeyInput(" sk-new ", { ...saved, projects: [...saved.projects] }), {
+    name: "REALTIME_VOICE_KEY",
+    value: "sk-new",
+    ...saved,
+  });
+  assert.deepEqual(realtimeKeyInput("sk-first", null), {
+    name: "REALTIME_VOICE_KEY",
+    value: "sk-first",
+    projects: "all",
+    note: "OpenAI key for Angelo's realtime voice calls",
+  });
 });
 
 test("resampling keeps the length ratio and the base64 PCM round-trips", () => {

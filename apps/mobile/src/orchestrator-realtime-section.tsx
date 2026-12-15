@@ -49,8 +49,9 @@ function RealtimeKey() {
   const [error, setError] = useState("");
   const list = secrets.loaded?.secrets ?? [];
   const existing = list.find((secret) => secret.name === REALTIME_KEY_SECRET);
+  const ready = Boolean(secrets.loaded) && Boolean(value.trim()) && !saving;
   const saveKey = async () => {
-    if (!value.trim() || saving) return;
+    if (!ready) return;
     setSaving(true);
     setError("");
     try {
@@ -73,14 +74,7 @@ function RealtimeKey() {
         onSubmitEditing={() => void saveKey()}
       />
       <Text style={styles.caption}>{`${realtimeKeyStatus(list)}. ${REALTIME_COPY.keyDescription}.`}</Text>
-      <PillButton
-        title={REALTIME_COPY.save}
-        secondary
-        disabled={!value.trim() || saving}
-        loading={saving}
-        onPress={() => void saveKey()}
-        style={{ alignSelf: "flex-start" }}
-      />
+      <PillButton title={REALTIME_COPY.save} secondary disabled={!ready} loading={saving} onPress={() => void saveKey()} style={{ alignSelf: "flex-start" }} />
       {error || secrets.error ? <InlineError message={error || secrets.error} /> : null}
     </View>
   );

@@ -219,13 +219,20 @@ export type RealtimeCall = ReturnType<typeof createRealtimeCall>;
 
 /**
  * Angelo's later answers to what a call handed off, for the call to say: bot text replies to a handoff's message after
- * the first one (the spoken promise itself), leaving task briefs and task replies to their cards.
+ * the first one (the spoken promise itself), and a task that failed to start, leaving task briefs and task replies to
+ * their cards.
  */
 export function lateAnswers(messages: readonly OrchestratorMessage[], handoffs: ReadonlySet<string>, said: Set<string>) {
   const first = new Set<string>();
   const out: string[] = [];
   for (const message of messages) {
-    if (message.role !== "bot" || !message.answers || !handoffs.has(message.answers)) continue;
+    if (!message.answers || !handoffs.has(message.answers)) continue;
+    if (message.role === "event" && message.kind === "failed") {
+      if (!said.has(message.id)) out.push(`The task couldn't start: ${message.text.trim() || "no reason given"}`);
+      said.add(message.id);
+      continue;
+    }
+    if (message.role !== "bot") continue;
     if (!first.has(message.answers)) {
       first.add(message.answers);
       said.add(message.id);

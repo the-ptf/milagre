@@ -53,6 +53,7 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
   const level = useRef(0);
   const line = useRef<Line | null>(null);
   const live = useRef<CallPhase>("off");
+  const attempt = useRef(0);
   const handoffs = useRef(new Set<string>());
   const said = useRef(new Set<string>());
   const fail = useCallback((text: string) => setError({ text, at: Date.now(), checkChat: false }), []);
@@ -63,6 +64,7 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
   }, []);
 
   const end = useCallback(() => {
+    attempt.current += 1;
     const current = line.current;
     line.current = null;
     if (current && live.current !== "setup") callChime("end");
@@ -76,7 +78,8 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
   /** Starts the call; false when it couldn't, so the caller can fall back to today's voice. */
   const start = useCallback(async () => {
     if (live.current !== "off") return true;
-    const settingUp = () => live.current === "setup";
+    const mine = ++attempt.current;
+    const settingUp = () => attempt.current === mine;
     setError(null);
     const id = crypto.randomUUID();
     handoffs.current = new Set();
@@ -104,16 +107,17 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const answer = await window.milagre.startRealtimeCall({ sdp: offer.sdp ?? "" });
+      if (!settingUp()) throw new Error("hung up");
       await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
       await opened(channel);
-      if (!settingUp()) throw new Error("hung up");
+      if (!settingUp() || channel.readyState !== "open") throw new Error("hung up");
       const call = createRealtimeCall({
         send: (event) => channel.readyState === "open" && channel.send(JSON.stringify(event)),
         phase: (next: RealtimePhase) => move(next),
         interrupted: () => null,
         tool: async (name, args) => {
           const result = await window.milagre.runRealtimeTool(id, name, args);
-          if (result.messageId) handoffs.current.add(result.messageId);
+          if (result.messageId && attempt.current === mine) handoffs.current.add(result.messageId);
           return result;
         },
         turn: (heard, spoken) => void window.milagre.recordRealtimeTurn(id, heard, spoken).catch(() => {}),
@@ -173,6 +177,7 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
 
   useEffect(
     () => () => {
+      attempt.current += 1;
       hangUp(line.current);
       line.current = null;
     },

@@ -69,14 +69,12 @@ export function realtimeKeyStatus(secrets) {
   return saved.hint ? `Saved, ends in ${saved.hint}` : "Saved";
 }
 
-/** The `secrets:set` input that saves the key, keeping the reach the secret already has. */
+/** The `secrets:set` input that saves the key, keeping the reach and use rules the secret already has. */
 export function realtimeKeyInput(value, existing) {
-  return {
-    name: REALTIME_KEY_SECRET,
-    value: String(value).trim(),
-    projects: existing?.projects ?? "all",
-    note: existing?.note ?? "OpenAI key for Angelo's realtime voice calls",
-  };
+  const input = { name: REALTIME_KEY_SECRET, value: String(value).trim() };
+  if (!existing) return { ...input, projects: "all", note: "OpenAI key for Angelo's realtime voice calls" };
+  const { projects, delivery, askEachUse, unattended, note } = existing;
+  return { ...input, projects, delivery, askEachUse, unattended, note };
 }
 
 export const VOICE_DEFAULTS = Object.freeze({ en: CALL_VOICES.en[0].id, pt: CALL_VOICES.pt[0].id });

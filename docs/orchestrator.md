@@ -325,8 +325,11 @@ clears the output buffer), and each answered turn saved through `orchestrator:re
 user line with `call` and a bot line that answers it, so it folds into the "Call with Angelo" row. `handoff` sends the
 request with `{ call, promised }`: the message goes to the router like a call turn, but `flow.promise` makes the
 promise the model just said its first reply (`keepPromise`), with no triage and no draft, and the router is told it.
-Later bot replies to a handed-off message (`lateAnswers`) are said on the call once it is quiet. If the call can't
-start (off, no key, OpenAI refuses it, no network) the app shows why and starts the local call instead.
+Later bot replies to a handed-off message, and a task that failed to start from it (`lateAnswers`), are said on the
+call once it is quiet. If the call can't start (off, no key, OpenAI refuses it, no network) the app shows why and starts
+the local call instead; End during setup cancels that attempt (an attempt counter, checked after each await), so it
+neither adopts a later call's state nor falls back. Saving the key from Settings waits for the secret list and sends the
+saved secret's scope and use rules back with the new value, because `secrets:set` replaces the whole record.
 
 ## Task Chat visibility and parent navigation
 
