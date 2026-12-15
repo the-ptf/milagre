@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { OrchestratorVoiceSection } from "./orchestrator-voice-section";
 import { router } from "expo-router";
 import { TASK_OUTCOMES, TASK_PERMISSION_MODES, normalizeTaskOutcome, type OrchestratorMemory, type OrchestratorSettings } from "@milagre/shared/orchestrator";
@@ -11,6 +11,7 @@ import { dimmed, OrchestratorSection, MenuRow } from "./orchestrator-section";
 import { useSession } from "./session";
 import { Group, Row } from "./settings-list";
 import { ErrorNotice, useStyles } from "./ui";
+import { useGlassesMode } from "./glasses-mode-setting";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 
@@ -19,6 +20,15 @@ function MemoryRow({ memory }: { memory: OrchestratorMemory }) {
   return (
     <Group inset={0}>
       <Row title="Memory" subtitle={memorySummary(memory)} onPress={() => router.push("/orchestrator-memory")} />
+    </Group>
+  );
+}
+
+function MetaGlassesRow() {
+  const [glasses] = useGlassesMode();
+  return (
+    <Group inset={0}>
+      <Row title="Meta glasses" value={glasses ? "On" : "Off"} onPress={() => router.push("/meta-glasses")} />
     </Group>
   );
 }
@@ -90,6 +100,7 @@ export function OrchestratorSettingsPage() {
         />
         <RolesSection settings={settings} models={session.models} save={save} />
       </View>
+      {Platform.OS === "ios" && <MetaGlassesRow />}
     </View>
   );
 }

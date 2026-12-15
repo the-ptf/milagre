@@ -80,7 +80,7 @@ const NOT_INDEXED: Record<string, string> = {
   "computers: Leave fleet": "drawn only with Fleet on; the Fleet page, found by its own name, has Leave fleet too",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
-  "voice: Meta glasses": "opens the Meta glasses page",
+  "orchestrator-settings: Meta glasses": "opens the Meta glasses page",
   "accounts: Usage limits": "opens the Usage limits page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",

@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "5fa548eef342c81bbdfd3f8c9fe298592f556e5a0b999e69fedd5cfd7232a14e",
+    "hash": "9b944e53d348bff54e950269e02106e4707282da074273dcf55b8f24c3e87a04",
     "sources": [
       {
         "type": "contents",
@@ -514,6 +514,14 @@
       },
       {
         "type": "file",
+        "filePath": "modules/glasses-remote/ios/GlassesLink.swift",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "fabc4eab53381b21061484e9b7d281e84d5cfd68a473e84c6a49149622efb192"
+      },
+      {
+        "type": "file",
         "filePath": "modules/glasses-remote/ios/MilagreGlassesRemote.podspec",
         "reasons": [
           "local-dependency-native"
@@ -526,7 +534,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "df2729e553042e84c4ab12a62802ea84d1ad49beb1c1f2dac6230591c1b40841"
+        "hash": "d41422a36368f5057895dbd6a88c9757fee90632df1ec923dced95bc8575456d"
       },
       {
         "type": "file",
@@ -534,7 +542,7 @@
         "reasons": [
           "local-dependency-native"
         ],
-        "hash": "a1256a7f16406350f69d8c2f60c271736fc7c5dbbe1db490f8b13b796c1f0dee"
+        "hash": "7b3b1b523bbde3484bf097eb56506f0e95bfe8e2ee5f27feca152f419cd8134a"
       },
       {
         "type": "file",
@@ -694,7 +702,7 @@
         "reasons": [
           "native-dependency-patch"
         ],
-        "hash": "ce0815a4ebdd57462d2e00d820ee5394fade3fbec7fb1956cd1f585060e33405"
+        "hash": "36c5144c1baadb9c72e9bcfa4f8bc5746f45b5216a529c4b336edc15e8cb7ba8"
       },
       {
         "type": "file",
@@ -708,7 +716,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "9b7bd70c0128ab5db10eaf217fe26573d8a1d20ec7dafd84c997eded2cc5a301",
+    "hash": "14ac3bb219e7bca91bace08694ca98d6a2c6a4fe25fe456392687bb66efe4a54",
     "sources": [
       {
         "type": "contents",
@@ -1178,7 +1186,7 @@
         "reasons": [
           "native-dependency-patch"
         ],
-        "hash": "ce0815a4ebdd57462d2e00d820ee5394fade3fbec7fb1956cd1f585060e33405"
+        "hash": "36c5144c1baadb9c72e9bcfa4f8bc5746f45b5216a529c4b336edc15e8cb7ba8"
       },
       {
         "type": "file",
