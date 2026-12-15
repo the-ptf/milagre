@@ -25645,14 +25645,14 @@ test("a widget's call starts once on Angelo's page, and a link to the page never
   const { WidgetsProvider } = load("widgets.tsx", {
     react: widgetReact,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { AppState, Linking: { openURL: async (url) => opened.push(url) } },
+    "react-native": { AppState, Linking: { openURL: async (url) => opened.push(url) }, Platform: { OS: "android" } },
     "expo-secure-store": { getItemAsync: () => new Promise(() => {}) },
     "@milagre/shared/widget-snapshot": {},
     "./all-computers": {},
     "./angelo-widget-look": { AngeloWidgetLook: "AngeloWidgetLook" },
     "./call-when-ready": waiting,
-    "./live-activity-native": {
-      nativeActivity: {
+    "./widgets-native": {
+      nativeWidgets: {
         addListener: (event, listener) => {
           if (event === "widgetRoute") routeSaved = listener;
           return { remove() {} };

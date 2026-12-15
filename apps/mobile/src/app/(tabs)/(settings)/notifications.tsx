@@ -120,7 +120,7 @@ export function NotificationsView() {
         {!activity.available ? <Text style={styles.muted}>Live Activities are unavailable in this build or disabled in system settings.</Text> : null}
         <InlineError message={activity.error} />
       </View>
-      {widgets.available ? (
+      {widgets.showsTitles ? (
         <View style={styles.card}>
           <Toggle title="Hide Chat titles in widgets" selected={widgets.hideTitles} onPress={() => void widgets.setHideTitles(!widgets.hideTitles)} />
           <Text style={styles.muted}>Home Screen and Lock Screen widgets show the Project and branch instead.</Text>

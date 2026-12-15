@@ -716,7 +716,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "14ac3bb219e7bca91bace08694ca98d6a2c6a4fe25fe456392687bb66efe4a54",
+    "hash": "6080cb3db42c946146ae9890656e315b4c59b0042bda1ea750b7dae15aa2d978",
     "sources": [
       {
         "type": "contents",
@@ -1098,6 +1098,15 @@
       },
       {
         "type": "contents",
+        "id": "expo-module-config:home-widgets",
+        "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"cloud.milagre.widgets.MilagreHomeWidgetsModule\"]}}",
+        "reasons": [
+          "local-dependency-expo-module"
+        ],
+        "hash": "0ce6892bb65698328b03136bf05888106e75a48a3fdc06c97051df8268a3201f"
+      },
+      {
+        "type": "contents",
         "id": "expo-module-config:image-paste",
         "contents": "{\"coreFeatures\":null,\"listed\":true,\"section\":{\"modules\":[\"cloud.milagre.imagepaste.MilagreImagePasteModule\"]}}",
         "reasons": [
@@ -1139,6 +1148,94 @@
           "extra-source"
         ],
         "hash": "94ae3eb15a9ea1d21b6238376095f84e7893713d3aa0026a2f2d6ca985a59f93"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/build.gradle",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "2417447f94a3352a712b3f9e988fcae1195d322e0fb06f860926fe47f7d1eef3"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/AccountsPage.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "54673f3134accece6c595b35a4edab39882072d4e233287b882e4764b8c16ce0"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/AnalyticsPage.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "50f0ee3b7d6ef6c0a032f9e82f837253865d41fff3cc5f23104153531dfef6b9"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/CallAngeloWidget.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "79fb4f1d01a6b1ae9f7bec5ee00a1bdf58dfbc374482e0b987f3daa7b67709c8"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/MilagreHomeWidgetsModule.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "ad4a394c55a9424d2f2f804af6753279a52f64f356317d970300f516f6d1fe06"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/UsageSettingsActivity.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "4787f17029764ba7e7cc17df3b3bf7c2e9ae068870968a4fd70b96d4a8dd955d"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/UsageWidget.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "9e9823c16160a25409a3a68eb657ccd030c37358fa077db99e5304ab77dd756e"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/WidgetDrawings.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "1681ecd460602b2ef12db0d2c654cd498c1c40932778fb82954995a86e503ee8"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/WidgetSnapshot.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "e8ba72052751fdcf42761b49636ff3a6fa0a2e879a3d7415d5fee2c106667507"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/WidgetStore.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "fff342ca2434e81f7d166f5b4f925e0dcf3e2f3cc71ec92bb31df603bc36a8ce"
+      },
+      {
+        "type": "file",
+        "filePath": "modules/home-widgets/android/src/main/java/cloud/milagre/widgets/WidgetStyle.kt",
+        "reasons": [
+          "local-dependency-native"
+        ],
+        "hash": "d0c40148361d2284a9cc961af77d1d16dd294dedb0c50db139de647c4385afea"
       },
       {
         "type": "file",
