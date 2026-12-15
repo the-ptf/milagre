@@ -69,7 +69,8 @@ export function useOrchestratorNames() {
 
 export function modelName(id: string | null, models: readonly ModelOption[] = MODEL_CATALOG): string {
   if (!id) return "No model";
-  return models.find((model) => model.id === id)?.name ?? id;
+  const named = (list: readonly ModelOption[]) => list.find((model) => model.id === id)?.name;
+  return named(models) ?? named(MODEL_CATALOG) ?? id;
 }
 
 export function routeLabel(task: Pick<OrchestratorTask, "model" | "effort">, models?: readonly ModelOption[]): string {

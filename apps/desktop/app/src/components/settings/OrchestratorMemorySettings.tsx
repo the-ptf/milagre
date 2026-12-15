@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Delete02Icon } from "@hugeicons/core-free-icons";
-import { MEMORY_GROUPS, type OrchestratorMemory } from "@milagre/shared/orchestrator";
+import { MEMORY_GROUPS } from "@milagre/shared/orchestrator";
 import { GROUP_TITLES, useOrchestratorNames } from "../../lib/orchestrator-names";
 import { forgetMemory, importMemory, saveMemoryNotes, saveOrchestratorSettings, useOrchestrator } from "../../lib/orchestrator-store";
 import { Button, IconButton } from "../primitives/Button";
@@ -8,18 +8,6 @@ import { Checkbox, SettingCheckbox } from "../primitives/Checkbox";
 import { InlineError } from "../primitives/InlineError";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Group, Row } from "./SettingsGroup";
-import { SettingsNavRow } from "./settings-parts";
-
-function memorySummary(memory: OrchestratorMemory) {
-  if (!memory.importedAt && !memory.notes.length) return "Nothing read yet";
-  const found = memory.sources.filter((source) => source.found).map((source) => source.name);
-  return `${memory.notes.length} ${memory.notes.length === 1 ? "note" : "notes"}${found.length ? `, read from ${found.join(", ")}` : ""}`;
-}
-
-export function OrchestratorMemoryRow({ onOpen }: { onOpen: () => void }) {
-  const { memory } = useOrchestrator();
-  return <SettingsNavRow data-settings-row data-orchestrator-memory-row title="Memory" description={memorySummary(memory)} iconSize={16} onOpen={onOpen} />;
-}
 
 export function OrchestratorMemorySettings() {
   const { memory, settings } = useOrchestrator();
@@ -37,7 +25,7 @@ export function OrchestratorMemorySettings() {
   const setNotes = (notes: typeof memory.notes) => void saveMemoryNotes(notes).catch((cause: Error) => setError(cause.message));
   const found = memory.sources.filter((source) => source.found).map((source) => source.name);
   return (
-    <Group title="Memory">
+    <Group>
       <Row
         label="What it knows about you"
         description={
