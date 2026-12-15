@@ -32,7 +32,7 @@
       "project": ["src/**"]
     },
     "apps/mobile": {
-      "entry": ["src/app/**/*.tsx", "src/*.test.ts", "fingerprint.config.cjs"],
+      "entry": ["src/app/**/*.tsx", "src/*.test.ts"],
       "project": ["src/**"],
       "ignoreDependencies": ["buffer"]
     },

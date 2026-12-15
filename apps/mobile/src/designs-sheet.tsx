@@ -48,6 +48,7 @@ import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { useDesignBuildIn } from "./design-build-in";
 import { pageFileName } from "./page-file-name";
 import { ViewerActionsTrigger, ViewerHeader, isCompactViewer, useCompactCanvasTop } from "./compact-viewer-bar";
+import { useSplitLayout } from "./split-context";
 
 type CanvasView = { mode: "design" | "canvas"; id: string | null };
 type CanvasCommand = Record<string, unknown> & { t: string };
@@ -104,7 +105,7 @@ export function DesignsSheet({
   const { client, snapshot, reconnects } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
-  const compact = isCompactViewer(!!onClose);
+  const compact = isCompactViewer(!!onClose, useSplitLayout().widthClass);
   const canvasTop = useCompactCanvasTop(compact);
   const source = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
   const chatKey = hostId && chatId ? `${hostId}|${chatId}|designs` : null;

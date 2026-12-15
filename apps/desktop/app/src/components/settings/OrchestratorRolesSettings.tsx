@@ -46,7 +46,7 @@ function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: M
 
 export function OrchestratorRolesSettings({ settings, models, save }: { settings: Settings; models: ModelOption[]; save: Save }) {
   return (
-    <Group title="Roles and models" footer="A role with no model is off: the router never picks it.">
+    <Group footer="A role with no model is off: the router never picks it.">
       {settings.roles.map((role) => (
         <RoleRow
           key={role.id}

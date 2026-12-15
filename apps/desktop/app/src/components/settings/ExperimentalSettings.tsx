@@ -3,7 +3,7 @@ import { useFleetSetting, saveFleetSetting } from "../../lib/fleet-setting";
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "../../lib/review-agent";
 import { useEffect, useState } from "react";
-import { onAngeloSettingsRequest, takeAngeloSettingsRequest } from "../../lib/angelo-settings-request";
+import { onAngeloSettingsRequest, takeAngeloSettingsRequest, type ChurchPlace } from "../../lib/angelo-settings-request";
 import type { ModelOption } from "../../model";
 import { OrchestratorRow, OrchestratorSettingsPage } from "./OrchestratorSettings";
 import { SettingCheckbox } from "../primitives/Checkbox";
@@ -18,15 +18,17 @@ export function ExperimentalSettings({ title, models, onOpenKeybindings }: { tit
   const fleetEnabled = useFleetSetting();
   const [fleetError, setFleetError] = useState("");
   const reviewAgent = useReviewAgent();
-  const [page, setPage] = useState<"church" | "orchestrator">(() => (takeAngeloSettingsRequest() ? "orchestrator" : "church"));
+  const [page, setPage] = useState<ChurchPlace>(() => takeAngeloSettingsRequest() ?? "church");
   useEffect(
     () =>
       onAngeloSettingsRequest(() => {
-        if (takeAngeloSettingsRequest()) setPage("orchestrator");
+        const place = takeAngeloSettingsRequest();
+        if (place) setPage(place);
       }),
     [],
   );
-  if (page === "orchestrator") return <OrchestratorSettingsPage models={models} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
+  if (page !== "church")
+    return <OrchestratorSettingsPage models={models} place={page} onPlace={setPage} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
   return (
     <>
       <SettingsTitle title={title} />
@@ -47,7 +49,7 @@ export function ExperimentalSettings({ title, models, onOpenKeybindings }: { tit
             {fleetError}
           </p>
         )}
-        <OrchestratorRow onOpen={() => setPage("orchestrator")} />
+        <OrchestratorRow onOpen={() => setPage("main")} />
         <Row
           label="Floating inbox"
           description="A thin bar attached to the screen edge. Drag its grip to show docking targets over a dimmed desktop. Drop left, right, or bottom; release elsewhere to return. The bottom bar is horizontal. Hover a dot to preview its Chat."

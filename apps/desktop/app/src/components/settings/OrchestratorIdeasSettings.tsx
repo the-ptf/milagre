@@ -12,10 +12,10 @@ const OFF = "off";
 const FROM = [{ value: OFF, label: "Off" }, ...HOURS];
 
 /** What Angelo may suggest unasked: follow-ups, the morning scout, how many a day, quiet hours and whether they notify. */
-export function IdeasGroup({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
+export function OrchestratorIdeasSettings({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
   const quiet = settings.ideasQuiet;
   return (
-    <Group title="Ideas" footer="Angelo never changes code, opens a pull request or messages anyone from an idea until you say Do it.">
+    <Group footer="Angelo never changes code, opens a pull request or messages anyone from an idea until you say Do it.">
       <Row
         label="Suggest follow-ups after my tasks"
         description="When a task finishes, Angelo looks once for related work: the same bug elsewhere, a missing test. It only reads until you say Do it."

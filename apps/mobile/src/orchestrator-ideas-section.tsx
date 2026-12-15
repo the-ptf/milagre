@@ -11,11 +11,11 @@ const HOURS = Array.from({ length: 24 }, (_, value) => value);
 const hour = (value: number) => `${value}:00`;
 
 /** Settings › Angelo › Ideas: whether Angelo looks for follow-ups and scouts each morning, how many a day, when it stays quiet and whether it notifies. */
-export function OrchestratorIdeasSection({ settings, save }: { settings: OrchestratorSettings; save: (patch: Partial<OrchestratorSettings>) => void }) {
+export function IdeasSection({ settings, save }: { settings: OrchestratorSettings; save: (patch: Partial<OrchestratorSettings>) => void }) {
   const styles = useStyles();
   const quiet = settings.ideasQuiet;
   return (
-    <Group title="Ideas" inset={0} footer="Angelo never changes code, opens a pull request or messages anyone from an idea until you say Do it.">
+    <Group inset={0} footer="Angelo never changes code, opens a pull request or messages anyone from an idea until you say Do it.">
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle
           title="Suggest follow-ups after my tasks"

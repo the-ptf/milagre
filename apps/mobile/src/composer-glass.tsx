@@ -9,7 +9,7 @@ import { useTheme } from "./theme";
  * the CPU every frame, which janks the transcript's scroll, so they get the near-opaque surface instead.
  */
 const COMPOSER_BLURS = Platform.OS === "ios" || (Platform.OS === "android" && Number(Platform.Version) >= 31);
-/** The surface over the blur: desktop's 76% on iOS, 50% over Android's denser blur, 95% with no blur at all. */
+/** The surface over the blur: desktop's 76% on iOS, 50% on Android, 95% with no blur at all. */
 const TINT = !COMPOSER_BLURS ? 0.95 : Platform.OS === "android" ? 0.5 : 0.76;
 
 /**
@@ -25,11 +25,8 @@ export function ComposerGlass({ radius }: { radius: number }) {
       {COMPOSER_BLURS && (
         <BlurView
           blurType={scheme === "dark" ? "dark" : "light"}
-          // Android's blur is much heavier than iOS's at the same amount: a lighter blur and tint keep the text showing through.
-          blurAmount={Platform.OS === "android" ? 3 : 8}
+          blurAmount={8}
           reducedTransparencyFallbackColor={colors.surface}
-          // Android's blur paints its own tint (the dark one near half opaque), which under the surface tint hid the
-          overlayColor={Platform.OS === "android" ? "transparent" : undefined}
           style={StyleSheet.absoluteFill}
         />
       )}

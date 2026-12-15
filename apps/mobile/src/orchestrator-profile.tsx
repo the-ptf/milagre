@@ -69,7 +69,7 @@ export function OrchestratorProfile() {
             title="Projects"
             icon={Folder01Icon}
             value={included === undefined ? undefined : String(included)}
-            onPress={() => openSettingsPage("/orchestrator-settings")}
+            onPress={() => openSettingsPage("/orchestrator-settings/projects")}
           />
           <Row
             title="Routines"
@@ -77,7 +77,7 @@ export function OrchestratorProfile() {
             value={`${routines.filter((routine) => routine.enabled).length} on`}
             onPress={() => router.push("/routines")}
           />
-          <Row title="Memory" icon={AiBrain01Icon} value={plural(notes, "note", "notes")} onPress={() => openSettingsPage("/orchestrator-memory")} />
+          <Row title="Memory" icon={AiBrain01Icon} value={plural(notes, "note", "notes")} onPress={() => openSettingsPage("/orchestrator-settings/memory")} />
         </Group>
         <Group inset={0} footer={`Get notified when ${settings.name} finishes or is waiting for you`}>
           <Row

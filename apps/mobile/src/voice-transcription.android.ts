@@ -1,1 +1,1 @@
-export { getTranscriber } from "./voice-transcription-whisper";
+export { getTranscriber } from "./voice-models";

@@ -1,8 +1,12 @@
 import type React from "react";
+import type { ComponentProps } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { ProgressiveBlurView } from "@sbaiahmed1/react-native-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "./theme";
+
+// react-native-blur 7 tints a progressive blur with its blurType's material; an empty native materialTint draws none, as 6 did.
+const NO_MATERIAL_TINT = { materialTint: undefined } as ComponentProps<typeof ProgressiveBlurView>;
 
 /**
  * Desktop's .progressive-blur (styles.css): content softens into the page at a screen edge. A native variable blur,
@@ -48,6 +52,7 @@ export function EdgeFade({
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: 0, ...across, [edge]: 0, height }}>
       <ProgressiveBlurView
+        {...NO_MATERIAL_TINT}
         direction={edge === "top" ? "blurredTopClearBottom" : "blurredBottomClearTop"}
         startOffset={0}
         blurAmount={soft ? 4 : 10}

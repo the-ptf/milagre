@@ -24,8 +24,8 @@ import { prChoiceKey, type PrChoice } from "./pr-chat";
 import { springTo, useMotionScale } from "./motion";
 import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
-import { useCardMargins } from "./split-context";
-import { CARD_MARGIN, CHANGES_WIDTH, rightDocks, widthClass } from "./split-width";
+import { useCardMargins, useWidthClass } from "./split-context";
+import { CARD_MARGIN, CHANGES_WIDTH, rightDocks } from "./split-width";
 import { useFrame, type Frame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
@@ -313,8 +313,8 @@ function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTa
   return tabs;
 }
 
-function panelTravel({ width, left, right }: Frame) {
-  return widthClass(width) === "compact" ? left + width + right : CHANGES_WIDTH + CARD_MARGIN * 2 + right;
+function panelTravel({ width, left, right }: Frame, card: boolean) {
+  return card ? CHANGES_WIDTH + CARD_MARGIN * 2 + right : left + width + right;
 }
 /**
  * Offers the right panel while this screen is focused: a leftward drag opens Changes. A rightward drag is left to the
@@ -363,7 +363,7 @@ export function useSidePanels({
     }, [passive, attach]),
   );
   useEffect(() => () => detach(token), [detach, token]);
-  const travel = panelTravel(useFrame());
+  const travel = panelTravel(useFrame(), useWidthClass() !== "compact");
   // Android: a screen another one covers draws its panels under that screen, not over it: Android sheets live in the
   // app's own view tree, below the panels.
   const { setCovered } = panels;
@@ -473,13 +473,12 @@ export function SidePanelsHost() {
   const { screen, open, mounted, progress, from, show, settled, docks, chatTabs, covered, tab } = usePanels();
   useWorkspaceTabs();
   const room = useFrame();
-  const { width } = room;
   const insets = useSafeAreaInsets();
   const between = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets]);
   const cardTop = useCardMargins();
   const scale = useMotionScale();
-  const card = widthClass(width) !== "compact";
-  const travel = panelTravel(room);
+  const card = useWidthClass() !== "compact";
+  const travel = panelTravel(room, card);
   const right = useAnimatedStyle(() => ({ transform: [{ translateX: (1 + Math.min(progress.get(), 0)) * travel }] }));
   const shade = useAnimatedStyle(() => ({ opacity: Math.abs(progress.get()) }));
   const close = useMemo(
