@@ -54,7 +54,7 @@ function harness(patch: Partial<GlassesPttSteps> = {}) {
   };
 }
 
-const START = ["mic:open", "chime:start", "listen"];
+const START = ["chime:tap", "mic:open", "chime:start", "listen"];
 
 test("a temple tap opens the microphone, chimes once it listens, and starts the call", async () => {
   const { ptt, calls, phases } = harness();
@@ -83,7 +83,7 @@ test("the next tap hangs up: it closes the microphone and plays the end chime", 
   later(ECHO_MS);
   ptt.press();
   await settle(4);
-  assert.deepEqual(calls, [...START, "mic:close", "chime:end"]);
+  assert.deepEqual(calls, [...START, "chime:end", "mic:close"]);
   assert.equal(ptt.phase, "idle");
 });
 
@@ -94,7 +94,7 @@ test("a tap one second after the start chime hangs up instead of being taken for
   later(1_000);
   ptt.press();
   await settle(4);
-  assert.deepEqual(calls, [...START, "mic:close", "chime:end"]);
+  assert.deepEqual(calls, [...START, "chime:end", "mic:close"]);
 });
 
 test("hanging up while Angelo answers stops the answer and never listens again", async () => {
@@ -112,7 +112,7 @@ test("hanging up while Angelo answers stops the answer and never listens again",
   await settle(4);
   reply();
   await settle(4);
-  assert.deepEqual(calls.slice(START.length), ["transcribe:2", "speech:stop", "mic:close", "chime:end"]);
+  assert.deepEqual(calls.slice(START.length), ["transcribe:2", "speech:stop", "chime:end", "mic:close"]);
   assert.equal(ptt.phase, "idle");
 });
 
@@ -169,6 +169,17 @@ test("a failed transcription says so once and keeps listening", async () => {
   await settle(4);
   assert.deepEqual(calls.slice(START.length), ["sorry:not-understood", "listen"]);
   assert.equal(ptt.phase, "listening");
+});
+
+test("a second or more of speech that transcribes to nothing says it didn't catch that; a short blip stays quiet", async () => {
+  const { ptt, calls } = harness({ transcribe: async () => "" });
+  ptt.press();
+  await settle();
+  void ptt.end(new Float32Array(16_000));
+  await settle(4);
+  void ptt.end(new Float32Array(800));
+  await settle(4);
+  assert.deepEqual(calls.slice(START.length), ["sorry:not-understood", "listen", "listen"]);
 });
 
 test("a message that can't be sent says so once, shows why and keeps listening", async () => {
@@ -234,5 +245,5 @@ test("ending the session while the microphone opens closes it again", async () =
   release();
   await settle();
   assert.equal(ptt.phase, "idle");
-  assert.deepEqual(calls, ["mic:open", "mic:close", "mic:close"]);
+  assert.deepEqual(calls, ["chime:tap", "mic:open", "mic:close", "mic:close"]);
 });

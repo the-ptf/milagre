@@ -263,14 +263,16 @@ export async function openCallMic(onFrame: (frame: Float32Array) => void) {
   return { close };
 }
 
-let chimes: Partial<Record<"start" | "end", File>> = {};
+let chimes: Partial<Record<"tap" | "start" | "end", File>> = {};
 
 /** Two soft notes when a call connects (rising) or hangs up (falling), written once as a little WAV. Resolves once played. */
-export async function playCallChime(kind: "start" | "end") {
+const CHIME_NOTES = { tap: [880], start: [587.33, 880], end: [659.25, 440] } as const;
+
+export async function playCallChime(kind: keyof typeof CHIME_NOTES) {
   if (!chimes[kind]?.exists) {
     const rate = 24_000;
-    const notes = kind === "start" ? [587.33, 880] : [659.25, 440];
-    const pcm = new Int16Array(Math.round(rate * 0.48));
+    const notes = CHIME_NOTES[kind];
+    const pcm = new Int16Array(Math.round(rate * (kind === "tap" ? 0.2 : 0.48)));
     notes.forEach((frequency, note) => {
       const from = Math.round(note * 0.13 * rate);
       for (let index = 0; index < Math.round(0.32 * rate) && from + index < pcm.length; index += 1) {

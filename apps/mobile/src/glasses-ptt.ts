@@ -8,7 +8,7 @@ export type GlassesPttSteps = {
   ownAudioAt: () => number;
   speaking: () => boolean;
   stopSpeaking: () => void;
-  chime: (kind: "start" | "end") => Promise<void>;
+  chime: (kind: "tap" | "start" | "end") => Promise<void>;
   openMic: () => Promise<void>;
   closeMic: () => Promise<void>;
   listenAgain: () => void;
@@ -25,6 +25,8 @@ export const REPEAT_MS = 600;
  * that look exactly like a temple tap, so a command this soon after our audio started or stopped is not a tap.
  */
 export const ECHO_MS = 800;
+/** One second at 16 kHz: a turn this long that transcribes to nothing was speech Whisper lost, not a cough. */
+const HEARD_SAMPLES = 16_000;
 const MIC_FAILED = "The microphone didn't open.";
 
 const reason = (cause: unknown) => (cause instanceof Error && cause.message ? cause.message : "");
@@ -48,6 +50,7 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
   const start = async () => {
     const run = (generation += 1);
     move("opening");
+    await steps.chime("tap").catch(() => {});
     try {
       await steps.openMic();
     } catch (cause) {
@@ -70,8 +73,8 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
     generation += 1;
     if (steps.speaking()) steps.stopSpeaking();
     move("idle");
-    await steps.closeMic().catch(() => {});
     await steps.chime("end").catch(() => {});
+    await steps.closeMic().catch(() => {});
   };
 
   const answer = async (run: number, audio: Float32Array) => {
@@ -83,7 +86,11 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
       if (alive(run)) await steps.apologize("not-understood");
       return;
     }
-    if (!alive(run) || !said) return;
+    if (!alive(run)) return;
+    if (!said) {
+      if (audio.length >= HEARD_SAMPLES) await steps.apologize("not-understood");
+      return;
+    }
     try {
       await steps.respond(said);
     } catch (cause) {
