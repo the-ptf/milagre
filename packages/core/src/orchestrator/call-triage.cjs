@@ -21,10 +21,15 @@ const TRIAGE_SCHEMA = {
 };
 
 /** Each provider's fastest text model, for the first reply of a call turn. Providers without one keep today's path. */
-const FAST_MODELS = Object.freeze({ claude: "claude-haiku-4-5", codex: "gpt-6-luna" });
+const FAST_MODELS = Object.freeze({ claude: "claude-haiku-5-5", codex: "gpt-6-luna" });
 
-/** The fast model on the router's provider, or null when that provider has none wired for one-shot answers. */
-function triageModel(router) {
+/**
+ * Claude's fast model whenever a Claude account is signed in, whatever Angelo routes with: it answers within the
+ * call's budget even from a cold start, where Codex's takes about 4 s to start a thread. Otherwise the fast model on
+ * the router's provider, or null when that provider has none wired for one-shot answers.
+ */
+function triageModel(router, { claude = false } = {}) {
+  if (claude) return { provider: "claude", model: FAST_MODELS.claude };
   const model = FAST_MODELS[router?.provider];
   return model ? { provider: router.provider, model } : null;
 }
