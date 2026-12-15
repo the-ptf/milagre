@@ -2,8 +2,25 @@ import type { AgentRuns } from "./agent-runs.mjs";
 import { chatKey } from "./agent-runs.mjs";
 import { chatLink } from "./chat-link.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
-import type { AgentSession, CoordinatorState } from "./model.ts";
-import { providerName } from "./providers.mjs";
+import type { AgentSession, CoordinatorState, ModelProvider, UsageSnapshot } from "./model.ts";
+import { PROVIDERS, providerName } from "./providers.mjs";
+import { resolvePalette, type CustomTheme, type Scheme, type ThemeChoice } from "./themes/index.ts";
+import {
+  TOKEN_USAGE_PROVIDERS,
+  TOKEN_USAGE_PROVIDER_COLORS,
+  cacheHitRate,
+  calendarLevels,
+  calendarSummary,
+  calendarWeeks,
+  formatMetric,
+  formatTokenCount,
+  formatUsd,
+  metricOf,
+  tokenTotal,
+  type TokenUsageMetric,
+  type TokenUsageReport,
+} from "./token-usage.ts";
+import { usageTone, type UsageTone } from "./usage.ts";
 
 export type WidgetStatus = "running" | "needs-you" | "done" | "failed" | "idle";
 
@@ -35,6 +52,36 @@ export type WidgetWorktree = {
 
 export type WidgetProject = { id: string; computerId: string; name: string; lastAt: number; url: string };
 
+/** An account's usage limits as last read. `resetsAt` ends a limit's reading, and `failed` marks one the last check couldn't confirm. */
+export type WidgetAccount = {
+  id: string;
+  computerId: string;
+  provider: string;
+  name: string;
+  label: string;
+  limits: { label: string; used: number; tone: UsageTone; resetsAt: number | null }[];
+  readAt: number;
+  failed: boolean;
+};
+
+export type WidgetFigures = {
+  total: string;
+  unit?: string;
+  details: string[];
+  agents: { provider: ModelProvider; name: string; color: string; value: string; share: number }[];
+  /** Columns of seven days, Monday first, each a shade from 0 to 5; -1 is a day before the first one or after today. */
+  weeks: { month?: string; levels: number[] }[];
+  quarter: { total: string; active: string; busiest?: string };
+  models: { provider: ModelProvider; name: string; value: string }[];
+};
+/** A computer's token usage as the Analytics widget draws it: the past 7 days and each of the past 90. `cost` counts tokens when no price is known. */
+export type WidgetAnalytics = { computerId: string; readAt: number; cost: WidgetFigures; tokens: WidgetFigures };
+
+const THEME_COLORS = ["page", "field", "ink", "ink2", "ink3", "ink4", "green", "greenInk", "orange", "orangeInk", "red", "redInk", "accent"] as const;
+type WidgetColors = Record<(typeof THEME_COLORS)[number], string>;
+/** The phone's color theme. `mode` is the owner's choice, so a widget stays dark when Milagre does. */
+export type WidgetTheme = { mode: "system" | Scheme; light: WidgetColors; dark: WidgetColors };
+
 /** What the home screen and lock screen widgets show, written to the App Group container. Titles only, no Chat text. */
 export type WidgetSnapshot = {
   version: 1;
@@ -45,6 +92,9 @@ export type WidgetSnapshot = {
   worktrees: WidgetWorktree[];
   running: WidgetChat[];
   needsYou: WidgetChat[];
+  accounts: WidgetAccount[];
+  analytics: WidgetAnalytics[];
+  theme?: WidgetTheme;
 };
 
 export type WidgetSourceProject = {
@@ -54,10 +104,18 @@ export type WidgetSourceProject = {
   runs: AgentRuns;
 };
 
-export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[] };
+export type WidgetSource = {
+  id: string;
+  name: string;
+  online: boolean;
+  seenAt: number;
+  projects: WidgetSourceProject[];
+  accounts?: WidgetAccount[];
+  analytics?: WidgetAnalytics;
+};
 
 const MINUTE = 60_000;
-const LIMIT = { chats: 8, worktrees: 24, projects: 12 } as const;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 24, models: 3 } as const;
 const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 
 /** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */
@@ -121,9 +179,108 @@ function readProject(computer: WidgetSource, project: WidgetSourceProject, hideT
   return { chats, worktrees };
 }
 
+/** A computer's accounts for the widget: the default account of each agent with a limit first. Read times use the phone's clock,
+ * and an account whose check failed keeps the limits it had. */
+export function widgetAccounts(
+  computerId: string,
+  usage: UsageSnapshot,
+  { now, previous = [] }: { now: number; previous?: readonly WidgetAccount[] },
+): WidgetAccount[] {
+  const hostNow = usage.generatedAt ? Date.parse(usage.generatedAt) : now;
+  const read = usage.providers.flatMap((item) => {
+    if (!item.account) return [];
+    const id = `${computerId}|${item.provider}|${item.account.id}`;
+    const failed = item.status === "error";
+    const before = failed && !item.windows.length ? previous.find((account) => account.id === id) : undefined;
+    const account: WidgetAccount = {
+      id,
+      computerId,
+      provider: item.provider,
+      name: providerName(item.provider),
+      label: item.account.label,
+      limits:
+        before?.limits ??
+        item.windows.map((window) => ({
+          label: window.label,
+          used: Math.round(window.usedPercent),
+          tone: usageTone(window.usedPercent),
+          resetsAt: (window.resetsAt && Date.parse(window.resetsAt)) || null,
+        })),
+      readAt: before?.readAt ?? floorMinute(now - Math.max(0, hostNow - Date.parse(item.updatedAt))),
+      failed,
+    };
+    const rank = (account.limits.length ? 0 : 2) + (item.account.default ? 0 : 1);
+    return [{ account, order: rank * PROVIDERS.length + PROVIDERS.indexOf(item.provider) }];
+  });
+  return read
+    .toSorted((a, b) => a.order - b.order)
+    .map((item) => item.account)
+    .slice(0, LIMIT.accounts);
+}
+
+function widgetFigures(report: TokenUsageReport, metric: TokenUsageMetric, priced: boolean): WidgetFigures {
+  const whole = metricOf(metric, report.totals);
+  const used = tokenTotal(report.totals);
+  const quarter = calendarSummary(report.calendar, metric);
+  const levels = calendarLevels(report.calendar, metric);
+  const weeks = calendarWeeks(report.calendar);
+  return {
+    total: formatMetric(metric, whole),
+    ...(metric === "tokens" ? { unit: "tokens" } : {}),
+    details: [
+      ...(metric === "cost" ? [`${formatTokenCount(used)} tokens`] : priced ? [formatUsd(report.totals.costUsd)] : []),
+      `${formatTokenCount(report.totals.requests)} requests`,
+      ...(used > 0 ? [`${Math.round(cacheHitRate(report.totals) * 100)}% from cache`] : []),
+    ],
+    agents: TOKEN_USAGE_PROVIDERS.flatMap((provider) => {
+      const entry = report.providers.find((item) => item.provider === provider);
+      const value = entry ? metricOf(metric, entry.totals) : 0;
+      if (value <= 0) return [];
+      const color = TOKEN_USAGE_PROVIDER_COLORS[provider] ?? "";
+      return [{ provider, name: providerName(provider), color, value: formatMetric(metric, value), share: value / whole }];
+    }),
+    weeks: weeks.map(({ month, days }, at) => ({
+      ...(month && !weeks.slice(at + 1, at + 3).some((week) => week.month) ? { month } : {}),
+      levels: days.map((day) => (day ? (levels.get(day.key) ?? 0) : -1)),
+    })),
+    quarter: {
+      total: `${formatMetric(metric, quarter.total)}${metric === "tokens" ? " tokens" : ""}`,
+      active: `${quarter.active} active ${quarter.active === 1 ? "day" : "days"}`,
+      ...(quarter.busiest ? { busiest: `${quarter.busiest.label} (${formatMetric(metric, quarter.busiest.value)})` } : {}),
+    },
+    models: report.models.slice(0, LIMIT.models).map((model) => ({
+      provider: model.provider,
+      name: model.model,
+      value: metric === "cost" && !model.priced ? "Unpriced" : formatMetric(metric, metricOf(metric, model.totals)),
+    })),
+  };
+}
+
+/** A computer's token usage for the widget, from its report of the past 7 days. */
+export function widgetAnalytics(computerId: string, report: TokenUsageReport, now: number): WidgetAnalytics {
+  const priced = report.calendar.some((day) => day.costUsd > 0);
+  return {
+    computerId,
+    readAt: floorMinute(now),
+    cost: widgetFigures(report, priced ? "cost" : "tokens", priced),
+    tokens: widgetFigures(report, "tokens", priced),
+  };
+}
+
+export function widgetTheme(settings: { mode: WidgetTheme["mode"]; colorTheme: ThemeChoice; customTheme: CustomTheme | null }): WidgetTheme {
+  const colors = (scheme: Scheme) => {
+    const palette = resolvePalette(settings.colorTheme, scheme, settings.customTheme);
+    return Object.fromEntries(THEME_COLORS.map((name) => [name, palette[name]])) as WidgetColors;
+  };
+  return { mode: settings.mode, light: colors("light"), dark: colors("dark") };
+}
+
 /** The widget snapshot for these computers, most recently active first. Times are whole minutes, so an unchanged
  * computer writes the same snapshot until a minute passes. */
-export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitles }: { now: number; hideTitles: boolean }): WidgetSnapshot {
+export function widgetSnapshot(
+  sources: readonly WidgetSource[],
+  { now, hideTitles, theme }: { now: number; hideTitles: boolean; theme?: WidgetTheme },
+): WidgetSnapshot {
   const computers: { computer: WidgetComputer; lastAt: number }[] = [];
   const projects: WidgetProject[] = [];
   const worktrees: WidgetWorktree[] = [];
@@ -166,5 +323,8 @@ export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitl
       .filter((chat) => chat.status === "needs-you")
       .toSorted((a, b) => a.since - b.since)
       .slice(0, LIMIT.chats),
+    accounts: sources.flatMap((source) => source.accounts ?? []),
+    analytics: sources.flatMap((source) => source.analytics ?? []),
+    ...(theme ? { theme } : {}),
   };
 }

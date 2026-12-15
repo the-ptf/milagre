@@ -5,13 +5,19 @@ import WidgetKit
 struct SnapshotEntry: TimelineEntry {
   let date: Date
   let snapshot: WidgetSnapshot
+  var accounts: [WidgetSnapshot.Account] = []
+  var usage: UsageChoice?
+  var tokens = false
+  var severalComputers = false
   var worktrees: [WidgetSnapshot.Worktree] { Array(snapshot.worktrees.prefix(3)) }
 }
 
-private func refreshing(_ snapshot: WidgetSnapshot) -> Timeline<SnapshotEntry> {
+private func refreshing(_ snapshot: WidgetSnapshot) -> Timeline<SnapshotEntry> { refreshing { SnapshotEntry(date: $0, snapshot: snapshot) } }
+
+private func refreshing(_ entry: (Date) -> SnapshotEntry) -> Timeline<SnapshotEntry> {
   let now = Date()
   let minutes = Array(0..<15) + Array(stride(from: 15, through: 120, by: 5))
-  return Timeline(entries: minutes.map { SnapshotEntry(date: now.addingTimeInterval(Double($0) * 60), snapshot: snapshot) }, policy: .atEnd)
+  return Timeline(entries: minutes.map { entry(now.addingTimeInterval(Double($0) * 60)) }, policy: .atEnd)
 }
 
 private func sample() -> WidgetSnapshot {
@@ -23,13 +29,54 @@ private func sample() -> WidgetSnapshot {
   let worktree = { (branch: String, status: String, added: Int, removed: Int) in
     WidgetSnapshot.Worktree(id: branch, computerId: "sample", project: "app", branch: branch, status: status, added: added, removed: removed, lastAt: now, url: "milagre://projects")
   }
+  let account = { (provider: String, name: String, limits: [(String, Double, String, Double)]) in
+    WidgetSnapshot.Account(
+      id: provider, computerId: "sample", provider: provider, name: name, label: name,
+      limits: limits.map { WidgetSnapshot.Account.Limit(label: $0.0, used: $0.1, tone: $0.2, resetsAt: now + $0.3 * 60 * 60_000) }, readAt: now, failed: false)
+  }
+  let figures = { (total: String, quarter: String, values: [String]) in
+    WidgetSnapshot.Analytics.Figures(
+      total: total, unit: total.hasPrefix("$") ? nil : "tokens", details: [total.hasPrefix("$") ? "214M tokens" : "$86.40", "1.9k requests", "96% from cache"],
+      agents: [.init(provider: "claude", name: "Claude", color: "#D4704F", value: values[0], share: 0.75), .init(provider: "codex", name: "Codex", color: "#6A86FF", value: values[1], share: 0.25)],
+      weeks: (0..<13).map { week in .init(month: [0: "Sep", 4: "Oct", 8: "Nov"][week], levels: (0..<7).map { day in day > 4 ? 0 : (week * 5 + day * 7 + week * day) % 6 }) },
+      quarter: .init(total: quarter, active: "54 active days", busiest: "Nov 18"),
+      models: zip(["claude-opus-5-5", "gpt-6.2-sol", "claude-sonnet-5-5"], values).map { .init(provider: $0.hasPrefix("gpt") ? "codex" : "claude", name: $0, value: $1) })
+  }
   return WidgetSnapshot(
     version: 1, updatedAt: now, hideTitles: false, computers: [computer],
     projects: [WidgetSnapshot.Project(id: "app", computerId: "sample", name: "app", lastAt: now, url: "milagre://projects")],
     worktrees: [worktree("login-redirect", "running", 42, 7), worktree("settings-search", "needs-you", 12, 3), worktree("main", "done", 0, 0)],
     running: [chat("Fix the login redirect", "login-redirect", "running", 12), chat("Index widget settings", "settings-search", "running", 31)],
-    needsYou: [chat("Rename the export flag", "settings-search", "needs-you", 4)]
+    needsYou: [chat("Rename the export flag", "settings-search", "needs-you", 4)],
+    accounts: [
+      account("codex", "Codex", [("Session", 12, "normal", 3), ("Weekly", 34, "normal", 60)]),
+      account("claude", "Claude", [("Session", 82, "warning", 2), ("Weekly", 41, "normal", 80)]),
+      account("antigravity", "Antigravity", [("Weekly", 12, "normal", 90)]),
+      account("grok", "Grok", []),
+    ],
+    analytics: [WidgetSnapshot.Analytics(computerId: "sample", readAt: now, cost: figures("$86.40", "$912", ["$64.80", "$21.60", "$6.70"]), tokens: figures("214M", "2.1B tokens", ["160M", "54M", "9M"]))]
   )
+}
+
+struct UsageProvider: AppIntentTimelineProvider {
+  func placeholder(in context: Context) -> SnapshotEntry { entry(UsageConfiguration(), sample(), context.family) }
+  func snapshot(for configuration: UsageConfiguration, in context: Context) async -> SnapshotEntry {
+    let loaded = WidgetSnapshot.load()
+    let empty = configuration.show == .accounts ? loaded.accounts?.isEmpty : loaded.analytics?.isEmpty
+    return entry(configuration, context.isPreview && empty ?? true ? sample() : loaded, context.family)
+  }
+  func timeline(for configuration: UsageConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
+    let loaded = WidgetSnapshot.load()
+    await UsageChoice.forgetGone()
+    return refreshing { entry(configuration, loaded, context.family, at: $0) }
+  }
+  private func entry(_ configuration: UsageConfiguration, _ loaded: WidgetSnapshot, _ family: WidgetFamily, at date: Date = Date()) -> SnapshotEntry {
+    let picked = loaded.picking(accounts: configuration.accountPicks, on: configuration.computerPicks)
+    return SnapshotEntry(
+      date: date, snapshot: picked.snapshot, accounts: picked.accounts,
+      usage: UsageChoice(configuration, family: family),
+      tokens: configuration.show == .tokens, severalComputers: loaded.computers.count > 1)
+  }
 }
 
 struct ComputerProvider: AppIntentTimelineProvider {
@@ -63,7 +110,7 @@ struct WorktreesProvider: AppIntentTimelineProvider {
 struct RunningNowWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreRunningNow", intent: ComputerConfiguration.self, provider: ComputerProvider()) { entry in
-      RunningNowView(entry: entry).containerBackground(Ink.page, for: .widget)
+      RunningNowView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Running now")
     .description("How many agents are running, what needs you, and the newest Chat.")
@@ -74,7 +121,7 @@ struct RunningNowWidget: Widget {
 struct WorktreesWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreWorktrees", intent: WorktreesConfiguration.self, provider: WorktreesProvider()) { entry in
-      WorktreesView(entry: entry).containerBackground(Ink.page, for: .widget)
+      WorktreesView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Worktrees")
     .description("Three Worktrees with their branch, status and changes.")
@@ -85,7 +132,7 @@ struct WorktreesWidget: Widget {
 struct OverviewWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreOverview", intent: ComputerConfiguration.self, provider: ComputerProvider()) { entry in
-      OverviewView(entry: entry).containerBackground(Ink.page, for: .widget)
+      OverviewView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Overview")
     .description("Running Chats, what needs you, and quick actions.")
@@ -111,6 +158,7 @@ struct LockScreenWidget: Widget {
     WorktreesWidget()
     OverviewWidget()
     LockScreenWidget()
+    UsageWidget()
     CallAngeloWidget()
     if #available(iOS 18.0, *) { CallAngeloControl() }
   }

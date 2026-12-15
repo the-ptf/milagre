@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UsageSnapshot } from "./model";
-import { mergeSnapshot } from "./usage";
+import { mergeSnapshot, usageIsFresh } from "./usage";
 
 export type AccountUsageSource = {
   read: () => Promise<UsageSnapshot>;
@@ -10,16 +10,6 @@ export type AccountUsageSource = {
 };
 
 const FRESH_MS = 60_000;
-
-function fresh(snapshot: UsageSnapshot) {
-  const ready = snapshot.providers.filter((item) => !item.account?.state || item.account.state === "ready");
-  const hostNow = snapshot.generatedAt ? Date.parse(snapshot.generatedAt) : Date.now();
-  return ready.every((item) => {
-    const checkedAt = Date.parse(item.checkedAt ?? (item.status === "ok" ? item.updatedAt : ""));
-    const age = hostNow - checkedAt;
-    return age >= 0 && age < FRESH_MS;
-  });
-}
 
 /** One computer's complete account overview. Pushes read saved numbers, never querying providers again. */
 export function useAccountUsage(source: AccountUsageSource | null) {
@@ -81,7 +71,8 @@ export function useAccountUsage(source: AccountUsageSource | null) {
         const sameAccounts = snapshot !== null && snapshot.accountKey === next.accountKey;
         snapshot = mergeSnapshot(snapshot, next, Date.now());
         setState((current) => ({ ...current, source, snapshot, loading: !!inFlight, error: "" }));
-        if (((reason === "mount" || (reason === "usage" && initial)) && !fresh(next)) || (reason === "accounts" && !sameAccounts)) void refresh();
+        if (((reason === "mount" || (reason === "usage" && initial)) && !usageIsFresh(next, FRESH_MS)) || (reason === "accounts" && !sameAccounts))
+          void refresh();
       } catch {
         if (live && at === revision && generation === cacheGeneration && (reason !== "usage" || snapshot === null)) void refresh();
       }

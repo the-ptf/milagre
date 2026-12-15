@@ -12,6 +12,7 @@ struct AngeloLook: Codable {
 
   static let fallback = AngeloLook(name: "Angelo", color: "#3e9afd", ink: "#ffffff", backed: false, image: nil)
   static func load() -> AngeloLook {
+    _ = WidgetSnapshot.load()
     guard let data = WidgetShare.read(.angelo), let look = try? JSONDecoder().decode(AngeloLook.self, from: data) else { return .fallback }
     return look
   }
@@ -103,7 +104,7 @@ struct CallAngeloView: View {
 struct CallAngeloWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: WidgetShare.angeloKind, provider: AngeloProvider()) { entry in
-      CallAngeloView(look: entry.look).containerBackground(Ink.page, for: .widget)
+      CallAngeloView(look: entry.look).milagrePage()
     }
     .configurationDisplayName("Call Angelo")
     .description("Opens Angelo and starts a voice call.")

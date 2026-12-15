@@ -7,9 +7,13 @@ const MODULE_FILES = ["AgentActivityAttributes.swift", "WidgetShare.swift"];
 const APP_FILES = ["CallAngeloIntent.swift", "MilagreAnswerIntent.swift", "MilagreQuickIntents.swift", "WidgetSnapshot.swift"];
 const WIDGET_FILES = [
   ...APP_FILES,
+  "AccountsView.swift",
   "AgentActivityWidget.swift",
+  "AnalyticsView.swift",
   "CallAngeloWidget.swift",
   "MilagreWidgets.swift",
+  "ProviderLogo.swift",
+  "UsageWidget.swift",
   "WidgetConfiguration.swift",
   "WidgetStyle.swift",
   "WidgetViews.swift",
