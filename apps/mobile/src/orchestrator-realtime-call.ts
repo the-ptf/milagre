@@ -10,6 +10,7 @@ import {
   type RealtimePhase,
   type RealtimeToolResult,
 } from "@milagre/shared/realtime-voice";
+import type { SpokenIdea } from "@milagre/shared/idea-mentions";
 import { FRAME, createEchoGate, createLoudnessSpeech, micWatchdog, waveLevel } from "@milagre/shared/voice-turns";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
@@ -203,6 +204,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
 
   /** Cuts Angelo short and listens: a tap on the mascot. */
   const interrupt = useCallback(() => line.current?.call.interrupt(), []);
+  const mention = useCallback((idea: SpokenIdea) => line.current?.call.mention(idea) ?? null, []);
 
   const running = corePhase !== "off" && corePhase !== "setup";
   useEffect(() => {
@@ -247,7 +249,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
 
   const phase: CallPhase = muted && corePhase === "listening" ? "muted" : corePhase;
   return useMemo(
-    () => ({ phase, muted, callId, setup: null as number | null, error, level, start, end, toggleMute, interrupt }),
-    [phase, muted, callId, error, start, end, toggleMute, interrupt],
+    () => ({ phase, muted, callId, setup: null as number | null, error, level, start, end, toggleMute, interrupt, mention }),
+    [phase, muted, callId, error, start, end, toggleMute, interrupt, mention],
   );
 }

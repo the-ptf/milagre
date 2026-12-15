@@ -1,3 +1,4 @@
+import { claimIdea, type SpokenIdea } from "./idea-mentions.ts";
 import type { OrchestratorMessage } from "./orchestrator.mjs";
 
 /** OpenAI Realtime takes and gives 16-bit mono PCM at this rate over a WebSocket. */
@@ -51,6 +52,8 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
   let playing = false;
   let phase: RealtimePhase = "listening";
   let closed = false;
+  let callerSpeaking = false;
+  let answeredOnce = false;
 
   const move = (next: RealtimePhase) => {
     if (closed || next === phase) return;
@@ -80,9 +83,7 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
       item: {
         type: "message",
         role: "system",
-        content: [
-          { type: "input_text", text: `Angelo's answer to their earlier request just arrived in the chat: """${text}""" Tell them in a sentence or two.` },
-        ],
+        content: [{ type: "input_text", text }],
       },
     });
     respond(null);
@@ -125,6 +126,7 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
       return;
     }
     if (ended.userItem) {
+      answeredOnce = true;
       unrecorded.set(ended.userItem, `${unrecorded.get(ended.userItem) ?? ""} ${ended.said}`.trim());
       record(ended.userItem);
     }
@@ -144,9 +146,11 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     if (closed) return;
     switch (event.type) {
       case "input_audio_buffer.speech_started":
+        callerSpeaking = true;
         if (playing || phase === "speaking") stopReply(false);
         return move("listening");
       case "input_audio_buffer.speech_stopped":
+        callerSpeaking = false;
         return move("thinking");
       case "input_audio_buffer.committed":
         lastUserItem = typeof event.item_id === "string" ? event.item_id : lastUserItem;
@@ -206,8 +210,17 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     },
     /** Says a late answer from Angelo once the call is quiet: right away while listening, else after the reply. */
     announce(text: string) {
-      announcements.push(text);
+      announcements.push(`Angelo's answer to their earlier request just arrived in the chat: """${text}""" Tell them in a sentence or two.`);
       if (!response && !playing && !tools && phase === "listening") announceNext();
+    },
+    /** Asks about an idea of Angelo's once the caller had an answer and the call is quiet. */
+    mention(idea: SpokenIdea): "said" | "busy" | null {
+      if (closed || !answeredOnce || phase !== "listening") return null;
+      if (callerSpeaking || response || playing || tools) return "busy";
+      if (!claimIdea(idea.id)) return null;
+      announcements.push(`Bring up this idea of yours (id ${idea.id}) and wait for their answer, which answer_idea takes: """${idea.line}"""`);
+      announceNext();
+      return "said";
     },
     close() {
       closed = true;

@@ -1,4 +1,4 @@
-import { useCallback, useRef, type MutableRefObject } from "react";
+import { useCallback, useRef, useState, type MutableRefObject } from "react";
 import {
   glassesDialogReduce,
   isGlassesStatusQuery,
@@ -11,6 +11,7 @@ import {
   type GlassesPrompt,
 } from "@milagre/shared/glasses-mode";
 import type { PermissionDecision } from "@milagre/shared/model";
+import { claimIdea, createIdeaAsk, type SpokenIdea } from "@milagre/shared/idea-mentions";
 import { spokenAnswer } from "@milagre/shared/orchestrator-voice";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { sentAnswers } from "./orchestrator-answers";
@@ -44,6 +45,7 @@ export function useGlassesDialogVoice(input: {
   const dialog = useRef<GlassesDialogState>({ step: "idle" });
   const active = useRef<ActivePrompt | null>(null);
   const announced = useRef(new Set<string>());
+  const [asked] = useState(createIdeaAsk);
 
   const submitAnswer = useCallback(
     async (text: string) => {
@@ -133,11 +135,12 @@ export function useGlassesDialogVoice(input: {
       }
       if (!storeRef.current) throw new Error("Connect to a computer to use glasses mode.");
       const before = replies.known();
-      await storeRef.current.send(trimmed, { call });
+      const idea = asked.take();
+      await storeRef.current.send(trimmed, { call, ...(idea && { idea }) });
       const answer = await replies.wait(call, before, ANSWER_WAIT_MS);
       await speak(answer ? spokenAnswer(answer) : spokenGlassesProblem("no-answer", language));
     },
-    [applyEffects, call, language, needs, replies, shown, speak, storeRef],
+    [applyEffects, asked, call, language, needs, replies, shown, speak, storeRef],
   );
 
   const announcePrompt = useCallback(
@@ -145,12 +148,24 @@ export function useGlassesDialogVoice(input: {
       if (announced.current.has(row.prompt.key) || dialog.current.step !== "idle") return;
       announced.current.add(row.prompt.key);
       active.current = row;
+      asked.take();
       dialog.current = glassesDialogReduce({ step: "idle" }, { type: "open", prompt: row.prompt }, language).state;
       await chime("start");
       await speak(spokenGlassesPromptSummary(row.prompt, language));
     },
-    [chime, language, speak],
+    [asked, chime, language, speak],
   );
 
-  return { heard, announcePrompt };
+  /** Asks about one of Angelo's ideas; the next thing the wearer says within a couple of minutes may answer it. */
+  const announceIdea = useCallback(
+    async (idea: SpokenIdea) => {
+      if (dialog.current.step !== "idle" || !asked.free() || !claimIdea(idea.id)) return;
+      asked.ask(idea.id);
+      await chime("start");
+      await speak(idea.line);
+    },
+    [asked, chime, speak],
+  );
+
+  return { heard, announcePrompt, announceIdea };
 }

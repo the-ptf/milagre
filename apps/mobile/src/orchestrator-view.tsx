@@ -247,7 +247,7 @@ function Conversation({
   const opened = byTask.get(lastStarted(messages) ?? "");
   const working = workingLine(pendingMessage(messages), routing?.task, opened ? { task: opened.task, status: opened.opening } : null);
   const hints = useMemo(() => ({ projects: projects.map((project) => project.name ?? ""), tasks: tasks.map((task) => task.title) }), [projects, tasks]);
-  const call = useConversationCall(home.client, messages, store, settings, hints);
+  const call = useConversationCall(home.client, messages, store, settings, hints, columnItems(items, "needs").length);
   useWaitingCall(!!home.client && settings.tourDone, call.start);
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);

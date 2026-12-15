@@ -24,7 +24,7 @@ test("the session holds Angelo's call persona over the board, its tools, and the
   assert.match(session.instructions, /Brazilian Portuguese/);
   assert.deepEqual(
     session.tools.map((tool) => tool.name),
-    ["read_board", "handoff"],
+    ["read_board", "handoff", "answer_idea"],
   );
   assert.equal(session.audio.input.transcription.language, "pt");
   assert.equal(session.audio.output.speed, 1.25);
@@ -92,4 +92,25 @@ test("tools: read_board reads the board again, handoff sends the request as a ca
   assert.match((await tools("call-1", "handoff", { request: "x" })).output, /needs the request and the promise/);
   assert.match((await tools("call-1", "rm_rf")).output, /no tool named rm_rf/);
   assert.equal(sent.length, 1);
+});
+
+test("answer_idea takes a clear yes or no to an idea on the board, and a yes hands back the message its results answer", async () => {
+  const ideas = { i1: { status: "accepted", messageId: "m1" }, i2: { status: "dismissed", messageId: null } };
+  const asked = [];
+  const run = createRealtimeTools({
+    context: async () => ({ ...CONTEXT, ideas: ["i1 | Fix the same crash on iPad | happiergym"] }),
+    send: async () => ({ messageId: null }),
+    answerIdea: (id, action) => {
+      asked.push([id, action]);
+      return ideas[id] ?? { status: null, messageId: null };
+    },
+  });
+  assert.match((await run("call-1", "read_board")).output, /i1 \| Fix the same crash on iPad \| happiergym/);
+  assert.equal((await run("call-1", "answer_idea", { idea: "i1", answer: "yes" })).messageId, "m1");
+  assert.match((await run("call-1", "answer_idea", { idea: "i2", answer: "no" })).output, /Dropped/);
+  assert.equal((await run("call-1", "answer_idea", { idea: "i1", answer: "maybe" })).messageId, undefined);
+  assert.deepEqual(asked, [
+    ["i1", "accept"],
+    ["i2", "dismiss"],
+  ]);
 });

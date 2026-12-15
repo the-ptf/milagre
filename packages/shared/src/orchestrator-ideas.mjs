@@ -10,6 +10,13 @@ export const IDEA_DEFAULTS = Object.freeze({
   ideasPerDay: 10,
   ideasQuiet: Object.freeze({ from: 22, to: 8 }),
   ideasNotify: true,
+  ideasVoice: true,
+});
+
+/** What Angelo says on a call once the owner answers an idea it brought up. */
+export const IDEA_SPOKEN = Object.freeze({
+  en: Object.freeze({ yes: "On it. I'll tell you in the chat when it's done.", no: "Okay, I'll leave it." }),
+  pt: Object.freeze({ yes: "Deixa comigo. Te aviso na conversa quando terminar.", no: "Beleza, deixo pra lá." }),
 });
 
 /** The setting that looks for each source's ideas. */
@@ -82,6 +89,7 @@ export function normalizeIdeaSettings(value) {
     ideasPerDay: IDEAS_PER_DAY.includes(value.ideasPerDay) ? value.ideasPerDay : IDEA_DEFAULTS.ideasPerDay,
     ideasQuiet: quiet === null ? null : from !== null && to !== null && from !== to ? { from, to } : { ...IDEA_DEFAULTS.ideasQuiet },
     ideasNotify: value.ideasNotify !== false,
+    ideasVoice: value.ideasVoice !== false,
   };
 }
 

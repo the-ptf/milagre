@@ -177,3 +177,25 @@ test("resampling keeps the length ratio and the base64 PCM round-trips", () => {
   const bytes = pcmBytes(pcmBase64(Float32Array.of(0, 0.5, -1)));
   assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 16384, -32767]);
 });
+
+test("a realtime call brings an idea up once it answered something and is quiet, naming the id answer_idea takes", () => {
+  const { call, say, sent } = harness();
+  const idea = { id: "realtime-idea", line: "I have an idea. Want me to do it?" };
+  assert.equal(call.mention(idea), null);
+  say(...spoken("u1", "What's open?"), { type: "response.created" }, { type: "response.output_audio.delta", item_id: "a1", delta: "AAAA" });
+  say({ type: "response.output_audio_transcript.done", transcript: "Two PRs." }, { type: "response.done" });
+  assert.equal(call.mention(idea), null);
+  call.played();
+  say({ type: "input_audio_buffer.speech_started" });
+  assert.equal(call.mention(idea), "busy");
+  say(
+    ...spoken("u2", "Thanks"),
+    { type: "response.created" },
+    { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" },
+    { type: "response.done" },
+  );
+  call.played();
+  assert.equal(call.mention(idea), "said");
+  assert.match(JSON.stringify(sent.at(-2)), /id realtime-idea.*answer_idea.*Want me to do it/);
+  assert.equal(sent.at(-1)?.type, "response.create");
+});

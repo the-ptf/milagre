@@ -13,6 +13,7 @@ const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
+const { IDEA_SPOKEN } = require("@milagre/shared/orchestrator-ideas");
 const { createIdeas } = require("./ideas.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
@@ -217,8 +218,8 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
 }
 
 /** Do it on an idea: a task in the idea's Project, briefed with it and started like one the owner typed. */
-function ideaStarter({ store, settings, now, addTask, routeAndStart, learning }) {
-  return (message, { taskId: id, said, extra, sentAs }) => {
+function ideaStarter({ store, settings, now, addTask, flow, learning }) {
+  return (message, { taskId: id, said, extra, sentAs, call }) => {
     const { idea } = message;
     const prompt = [idea.title, idea.brief, extra ? `The owner added: ${extra}` : ""].filter(Boolean).join("\n\n");
     const permissionMode = taskPermissionMode(settings().permissionMode, idea.fromTaskId ? store.task(idea.fromTaskId)?.permissionMode : undefined);
@@ -231,6 +232,7 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
       replyTo: { id: message.id, text: idea.title },
       pending: true,
       ...(sentAs && { sentAs }),
+      ...(call && { call }),
     };
     addTask(prompt, permissionMode, [], settings().outcome, prompt, null, {
       id,
@@ -238,7 +240,8 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
       execution: true,
       ...(idea.projectPath && { pinnedProjectPath: idea.projectPath, executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
     });
-    void learning.after(routeAndStart(id, doIt.id), doIt);
+    if (call) flow.promise(doIt.id, { promised: IDEA_SPOKEN[settings().callLanguage === "pt" ? "pt" : "en"].yes });
+    void learning.after(flow.routeAndStart(id, doIt.id), doIt);
     return id;
   };
 }
@@ -443,7 +446,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store.update((current) => ({ ...current, memory: { ...current.memory, trust: recordTrust(current.memory.trust, kind, "corrected"), updatedAt: now() } }));
   }
 
-  const startIdea = ideaStarter({ store, settings, now, addTask, routeAndStart, learning });
+  const startIdea = ideaStarter({ store, settings, now, addTask, flow, learning });
   const ideas = createIdeas({ store, settings, now, startTask: startIdea, notify });
 
   return {

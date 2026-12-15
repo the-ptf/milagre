@@ -309,6 +309,29 @@ test("a typed yes starts the newest idea, and a quoted reply starts it with what
   assert.equal(store.read().messages.at(-1).text, "not now");
 });
 
+test("on a call only words that answer the idea it just asked about decide it, and the call hears what happens", async (t) => {
+  const { store, type, ideaMessages, propose } = ideasSetup(t);
+  const answer = (words) => {
+    const said = store.read().messages.find((message) => message.role === "user" && message.text === words);
+    return [said.call, store.read().messages.find((message) => message.answers === said.id && message.role === "bot")?.text];
+  };
+  propose();
+  const idea = ideaMessages()[0].id;
+  await type("sure", { call: "call-1" });
+  assert.equal(ideaMessages()[0].idea.status, "open", "a yes to nothing in particular");
+  await type("yes but not now", { call: "call-1", idea });
+  assert.equal(ideaMessages()[0].idea.status, "open");
+  const task = await type("yes", { call: "call-1", idea });
+  assert.equal(task.id, ideaMessages()[0].idea.taskId);
+  await until(() => answer("yes")[1]);
+  assert.deepEqual(answer("yes"), ["call-1", "On it. I'll tell you in the chat when it's done."]);
+
+  propose({ ...IDEA, title: "Log failed sign-ins" });
+  await type("no", { call: "call-1", idea: ideaMessages().at(-1).id });
+  assert.equal(ideaMessages().at(-1).idea.status, "dismissed");
+  assert.deepEqual(answer("no"), ["call-1", "Okay, I'll leave it."]);
+});
+
 test("a new request typed after an idea reaches Angelo whole and leaves the idea open", async (t) => {
   for (const words of ["Ok now fix the login bug in rdfood", "yes but not now", "No desktop, o botão de enviar sumiu, conserta"]) {
     const { store, type, ideaMessages, propose } = ideasSetup(t);

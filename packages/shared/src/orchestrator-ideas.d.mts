@@ -62,11 +62,14 @@ export interface IdeaSettings {
   /** Local hours, from and to, when ideas wait and nothing notifies; null when off. */
   ideasQuiet: IdeaQuietHours | null;
   ideasNotify: boolean;
+  /** Calls and Glasses mode bring up an open idea once nothing else waits on the owner. */
+  ideasVoice: boolean;
 }
 
 export const IDEA_STATUSES: readonly IdeaStatus[];
 export const IDEA_SOURCES: readonly IdeaSource[];
 export const IDEA_ACTIONS: readonly IdeaAction[];
+export const IDEA_SPOKEN: Readonly<Record<"en" | "pt", Readonly<{ yes: string; no: string }>>>;
 export const IDEAS_PER_DAY: readonly number[];
 export const IDEA_TOOL: "orchestrator_propose_idea";
 /** New ideas wait in line up to this many; past it Angelo turns new ones away. */

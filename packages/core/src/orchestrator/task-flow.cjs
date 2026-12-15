@@ -11,7 +11,7 @@ const { cancelledLines, conversationLines, earlierLines, notesFor } = require(".
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
 const { JOINS_IMAGES, joinImages, MAX_TASK_IMAGES, savedImages } = require("./images.cjs");
-const { createFirstReply, prepareTriage, quickEligible } = require("./call-triage.cjs");
+const { createFirstReply, openIdeas, prepareTriage, quickEligible } = require("./call-triage.cjs");
 
 const ROUTED_TASKS = 20;
 const ANSWER_LIMIT = 2000;
@@ -401,7 +401,8 @@ function createRouteContext({ store, ports, settings, now, projectList, statuses
       statuses ? ports.withTimeout(statuses(recent), STATUSES_MS).catch(() => new Map()) : new Map(),
       ports.board ? ports.withTimeout(ports.board(), BOARD_MS).catch(() => null) : null,
     ]);
-    return { projects, tasks: taskLines(recent, projects, known), board, conversation: conversationLines(store.read().messages) };
+    const { messages } = store.read();
+    return { projects, tasks: taskLines(recent, projects, known), ideas: openIdeas(messages, projects), board, conversation: conversationLines(messages) };
   }
   return { warmCall, routingContext, callBoard };
 }
