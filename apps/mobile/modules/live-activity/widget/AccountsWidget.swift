@@ -145,7 +145,7 @@ private struct LargeAccounts: View {
           AccountRing(reading: reading, logo: 18).frame(width: 42, height: 42)
           VStack(spacing: 1) {
             HStack(spacing: 8) {
-              Text(reading.name).font(.subheadline.weight(.medium)).foregroundStyle(Ink.ink)
+              Text(reading.name).font(.subheadline.weight(.medium)).foregroundStyle(Ink.ink).minimumScaleFactor(0.8)
               Spacer(minLength: 0)
               if let percent = reading.percent { Text(percent).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(reading.ink) }
             }

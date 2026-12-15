@@ -72,7 +72,7 @@ struct AccountsProvider: AppIntentTimelineProvider {
     return SnapshotEntry(date: Date(), snapshot: snapshot, accounts: snapshot.accounts ?? [])
   }
   private func pick(_ snapshot: WidgetSnapshot, _ configuration: AccountsConfiguration) -> (snapshot: WidgetSnapshot, accounts: [WidgetSnapshot.Account]) {
-    snapshot.picking(accounts: (configuration.accounts ?? []).map(\.id), on: configuration.computer?.id)
+    snapshot.picking(accounts: (configuration.accounts ?? []).map(\.id), on: (configuration.computers ?? []).map(\.id))
   }
 }
 

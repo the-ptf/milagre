@@ -49,8 +49,17 @@ struct AccountEntity: AppEntity {
   static var defaultQuery = AccountQuery()
   var id: String
   var name: String
-  var place: String
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "\(place)") }
+  var label: String?
+  var displayRepresentation: DisplayRepresentation {
+    guard let label else { return DisplayRepresentation(title: "\(name)") }
+    return DisplayRepresentation(title: "\(name)", subtitle: "\(label)")
+  }
+
+  init(_ account: WidgetSnapshot.Account) {
+    id = account.id
+    name = account.name
+    label = account.label == account.name ? nil : account.label
+  }
 }
 
 struct AccountQuery: EntityQuery {
@@ -58,12 +67,18 @@ struct AccountQuery: EntityQuery {
     let all = try await suggestedEntities()
     return identifiers.compactMap { id in all.first { $0.id == id } }
   }
-  func suggestedEntities() async throws -> [AccountEntity] {
+  func suggestedEntities() async throws -> [AccountEntity] { (WidgetSnapshot.load().accounts ?? []).map(AccountEntity.init) }
+}
+
+struct AccountOptions: DynamicOptionsProvider {
+  @IntentParameterDependency<AccountsConfiguration>(\.$computers) var filter
+
+  func results() async throws -> ItemCollection<AccountEntity> {
     let snapshot = WidgetSnapshot.load()
-    return (snapshot.accounts ?? []).map { account in
-      let computer = snapshot.computers.first { $0.id == account.computerId }?.name ?? ""
-      return AccountEntity(id: account.id, name: account.name, place: [account.label == account.name ? "" : account.label, computer].filter { !$0.isEmpty }.joined(separator: " · "))
-    }
+    let shown = filter?.computers.map(\.id) ?? []
+    return ItemCollection(sections: snapshot.computers.filter { shown.isEmpty || shown.contains($0.id) }.map { computer in
+      ItemSection("\(computer.name)", items: (snapshot.accounts ?? []).filter { $0.computerId == computer.id }.map { IntentItem(AccountEntity($0)) })
+    })
   }
 }
 
@@ -82,7 +97,7 @@ struct WorktreesConfiguration: WidgetConfigurationIntent {
 
 struct AccountsConfiguration: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Accounts"
-  static var description = IntentDescription("Shows the accounts you pick, or the ones of the computer that was active most recently.")
-  @Parameter(title: "Computer") var computer: ComputerEntity?
-  @Parameter(title: "Accounts") var accounts: [AccountEntity]?
+  static var description = IntentDescription("Shows the accounts you pick, or the ones of the computers you choose, or of the computer that was active most recently.")
+  @Parameter(title: "Computers") var computers: [ComputerEntity]?
+  @Parameter(title: "Accounts", optionsProvider: AccountOptions()) var accounts: [AccountEntity]?
 }

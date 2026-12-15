@@ -64,10 +64,12 @@ struct WidgetSnapshot: Codable {
     return scoped
   }
 
-  func picking(accounts ids: [String], on computer: String?) -> (snapshot: WidgetSnapshot, accounts: [Account]) {
-    let chosen = ids.compactMap { id in accounts?.first { $0.id == id } }
+  func picking(accounts ids: [String], on computerIds: [String]) -> (snapshot: WidgetSnapshot, accounts: [Account]) {
+    let all = accounts ?? []
+    let picks = ids.compactMap { id in all.first { $0.id == id } }
+    let chosen = picks.isEmpty ? computerIds.flatMap { id in all.filter { $0.computerId == id } } : picks
     guard let first = chosen.first else {
-      let scoped = scoped(to: computer)
+      let scoped = scoped(to: computerIds.first)
       return (scoped, scoped.accounts ?? [])
     }
     var picked = self
