@@ -25,6 +25,7 @@ import { AngeloPill } from "./AngeloPill";
 import { FirstRunTour } from "./FirstRunTour";
 import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
+import { OrchestratorToday } from "./OrchestratorToday";
 import { OrchestratorComposer } from "./OrchestratorComposer";
 import { OrchestratorThread } from "./OrchestratorThread";
 import { useAngeloCall } from "./useAngeloCall";
@@ -71,7 +72,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     },
     [cards, onOpen],
   );
-  const { boxFocus, view, boardProject } = useOpenRequests(cards, onOpenTask);
+  const { boxFocus, view, boardProject, todayProject } = useOpenRequests(cards, onOpenTask);
   const queue = useAnswerQueue(cardsIn(cards, "needs").filter((card) => card.kind !== "answer"));
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
@@ -79,6 +80,11 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
   const [replyFocus, setReplyFocus] = useState(0);
   const [atEnd, setAtEnd] = useState(true);
   const threadPane = useRef<HTMLDivElement>(null);
+  const [dropZone, setDropZone] = useState<HTMLDivElement | null>(null);
+  const paneRef = useCallback((node: HTMLDivElement | null) => {
+    threadPane.current = node;
+    setDropZone(node);
+  }, []);
   const dockRef = useDockHeight(threadPane, messages.length > 0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
   const voices = useMemo(
@@ -122,6 +128,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
       onShow={() => setHiddenFor(null)}
       onOpen={onOpenTask}
       onTalk={() => void call.start()}
+      dropZone={dropZone}
     />
   );
   return (
@@ -162,6 +169,21 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
             onOpenRunChat={onOpenTask}
           />
         </div>
+      ) : view === "today" ? (
+        <OrchestratorToday
+          cards={cards}
+          tasks={orchestrator.tasks}
+          env={env}
+          project={todayProject}
+          boardShown={!settings.boardHidden}
+          onProject={(path) => selectAngeloView("today", null, path)}
+          onOpen={onOpenTask}
+          onAnswer={(taskId) => {
+            queue.show(taskId);
+            setHiddenFor(null);
+            selectAngeloView("chat");
+          }}
+        />
       ) : board ? (
         <OrchestratorBoard
           cards={cards}
@@ -173,7 +195,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
         />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div ref={threadPane} className="relative flex min-w-0 flex-1 flex-col">
+          <div ref={paneRef} data-orchestrator-drop-zone className="relative flex min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
               <VoiceCallPill call={call} name={settings.name} color={settings.mascotColor} />
             </div>

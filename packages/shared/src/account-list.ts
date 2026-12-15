@@ -70,6 +70,10 @@ export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
     });
 }
 
+export function listedTerminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
+  return terminalRows(snapshot).filter((row) => row.installed);
+}
+
 export function rowKey(provider: ModelProvider, id: string) {
   return `${provider}:${id}`;
 }

@@ -37,6 +37,7 @@ import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
 import { StartDelayField } from "./StartDelayField";
 import { BabysitSidebarRows, OrchestratorBabysitSettings } from "./OrchestratorBabysitSettings";
+import { OrchestratorIdeasSettings } from "./OrchestratorIdeasSettings";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
@@ -427,6 +428,7 @@ const PAGE_GROUPS = [
       Page: SteppingIntoChatsSettings,
     },
     { id: "babysitting", title: "Babysitting", status: ({ settings }) => onOff(settings.babysitTasks), Page: OrchestratorBabysitSettings },
+    { id: "ideas", title: "Ideas", status: ({ settings }) => onOff(settings.ideasFollowUps || settings.ideasScout), Page: OrchestratorIdeasSettings },
     { id: "routing", title: "Routing", status: ({ settings, models }) => modelName(settings.router.model, models), Page: RoutingSettings },
     { id: "autopilot", title: "Autopilot", status: ({ settings }) => AUTOPILOT_TITLES[settings.autopilot], Page: AutopilotSettings },
     {

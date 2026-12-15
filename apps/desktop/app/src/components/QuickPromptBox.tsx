@@ -12,6 +12,7 @@ import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
 import Tooltip from "./primitives/Tooltip";
+import { FileDropOverlay, useFileDropZone } from "./FileDropZone";
 import { PILL_BUTTON, PillMic, usePillDictation } from "./PillDictation";
 import { useQuickImages, type QuickImage } from "./useQuickImages";
 
@@ -38,6 +39,47 @@ function dropFiles(event: DragEvent<HTMLElement>, take: (files: File[]) => void)
   if (!event.dataTransfer.files.length) return;
   event.preventDefault();
   take(Array.from(event.dataTransfer.files));
+}
+
+/** Grows a textarea with its text, and whether the pill's field runs past one line, which rounds the pill into a box. */
+function useWrapped(text: string, fieldNode: () => HTMLElement | null) {
+  const [wrapped, setWrapped] = useState(false);
+  const wrapAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const node = fieldNode();
+    if (!node) return;
+    if (node instanceof HTMLTextAreaElement) {
+      node.style.height = "auto";
+      node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
+    }
+    const style = getComputedStyle(node);
+    const lines = (node.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / (parseFloat(style.lineHeight) || 22);
+    if (wrapAt.current === null ? lines > 1.5 : text.length < wrapAt.current) {
+      wrapAt.current = wrapAt.current === null ? text.length : null;
+      setWrapped(wrapAt.current !== null);
+    }
+  }, [text, wrapped]);
+  return wrapped;
+}
+
+/** Drops on the pill itself, or with `zone` anywhere on it, drawn over the zone while files hover it. */
+function usePillDrop(
+  zone: HTMLElement | null | undefined,
+  take: (files: File[]) => void,
+  focus: () => void,
+  onDragOver: (event: DragEvent<HTMLElement>) => void,
+  videos: boolean,
+  sending: boolean,
+) {
+  const over = useFileDropZone(zone ?? null, (files) => {
+    if (sending) return;
+    take(files);
+    focus();
+  });
+  return {
+    frame: zone ? {} : { onDragOver, onDrop: (event: DragEvent<HTMLElement>) => dropFiles(event, take) },
+    overlay: <FileDropOverlay zone={zone ?? null} over={over && !sending} label={videos ? "Drop photos or videos" : "Drop photos"} />,
+  };
 }
 
 function PillAttach({ videos, disabled, onFiles }: { videos: boolean; disabled: boolean; onFiles: (files: File[]) => void }) {
@@ -77,18 +119,16 @@ function PillSend({
   talk,
   mic,
   disabled,
-  wrapped,
   onSend,
 }: {
   voice: { label: string; color: string } | null;
   talk: () => void;
   mic: ReactNode;
   disabled: boolean;
-  wrapped: boolean;
   onSend: (withMod: boolean) => void;
 }) {
   return (
-    <div className={`flex items-end gap-2 ${wrapped ? "ml-auto" : ""}`}>
+    <div className="flex items-end gap-2">
       {mic}
       {voice ? (
         <Tooltip label={voice.label} align="end">
@@ -117,8 +157,8 @@ function PillSend({
   );
 }
 
-function fieldClassFor(shape: "box" | "pill", wrapped: boolean, large: boolean) {
-  if (shape === "pill") return `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`;
+function fieldClassFor(shape: "box" | "pill", large: boolean) {
+  if (shape === "pill") return "min-h-[22px] py-[3px] text-15 leading-[22px]";
   return large ? "min-h-8 text-15" : "min-h-5 text-13";
 }
 
@@ -143,6 +183,7 @@ export function QuickPromptBox<Result>({
   angelo,
   video = false,
   draftKey,
+  dropZone,
   ref,
 }: {
   submit: QuickSubmit<Result>;
@@ -168,6 +209,8 @@ export function QuickPromptBox<Result>({
   video?: boolean;
   /** Keeps the unsent text across unmounts under this key. */
   draftKey?: string;
+  /** Files dropped anywhere on this element land here, with the drop target drawn over it, instead of only on the box. */
+  dropZone?: HTMLElement | null;
   ref?: Ref<HTMLDivElement>;
 }) {
   const [text, setText] = useState(() => (draftKey ? (drafts.get(draftKey) ?? "") : ""));
@@ -184,26 +227,11 @@ export function QuickPromptBox<Result>({
   const large = size === "large";
   const held = attached.images.length + videos.list.length + Number(videos.uploading);
   const empty = !text.trim() && !held;
-  const [wrapped, setWrapped] = useState(false);
+  const wrapped = useWrapped(text, fieldNode);
   const pill = usePillDictation(label, text, setText);
   const chips = useImageChips(Boolean(angelo), attached, text, setText, editor);
   const take = (files: File[]) => void chips.attach(attached.add(videos.take(files)));
-
-  const wrapAt = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const node = fieldNode();
-    if (!node) return;
-    if (node instanceof HTMLTextAreaElement) {
-      node.style.height = "auto";
-      node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
-    }
-    const style = getComputedStyle(node);
-    const lines = (node.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / (parseFloat(style.lineHeight) || 22);
-    if (wrapAt.current === null ? lines > 1.5 : text.length < wrapAt.current) {
-      wrapAt.current = wrapAt.current === null ? text.length : null;
-      setWrapped(wrapAt.current !== null);
-    }
-  }, [text, wrapped]);
+  const drop = usePillDrop(dropZone, take, () => (angelo ? editor.current : field.current)?.focus(), attached.onDragOver, videos.enabled, sending);
   useEffect(() => {
     if (autoFocus || focusSignal) (angelo ? editor.current : field.current)?.focus();
   }, [autoFocus, focusSignal]);
@@ -229,7 +257,7 @@ export function QuickPromptBox<Result>({
 
   async function send(withMod: boolean) {
     const node = fieldNode();
-    if (empty || sending || videos.uploading || !node) return;
+    if (empty || sending || videos.uploading || attached.reading || !node) return;
     const from = node.getBoundingClientRect();
     setSending(true);
     setError(null);
@@ -266,7 +294,7 @@ export function QuickPromptBox<Result>({
     }
   }
 
-  const fieldClass = fieldClassFor(shape, wrapped, large);
+  const fieldClass = fieldClassFor(shape, large);
   const textarea = angelo ? (
     <AngeloPromptField
       ref={editor}
@@ -286,7 +314,6 @@ export function QuickPromptBox<Result>({
       label={label}
       placeholder={placeholder}
       disabled={sending}
-      wrapperClassName={shape === "pill" && wrapped ? "order-first basis-full" : ""}
       className={`border-0 bg-transparent p-0 text-ink outline-none ${fieldClass}`}
     />
   ) : (
@@ -316,8 +343,7 @@ export function QuickPromptBox<Result>({
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <Frame
           className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || held ? "rounded-window" : "rounded-full"}`}
-          onDragOver={attached.onDragOver}
-          onDrop={(event) => dropFiles(event, take)}
+          {...drop.frame}
         >
           {header && <div className="flex flex-col gap-2 px-3.5 pt-3">{header}</div>}
           {attached.images.length > 0 && (
@@ -331,15 +357,14 @@ export function QuickPromptBox<Result>({
             </div>
           )}
           {videos.strip}
-          <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
+          <div className="flex items-end gap-1.5 px-2 py-1.5">
             <PillAttach videos={videos.enabled} disabled={sending} onFiles={take} />
             {textarea}
             <PillSend
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
               talk={voice?.onTalk ?? pill.start}
               mic={<PillMic pill={pill} />}
-              disabled={empty || sending || videos.uploading}
-              wrapped={wrapped}
+              disabled={empty || sending || videos.uploading || attached.reading}
               onSend={(withMod) => void send(withMod)}
             />
           </div>
@@ -347,6 +372,7 @@ export function QuickPromptBox<Result>({
         <InlineError size={12} className="px-1">
           {error || attached.error || videos.error || null}
         </InlineError>
+        {drop.overlay}
       </div>
     );
 
@@ -371,7 +397,7 @@ export function QuickPromptBox<Result>({
           <button
             type="button"
             aria-label="Send"
-            disabled={empty || sending}
+            disabled={empty || sending || attached.reading}
             onClick={(event) => void send(event.metaKey || event.ctrlKey)}
             className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-40"
           >

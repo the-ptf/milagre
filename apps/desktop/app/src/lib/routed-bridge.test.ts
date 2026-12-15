@@ -28,7 +28,6 @@ const ALLOWED: Record<string, string[]> = {
     "onComputerEvent",
     "onWorktreeRenamed",
     "setKeepAwake",
-    "syncNotifications",
     "setNotifyWhenWaiting",
     "setNotificationChime",
     "setNotificationSchedule",
@@ -70,6 +69,7 @@ const ALLOWED: Record<string, string[]> = {
     "forgetOrchestratorMemory",
     "openOrchestratorAssistant",
     "warmOrchestratorCall",
+    "resolveIdea",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
   // A call with the Orchestrator is this Mac's too: its microphone, speech detection, Whisper and voice.
@@ -231,6 +231,8 @@ const ALLOWED: Record<string, string[]> = {
   "lib/remote-delegation.ts": ["readRemoteDelegationEnabled", "saveRemoteDelegationEnabled", "onRemoteDelegationEnabledChanged"],
   // This Mac's own Babysit PRs settings, which its daemon's poller follows.
   "lib/babysit-settings.ts": ["readBabysitSettings", "saveBabysitSettings", "onBabysitSettings"],
+  // What this window shows, for this Mac's own notifications.
+  "lib/notification-sync.ts": ["syncNotifications"],
   "lib/terminal-sessions.ts": ["setTerminalFocused"],
   "lib/terminal-registry.ts": ["setTerminalFocused"],
   // The microphone is on this computer: Whisper transcribes here whichever computer the Chat is on.

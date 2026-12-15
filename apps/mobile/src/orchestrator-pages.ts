@@ -7,6 +7,7 @@ export const ANGELO_PAGE_GROUPS = [
     { id: "starting-tasks", title: "Starting tasks" },
     { id: "stepping-into-chats", title: "Stepping into Chats" },
     { id: "babysitting", title: "Babysitting" },
+    { id: "ideas", title: "Ideas" },
     { id: "routing", title: "Routing" },
     { id: "autopilot", title: "Autopilot" },
     { id: "roles", title: "Roles and models" },

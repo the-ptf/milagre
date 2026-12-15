@@ -1,13 +1,22 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
+const {
+  normalizeOrchestratorSettings,
+  titleFromPrompt,
+  recordTrust,
+  normalizeTaskOutcome,
+  taskPermissionMode,
+  BOARD_COLUMNS,
+} = require("@milagre/shared/orchestrator");
 const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
+const { createIdeas } = require("./ideas.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
+const { createTaskReports } = require("./task-reports.cjs");
 const { createTaskStart } = require("./task-start.cjs");
 const { createTaskAccess } = require("./access.cjs");
 const { conversationLines } = require("./recall.cjs");
@@ -181,6 +190,7 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
     }
     rerouting.add(taskId);
     try {
+      store.updateTask(taskId, (current) => ({ reroutes: (current.reroutes ?? 0) + 1 }));
       if (task.remoteTaskId && !change.projectPath) {
         if ((await placement.rerouteThere(taskId, change)) !== false) learn(change.role ? "role" : "project");
         return store.task(taskId);
@@ -206,8 +216,59 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
   };
 }
 
-function createOrchestrator({ store, ports, now = () => Date.now() }) {
+/** Do it on an idea: a task in the idea's Project, briefed with it and started like one the owner typed. */
+function ideaStarter({ store, settings, now, addTask, routeAndStart, learning }) {
+  return (message, { taskId: id, said, extra, sentAs }) => {
+    const { idea } = message;
+    const prompt = [idea.title, idea.brief, extra ? `The owner added: ${extra}` : ""].filter(Boolean).join("\n\n");
+    const permissionMode = taskPermissionMode(settings().permissionMode, idea.fromTaskId ? store.task(idea.fromTaskId)?.permissionMode : undefined);
+    const doIt = {
+      id: randomUUID(),
+      at: now(),
+      role: "user",
+      text: said,
+      taskId: id,
+      replyTo: { id: message.id, text: idea.title },
+      pending: true,
+      ...(sentAs && { sentAs }),
+    };
+    addTask(prompt, permissionMode, [], settings().outcome, prompt, null, {
+      id,
+      message: doIt,
+      execution: true,
+      ...(idea.projectPath && { pinnedProjectPath: idea.projectPath, executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
+    });
+    void learning.after(routeAndStart(id, doIt.id), doIt);
+    return id;
+  };
+}
+
+/** The Projects Angelo may route to, and every Project as Settings lists it, each with its hints. */
+function createProjectLists({ ports, settings }) {
   const hints = new Map();
+  const hintsOf = (projectPath) => {
+    if (!hints.has(projectPath)) hints.set(projectPath, readHints(projectPath));
+    return hints.get(projectPath);
+  };
+  return {
+    async projectList() {
+      const config = settings();
+      const listed = await ports.projects();
+      return listed
+        .filter((project) => config.projects[project.path]?.included !== false)
+        .map((project) => ({ path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hintsOf(project.path) }));
+    },
+    async projects() {
+      const config = settings();
+      return (await ports.projects()).map((project) => {
+        const own = config.projects[project.path];
+        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hintsOf(project.path) };
+      });
+    },
+  };
+}
+
+function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const starting = new Set();
   const rerouting = new Set();
   const timings = createStartTimings({ now });
@@ -221,16 +282,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const accounts = createAccounts({ ports, settings, now });
 
-  async function projectList() {
-    const config = settings();
-    const listed = await ports.projects();
-    return listed
-      .filter((project) => config.projects[project.path]?.included !== false)
-      .map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        return { path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hints.get(project.path) };
-      });
-  }
+  const { projectList, projects } = createProjectLists({ ports, settings });
 
   function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, { receipt, message, ...details } = {}) {
     const task = {
@@ -274,7 +326,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     sendFirst: (chatKey, send) => limitWatch.sendFirst(chatKey, send),
   });
 
-  async function messageTask(taskId, text, files = []) {
+  async function messageTask(taskId, text, files = [], images = []) {
     const task = store.task(taskId);
     if (!task) throw new Error("That task is gone.");
     if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
@@ -290,14 +342,24 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       permissionMode: task.permissionMode,
       body: text,
       prompt: task.analysis ? analysisPrompt(text) : text,
-      images: [],
+      images,
       files,
     });
     return store.task(taskId);
   }
 
   const taskStatuses = createTaskStatuses({ store, ports });
-  const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now });
+  /** A reply Angelo posts after working on it in the background: the owner hears of it on desktop and phone. */
+  const notify = (message, meta) => ports.notify?.(message, meta);
+  const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now, notify });
+  const taskReports = createTaskReports({
+    store,
+    chatKeyOf,
+    say: (message, meta) => {
+      const saved = store.addMessage({ at: now(), ...message });
+      if (saved) notify(saved, meta);
+    },
+  });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });
   const flow = createTaskFlow({
     store,
@@ -305,6 +367,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     settings,
     now,
     starting,
+    rerouting,
     timings,
     projectList,
     access,
@@ -380,19 +443,15 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store.update((current) => ({ ...current, memory: { ...current.memory, trust: recordTrust(current.memory.trust, kind, "corrected"), updatedAt: now() } }));
   }
 
+  const startIdea = ideaStarter({ store, settings, now, addTask, routeAndStart, learning });
+  const ideas = createIdeas({ store, settings, now, startTask: startIdea, notify });
+
   return {
     snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
     settings: () => settings(),
     memoryFor: (projectPath) => memoryForTask(store.read().memory.notes, projectPath),
     learnFromBabysitting: (text, project, source) => learning.fromBabysitting(text, project, source),
-    async projects() {
-      const config = settings();
-      return (await ports.projects()).map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        const own = config.projects[project.path];
-        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hints.get(project.path) };
-      });
-    },
+    projects,
     computers: () => placement.computers(),
     saveSettings(patch) {
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("Orchestrator settings must be an object");
@@ -410,7 +469,12 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
       void learning.after(routeAndStart(id, message.id), message);
     },
-    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls }),
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls, ideas }),
+    proposeIdea: (input, origin) => ideas.propose(input, origin),
+    proposeIdeas: (entries, options) => ideas.proposeBatch(entries, options),
+    ideaTitles: (projectPath) => ideas.titles(projectPath),
+    resolveIdea: (messageId, action) => ideas.resolve(messageId, action),
+    ideasTick: () => ideas.tick(),
     ...flow.actions,
     stopMessage: (messageId) => flow.stopMessage(messageId),
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
@@ -454,7 +518,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     startHere: (request) => placement.startHere(request),
     cancelHandoff: (request) => placement.cancelHandoff(request),
     isStarting: (taskId) => starting.has(taskId),
-    observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
+    observe: (chatKey, event) => [limitWatch, assistant, timings, taskReports].forEach((watcher) => watcher.observe(chatKey, event)),
     limitRouting: (chatKey) => limitWatch.routing(chatKey),
     openAssistant: () => assistant.open(),
     queueRemoved: flow.queueRemoved,

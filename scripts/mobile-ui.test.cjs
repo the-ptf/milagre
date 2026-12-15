@@ -472,6 +472,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             start() {},
             stop() {},
             cancel() {},
+            cancelDownload() {},
             dismiss() {},
           }),
         };
@@ -483,6 +484,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           VoiceMicButton: "VoiceMicButton",
           DictationCapsule: "DictationCapsule",
           MIC_SIZE: 32,
+          showsCapsule: (dictation) => dictation.phase !== "idle" || dictation.download !== null,
         };
       // Icon data and the icon component are drawing; a test reads the icon's name.
       if (id === "@hugeicons/core-free-icons" && !(id in modules)) return new Proxy({}, { get: (_target, name) => String(name) });
@@ -912,6 +914,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
+      if (id === "@milagre/shared/orchestrator-ideas" && !(id in modules)) return require("@milagre/shared/orchestrator-ideas");
       if (id === "@milagre/shared/provider-capabilities" && !(id in modules)) return require("@milagre/shared/provider-capabilities");
       if (id === "@milagre/shared/providers" && !(id in modules)) return require("@milagre/shared/providers");
       if (id === "@milagre/shared/secrets" && !(id in modules)) return require("@milagre/shared/secrets");
@@ -9534,7 +9537,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -9554,9 +9557,21 @@ function pushHost(t, initial = "index") {
   const opening = deferred(),
     opens = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
+  const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
+  const angeloHomes = [],
+    connects = [],
+    connecting = deferred();
   const session = {
     booted: true,
-    hosts: [host],
+    hosts: [host, hidden],
+    connect: async (link, remember) => {
+      const current = ++generation;
+      connects.push([link.id, remember]);
+      await connecting.promise;
+      if (current !== generation) return false;
+      session.client = { url: link.id };
+      return true;
+    },
     snapshot: snapshot("/project"),
     client: { url: host.id },
     claimAutoOpen() {},
@@ -9578,11 +9593,16 @@ function pushHost(t, initial = "index") {
       "react/jsx-runtime": { jsx },
       "react-native": { Alert: { alert() {} }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-router": { router, usePathname: () => pathname, useGlobalSearchParams: () => params },
-      "./client": {},
+      "./client": { hostUrl: (link) => link.address },
       "./relay-native": { relayRuntime: {} },
       "./routes-native": routesNative(),
-      "./hosts-native": { savedHosts: { list: async () => [host] } },
+      "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
+      "./use-orchestrator-client": {
+        useShownOrchestratorHost: () => host.id,
+        holdsComputer: (id) => id !== hidden.id,
+        showOrchestratorOn: (id) => void angeloHomes.push(id),
+      },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -9614,6 +9634,15 @@ function pushHost(t, initial = "index") {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
       render();
     },
+    tapAngelo: (hostId) => {
+      receive({ kind: "milagre-angelo", hostId, eventId: `angelo:${hostId}` });
+      render();
+    },
+    hidden,
+    angeloHomes,
+    connects,
+    connecting,
+    computer: () => session.client.url,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9630,6 +9659,36 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an Angelo notice opens that computer's Angelo, connecting first to a computer hidden from the phone's list", async (t) => {
+  const screen = pushHost(t);
+  screen.tapAngelo("https://mac.example");
+  await settle();
+  assert.deepEqual(screen.connects, [], "a computer the phone already holds opens without a new connection");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  screen.back();
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example"], "a computer the phone can't reach yet isn't Angelo's home: the home would move off it");
+  screen.connecting.resolve();
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
+  assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
+
+test("leaving the screen while an Angelo notice connects to a hidden computer keeps the open computer and Angelo's home", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.equal(screen.connects.length, 1);
+  screen.switchChat("3");
+  screen.connecting.resolve();
+  await settle();
+  assert.equal(screen.computer(), "https://mac.example");
+  assert.deepEqual(screen.angeloHomes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");
@@ -11451,20 +11510,21 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     const rows = findAll(tree, (n) => n.type === "ListRow");
     assert.deepEqual(
       rows.map((row) => row.props.title),
-      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Codex", "Kiro", "Usage limits"],
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Kiro", "Usage limits"],
+      "Codex, a terminal provider that is not installed, stays out of the list",
     );
     const terminal = rows[0].props;
     assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
     assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
     assert.equal(rows[2].props.subtitle, "Not signed in");
     assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
-    assert.deepEqual([rows[4].props.subtitle, rows[5].props.subtitle], ["Not installed", "kiro@example.test"]);
-    assert.equal(rows[6].props.value, "Auto-switch on");
+    assert.equal(rows[4].props.subtitle, "kiro@example.test");
+    assert.equal(rows[5].props.value, "Auto-switch on");
     assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
     assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
     rows[1].props.onPress();
+    rows[4].props.onPress();
     rows[5].props.onPress();
-    rows[6].props.onPress();
     assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
       { pathname: "/account", params: { provider: "claude", id: "work" } },
       { pathname: "/account", params: { provider: "kiro", id: "default" } },
@@ -23997,6 +24057,27 @@ test("the mic is a 44 point target and the take's capsule can discard it or stop
   // While the model downloads, the mic keeps its 44 point box: a ring filling around a dropping arrow, which cancels.
   const downloading = render(DictationCapsule({ phase: "downloading", level: { value: 0 }, download: 0.4, onDiscard: () => discards++, onStop() {} }));
   assert.equal(downloading.props.accessibilityLabel, "Downloading speech model, 40 percent");
+  let downloadCancels = 0;
+  const elsewhere = render(
+    DictationCapsule({
+      phase: "idle",
+      level: { value: 0 },
+      download: 0.4,
+      onDiscard: () => discards++,
+      onCancelDownload: () => downloadCancels++,
+      onStop() {},
+    }),
+  );
+  assert.equal(elsewhere.props.accessibilityLabel, "Downloading speech model, 40 percent", "a download another screen started still shows on this mic");
+  elsewhere.props.onPress();
+  assert.equal(downloadCancels, 1, "its ring cancels the download, not a take");
+  const takeFirst = render(
+    DictationCapsule({ phase: "recording", level: { value: 0 }, download: 0.4, onDiscard() {}, onCancelDownload: () => downloadCancels++, onStop() {} }),
+  );
+  assert.ok(
+    find(takeFirst, (node) => node.props?.accessibilityLabel === "Stop dictation"),
+    "a running take keeps its controls while another model downloads",
+  );
   const downloadStyle = downloading.props.style({ pressed: false });
   assert.equal(downloadStyle.width, 44);
   assert.equal(downloadStyle.height, 44);
@@ -27470,4 +27551,133 @@ test("phone storage migrates an active Changes tab without leaving an unusable r
   await new Promise(setImmediate);
   assert.deepEqual(Array.from(restored("work").tabs, tabId), ["chat:4", "diff", "chat:7"]);
   assert.equal(restored("work").active, "diff");
+});
+
+test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, Start now starts the task and Answer opens its question", async () => {
+  const react = hookHost();
+  const sent = [];
+  const pushed = [];
+  const written = [];
+  const client = {
+    call: async (method, args) => {
+      sent.push([method, args]);
+      return null;
+    },
+    live: () => ({ close() {} }),
+  };
+  const { createOrchestratorStore } = require("../apps/mobile/src/orchestrator-store.ts");
+  const store = createOrchestratorStore(client, { subscribe: () => () => {} });
+  const give = { kind: "give", label: "Give to Angelo", url: "https://linear.app/x/RD-1", prompt: "Work on Linear issue RD-1: Fix\nhttps://linear.app/x/RD-1" };
+  const row = (key, extra = {}) => ({ key, projectPath: null, title: key, meta: "meta", ...extra });
+  const today = {
+    needs: [
+      row("task:t3", { taskId: "t3", action: { kind: "answer", label: "Answer", taskId: "t3" } }),
+      row("task:t4", { taskId: "t4", action: { kind: "start", label: "Start now", taskId: "t4" } }),
+    ],
+    queue: [row("linear:RD-1", { source: "linear", action: give })],
+    working: [row("task:t1", { taskId: "t1" })],
+    done: [{ key: "task:t2", projectPath: null, title: "Shipped", at: 1 }],
+  };
+  const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
+  const actions = load("use-today-actions.ts", {
+    react,
+    "react-native": { Linking: { openURL: async () => {} } },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
+    "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
+    "./pr-nav": { openPullRequest() {} },
+    "./pr-store": {
+      writePr: async (...args) => {
+        written.push(args);
+        return { ok: true };
+      },
+    },
+    "./session": { useSession: () => ({ client }) },
+  });
+  const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
+    "expo-router": { Stack: { Screen: "StackScreen" } },
+    "expo-router/react-navigation": { useHeaderHeight: () => 106 },
+    "./bottom-fade": { EdgeFade: "EdgeFade" },
+    "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
+    "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
+    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-today-actions": actions,
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PageScroll: "PageScroll" },
+  });
+  react.begin();
+  const tree = OrchestratorTodayScreen();
+  const sections = findAll(tree, (node) => typeof node.type === "function" && node.type.name === "Section");
+  assert.deepEqual(
+    sections.map((node) => node.props.title),
+    ["Needs you", "Your queue", "Angelo is on it", "Done today"],
+  );
+  const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  await queue.props.perform(queue.props.item.action);
+  assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
+  for (const kind of ["start", "answer"]) {
+    const need = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === kind);
+    await need.props.perform(need.props.item.action);
+  }
+  assert.equal(sent.find(([method]) => method === "orchestrator:task:start")?.[1][0], "t4");
+  await queue.props.perform({ kind: "merge", label: "Merge", url: "https://github.com/x/y/pull/3", number: 3, cwd: "/p/y", head: "a".repeat(40) });
+  assert.deepEqual(JSON.parse(JSON.stringify(written[0].slice(2))), [3, "pr:merge", { method: "squash", head: "a".repeat(40) }]);
+  assert.deepEqual(
+    pushed.map((route) => `${route.pathname}?id=${route.params.id}`),
+    ["/orchestrator-waiting?id=t3"],
+  );
+});
+
+test("Angelo's Today shows each feed as it arrives, keeps a feed's last good read, and drops the old computer's rows", async () => {
+  const react = hookHost({ effects: true });
+  const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
+  const forever = new Promise(() => {});
+  const clientFor = (answers) => ({
+    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    live: () => ({ close() {} }),
+  });
+  const home = { client: null, hostId: "mac", recent: [] };
+  let listChanged = () => {};
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
+  home.client = first;
+  const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
+    react,
+    "expo-router": { useFocusEffect() {} },
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./orchestrator-today.ts": { todayTasks: () => [] },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: null, confirmed: true, store: null }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [] }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => home },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: () => [{ path: "/p", name: "p" }] },
+    "./orchestrator-thread": { useTicker: () => 0 },
+    "./pr-status": {
+      onPullRequestListChanged: (_client, callback) => {
+        listChanged = callback;
+        return () => {};
+      },
+    },
+  });
+  const render = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    react.begin();
+    return useOrchestratorToday().today.queue.map((item) => item.title);
+  };
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  linear = () => Promise.reject(new Error("offline"));
+  listChanged();
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
+  react.begin();
+  assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");
+  react.unmount();
 });

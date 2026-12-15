@@ -28,6 +28,14 @@ export const ANGELO_SETTINGS_INDEX: readonly (DesktopSettingsEntry & { place?: A
     { title: "Learn from babysitting", keywords: "babysit memory learn review comments answers" },
     { title: "Tell me when a PR is ready", keywords: "babysit notify merge ready" },
   ]),
+  ...under("ideas", [
+    { title: "Ideas", keywords: "proactive suggestions" },
+    { title: "Suggest follow-ups after my tasks", keywords: "ideas related work suggestions" },
+    { title: "Scout my Projects every morning", keywords: "ideas daily scout morning ci pull requests issues" },
+    { title: "At most", keywords: "ideas per day limit noise" },
+    { title: "Quiet hours", keywords: "ideas night wait notify" },
+    { title: "Notify me about ideas", keywords: "ideas notification push" },
+  ]),
   ...under("routing", [
     { title: "Routing", keywords: "route project" },
     { title: "Router model", keywords: "route model" },

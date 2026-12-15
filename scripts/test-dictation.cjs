@@ -55,7 +55,7 @@ window.milagre = {
       window.failDownload = reject;
     }),
     cancel: async (id) => { window.cancelled.push(id); window.failDownload?.(Object.assign(new Error('aborted'), {name:'AbortError'})); },
-    onModel: () => () => {},
+    onModel: (callback) => { window.emitModel = callback; return () => {}; },
     prepare: async (id) => { window.warmed = id; },
     transcribe: async ({audio, language, prompt}) => {
       window.calls.push(audio.byteLength);
@@ -236,6 +236,28 @@ async function checks() {
     assert.equal(await evaluate("window.polishRequests.length"), await evaluate("baselinePolish + 1"), "correction off makes no model request");
     await evaluate("window.updateSettings({dictationFixUp:true,dictationFixModel:'auto'})");
     await delay(50);
+
+    await evaluate("window.modelMissing = true; window.cancelledBefore = window.cancelled.length; void window.dictation.start({selection:{start:0,end:0}})");
+    await until("window.dictation.phase === 'downloading'");
+    await evaluate(
+      "const settings = document.createElement('dialog'); document.body.append(settings); settings.showModal(); settings.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}))",
+    );
+    await delay(100);
+    assert.equal(await evaluate("window.dictation.phase"), "downloading", "Esc that closes Settings leaves the download running");
+    assert.equal(await evaluate("window.cancelled.length"), await evaluate("window.cancelledBefore"), "Esc in a dialog cancels nothing");
+    await evaluate(
+      "document.querySelector('dialog').remove(); window.emitModel({id:'large-v3-turbo', ready:false, size:574041195, received:1000}); window.changeScope('third')",
+    );
+    await until("window.dictation.phase === 'idle'");
+    assert.deepEqual(
+      await evaluate("window.dictation.download"),
+      { received: 1000, total: 574041195 },
+      "a composer that mounts mid-download still shows the running download",
+    );
+    await evaluate("window.dictation.cancel()");
+    assert.equal(await evaluate("window.cancelled.length"), await evaluate("window.cancelledBefore + 1"), "its ring cancels the download");
+    await evaluate("window.emitModel({id:'large-v3-turbo', ready:false, size:574041195, received:null})");
+    await until("window.dictation.download === null");
     assert.deepEqual(errors, []);
     console.log(
       `PASS: ${production ? "production file fixture under renderer CSP" : "dev-server fixture"}, synthetic PCM, real audio worklet, live preview, final delivery, pending-start cancellation, download before recording`,

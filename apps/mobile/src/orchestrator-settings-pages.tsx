@@ -15,6 +15,7 @@ import { AUTOPILOT, AutopilotSection } from "./orchestrator-autopilot-section";
 import { BabysittingSection } from "./orchestrator-babysitting-section";
 import { modelName } from "./orchestrator-board";
 import { ComputersSection } from "./orchestrator-computers-section";
+import { IdeasSection } from "./orchestrator-ideas-section";
 import { LookSection } from "./orchestrator-look-section";
 import { MemorySection } from "./orchestrator-memory-section";
 import type { AngeloPageId } from "./orchestrator-pages";
@@ -62,6 +63,7 @@ export const PAGES: Record<AngeloPageId, PageEntry> = {
     value: ({ settings }) => onOff(!!settings.suggestSeparateWorkInChats || settings.babysitSidebarChats),
   },
   babysitting: { Page: BabysittingSection, value: ({ settings }) => onOff(settings.babysitTasks) },
+  ideas: { Page: IdeasSection, value: ({ settings }) => onOff(settings.ideasFollowUps || settings.ideasScout) },
   routing: { Page: RoutingSection, value: ({ settings, models }) => modelName(settings.router.provider, settings.router.model, models) },
   autopilot: { Page: AutopilotSection, value: ({ settings }) => AUTOPILOT.find((mode) => mode.value === settings.autopilot)?.title },
   roles: { Page: RolesSection, value: ({ settings }) => `${activeRoles(settings.roles).length} on` },

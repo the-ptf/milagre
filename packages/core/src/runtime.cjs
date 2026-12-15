@@ -23,6 +23,7 @@ const { recoverAntigravitySubagents } = require("./agents/antigravity-subagents.
 const { loadLoginEnvironment } = require("./agents/environment.cjs");
 const { failedWith, hostNetworkInstructions, loginMessage } = require("./agents/events.cjs");
 const { SessionManager } = require("./agents/session-manager.cjs");
+const { startChatScratch } = require("./chat-scratch.cjs");
 const { PortWatcher } = require("./agents/ports.cjs");
 const { ChatHost } = require("./agents/chat-host.cjs");
 const { SubchatEscalation } = require("./agents/subchat-escalation.cjs");
@@ -471,6 +472,7 @@ function createRuntime(options) {
   }
 
   const agents = new SessionManager({
+    scratch: startChatScratch(options.scratchRoot ?? path.join(path.dirname(chatsHome.path), "scratch")),
     createSession:
       options.createSession ??
       ((provider, options) => {
@@ -479,13 +481,7 @@ function createRuntime(options) {
       }),
     linkedFor: (chatId, context) => linked.forChat(chatId, context),
     onTurnStarted: () => ports.wake(),
-    hostInstructions: () => {
-      try {
-        return hostNetworkInstructions(options.hostNetwork?.() ?? {});
-      } catch {
-        return "";
-      }
-    },
+    hostInstructions: () => hostNetworkInstructions(options.hostNetwork?.() ?? {}),
     send: (chatId, event) => secrets.forward(chatId, event, (next) => void hold(chats.receive(chatId, next), background)),
   });
 
@@ -1289,16 +1285,7 @@ function createRuntime(options) {
   commands.handle("delegation:receive", (_event, request) => linked.hosted.receive(request));
   commands.handle("delegation:reports", (_event, request) => linked.hosted.reports(request));
   commands.handle("delegation:collected", (_event, request) => linked.hosted.collected(request));
-  remoteComputers?.onEvent?.((computerId, channel, payload) => {
-    if (channel === "delegation:report")
-      void linked.remoteFinished(computerId, payload).catch((error) => console.warn("Milagre couldn't take a Delegation report:", error.message));
-  });
-  remoteComputers?.onOnline?.((computerId) => {
-    void linked.catchUp(computerId).catch((error) => console.warn("Milagre couldn't collect Delegation reports:", error.message));
-  });
-  remoteComputers?.onRemoved?.((computerId) => {
-    void linked.computerRemoved(computerId).catch((error) => console.warn("Milagre couldn't settle a removed computer's Delegations:", error.message));
-  });
+  require("./runtime/remote-delegation.cjs").followRemoteDelegations(remoteComputers, linked);
   commands.handle("chat:detach", (_event, projectPath, sessionId) => {
     if (typeof projectPath !== "string" || !Number.isSafeInteger(sessionId)) throw new Error("Choose a Chat to detach.");
     return linked.detach(`${projectPath}#${sessionId}`);
@@ -1534,8 +1521,9 @@ function createRuntime(options) {
       remote,
       git,
       routines,
+      notifyWaiting: options.notifyWaiting,
     },
-    { heldState, loadState: (scope) => scopeStates.loadWithMembers(scope), executionScopeForChat: localMcp.executionScopeForChat },
+    { heldState, scopeStates, executionScopeForChat: localMcp.executionScopeForChat, aside: btw.aside },
   );
   autopilot = taskRuntime.autopilot;
 

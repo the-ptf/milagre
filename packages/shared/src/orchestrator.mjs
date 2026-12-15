@@ -1,40 +1,12 @@
 import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
+import { IDEA_DEFAULTS, normalizeIdea, normalizeIdeaSettings } from "./orchestrator-ideas.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
 import { REALTIME_MODELS, normalizeCallLanguage, normalizeCallSpeed, normalizeCallVoices, normalizeRealtimeModel } from "./orchestrator-voice.mjs";
+import { MASCOT_AVATARS } from "./orchestrator-mascot.mjs";
 
-export const ORCHESTRATOR_MASCOT = Object.freeze({
-  version: 1,
-  id: "pebble",
-  name: "Pebble",
-  body: Object.freeze({ path: "M50 18C70 18 88 32 88 54C88 74 72 86 50 86C28 86 12 74 12 54C12 32 30 18 50 18Z" }),
-  eyes: Object.freeze({ x: 50, y: 50, spacing: 18, scale: 1.25 }),
-});
-export const MASCOT_COLORS = Object.freeze(["#ffffff", "#3e9afd", "#3cbb72", "#f68f3c", "#ad46ff", "#ee5c61"]);
-/** The shapes the mascot can take: Pebble, then open-bot-avatar's built-in examples, drawn by @milagre/shared/mascot-avatars. */
-export const MASCOT_AVATARS = Object.freeze(
-  [
-    { id: "pebble", name: "Pebble" },
-    { id: "controller", name: "Controller" },
-    { id: "barbell", name: "Barbell" },
-    { id: "mug", name: "Mug" },
-    { id: "lightbulb", name: "Lightbulb" },
-    { id: "chat", name: "Chat" },
-    { id: "sprout", name: "Sprout" },
-    { id: "watering-can", name: "Watering Can" },
-  ].map((avatar) => Object.freeze(avatar)),
-);
-
-/** The colour of an icon drawn on the mascot's colour: near-black on a light mascot (white, say), white on the rest. */
-export function inkOnMascot(color) {
-  const channel = (offset) => {
-    const value = parseInt(color.slice(offset, offset + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  const light = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) > 0.45;
-  return light ? "#111418" : "#ffffff";
-}
+export { inkOnMascot, MASCOT_AVATARS, MASCOT_COLORS, ORCHESTRATOR_MASCOT } from "./orchestrator-mascot.mjs";
 
 export const AUTOPILOT_MODES = Object.freeze(["answer", "ask", "off"]);
 export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "manual", "never"]);
@@ -66,6 +38,7 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_PROMPT = 20000;
 export const ORCHESTRATOR_MAX_VIDEOS = 3;
 /** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
 export const ANGELO_UPLOAD_SCOPE = "angelo";
@@ -170,6 +143,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   babysitMemory: true,
   babysitLearn: false,
   babysitNotifyReady: true,
+  ...IDEA_DEFAULTS,
   tourDone: false,
 });
 
@@ -279,6 +253,7 @@ export function normalizeOrchestratorSettings(raw) {
     babysitNotifyReady: value.babysitNotifyReady !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
+    ...normalizeIdeaSettings(value),
     tourDone: value.tourDone === true,
   };
 }
@@ -302,16 +277,20 @@ function normalizeExecutionGrant(grant) {
   };
 }
 
+const projectField = (raw, key) => (typeof raw[key] === "string" && raw[key] ? { [key]: raw[key] } : {});
+const followUp = (raw) => (Number.isFinite(raw.followUpAt) ? { followUpAt: raw.followUpAt } : {});
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
-    prompt: raw.prompt.slice(0, 20000),
+    prompt: raw.prompt.slice(0, ORCHESTRATOR_MAX_PROMPT),
     ...sourceChat(raw),
-    request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    request: typeof raw.request === "string" ? raw.request.slice(0, ORCHESTRATOR_MAX_PROMPT) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
-    ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
+    ...projectField(raw, "scopeProjectPath"),
+    ...projectField(raw, "pinnedProjectPath"),
     execution: raw.execution === true,
     ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
@@ -324,7 +303,8 @@ export function normalizeOrchestratorTask(raw) {
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     checks: normalizeBriefChecks(raw.checks),
     rulesApproved: raw.rulesApproved === true,
-    fixRounds: Number.isInteger(raw.fixRounds) && raw.fixRounds > 0 ? raw.fixRounds : 0,
+    fixRounds: Number.isInteger(raw.fixRounds) ? Math.max(raw.fixRounds, 0) : 0,
+    reroutes: Number.isInteger(raw.reroutes) ? Math.max(raw.reroutes, 0) : 0,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,
@@ -359,6 +339,7 @@ export function normalizeOrchestratorTask(raw) {
         : null,
     routine: routineRef(raw.routine, true),
     mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))] : [],
+    ...followUp(raw),
   };
 }
 
@@ -478,7 +459,7 @@ function normalizeBrief(raw) {
   };
 }
 
-export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled"]);
+export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled", "idea"]);
 
 /** One line of the owner's conversation with the Orchestrator: what they sent, what it replied and what happened to the tasks. */
 export function normalizeOrchestratorMessage(raw) {
@@ -501,6 +482,7 @@ export function normalizeOrchestratorMessage(raw) {
     call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
     ...(typeof raw.sentAs === "string" && raw.sentAs ? { sentAs: raw.sentAs.slice(0, 64) } : {}),
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
+    ...(raw.report === true ? { report: true } : {}),
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
@@ -513,6 +495,7 @@ export function normalizeOrchestratorMessage(raw) {
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),
+    ...(raw.kind === "idea" && { idea: normalizeIdea(raw.idea) }),
   };
 }
 
@@ -910,6 +893,11 @@ export function pickComputer({ candidates, preferences }) {
 }
 
 export const ASSISTANT_TASK_ID = "orchestrator-assistant";
+
+/** The `chatId` of a notification about Angelo's conversation, not a Chat: opening it shows the conversation. */
+export const ANGELO_NOTICE_CHAT = "milagre-angelo";
+/** The `requestId` prefix of a notification for a reply Angelo posted after working on it in the background. */
+export const ANGELO_NOTICE_PREFIX = "angelo:";
 
 /** Where the Orchestrator's own Chat lives (a hidden Chat in the No project home), or null before its first question. */
 export function normalizeOrchestratorAssistant(raw) {

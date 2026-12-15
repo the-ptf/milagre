@@ -145,6 +145,7 @@ export function OrchestratorComposer({
   onShow,
   onOpen,
   onTalk,
+  dropZone,
 }: {
   name: string;
   color: string;
@@ -160,6 +161,8 @@ export function OrchestratorComposer({
   onShow: () => void;
   onOpen: (key: string) => void;
   onTalk?: () => void;
+  /** Where files dropped go into this prompt: the whole page around it. */
+  dropZone?: HTMLElement | null;
 }) {
   const [sent, setSent] = useState(0);
   const history = useSentPrompts();
@@ -181,7 +184,7 @@ export function OrchestratorComposer({
     }
     const task = await sendOrchestratorTask(text, images, reply?.id, undefined, videos);
     if (reply) onClearReply();
-    return "id" in task ? task : null;
+    return task && "id" in task ? task : null;
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>
@@ -192,6 +195,7 @@ export function OrchestratorComposer({
       size={size}
       submit={submit}
       video
+      dropZone={dropZone}
       maxImages={ORCHESTRATOR_MAX_IMAGES}
       label={`Message ${name}`}
       placeholder={typed ? "Or type the Project's name…" : `Message ${name}…`}

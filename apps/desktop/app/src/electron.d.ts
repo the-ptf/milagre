@@ -18,6 +18,7 @@ import type {
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
+import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import type { DoneSettings } from "@milagre/shared/done";
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import type { ValidationSettings } from "@milagre/shared/validation";
@@ -316,7 +317,9 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase & import("./computer-updates-bridge").ComputerUpdatesBridge;
+type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase &
+  import("./computer-updates-bridge").ComputerUpdatesBridge &
+  import("./realtime-call-bridge").RealtimeCallBridge;
 
 export type MilagreBridge = DesktopBridgeBase & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
@@ -482,6 +485,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
   resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
+  /** Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo on the idea in Angelo's message `messageId`. */
+  resolveIdea: (messageId: string, action: IdeaAction) => Promise<OrchestratorIdea | null>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
@@ -495,12 +500,6 @@ export type MilagreBridge = DesktopBridgeBase & {
   speakLine: (text: string, options?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number }) => Promise<{ audio: string; sampleRate: number }>;
   cancelSpeech: () => Promise<void>;
   warmOrchestratorCall: (options: { routerOnly?: boolean; voices?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
-  /** Starts a realtime voice call: the host answers this WebRTC offer with the OpenAI key it keeps. */
-  startRealtimeCall: (options: { sdp: string }) => Promise<{ model: string; sdp: string }>;
-  /** Runs a tool a realtime call's model called (read_board, handoff) on the host. */
-  runRealtimeTool: (call: string, name: string, args: Record<string, unknown>) => Promise<{ output: string; messageId?: string | null }>;
-  /** Keeps a turn a realtime call answered itself in Angelo's conversation. */
-  recordRealtimeTurn: (call: string, heard: string, said: string) => Promise<void>;
   openOrchestratorAssistant: () => Promise<{ projectPath: string; sessionId: number }>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;
@@ -1007,6 +1006,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   syncNotifications: (state: {
     projectPath: string;
     activeChatId: string | null;
+    /** Angelo's conversation is on screen: its replies don't notify while the window is in front. */
+    angeloShown?: boolean;
     unread: string[];
     notifyOnCompletion: boolean;
     showDockBadge: boolean;

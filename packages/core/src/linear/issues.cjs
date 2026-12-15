@@ -4,7 +4,7 @@ const ISSUE_TTL_MS = 60_000;
 const TEAMS_TTL_MS = 10 * 60_000;
 const OFF = "Linear is off in Settings › Connections › Linear.";
 const DISCONNECTED = "Linear isn't connected.";
-const ISSUE_FIELDS = "identifier title url branchName description state { name type color }";
+const ISSUE_FIELDS = "identifier title url branchName description priority state { name type color }";
 const NOT_CONNECTED_CODES = new Set(["not-connected", "revoked"]);
 
 const ASSIGNED = `query Assigned {
@@ -56,6 +56,7 @@ function toIssue(node) {
     url: node.url,
     branchName: node.branchName,
     ...(node.description ? { description: node.description } : {}),
+    ...(node.priority ? { priority: node.priority } : {}),
     state: { name: node.state?.name, type: node.state?.type, color: node.state?.color },
   };
 }
@@ -184,7 +185,7 @@ function createLinearIssues({ linear, now = Date.now }) {
       const matches = (data?.searchIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node)).filter((issue) => issue && issue.key !== exact?.key);
       return { issues: exact ? [exact, ...matches] : matches, ...named };
     } catch (error) {
-      return { error: error.message, ...(NOT_CONNECTED_CODES.has(error.code) ? { notConnected: true } : {}) };
+      return { error: error.message, ...(NOT_CONNECTED_CODES.has(error.code) ? { notConnected: true, ...named } : {}) };
     }
   }
 

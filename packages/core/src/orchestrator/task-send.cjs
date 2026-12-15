@@ -102,7 +102,14 @@ function messageIntent(messages, options, words) {
 /** An id an app sent along, such as its call or the temporary id it showed the message under. */
 const shortId = (value) => (typeof value === "string" && value ? value.slice(0, 64) : null);
 
-function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings = null }) {
+/** The owner's own typed yes or no to one of Angelo's ideas; never a call's speech, an MCP send, an analysis or a message with attachments. */
+function answerIdea(ideas, prompt, options, typed) {
+  if (!ideas || !typed || typeof prompt !== "string" || !prompt.trim()) return null;
+  if (options.execution === true || options.call || options.analysis !== undefined || options.images?.length || options.videos?.length) return null;
+  return ideas.reply(prompt.trim(), options.replyTo ?? null, shortId(options.sentAs));
+}
+
+function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings = null, ideas = null }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
   const handoffs = new Map();
@@ -159,7 +166,10 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     access.bind(task.id, handoff.requestAccess);
     return handOff(handoff, task.id, restart(task));
   }
-  async function send(prompt, options = {}, executionGrant = null, handoff = null) {
+  /** `typed` says the owner wrote this in an app: only then can it answer an idea. */
+  async function send(prompt, options = {}, executionGrant = null, handoff = null, { typed = false } = {}) {
+    const ideaAnswer = settings().enabled ? answerIdea(ideas, prompt, options ?? {}, typed) : null;
+    if (ideaAnswer) return ideaAnswer.taskId ? store.task(ideaAnswer.taskId) : null;
     if (!handoff || handoff.wait === false)
       return sendNew(prompt, options, executionGrant, { key: null, requestAccess: handoff?.requestAccess ?? null, wait: false });
     return (handoff.key && rejoin(handoff)) || sendNew(prompt, options, executionGrant, { ...handoff, wait: true });

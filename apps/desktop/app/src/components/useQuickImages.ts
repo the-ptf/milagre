@@ -16,6 +16,7 @@ const hasFiles = (transfer: DataTransfer) => Array.from(transfer.types).includes
 export function useQuickImages(max: number) {
   const [images, setImages] = useState<QuickImage[]>([]);
   const [error, setError] = useState("");
+  const [reading, setReading] = useState(0);
   const committed = useRef<QuickImage[]>([]);
   const commit = (next: QuickImage[]) => {
     committed.current = next;
@@ -30,6 +31,7 @@ export function useQuickImages(max: number) {
     const room = max - committed.current.length;
     setError(problem ?? (usable.length > room ? `Attach at most ${max} images.` : ""));
     if (room <= 0 || !usable.length) return [];
+    setReading((count) => count + 1);
     try {
       const read = (await Promise.all(usable.slice(0, room).map(readImage))) as QuickImage[];
       const start = committed.current.length;
@@ -40,12 +42,16 @@ export function useQuickImages(max: number) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return [];
+    } finally {
+      setReading((count) => count - 1);
     }
   }
 
   return {
     images,
     error,
+    /** Photos still being read in, which a send waits for so it doesn't leave them behind. */
+    reading: reading > 0,
     add,
     /** The photos as of the last change, ahead of the render that shows them. */
     current: () => committed.current,

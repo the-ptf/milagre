@@ -12,7 +12,7 @@ import {
   type ThreadRow,
 } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
-import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
+import { stopOrchestratorMessage, takeTaskQuestion } from "../../lib/orchestrator-store";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
@@ -115,6 +115,13 @@ export function OrchestratorThread({
     if (!node || !stick.current) return;
     node.scrollTop = node.scrollHeight;
     pinnedTop.current = node.scrollTop;
+  }, []);
+  useLayoutEffect(() => {
+    const taskId = takeTaskQuestion();
+    const node = taskId && scroller.current?.querySelector(`[data-thread-question="${CSS.escape(taskId)}"]`);
+    if (!node) return;
+    stick.current = false;
+    node.scrollIntoView({ block: "center" });
   }, []);
   useLayoutEffect(pinToEnd);
   useEffect(() => {

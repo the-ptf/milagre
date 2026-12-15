@@ -361,6 +361,15 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   { page: "orchestrator-settings/voice-calls", title: "Voice", keywords: "call talk kokoro speak" },
   { page: "orchestrator-settings/voice-calls", title: "Speed", keywords: "call talking speed" },
   { page: "orchestrator-settings/voice-calls", title: "Realtime voice", keywords: "openai realtime gpt fast api key" },
+  { page: "orchestrator-settings/ideas", title: "Suggest follow-ups after my tasks", keywords: "ideas related work suggestions" },
+  {
+    page: "orchestrator-settings/ideas",
+    title: "Scout my Projects every morning",
+    keywords: "ideas daily scout morning ci pull requests issues",
+  },
+  { page: "orchestrator-settings/ideas", title: "At most", keywords: "ideas per day limit noise" },
+  { page: "orchestrator-settings/ideas", title: "Quiet hours", keywords: "ideas night wait notify" },
+  { page: "orchestrator-settings/ideas", title: "Notify me about ideas", keywords: "ideas notification push" },
   {
     page: "orchestrator-settings/routing",
     title: "Router model",

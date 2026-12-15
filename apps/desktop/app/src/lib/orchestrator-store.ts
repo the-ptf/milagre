@@ -12,6 +12,7 @@ import {
   type OrchestratorVideo,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
@@ -125,6 +126,7 @@ export async function sendOrchestratorTask(
     ...(call ? { call } : {}),
     ...(holdMs ? { holdMs } : {}),
   });
+  if (!task) return task;
   if (!("id" in task)) {
     requestTaskOpen(chatKey(task.projectPath, task.sessionId));
     return task;
@@ -167,6 +169,10 @@ export function readMessageImages(messageId: string) {
 
 export async function answerTask(taskId: string, answer: string) {
   withTask(await window.milagre.answerOrchestratorTask(taskId, answer));
+}
+
+export function resolveIdea(messageId: string, action: IdeaAction) {
+  return window.milagre.resolveIdea(messageId, action);
 }
 
 export async function startTaskNow(taskId: string) {
@@ -251,8 +257,8 @@ export async function forgetMemory() {
   apply({ ...snapshot, memory });
 }
 
-export type AngeloView = "chat" | "board" | "routines";
-let page: { view: AngeloView; boardProject: string | null } = { view: "chat", boardProject: null };
+export type AngeloView = "chat" | "today" | "board" | "routines";
+let page: { view: AngeloView; boardProject: string | null; todayProject: string | null } = { view: "chat", boardProject: null, todayProject: null };
 let pendingOpen: string | null = null;
 let boxFocus = 0;
 const navListeners = new Set<() => void>();
@@ -276,10 +282,27 @@ export function requestTaskOpen(key: string | null) {
   navChanged();
 }
 
-export function selectAngeloView(view: AngeloView, boardProject = view === "board" ? page.boardProject : null) {
-  page = { view, boardProject };
+export function selectAngeloView(view: AngeloView, boardProject = view === "board" ? page.boardProject : null, todayProject = page.todayProject) {
+  page = { view, boardProject, todayProject };
   navChanged();
 }
+
+let questionTask: string | null = null;
+
+/** Shows the conversation at the question a task asked before starting, which newer messages may have pushed up. */
+export function showTaskQuestion(taskId: string) {
+  questionTask = taskId;
+  selectAngeloView("chat");
+}
+
+export function takeTaskQuestion() {
+  const taskId = questionTask;
+  questionTask = null;
+  return taskId;
+}
+
+/** Which of Angelo's views its page shows (conversation, Board or Routines), for notifications. */
+export const useAngeloView = () => useSyncExternalStore(subscribeNav, () => page.view);
 
 export function focusOrchestratorBox() {
   boxFocus += 1;

@@ -62,6 +62,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
     "starting-tasks": ["orchestrator-starting-section.tsx"],
     "stepping-into-chats": ["orchestrator-stepping-section.tsx"],
     babysitting: ["orchestrator-babysitting-section.tsx"],
+    ideas: ["orchestrator-ideas-section.tsx"],
     routing: ["orchestrator-routing-section.tsx"],
     autopilot: ["orchestrator-autopilot-section.tsx"],
     roles: ["orchestrator-roles-section.tsx"],
@@ -96,6 +97,7 @@ const NOT_INDEXED: Record<string, string> = {
   "accounts: Usage limits": "opens the Usage limits page",
   "orchestrator-settings/voice-calls: Play a sample": "a button beside Voice, which search finds",
   "orchestrator-settings/roles: Instructions": "one per role, and search finds Roles and models",
+  "orchestrator-settings/ideas: Until": "the end of Quiet hours, shown only while they're on, which search finds",
   // The page's only switch carries the page's own name.
   "simlock: Simlock devices": "the page's own name",
   "computer-use: Computer use": "the page's own name",
