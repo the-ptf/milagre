@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { GitPullRequestIcon, Ticket01Icon, Tick02Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
-import type { TodayDone, TodayItem } from "@milagre/shared/orchestrator-today";
+import { todayActionKey, type TodayDone, type TodayItem } from "@milagre/shared/orchestrator-today";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { selectAngeloView, showTaskQuestion } from "../../lib/orchestrator-store";
 import { useOrchestratorToday } from "../../lib/use-orchestrator-today";
@@ -87,7 +87,7 @@ function ItemRow({
         </span>
       </div>
       {item.action ? (
-        <TodayActionButton action={item.action} primary={primary} onAnswer={onAnswer} onOpenTask={onOpenTask} />
+        <TodayActionButton key={todayActionKey(item.action)} action={item.action} primary={primary} onAnswer={onAnswer} onOpenTask={onOpenTask} />
       ) : item.idle ? (
         <Icon icon={TimeScheduleIcon} size={14} className="shrink-0 text-ink-3" />
       ) : (

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
-import type { TodayAction, TodayDone, TodayItem } from "@milagre/shared/orchestrator-today";
+import { todayActionKey, type TodayAction, type TodayDone, type TodayItem } from "@milagre/shared/orchestrator-today";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Clock01Icon, GitMergeIcon, Tick02Icon } from "./icon-data";
@@ -107,7 +107,7 @@ export function TodayRow({
           <SpinnerRing size={16} />
         )
       ) : item.action ? (
-        <ActionButton action={item.action} primary={primary} perform={perform} />
+        <ActionButton key={todayActionKey(item.action)} action={item.action} primary={primary} perform={perform} />
       ) : null}
     </View>
   );

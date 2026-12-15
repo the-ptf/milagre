@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextRunText, readTodayLinear, todayAgo, todayAsk, todayGithub, todaySections } from "./orchestrator-today.mjs";
+import { nextRunText, todayActionKey, readTodayLinear, todayAgo, todayAsk, todayGithub, todaySections } from "./orchestrator-today.mjs";
 
 const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const NOW = at(15, 10);
@@ -17,6 +17,7 @@ const pr = (number, fields = {}) => ({
   author: { login: "victor", avatarUrl: null },
   updatedAt: new Date(at(15, 8)).toISOString(),
   mergedAt: null,
+  headRefOid: `${"a".repeat(39)}${(number % 10).toString(16)}`,
   mergeable: "MERGEABLE",
   reviewDecision: null,
   reviewRequested: false,
@@ -65,7 +66,35 @@ test("Needs you leads with what stops Angelo, then the owner's PRs", () => {
     ],
   );
   assert.deepEqual(today.needs[0].action, { kind: "allow", label: "Allow", chatId: "/p/happiergym#4", requestId: "r1", taskId: "t1" });
-  assert.deepEqual(today.needs[3].action, { kind: "merge", label: "Merge", url: pr(1702).url, number: 1702, cwd: "/p/milagre" });
+  assert.deepEqual(today.needs[3].action, { kind: "merge", label: "Merge", url: pr(1702).url, number: 1702, cwd: "/p/milagre", head: pr(1702).headRefOid });
+});
+
+test("Merge carries the head commit the row showed; a PR without one opens instead", () => {
+  const [merge] = todaySections({ now: NOW, pullRequests: [pr(1)] }).needs;
+  assert.equal(merge.action.head, pr(1).headRefOid);
+  for (const headRefOid of ["", undefined]) {
+    const [item] = todaySections({ now: NOW, pullRequests: [pr(1, { headRefOid })] }).needs;
+    assert.deepEqual([item.action.kind, item.action.label, "head" in item.action], ["open-pr", "Open", false]);
+  }
+});
+
+test("only an enabled Angelo watch takes a PR out of Needs you, and the same watch lists it under Angelo is on it", () => {
+  const target = pr(1);
+  const watch = (fields) => ({ id: "w", name: "Watch #1", trigger: { kind: "pull-request", url: target.url, number: 1 }, target: { kind: "chat" }, ...fields });
+  const sections = (fields) => {
+    const today = todaySections({ now: NOW, pullRequests: [target], routines: [watch(fields)] });
+    return [today.needs.length, today.working.length];
+  };
+  assert.deepEqual(sections({ angelo: true, enabled: true }), [0, 1]);
+  assert.deepEqual(sections({ angelo: true, enabled: false }), [1, 0]);
+  assert.deepEqual(sections({ enabled: true }), [1, 0]);
+  assert.deepEqual(sections({ angelo: true, completedAt: at(14, 9) }), [1, 0]);
+});
+
+test("a Linear row is keyed by its URL, as identifiers repeat across workspaces", () => {
+  const issue = (workspace) => ({ key: "MAG-1", title: "Same key", url: `https://linear.app/${workspace}/issue/MAG-1` });
+  const keys = todaySections({ now: NOW, linear: [issue("a"), issue("b")] }).queue.map((item) => item.key);
+  assert.deepEqual(keys, ["linear:https://linear.app/a/issue/MAG-1", "linear:https://linear.app/b/issue/MAG-1"]);
 });
 
 test("a PR no one has to review is ready once its checks passed, and only then", () => {
@@ -166,8 +195,8 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
     { key: "B-1", title: "B-1", url: "https://linear.app/B-1" },
   ]);
   assert.deepEqual(asked, [undefined, "two", "three"]);
-  assert.deepEqual(await readTodayLinear(async () => ({ error: "Not connected" })), []);
-  assert.deepEqual(await readTodayLinear(() => null), []);
+  assert.deepEqual(await readTodayLinear(async () => ({ error: "Not connected" })), null);
+  assert.deepEqual(await readTodayLinear(() => null), null);
 });
 
 test("a Project's assigned GitHub issues keep the open ones, and a failed read gives none", () => {
@@ -268,4 +297,13 @@ test("a Board ask becomes Today's ask, and time reads short", () => {
     [nextRunText(at(15, 16), NOW), nextRunText(at(16, 9), NOW), nextRunText(at(18, 16), NOW)],
     ["Next at 16:00", "Next at 09:00 tomorrow", "Next on Fri 16:00"],
   );
+});
+
+test("an action's key tells one action from another in the same row", () => {
+  const allow = { kind: "allow", label: "Allow", chatId: "/p#1", requestId: "r1", taskId: "t1" };
+  assert.notEqual(todayActionKey(allow), todayActionKey({ ...allow, requestId: "r2" }));
+  assert.notEqual(todayActionKey(allow), todayActionKey({ kind: "answer", label: "Review", taskId: "t1" }));
+  const merge = { kind: "merge", label: "Merge", url: pr(1).url, number: 1, cwd: "/p", head: "a" };
+  assert.notEqual(todayActionKey(merge), todayActionKey({ ...merge, head: "b" }));
+  assert.notEqual(todayActionKey(merge), todayActionKey({ kind: "open-pr", label: "Open", url: pr(1).url, number: 1, cwd: "/p" }));
 });

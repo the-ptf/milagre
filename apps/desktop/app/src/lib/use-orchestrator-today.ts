@@ -66,8 +66,8 @@ function useSources(projects: readonly { path: string; name: string }[]): Source
         if (pullRequests) setSources((last) => ({ ...last, pullRequests }));
         else if (retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
       });
-      void readLinear().then((linear) => alive && setSources((last) => ({ ...last, linear })));
-      void readGithub(listed.map(([path, name]) => ({ path, name }))).then((github) => alive && setSources((last) => ({ ...last, github })));
+      void readLinear().then((linear) => linear && alive && read === reads && setSources((last) => ({ ...last, linear })));
+      void readGithub(listed.map(([path, name]) => ({ path, name }))).then((github) => alive && read === reads && setSources((last) => ({ ...last, github })));
     };
     reload();
     const timer = window.setInterval(reload, REFRESH_MS);

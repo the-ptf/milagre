@@ -11,10 +11,17 @@ type Stage = "idle" | "confirm" | "busy" | "done";
 const BUSY: Partial<Record<Action["kind"], string>> = { allow: "Allowing…", merge: "Merging…", start: "Starting…", give: "Sending…" };
 const DONE: Partial<Record<Action["kind"], string>> = { allow: "Allowed", merge: "Merged" };
 
-async function merge(action: Extract<Action, { number: number }>) {
+async function merge(action: Extract<Action, { kind: "merge" }>) {
   if (!action.cwd) throw new Error("No Project here has this repository.");
-  const result = (await bridgeFor(LOCAL_COMPUTER).pr.merge({ cwd: action.cwd, number: action.number, method: "squash" })) as { ok?: boolean; message?: string };
+  const result = (await bridgeFor(LOCAL_COMPUTER).pr.merge({ cwd: action.cwd, number: action.number, method: "squash", head: action.head })) as {
+    ok?: boolean;
+    message?: string;
+  };
   if (result && result.ok === false) throw new Error(result.message ?? "GitHub didn't merge it.");
+}
+
+async function allow(action: Extract<Action, { kind: "allow" }>) {
+  if (!(await bridgeForKey(action.chatId).respondToPermission(action.chatId, action.requestId, "allow"))) throw new Error("This is no longer waiting.");
 }
 
 /** The row's one button. Merge asks once more, as the Angelo thread's does; the other kinds run at once. */
@@ -41,7 +48,7 @@ export function TodayActionButton({
   const click = () => {
     switch (action.kind) {
       case "allow":
-        return run(Promise.resolve(bridgeForKey(action.chatId).respondToPermission(action.chatId, action.requestId, "allow")), "Couldn't allow it", "done");
+        return run(allow(action), "Couldn't allow it", "done");
       case "answer":
         return onAnswer(action.taskId);
       case "open-task":

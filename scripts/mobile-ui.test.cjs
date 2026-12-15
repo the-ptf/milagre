@@ -27307,6 +27307,7 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
   const react = hookHost();
   const sent = [];
   const pushed = [];
+  const written = [];
   const client = {
     call: async (method, args) => {
       sent.push([method, args]);
@@ -27335,7 +27336,12 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
     "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
     "./pr-nav": { openPullRequest() {} },
-    "./pr-store": { writePr: async () => ({ ok: true }) },
+    "./pr-store": {
+      writePr: async (...args) => {
+        written.push(args);
+        return { ok: true };
+      },
+    },
     "./session": { useSession: () => ({ client }) },
   });
   const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
@@ -27369,8 +27375,59 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     await need.props.perform(need.props.item.action);
   }
   assert.equal(sent.find(([method]) => method === "orchestrator:task:start")?.[1][0], "t4");
+  await queue.props.perform({ kind: "merge", label: "Merge", url: "https://github.com/x/y/pull/3", number: 3, cwd: "/p/y", head: "a".repeat(40) });
+  assert.deepEqual(JSON.parse(JSON.stringify(written[0].slice(2))), [3, "pr:merge", { method: "squash", head: "a".repeat(40) }]);
   assert.deepEqual(
     pushed.map((route) => `${route.pathname}?id=${route.params.id}`),
     ["/orchestrator-waiting?id=t3"],
   );
+});
+
+test("Angelo's Today shows each feed as it arrives, keeps a feed's last good read, and drops the old computer's rows", async () => {
+  const react = hookHost({ effects: true });
+  const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
+  const forever = new Promise(() => {});
+  const clientFor = (answers) => ({
+    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    live: () => ({ close() {} }),
+  });
+  const home = { client: null, hostId: "mac", recent: [] };
+  let listChanged = () => {};
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
+  home.client = first;
+  const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
+    react,
+    "expo-router": { useFocusEffect() {} },
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./orchestrator-today.ts": { todayTasks: () => [] },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: null, confirmed: true, store: null }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [] }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => home },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: () => [{ path: "/p", name: "p" }] },
+    "./orchestrator-thread": { useTicker: () => 0 },
+    "./pr-status": {
+      onPullRequestListChanged: (_client, callback) => {
+        listChanged = callback;
+        return () => {};
+      },
+    },
+  });
+  const render = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    react.begin();
+    return useOrchestratorToday().today.queue.map((item) => item.title);
+  };
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  linear = () => Promise.reject(new Error("offline"));
+  listChanged();
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
+  react.begin();
+  assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");
+  react.unmount();
 });

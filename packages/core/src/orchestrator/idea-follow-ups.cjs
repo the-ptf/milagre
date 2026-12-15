@@ -29,9 +29,18 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, asid
     const session = sessionOf(chatId);
     if (!session || session.archived || session.orchestrator?.blocked || session.queued?.length || aside.shown(chatId)) return;
     store.updateTask(task.id, () => ({ followUpAt: now() }));
+    const unmark = () => store.updateTask(task.id, () => ({ followUpAt: undefined }));
     void Promise.resolve()
       .then(() => aside.ask(chatId, [FOLLOW_UP_PROMPT, ...alreadyProposed(ideas.titles(task.projectPath))].join("\n\n"), [proposeTool(chatId)]))
-      .catch((error) => console.warn("[orchestrator] couldn't ask a task for follow-up ideas:", error.message));
+      .then(
+        (asked) => {
+          if (asked === null) unmark();
+        },
+        (error) => {
+          unmark();
+          console.warn("[orchestrator] couldn't ask a task for follow-up ideas:", error.message);
+        },
+      );
   }
 
   function proposeTool(chatId) {

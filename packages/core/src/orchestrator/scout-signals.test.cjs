@@ -100,6 +100,24 @@ test("a passing or pending default branch is no signal, and a failing log read s
   assert.equal(ci.checks[0].log, undefined);
 });
 
+test("at most two runs' logs are tried, once per run, even when the reads fail", async () => {
+  const node = (name, run) => ({ kind: "CheckRun", name, conclusion: "FAILURE", detailsUrl: `https://github.com/me/x/actions/runs/${run}/job/1` });
+  const rollup = { state: "FAILURE", contexts: { nodes: [node("a", 1), node("b", 1), node("c", 2), node("d", 3)] } };
+  for (const fail of [[], ["run"]]) {
+    const { exec, calls } = fakeExec({ rollup, log: "boom", fail });
+    const [ci] = await signalsFor({ exec }).collect("/p/x");
+    assert.deepEqual(
+      calls.filter((call) => call.args[0] === "run").map((call) => call.args[2]),
+      ["1", "2"],
+    );
+    assert.deepEqual(
+      ci.checks.map((check) => check.log),
+      fail.length ? [undefined, undefined, undefined, undefined] : ["boom", undefined, "boom", undefined],
+      "a run's log is on its first check only",
+    );
+  }
+});
+
 test("the owner's PRs with failing checks, changes requested, conflicts or three idle days are signals", async () => {
   const items = [
     pr({ number: 1, checks: { state: "fail", failed: 2 } }),

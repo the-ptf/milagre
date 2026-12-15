@@ -18,7 +18,7 @@ const ISSUE = { kind: "issue", number: 9, title: "Crash on launch", url: "https:
 
 const idea = (title) => ({ title, text: `${title}.`, brief: `Do ${title}`, detail: null });
 
-function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}, proposals = {}, fail = [], proposed = {} } = {}) {
+function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}, proposals = {}, fail = [], proposed = {}, dropAll = false } = {}) {
   const calls = { collected: [], investigated: [], batches: [] };
   const scout = createScout({
     settings: () => settings,
@@ -41,7 +41,7 @@ function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}
       titles: (projectPath) => proposed[projectPath] ?? [],
       proposeBatch: (entries, { intro }) => {
         calls.batches.push({ entries, intro: intro(entries) });
-        return { posted: entries.length, held: 0, dropped: 0 };
+        return dropAll ? { posted: 0, held: 0, dropped: entries.length } : { posted: entries.length, held: 0, dropped: 0 };
       },
     },
   });
@@ -165,6 +165,14 @@ test("an investigation that fails doesn't stop the others", async () => {
 
     const broken = scoutSetup({ found: { "/p/happiergym": [ISSUE], "/p/rdfood": [CI] }, fail: ["/p/happiergym"] });
     await assert.rejects(broken.scout.run(""), /^Error: Couldn't look into happiergym: the session broke$/, "it never reports a failed look as nothing to do");
+
+    const dropped = scoutSetup({
+      found: { "/p/happiergym": [ISSUE], "/p/rdfood": [CI] },
+      proposals: { "/p/rdfood": [idea("Fix the failing test")] },
+      fail: ["/p/happiergym"],
+      dropAll: true,
+    });
+    await assert.rejects(dropped.scout.run(""), /Couldn't look into happiergym/, "ideas that all dropped out don't hide a failed look");
   } finally {
     console.warn = warn;
   }

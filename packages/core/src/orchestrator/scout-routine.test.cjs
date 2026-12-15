@@ -108,12 +108,12 @@ test("a failure to create the Routine is left for the next reconcile", async (t)
       store,
       routines: { list: () => ({ routines: [] }), create: async () => Promise.reject(new Error("read only")), remove: async () => {} },
     });
-    await failing.reconcile();
+    assert.equal(await failing.reconcile(), false);
   } finally {
     console.warn = warn;
   }
   assert.equal(scoutId(store), null);
   assert.equal(store.read().settings.ideasScout, true);
-  await scout.reconcile();
+  assert.equal(await scout.reconcile(), true);
   assert.equal(scoutId(store), "r1");
 });

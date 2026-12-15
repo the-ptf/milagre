@@ -92,7 +92,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     }));
     const config = settings();
     if (!config.ideasNotify) return posts;
-    if (opening.length && posts.length > 1) notify(opening[0], { title: `${config.name} has ${posts.length} ideas` });
+    if (posts.length > 1) notify(opening[0] ?? posts[0], { title: `${config.name} has ${posts.length} ideas` });
     else for (const post of posts) notify(post, { title: `${config.name} has an idea` });
     return posts;
   }
@@ -206,7 +206,11 @@ function createIdeas({ store, settings, now, startTask, notify }) {
       const text = neverNote(idea.title);
       store.update((current) => ({
         ...current,
-        memory: { ...current.memory, notes: current.memory.notes.filter((note) => !(note.source === LEARNED_SOURCE && note.text === text)), updatedAt: now() },
+        memory: {
+          ...current.memory,
+          notes: current.memory.notes.filter((note) => !(note.source === LEARNED_SOURCE && note.text === text && note.project === idea.projectPath)),
+          updatedAt: now(),
+        },
       }));
     }
     setIdea(message.id, { status: "open", taskId: null, askAt: null });

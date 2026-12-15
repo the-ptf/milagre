@@ -1,8 +1,11 @@
 const { randomUUID } = require("node:crypto");
 const { MODEL_CATALOG } = require("@milagre/shared/model-catalog");
+const { piModelId } = require("@milagre/shared/pi-models");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { ipcErrorMessage } = require("@milagre/shared/result");
 const { createAdvisorReads } = require("../advisor-reads.cjs");
+const { listPiModels } = require("../agents/pi-profile.cjs");
+const { textModel } = require("../agents/pi-text.cjs");
 const { createLinkedMcpServer } = require("../linked-mcp-server.cjs");
 const { createGithubIssues } = require("../github-issues.cjs");
 const { createScout } = require("../orchestrator/scout.cjs");
@@ -18,23 +21,32 @@ const recommendedModel = (provider) =>
 /**
  * The read-only investigations of Angelo's morning scout: a side session like a /btw question (`analysisOnly`, so it reads
  * and can't change anything) in the Project's folder, with the advisor reads and the tools it is given. `investigate`
- * resolves when the session's turn ends, or after `timeoutMs`, when the session is interrupted.
+ * resolves when the session's turn ends, or after `timeoutMs`, when the session is interrupted. A look that timed out or
+ * was cancelled before any of the given `tools` ran rejects, once the session is closed.
  */
-function createScoutInvestigator({ agents, routing, accounts, timeoutMs = INVESTIGATION_MS }) {
+function createScoutInvestigator({ agents, routing, accounts, timeoutMs = INVESTIGATION_MS, piModels = listPiModels }) {
   const transports = new Map();
   const server = createLinkedMcpServer({ toolsFor: (id) => transports.get(id) ?? [] });
 
+  async function modelFor(provider, cli) {
+    if (provider !== "pi") return recommendedModel(provider);
+    const env = cli.env ?? process.env;
+    const found = textModel(await piModels({ command: cli.command, profile: env.PI_CODING_AGENT_DIR, env }).catch(() => ({})));
+    return found ? piModelId(found.provider, found.id) : null;
+  }
+
   /** Claude when it is signed in, else the first provider with a usable account, on the Project's own account. */
   async function target(projectPath) {
-    const snapshot = accounts.snapshot();
+    const snapshot = await accounts.list();
     const selection = routing.selection(projectPath);
     for (const provider of ["claude", ...PROVIDERS.filter((entry) => entry !== "claude")]) {
       const group = snapshot?.providers?.find((entry) => entry.provider === provider);
-      const model = recommendedModel(provider);
       const accountId = selection[provider];
-      if (!group || group.installed === false || !model || group.accounts.find((account) => account.id === accountId)?.state !== "ready") continue;
+      if (!group || group.installed === false || group.accounts.find((account) => account.id === accountId)?.state !== "ready") continue;
       const cli = await routing.forAccount(provider, accountId);
-      if (!cli.problem) return { provider, model, accountId, cli };
+      if (cli.problem) continue;
+      const model = await modelFor(provider, cli);
+      if (model) return { provider, model, accountId, cli };
     }
     return null;
   }
@@ -43,7 +55,15 @@ function createScoutInvestigator({ agents, routing, accounts, timeoutMs = INVEST
     const chosen = await target(projectPath);
     if (!chosen) throw new Error("No signed-in provider is available to look into this Project.");
     const requestId = randomUUID();
-    const all = [...createAdvisorReads({ roots: [projectPath] }), ...tools];
+    let proposed = false;
+    const given = tools.map((tool) => ({
+      ...tool,
+      run: (...args) => {
+        proposed = true;
+        return tool.run(...args);
+      },
+    }));
+    const all = [...createAdvisorReads({ roots: [projectPath] }), ...given];
     transports.set(requestId, all);
     let ended;
     const done = new Promise((resolve) => (ended = resolve));
@@ -68,7 +88,9 @@ function createScoutInvestigator({ agents, routing, accounts, timeoutMs = INVEST
       );
       const event = await Promise.race([started, timedOut]);
       if (event.type === "timeout") await session.interrupt().catch(() => {});
-      else if (event.type === "turn-failed") throw new Error(event.message || "The scout's session failed.");
+      if (event.type === "turn-failed") throw new Error(event.message || "The scout's session failed.");
+      if (!proposed && event.type !== "turn-completed")
+        throw new Error(event.type === "timeout" ? "The scout's look timed out." : "The scout's look was cancelled.");
     } finally {
       clearTimeout(timer);
       transports.delete(requestId);
@@ -105,9 +127,9 @@ function wireScout({ store, orchestrator, routines, commands, agents, routing, a
     return `${settings.enabled && settings.ideasScout}:${ideas.scoutRoutineId}`;
   };
   let seen = null;
-  const reconcile = () => {
+  const reconcile = async () => {
     seen = wantedState();
-    return routine?.reconcile();
+    if ((await routine?.reconcile()) === false) seen = null;
   };
   routines?.watch?.(() => void routine?.reconcile());
   void reconcile();

@@ -40,7 +40,8 @@ export type TodayRoutine = {
 export type TodayAction =
   | { kind: "allow"; label: string; chatId: string; requestId: string; taskId: string }
   | { kind: "answer" | "open-task" | "start"; label: string; taskId: string }
-  | { kind: "merge" | "open-pr"; label: string; url: string; number: number; cwd: string | null }
+  | { kind: "merge"; label: string; url: string; number: number; cwd: string | null; head: string }
+  | { kind: "open-pr"; label: string; url: string; number: number; cwd: string | null }
   | { kind: "give"; label: string; url: string; prompt: string };
 
 export type TodayItem = {
@@ -61,6 +62,7 @@ export type TodayDone = { key: string; projectPath: string | null; title: string
 
 export type TodaySections = { needs: TodayItem[]; queue: TodayItem[]; working: TodayItem[]; done: TodayDone[] };
 
+export function todayActionKey(action: TodayAction): string;
 export function todayAgo(at: number, now: number): string;
 export function nextRunText(at: number, now: number): string;
 export function todayPlace(task: Pick<OrchestratorTask, "state" | "startAt">, card: Pick<TodayTask, "column" | "kind">): Pick<TodayTask, "column" | "kind">;
@@ -75,7 +77,9 @@ export function todaySections(input: {
   project?: string | null;
   now: number;
 }): TodaySections;
-export function readTodayLinear(read: (workspace?: string) => LinearIssuesResult | null | Promise<LinearIssuesResult | null>): Promise<TodayLinearIssue[]>;
+export function readTodayLinear(
+  read: (workspace?: string) => LinearIssuesResult | null | Promise<LinearIssuesResult | null>,
+): Promise<TodayLinearIssue[] | null>;
 export function todayGithub(
   result: { issues?: { number: number; title: string; url: string; state?: string }[] } | { error: string } | null | undefined,
   project: { path: string; name?: string },

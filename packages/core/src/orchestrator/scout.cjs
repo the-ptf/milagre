@@ -73,12 +73,16 @@ function createScout({ settings, projects, signals, investigate, ideas }) {
         failures.push(`Couldn't look into ${project.name}: ${error.message}`);
       }
     }
-    if (!proposals.length && failures.length) throw new Error(failures.join("\n"));
-    if (!proposals.length) return QUIET;
+    if (!proposals.length) {
+      if (failures.length) throw new Error(failures.join("\n"));
+      return QUIET;
+    }
     const nameOf = new Map(listed.map((project) => [project.path, project.name]));
     const intro = (posted) => `Morning scout: ${count(posted.length)} from ${names([...new Set(posted.map((entry) => nameOf.get(entry.projectPath)))])}.`;
     const result = ideas.proposeBatch(proposals, { intro });
-    return result.posted + result.held ? { status: "acted", summary: count(result.posted + result.held) } : QUIET;
+    if (result.posted + result.held) return { status: "acted", summary: count(result.posted + result.held) };
+    if (failures.length) throw new Error(failures.join("\n"));
+    return QUIET;
   }
 
   return { run };

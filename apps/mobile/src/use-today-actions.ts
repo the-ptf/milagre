@@ -55,7 +55,7 @@ export function useTodayActions({
       else if (action.kind === "open-pr") openPr(action.url, action.number, action.cwd);
       else if (action.kind === "merge") {
         if (!home.client || !action.cwd) return openUrl(action.url);
-        const result = await writePr(home.client, action.cwd, action.number, "pr:merge", { method: "squash" });
+        const result = await writePr(home.client, action.cwd, action.number, "pr:merge", { method: "squash", head: action.head });
         if (!result.ok) throw new Error(result.message);
       } else if (!store) throw new Error("Angelo isn't connected.");
       else if (action.kind === "give") await store.send(action.prompt);

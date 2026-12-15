@@ -8,7 +8,7 @@ const isScout = (routine) => routine.name === SCOUT_NAME && routine.target?.kind
 /**
  * Keeps the "Daily scout" Routine in step with the `ideasScout` setting: one Routine while Angelo and the setting are on,
  * none otherwise. A Routine the owner deleted turns the setting off instead of coming back; pausing it changes nothing.
- * `reconcile` is safe to call any time and runs one at a time.
+ * `reconcile` is safe to call any time and runs one at a time; it resolves to whether its last pass worked.
  */
 function createScoutRoutine({ store, routines, timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone }) {
   let running = null;
@@ -50,14 +50,18 @@ function createScoutRoutine({ store, routines, timezone = () => Intl.DateTimeFor
       return running;
     }
     running = (async () => {
+      let worked;
       do {
         again = false;
         try {
           await pass();
+          worked = true;
         } catch (error) {
           console.warn("[orchestrator] couldn't update the Daily scout Routine:", error.message);
+          worked = false;
         }
       } while (again);
+      return worked;
     })().finally(() => (running = null));
     return running;
   }

@@ -52,11 +52,20 @@ export function todayAsk(ask, chatId) {
   return { kind: "question", chatId, requestId: ask.request.requestId, text: question || "Answer its question" };
 }
 
+/** What one action is, so a button's state never carries over to another action in the same row. */
+export function todayActionKey(action) {
+  if (action.kind === "allow") return `allow:${action.chatId}:${action.requestId}`;
+  if (action.kind === "merge") return `merge:${action.url}:${action.head}`;
+  return `${action.kind}:${action.url ?? action.taskId}`;
+}
+
 const plainTitle = (title) => title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "");
 const sentence = (title) => title.charAt(0).toUpperCase() + title.slice(1);
 const prTitle = (pr) => sentence(plainTitle(pr.title));
 const prProject = (pr) => pr.projects?.[0] ?? null;
 const prAction = (pr, kind, label) => ({ kind, label, url: pr.url, number: pr.number, cwd: prProject(pr)?.cwd ?? null });
+const mergeAction = (pr) => (pr.headRefOid ? { ...prAction(pr, "merge", "Merge"), head: pr.headRefOid } : prAction(pr, "open-pr", "Open"));
+const angeloWatch = (routine) => routine.trigger?.kind === "pull-request" && routine.angelo && !routine.completedAt && routine.enabled !== false;
 
 function taskNeed(task, now) {
   const base = { key: `task:${task.id}`, projectPath: task.projectPath ?? null, taskId: task.id, at: task.since ?? now };
@@ -101,7 +110,7 @@ function pullRequestNeed(pr) {
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
   if (pr.checks?.state === "fail") return { ...base, meta: `${number} · checks failing`, action: prAction(pr, "open-pr", "Open") };
   if (pullRequestReady(pr)) {
-    return { ...base, meta: `${number} · ${pr.checks?.state === "pass" ? "checks passed" : "approved"}`, action: prAction(pr, "merge", "Merge") };
+    return { ...base, meta: `${number} · ${pr.checks?.state === "pass" ? "checks passed" : "approved"}`, action: mergeAction(pr) };
   }
   return null;
 }
@@ -119,7 +128,7 @@ function queueItems({ linear, github, reviews, requests }) {
     .filter((issue) => !given(requests, issue.url))
     .sort((a, b) => (a.priority || 5) - (b.priority || 5))
     .map((issue) => ({
-      key: `linear:${issue.key}`,
+      key: `linear:${issue.url}`,
       projectPath: null,
       source: "linear",
       title: issue.title,
@@ -166,25 +175,23 @@ function workingItems({ tasks, routines, pullRequests, now }) {
       meta: [task.detail, task.since ? todayAgo(task.since, now) : null].filter(Boolean).join(" · ") || "Starting",
     }));
   const byUrl = new Map(pullRequests.map((pr) => [pr.url, pr]));
-  const watching = routines
-    .filter((routine) => routine.trigger?.kind === "pull-request" && routine.angelo && !routine.completedAt && routine.enabled !== false)
-    .map((routine) => {
-      const pr = byUrl.get(routine.trigger.url);
-      const left = pr?.checks?.running
-        ? `${pr.checks.running} ${pr.checks.running === 1 ? "check" : "checks"} left`
-        : pr?.reviewDecision === "APPROVED"
-          ? "Approved"
-          : pr && pullRequestReady(pr)
-            ? "Checks passed"
-            : "Waiting for review";
-      return {
-        key: `watch:${routine.id}`,
-        projectPath: (pr && prProject(pr)?.path) ?? null,
-        title: `Watching #${routine.trigger.number} until it merges`,
-        meta: left,
-        url: routine.trigger.url,
-      };
-    });
+  const watching = routines.filter(angeloWatch).map((routine) => {
+    const pr = byUrl.get(routine.trigger.url);
+    const left = pr?.checks?.running
+      ? `${pr.checks.running} ${pr.checks.running === 1 ? "check" : "checks"} left`
+      : pr?.reviewDecision === "APPROVED"
+        ? "Approved"
+        : pr && pullRequestReady(pr)
+          ? "Checks passed"
+          : "Waiting for review";
+    return {
+      key: `watch:${routine.id}`,
+      projectPath: (pr && prProject(pr)?.path) ?? null,
+      title: `Watching #${routine.trigger.number} until it merges`,
+      meta: left,
+      url: routine.trigger.url,
+    };
+  });
   const scheduled = routines
     .filter(
       (routine) =>
@@ -223,7 +230,7 @@ function doneItems({ tasks, merged, now }) {
  */
 export function todaySections({ tasks = [], pullRequests = [], linear = [], github = [], routines = [], requests = [], project = null, now }) {
   const open = pullRequests.filter((pr) => pr.state === "OPEN" && !pr.isDraft);
-  const watched = new Set(routines.filter((routine) => routine.trigger?.kind === "pull-request" && !routine.completedAt).map((routine) => routine.trigger.url));
+  const watched = new Set(routines.filter(angeloWatch).map((routine) => routine.trigger.url));
   const taskNeeds = tasks.filter((task) => task.column === "needs").map((task) => taskNeed(task, now));
   const prNeeds = open
     .filter((pr) => pr.authored && !watched.has(pr.url))
@@ -242,14 +249,14 @@ export function todaySections({ tasks = [], pullRequests = [], linear = [], gith
 
 const CLOSED_LINEAR = new Set(["completed", "canceled"]);
 
-/** The open issues assigned to the owner in every connected Linear workspace. `read` lists one workspace's, the last used without an id. */
+/** The open issues assigned to the owner in every connected Linear workspace, or null when none could be read. `read` lists one workspace's, the last used without an id. */
 export async function readTodayLinear(read) {
   const quiet = async (workspace) => {
     const result = await Promise.resolve(read(workspace)).catch(() => null);
     return Array.isArray(result?.issues) ? result : null;
   };
   const first = await quiet();
-  if (!first) return [];
+  if (!first) return null;
   const others = (first.workspaces ?? []).filter(({ id }) => id !== first.workspace);
   const lists = [first, ...(await Promise.all(others.map(({ id }) => quiet(id))))];
   return lists

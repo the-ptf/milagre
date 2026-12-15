@@ -58,9 +58,7 @@ const reviewProblem = (item, at) => {
 function createScoutSignals({ exec = scheduled(defaultExec), env = process.env, now = Date.now, pullRequests = async () => [], issues = null }) {
   const gh = async (cwd, args) => (await exec("gh", args, ghOptions(cwd, env))).stdout;
 
-  async function failedLog(cwd, url) {
-    const runId = RUN_ID.exec(url ?? "")?.[1];
-    if (!runId) return null;
+  async function failedLog(cwd, runId) {
     try {
       return logTail(await gh(cwd, ["run", "view", runId, "--log-failed"])) || null;
     } catch {
@@ -75,14 +73,14 @@ function createScoutSignals({ exec = scheduled(defaultExec), env = process.env, 
       const commit = branch?.target;
       if (!FAILING_STATE.has(commit?.statusCheckRollup?.state)) return [];
       const checks = failingChecks(commit.statusCheckRollup);
-      let logs = 0;
+      const tried = new Set();
       for (const check of checks) {
-        if (logs >= LOGS_MAX) break;
-        const log = await failedLog(projectPath, check.url);
-        if (log) {
-          check.log = log;
-          logs += 1;
-        }
+        if (tried.size >= LOGS_MAX) break;
+        const runId = RUN_ID.exec(check.url ?? "")?.[1];
+        if (!runId || tried.has(runId)) continue;
+        tried.add(runId);
+        const log = await failedLog(projectPath, runId);
+        if (log) check.log = log;
       }
       return [{ kind: "ci", branch: branch.name, since: commit.committedDate ?? null, url: commit.url ?? null, checks }];
     } catch {
