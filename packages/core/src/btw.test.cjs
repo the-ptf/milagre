@@ -129,3 +129,25 @@ test("a dismissal clears only the answer it was shown, never a newer one from an
   assert.equal(await btw.stop(request.chatId, { clear: true, requestId: newer.requestId }), null);
   assert.equal(btw.read(request.chatId), null);
 });
+
+test("an idle ask leaves the owner's side question running, even one still loading its context", async (t) => {
+  let release;
+  const loading = new Promise((resolve) => (release = resolve));
+  let calls = 0;
+  const f = fixture(t, {
+    contextFor: async () => {
+      calls += 1;
+      if (calls === 1) await loading;
+      return { provider: "claude", model: "model", transcript: "Saved context" };
+    },
+  });
+  const owner = f.btw.ask(request);
+  const automatic = f.btw.ask({ ...request, prompt: "Look for follow-ups" }, { idle: true });
+  release();
+  assert.equal((await owner).question, "What is this?");
+  assert.equal(await automatic, null);
+  await waitUntil(() => f.sessions[0]?.turns.length);
+  assert.equal(f.btw.read(request.chatId).status, "running");
+  assert.equal(f.sessions.length, 1);
+  assert.equal(f.sessions[0].closed, false);
+});

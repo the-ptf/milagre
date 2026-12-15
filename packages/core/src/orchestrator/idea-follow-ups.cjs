@@ -38,6 +38,7 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, asid
   }
 
   function proposeTool(chatId) {
+    let proposed = false;
     return {
       name: IDEA_TOOL,
       description:
@@ -64,6 +65,8 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, asid
       run: async (input) => {
         const current = wanted() ? taskOfChat(chatId) : null;
         if (!eligible(current)) throw new Error("That Chat is no longer an Angelo task.");
+        if (proposed) return "You already proposed this look's idea. End your turn.";
+        proposed = true;
         const origin = { source: "follow-up", projectPath: current.projectPath, fromTaskId: current.id, after: afterLabel(current, sessionOf(chatId)) };
         const result = ideas.propose(input, origin);
         if (result.status === "duplicate") return "Angelo already has this idea. End your turn.";

@@ -273,6 +273,8 @@ test("a finished task looks once for follow-ups in a read-only side question, an
 
   session = { id: 3, summary: { pullRequests: ["https://github.com/the-ptf/milagre/pull/1702", "push:the-ptf/milagre:fix/sign-in"] } };
   await tool.run(IDEA);
+  assert.match(await tool.run({ ...IDEA, title: "A second idea" }), /already proposed/);
+  assert.equal(ideaMessages().length, 1, "one look proposes one idea");
   const [{ text, idea }] = ideaMessages();
   assert.equal(text, IDEA.text);
   assert.deepEqual([idea.fromTaskId, idea.projectPath, idea.detail, idea.after], ["t1", "/p/rdfood", "SignInSheet.tsx:88", "#1702"]);
