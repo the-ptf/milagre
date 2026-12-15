@@ -40,7 +40,6 @@ function readOffline(cache, id, method, args) {
     if (options?.before !== undefined) return { messages: [], hasMore: false, total: kept?.total ?? 0 };
     return kept ? { messages: kept.messages, hasMore: false, total: kept.total } : { messages: [], hasMore: false, total: 0 };
   }
-  if (method === "chat:runs") return { runs: {}, seq: 0 };
   if (method === "agent:ports") return {};
   return null;
 }
@@ -108,6 +107,10 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
     await computers.remove(String(id));
     onForget(String(id));
     await cache?.remove(String(id)).catch(() => {});
+    return snapshot();
+  });
+  ipcMain.handle("computers:redial", async (_event, id) => {
+    await computers.redial(String(id));
     return snapshot();
   });
   ipcMain.handle("computers:set-enabled", async (_event, on) => {

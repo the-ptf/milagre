@@ -532,7 +532,7 @@ function createRuntime(options) {
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
-      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd);
+      const setup = await worktreeSetups.beforeTurn(request.chatId, cwd, request.toolGate);
       if (cancelled() || setup.cancelled) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
         await chats.receive(request.chatId, { type: "turn-cancelled" });
@@ -587,7 +587,7 @@ function createRuntime(options) {
     interrupt: (chatId) => stopChat(chatId),
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
-    beforeTask: (request) => checkpoints.begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message)),
+    beforeTask: (request) => checkpoints.beforeTask(request).then((result) => (void track(() => result.toolGate, background), result)),
     beforeChatSend: (...args) => routines?.beforeChatSend(...args),
     resumePolicy: (...args) => routines?.resumePolicy(...args),
     beforeSend: async (request) => {

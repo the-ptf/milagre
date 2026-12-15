@@ -309,6 +309,7 @@ export function normalizeOrchestratorTask(raw) {
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
     execution: raw.execution === true,
+    ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
     executionGrant: normalizeExecutionGrant(raw.executionGrant),
     analysis:

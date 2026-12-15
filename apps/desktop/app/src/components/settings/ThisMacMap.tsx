@@ -22,7 +22,7 @@ export function useComputersView(): [ComputersView, (view: ComputersView) => voi
 }
 
 /** Paired devices and how they reach this Mac, read again on every pairing change and every 15 seconds. Never marks a device as seen. */
-function usePairedDeviceRoutes() {
+export function usePairedDeviceRoutes() {
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   useEffect(() => {
@@ -49,7 +49,7 @@ function usePairedDeviceRoutes() {
       window.clearInterval(timer);
     };
   }, []);
-  return { devices, relayHost: incomingRelayHost(status) };
+  return { devices, replaceDevices: setDevices, relayHost: incomingRelayHost(status) };
 }
 
 /** Settings › This Mac › Map: the phones and computers that drive this Mac, this Mac, and the computers it drives. */

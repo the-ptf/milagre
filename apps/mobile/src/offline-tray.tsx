@@ -19,7 +19,8 @@ export type OfflineTrayTarget = {
   owner: string;
   sessionId: number | null;
   computerName: string;
-  offline: boolean;
+  /** "checking" until its computer first answers a restored Chat: messages still queue, but it isn't known to be offline. */
+  offline: boolean | "checking";
 };
 
 const outboxChat = (item: OutboxItem) => item.sessionId ?? item.request.sessionId ?? null;
@@ -90,6 +91,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
     for (const id of delivered) void outbox.remove(id).catch(() => {});
   }, [delivered.join()]);
   const message = snapshot.error || error;
+  const checking = target.offline === "checking";
   return (
     <View accessibilityLabel={`Waiting for ${target.computerName}`}>
       {!!message && (
@@ -107,7 +109,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
         <View style={{ flexDirection: "row", paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm }}>
           <View
             accessible
-            accessibilityLabel={`${target.computerName} is offline`}
+            accessibilityLabel={checking ? `Connecting to ${target.computerName}` : `${target.computerName} is offline`}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -124,8 +126,8 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
             <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink, fontSize: type.subheadline, fontWeight: "500" }}>
               {target.computerName}
             </Text>
-            <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: colors.ink4 }} />
-            <Text style={{ color: colors.ink3, fontSize: type.subheadline }}>offline</Text>
+            <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: checking ? colors.orange : colors.ink4 }} />
+            <Text style={{ color: colors.ink3, fontSize: type.subheadline }}>{checking ? "connecting…" : "offline"}</Text>
           </View>
         </View>
       )}

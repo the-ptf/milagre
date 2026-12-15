@@ -240,7 +240,7 @@ class WorktreeSetups {
     await this.save();
   }
 
-  async beforeTurn(chatId, cwd) {
+  async beforeTurn(chatId, cwd, capture) {
     if (this.file) await this.load();
     if (this.closed) return { cancelled: true, note: "" };
     const key = worktreeKey(cwd);
@@ -259,10 +259,12 @@ class WorktreeSetups {
     const entry = this.pending.get(key);
     if (!entry) return { cancelled: false, note: "" };
     const controller = new AbortController();
-    const done = this.runPending(chatId, cwd, key, entry, controller).finally(() => {
-      this.running.delete(chatId);
-      this.worktreeRuns.delete(key);
-    });
+    const done = Promise.resolve(capture)
+      .then(() => this.runPending(chatId, cwd, key, entry, controller))
+      .finally(() => {
+        this.running.delete(chatId);
+        this.worktreeRuns.delete(key);
+      });
     const running = { controller, done };
     this.running.set(chatId, running);
     this.worktreeRuns.set(key, running);

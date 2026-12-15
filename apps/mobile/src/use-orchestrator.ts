@@ -2,7 +2,14 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
-import { createOrchestratorStore, type AppStateLike, type OrchestratorClient, type OrchestratorState, type OrchestratorStore } from "./orchestrator-store";
+import {
+  createOrchestratorStore,
+  EMPTY_ORCHESTRATOR,
+  type AppStateLike,
+  type OrchestratorClient,
+  type OrchestratorState,
+  type OrchestratorStore,
+} from "./orchestrator-store";
 
 const nativeAppState: AppStateLike = {
   subscribe(listener) {
@@ -29,7 +36,7 @@ function orchestratorStore(client: OrchestratorClient): OrchestratorStore {
   return store;
 }
 
-const IDLE: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: false };
+const IDLE: OrchestratorState = { ...EMPTY_ORCHESTRATOR, loading: false };
 const subscribeNone = () => () => {};
 const idle = () => IDLE;
 

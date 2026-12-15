@@ -19,12 +19,17 @@ import { ChatComposer } from "/src/components/ChatComposer";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import { TerminalPanel } from "/src/components/terminal/TerminalPanel";
 import { PanelToggles } from "/src/components/agents/PanelToggles";
-import { useTerminalSync } from "/src/lib/terminal-actions";
+import { updateSettings } from "/src/lib/settings";
+import { hostTabs, setStage } from "/src/lib/workspace-stage";
+import { applyTerminalList, chatTerminals, useTerminalOwner } from "/src/lib/terminal-store";
+import { newTerminal, openTerminal, useTerminalSync } from "/src/lib/terminal-actions";
+import { terminalHasFocus } from "/src/lib/terminal-registry";
 import "/src/styles.css";
 import { Terminal } from "@xterm/xterm";
 import { createDraftStore } from "/src/lib/draft-store";
 const draftStore = createDraftStore();
 window.notices = [];
+window.terminalHasFocus = terminalHasFocus;
 // The shown Terminal draws on a WebGL canvas, so its text is read from xterm's buffer, not the DOM.
 const opened = [];
 const open = Terminal.prototype.open;
@@ -33,7 +38,7 @@ Terminal.prototype.open = function (element) {
   return open.call(this, element);
 };
 window.terminalText = () => {
-  const term = opened.find((candidate) => candidate.element?.closest("[data-terminal-body]"));
+  const term = opened.find((candidate) => candidate.element?.isConnected && candidate.element.closest("[data-terminal-body]"));
   if (!term) return "";
   const lines = [];
   for (let row = 0; row < term.buffer.active.length; row++) lines.push(term.buffer.active.getLine(row)?.translateToString(true) ?? "");
@@ -47,12 +52,32 @@ const messages = [
   { id: 2, session_id: 1, context: null, role: "assistant", body: "Open a Terminal with ⌘T and run npm run dev; the output stays there." },
 ];
 function Fixture() {
-  useTerminalSync(${JSON.stringify(CHAT)});
-  const [model] = useState(MODEL_CATALOG[0]);
+  const [selected, select] = useState(1);
+  window.selectChat = select;
+  const sessions = { 1: { id: 1, worktree_id: 1 }, 2: { id: 2, worktree_id: 1 }, 3: { id: 3, worktree_id: 2 }, 4: { id: 4, worktree_id: 1, done_at: 1 }, 5: { id: 5, worktree_id: 1 } };
+  const chat = sessions[selected];
   const [places, setPlaces] = useState();
+  const { terminalChatId, newTerminalChatId } = useTerminalOwner("/fixture", sessions, chat, places ? "link" : { id: chat.worktree_id, path: "/wt" }, true);
+  useTerminalSync(terminalChatId);
+  window.newTerminalChatId = newTerminalChatId;
+  window.owner = terminalChatId;
+  window.runFromSecond = () => openTerminal("/fixture#2", undefined, "echo second-$((7+8))");
+  window.runFromDone = async () => {
+    const first = chatTerminals("/fixture#1").terminals;
+    await openTerminal("/fixture#4", undefined, "echo done-$((2+3))");
+    applyTerminalList("/fixture#1", first);
+  };
+  window.tabsOn = () => {
+    updateSettings({ workspaceTabs: true });
+    const stop = hostTabs();
+    window.tabsOff = () => { stop(); updateSettings({ workspaceTabs: false }); };
+  };
+  window.page = (show) => setStage(show ? { chatKey: "/fixture#1", tab: { kind: "browser", chatId: 1, pageId: "page" }, beside: false } : null);
+  const [model] = useState(MODEL_CATALOG[0]);
   window.setPlaces = setPlaces;
+  window.pickNew = () => newTerminal(newTerminalChatId, places, (message) => window.notices.push(message));
   // The chat pane as App lays it out: the Chat, then its Terminals, in one column.
-  return <div data-chat-pane style={{ display: "flex", flexDirection: "column", height: "100vh", padding: 12, paddingTop: 48, boxSizing: "border-box", overflow: "hidden" }}>
+  return <div data-chat-pane data-selected-chat={selected} style={{ display: "flex", flexDirection: "column", height: "100vh", padding: 12, paddingTop: 48, boxSizing: "border-box", overflow: "hidden" }}>
     <ChatComposer messages={messages}
       imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
       projectPath="/fixture" store={draftStore} onSend={noop} isSending={false} sendBlocked={false} subagents={[]}
@@ -61,7 +86,7 @@ function Fixture() {
       fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
       onRecommendationSelect={noop} worktrees={[]} onWorktreeChange={noop}
       isolation="local" onIsolationChange={noop} branches={[]} baseBranch="main" onBaseBranchChange={noop} newChatError={null} />
-    <TerminalPanel chatId={${JSON.stringify(CHAT)}} places={places} notify={(message) => window.notices.push(message)} />
+    <TerminalPanel chatId={terminalChatId} selectedChatId={newTerminalChatId} places={places} notify={(message) => window.notices.push(message)} />
     <PanelToggles right={12} />
   </div>;
 }
@@ -111,7 +136,7 @@ async function electronChecks() {
   fs.writeFileSync(path.join(scratch, ".zshrc"), "# Terminal fixture\n");
   const terminals = createTerminals({
     resolveChat: async (chatId) => {
-      if (chatId !== CHAT) throw new Error("Unknown Chat");
+      if (![CHAT, "/fixture#2", "/fixture#4", "/fixture#5"].includes(chatId)) throw new Error("Unknown Chat");
       return [
         { path: worktree, label: "dev-server" },
         { path: scratch, label: "website" },
@@ -123,8 +148,23 @@ async function electronChecks() {
     onChange: (chatId) => !window.isDestroyed() && window.webContents.send("terminal:changed", { chatId }),
   });
   let resizes = [];
+  const initialList = Promise.withResolvers();
+  const releaseList = Promise.withResolvers();
+  let holdSelected = false;
+  let listing = false;
+  const releaseSelected = Promise.withResolvers();
+  let firstList = true;
   for (const method of ["profiles", "setShell", "list", "open", "read", "input", "resize", "close"])
     ipcMain.handle(`terminal:${method}`, (_event, request) => {
+      if (method === "list" && firstList) {
+        firstList = false;
+        initialList.resolve(terminals.list(request));
+        return releaseList.promise;
+      }
+      if (method === "list" && holdSelected && request.chatId === "/fixture#5") {
+        listing = true;
+        return releaseSelected.promise.then(() => terminals.list(request));
+      }
       if (method === "resize") resizes.push(`${request.cols}x${request.rows}`);
       return terminals[method](request);
     });
@@ -148,7 +188,7 @@ async function electronChecks() {
   }
   async function waitFor(source, what = source) {
     for (let attempt = 0; attempt < 400; attempt++) {
-      if (await evaluate(source)) return;
+      if (typeof source === "function" ? source() : await evaluate(source)) return;
       await delay(25);
     }
     throw new Error(`Timed out: ${what}`);
@@ -177,6 +217,7 @@ async function electronChecks() {
     await waitFor('!!document.querySelector("[data-panel-toggle=terminal]")', "the Terminals corner button");
     assert.equal(await evaluate('!!document.querySelector("[data-terminal-panel]")'), false, "The panel starts hidden");
     window.webContents.focus();
+    const emptyList = await initialList.promise;
 
     // ⌘J with no Terminal opens the first one, focused, in the Chat's Worktree.
     press("J", ["meta"]);
@@ -184,6 +225,7 @@ async function electronChecks() {
     await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")', "focus in the Terminal");
     // The panel rises as it opens; once it has, the Chat has made room: its prompt sits above the panel, not under it.
     await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding])")', "the panel to finish opening");
+    releaseList.resolve(emptyList);
     const layout = await evaluate(
       '(() => { const prompt = document.querySelector("[data-prompt-editor]").getBoundingClientRect(); const panel = document.querySelector("[data-terminal-panel]").getBoundingClientRect(); return { promptBottom: prompt.bottom, panelTop: panel.top, panelBottom: panel.bottom, height: innerHeight }; })()',
     );
@@ -204,6 +246,79 @@ async function electronChecks() {
     await evaluate("window.setDark(false)");
     await screenshot("terminal-light");
     await evaluate("window.setDark(true)");
+
+    const terminalId = await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab');
+    await evaluate("window.tabsOn(); window.page(true)");
+    await evaluate("window.selectChat(2)");
+    await waitFor(
+      `!!document.querySelector('[data-selected-chat="2"] [data-terminal-slot]:not([data-sliding]) .xterm')`,
+      "the shared drawer below the second Chat",
+    );
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the second Chat displays the original shell output");
+    await evaluate("window.page(false); window.selectChat(1)");
+    await waitFor(`!!document.querySelector('[data-selected-chat="1"]')`, "return to the first Chat");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`), "the same shell output survives switching tabs");
+    await evaluate("window.selectChat(4); window.runFromDone()");
+    await waitFor(`${shown}.includes("done-5")`, "a late list refresh leaves the selected Done Chat's new shell visible");
+    await evaluate("window.selectChat(2)");
+    await waitFor(`${shown}.includes("milagre-42")`, "a live Chat keeps its shell separate from the Done Chat");
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide before reopening from a Chat without shells");
+    press("J", ["meta"]);
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "fallback after an empty list");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    await evaluate("window.runFromSecond()");
+    await waitFor(`${shown}.includes("second-15")`, "a command opens in the second Chat's shell");
+    await evaluate('window.setPlaces([{path: "/one", label: "One"}, {path: "/two", label: "Two"}])');
+    await waitFor(`!!document.querySelector('[aria-label="New Terminal"][aria-expanded]')`, "the Link folder menu");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the picker above a live shell");
+    await evaluate("window.selectChat(1)");
+    await waitFor('window.newTerminalChatId === "/fixture#1" && !document.querySelector("[data-picker-panel]")', "switching Chats dismisses the picker");
+    assert.ok(await evaluate(`${shown}.includes("second-15")`));
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the shared drawer");
+    assert.equal(await evaluate("window.newTerminalChatId"), CHAT, "New Terminal targets the selected Chat even with another Chat's drawer hidden");
+    await evaluate("window.selectChat(5)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "the Chat with no shells");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the selected Chat's empty picker");
+    press("Escape");
+    await waitFor('window.owner === "/fixture#2" && !document.querySelector("[data-terminal-panel]")', "canceling restores the previous drawer owner");
+    await evaluate("window.pickNew()");
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "focus in the reopened Link picker");
+    await evaluate("window.selectChat(1)");
+    await waitFor('window.newTerminalChatId === "/fixture#1"', "switch Link Chats without an outside click");
+    assert.equal(await evaluate("window.owner"), "/fixture#2", "a pending folder choice cannot own another Chat's drawer");
+    await waitFor('!document.querySelector("[data-picker-panel]")', "the previous Chat's folder choices to close");
+    assert.equal((await terminals.list({ chatId: "/fixture#5" })).terminals.length, 0);
+    await evaluate("window.selectChat(5); window.setPlaces(undefined)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "return to the Chat without a pending picker");
+    holdSelected = true;
+    const existing = await terminals.open({ chatId: "/fixture#5" });
+    press("J", ["meta"]);
+    await waitFor(() => listing, "the selected Chat’s list request");
+    assert.equal(await evaluate('!!document.querySelector("[data-terminal-panel]")'), false);
+    releaseSelected.resolve();
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "the host shell after a delayed list");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), existing.id);
+    press("J", ["meta"]);
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "hide the host shell");
+    await evaluate("window.selectChat(1)");
+    await waitFor('window.newTerminalChatId === "/fixture#1"', "the first Chat");
+    press("J", ["meta"]);
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "reopen from the first Chat");
+    assert.equal(await evaluate('document.querySelector("[data-terminal-tab]").dataset.terminalTab'), terminalId);
+    assert.ok(await evaluate(`${shown}.includes("milagre-42")`));
+    assert.equal((await terminals.list({ chatId: "/fixture#2" })).terminals.length, 1);
+    await evaluate("window.selectChat(3)");
+    await waitFor('!document.querySelector("[data-terminal-panel]")', "another Worktree has its own drawer");
+    await evaluate("window.selectChat(1); window.tabsOff()");
+    await waitFor('!!document.querySelector("[data-terminal-slot]:not([data-sliding]) .xterm")', "return to the original Worktree");
+    await evaluate('document.querySelector("[data-terminal-tab]").click()');
+    await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")', "refocus the original shell");
 
     // A flood is read only as fast as xterm parses it, and the Terminal answers again once it is over.
     await type("seq 1 300000; echo flood-$((1+1))\r");
@@ -274,7 +389,10 @@ async function electronChecks() {
     // + adds a second tab; a running command makes it busy, and ⌘W asks before ending it.
     await evaluate("document.querySelector(\"[aria-label='New Terminal']\").click()");
     await waitFor(`${tabs}.length === 2`, "a second tab");
-    await waitFor('document.activeElement?.classList.contains("xterm-helper-textarea")');
+    await waitFor(
+      `window.terminalHasFocus(document.querySelectorAll("[data-terminal-tab]")[1].dataset.terminalTab) && ${shown}.trim().length > 0`,
+      "the second shell to have focus and a prompt",
+    );
     if (bash) {
       await type("echo shell-name:$0\r");
       await waitFor(`/shell-name:[^\\s]*bash/.test(${shown})`, "the selected bash shell runs in the new Terminal");
@@ -324,14 +442,27 @@ async function electronChecks() {
     press("Escape");
     await waitFor('!document.querySelector("[data-picker-panel]")', "Escape to dismiss the picker");
     assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
+    await evaluate("window.tabsOn(); window.selectChat(null)");
+    await waitFor('window.newTerminalChatId === null && window.owner === "/fixture#1"', "a New Chat draft above the shared shell");
+    assert.equal(await evaluate(`document.querySelector('[aria-label="New Terminal"]').disabled`), true, "a draft cannot create a shell for the previous Chat");
+    assert.equal(await evaluate(`${tabs}.length`), 2);
+    await evaluate("window.selectChat(5)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "a different Chat above the Link drawer");
+    await evaluate(`document.querySelector('[aria-label="New Terminal"]').click()`);
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the foreground Chat's folder choices");
+    assert.equal(await evaluate("window.owner"), "/fixture#5", "the drawer plus targets the same Chat as the shortcut");
+    await evaluate('document.querySelectorAll("[data-picker-row]")[1].click()');
+    await waitFor(`${tabs}.length === 2 && !document.querySelector("[data-picker-panel]")`, "the new shell in the foreground Chat");
+    assert.equal((await terminals.list({ chatId: "/fixture#5" })).terminals.at(-1).cwd, scratch);
+    assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
     assert.deepEqual(await evaluate("window.notices"), []);
-    console.log(
-      "PASS: Terminal commands, sizing, tabs and closing; linked Worktree picker survives opening, supports keyboard and click choices, and dismisses with Escape",
-    );
+    console.log("PASS: Terminal commands, sizing, tabs and closing. Escape and Chat switches dismiss Link folder choices and preserve live shell output.");
+    window.destroy();
     await terminals.dispose();
     app.exit(0);
   } catch (error) {
     console.error(error);
+    window.destroy();
     await terminals.dispose();
     app.exit(1);
   }

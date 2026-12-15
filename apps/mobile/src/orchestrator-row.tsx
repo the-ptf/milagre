@@ -92,9 +92,9 @@ function WaitingMascot({ name, color, needs }: { name: string; color: string; ne
 /** The pinned Orchestrator row atop the Chats list, shown while the home computer has it on, whatever Chat is open. */
 export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
   const home = useOrchestratorClient();
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const enabled = !!snapshot?.settings.enabled;
-  const { items, counts } = useOrchestratorBoard(enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const { items, counts } = useOrchestratorBoard(enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   if (!enabled) return null;
   const needs = needsYouLine(columnItems(items, "needs"));
   const subtitle = needs ?? (counts.running > 0 ? `${counts.running} running` : "Ask anything, I'll route it");
@@ -104,7 +104,7 @@ export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
         title={snapshot.settings.name}
         subtitle={subtitle}
         subtitleLines={needs ? 2 : 1}
-        onPress={() => onNavigate("/orchestrator", true)}
+        onPress={() => onNavigate({ pathname: "/orchestrator", params: { restoreBoard: "1" } }, true)}
         onLongPress={() =>
           showActions({
             title: snapshot.settings.name,

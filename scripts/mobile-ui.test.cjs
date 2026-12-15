@@ -158,6 +158,7 @@ function undoHistoryModule() {
   }));
 }
 
+const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRetry: () => () => {} };
 function load(file, modules, extra = "", cache = new Map(), reactCompiler = false) {
   if (cache.has(file)) return cache.get(file);
   // These helpers stay private in production; the source harness exposes them only to tests.
@@ -203,6 +204,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/attachment-picker$/.test(id) && !(id in modules)) return { pickAttachments: async () => [] };
       if (/^\.\.?\/attachments$/.test(id) && !(id in modules)) return require("../apps/mobile/src/attachments.ts");
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
+      if (id === "react-native-reanimated" && file === "primitives/glass-surface.tsx")
+        return {
+          __esModule: true,
+          default: { View: "AnimatedView" },
+          createAnimatedComponent: (component) => component,
+          useAnimatedStyle: (style) => style(),
+          useAnimatedProps: (props) => props(),
+        };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
       // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
@@ -339,6 +348,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       const base = id.replace(/^\.\.?\//, "");
       if (base === "pairing-storage" && !(id in modules))
         return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
+      // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
+      // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
+      if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
+        return require(`../apps/mobile/src/${base.replace(/\.ts$/, "")}.ts`);
+      if (base === "session" && id in modules && !("chatConnection" in modules[id]))
+        return { ...require("../apps/mobile/src/chat-connection.ts"), ...modules[id] };
+      if (base === "use-reconnects" && !(id in modules))
+        return modules["react-native"]?.AppState ? load("use-reconnects.ts", modules, "", cache) : { useReconnects: () => idleReconnects };
+      if (base === "webview-revival" && !(id in modules))
+        return modules.react?.useState ? load("webview-revival.ts", modules, "", cache) : { useWebViewRevival: () => ({ key: 0, failed: false, gone() {} }) };
       if (base === "fleet-setting" && !(id in modules))
         return load(
           "fleet-setting.ts",
@@ -480,13 +499,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useNotePhoneTab() {},
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
+      if (base === "workspace-terminal" && !(id in modules))
+        return load("workspace-terminal.ts", { react: modules.react, "react-native": modules["react-native"] }, "", cache);
       if (base === "workspace-tabs-panel" && !(id in modules))
         return {
           NewTabPage: "NewTabPage",
           TabCountAction: "TabCountAction",
           WorkspaceTabStrip: "WorkspaceTabStrip",
           WorkspaceTabsView: "WorkspaceTabsView",
-          terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
           useWorkspaceTabSync: () => ({ tabsWhere: null, shownTabs: null, tabCount: 0 }),
         };
@@ -1485,6 +1505,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
 });
 
 test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1500,18 +1521,31 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     selectedShell: null,
   };
   const terminal = { id: "one", chatId: "/p#1", title: "zsh", cwd: "/p", busy: false };
+  const releaseClose = deferred();
+  const releaseOpen = deferred();
+  let live = [terminal];
   const client = {
     url: "computer",
     call: async (method, args) => {
       calls.push({ method, args });
-      if (method === "terminal:list") return { terminals: [terminal] };
+      if (method === "terminal:list") return { terminals: live.filter((item) => item.chatId === args[0].chatId) };
+      if (method === "terminal:close") {
+        await releaseClose.promise;
+        live = live.filter((item) => item.id !== args[0].terminalId);
+        return {};
+      }
       if (method === "terminal:profiles") return profiles;
       if (method === "terminal:setShell") {
         if (rejectSave) throw new Error("Disk full");
         profiles = { ...profiles, selectedShell: args[0].shell };
         return profiles;
       }
-      if (method === "terminal:open") return { ...terminal, id: "two", title: "bash" };
+      if (method === "terminal:open") {
+        if (args[0].command === "echo delayed") await releaseOpen.promise;
+        const next = { ...terminal, chatId: args[0].chatId, id: String(calls.length), title: args[0].command ?? "bash" };
+        live = [...live, next];
+        return next;
+      }
       throw new Error(`Unexpected method: ${method}`);
     },
   };
@@ -1523,9 +1557,17 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   });
   const pushed = [],
     panes = [];
+  const workspace = load("workspace-terminal.ts", { react, "react-native": {} });
+  let selection, folderPicker;
   const { TerminalSheet } = load("terminal.tsx", {
+    "./workspace-terminal": {
+      useSelectedTerminal(key) {
+        selection = workspace.useSelectedTerminal(key);
+        return selection;
+      },
+    },
     "./terminal-run": runs,
-    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
+    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useLayoutEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Alert: { alert: (...args) => alerts.push(args) },
@@ -1556,13 +1598,20 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./theme": themeHooks,
     "./status-pill": { StatusPill: "StatusPill" },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
-    "./ui": { CircleButton: "CircleButton", PillButton: "PillButton", PullDown: "PullDown" },
+    "./ui": {
+      CircleButton: "CircleButton",
+      PillButton: "PillButton",
+      PullDown: "PullDown",
+      showActions: (options) => {
+        folderPicker = options;
+      },
+    },
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = () => {
+  const render = (onClose, selectedChatId = "/p#1", places, newTerminal) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1" });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, newTerminal, onClose });
     react.flush();
     return tree;
   };
@@ -1590,10 +1639,34 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
-  find(tree, (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  let dismissed = 0;
+  const dismiss = () => dismissed++;
+  const attached = find(render(dismiss), (node) => node.props?.terminal);
+  live = [];
+  attached.props.onEnded();
+  await settle();
+  render(dismiss);
+  await settle();
+  assert.equal(live.length, 0, "ending the only attached shell leaves the drawer empty");
+  assert.equal(dismissed, 1, "the empty drawer closes before another tab can attach");
+  live = [terminal];
+  t.mock.timers.tick(5000);
+  await settle();
+  const places = [
+    { path: "/one", label: "One" },
+    { path: "/two", label: "Two" },
+  ];
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  render(undefined, "/p#2", places);
+  folderPicker.onSelect("0");
+  await settle();
+  assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "a late folder choice cannot launch in a previous Chat");
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  folderPicker.onSelect("1");
   await settle();
   assert.equal(calls.at(-1).method, "terminal:open");
   assert.equal(calls.at(-1).args[0].chatId, "/p#1");
+  assert.equal(calls.at(-1).args[0].cwd, "/two");
   rejectSave = true;
   picker.props.onSelect("/bin/zsh");
   await settle();
@@ -1623,6 +1696,96 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
   runner("computer", false, true)("ls");
   assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
+  let hides = 0;
+  const docked = () => render(() => hides++);
+  find(docked(), (node) => node.props?.accessibilityLabel === "Close npm test").props.onPress();
+  runner("computer")("echo replacement");
+  await settle();
+  releaseClose.resolve();
+  await settle();
+  const afterClose = docked();
+  assert.ok(find(afterClose, (node) => node.props?.accessibilityLabel === "Close echo replacement"));
+  assert.ok(!find(afterClose, (node) => node.props?.accessibilityLabel === "Close npm test"));
+  assert.equal(hides, 0);
+  runner("computer")("echo delayed");
+  find(docked(), (node) => node.props?.accessibilityRole === "tab" && !node.props.accessibilityState.selected).props.onPress();
+  releaseOpen.resolve();
+  await settle();
+  const afterOpen = docked();
+  assert.ok(find(afterOpen, (node) => node.props?.accessibilityLabel === "Close zsh"));
+  assert.ok(find(afterOpen, (node) => node.props?.children === "echo delayed" || node.props?.children?.[0] === "echo delayed"));
+  live = [...live, { ...terminal, id: "browser", title: "Browser shell" }];
+  selection.select("browser");
+  assert.ok(!find(docked(), (node) => node.props?.terminal), "a stale Chat list offers no input to a different shell");
+  await settle();
+  assert.equal(find(docked(), (node) => node.props?.terminal).props.terminal.id, "browser");
+  const where = { hostId: "computer", projectPath: "/p", worktreeId: "link" };
+  const sessions = { 1: { id: 1 }, 2: { id: 2, worktrees: [{ worktreePath: "/other", alias: "Other" }] } };
+  const project = { path: "/p", state: { sessions } };
+  const drawerReact = hookHost();
+  const drawers = load("workspace-terminal.ts", { react: drawerReact, "react-native": {} });
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const drawer = (draft = false) => {
+    drawerReact.begin();
+    return drawers.useChatTerminal(where, project, draft ? undefined : "/p#2", false, client);
+  };
+  const draft = drawer(true);
+  const draftSheet = render(draft.hideTerminal, draft.creation.selectedChatId, places, draft.creation.newTerminal);
+  assert.equal(find(draftSheet, (node) => node.props?.terminal).props.terminal.id, "browser");
+  assert.equal(find(draftSheet, (node) => node.type?.name === "TerminalHeader").props.onAdd, undefined, "a draft cannot add a shell to another Chat");
+  const { selectedChatId, newTerminal } = drawer().creation;
+  t.mock.timers.tick(1000);
+  find(
+    render(() => {}, selectedChatId, places, newTerminal),
+    (node) => node.type?.name === "TerminalHeader",
+  ).props.onAdd();
+  await settle();
+  assert.equal(calls.at(-1).method, "terminal:open");
+  assert.deepEqual({ ...calls.at(-1).args[0] }, { chatId: "/p#2", cwd: "/other" });
+  assert.equal(drawer().terminalChatId, "/p#2");
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const another = drawer();
+  const opening = another.creation.newTerminal.open("/other");
+  another.hideTerminal();
+  await opening;
+  assert.equal(drawer().terminalShown, false, "a late open cannot undo a dismissal");
+});
+
+test("a phone drawer keeps its shell after a failed open or a newer selection in the owning Chat", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, useSelectedTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const where = { hostId: "mac", projectPath: "/p", worktreeId: "link" };
+  const project = { path: "/p", state: { sessions: { 1: { id: 1 }, 2: { id: 2 } } } };
+  const delayed = deferred();
+  const client = { url: "mac", call: () => delayed.promise };
+  const render = (id) => {
+    react.begin();
+    const drawer = useChatTerminal(where, project, `/p#${id}`, false, client);
+    const shell = useSelectedTerminal(`mac|${drawer.terminalChatId}`);
+    return { ...drawer, shell };
+  };
+  await render(1).showTerminal();
+  const opening = render(2).creation.newTerminal.open();
+  render(2).shell.select("chosen");
+  delayed.resolve({ id: "created" });
+  await opening;
+  assert.equal(render(2).terminalChatId, "/p#1", "a later explicit choice wins across Chats");
+  assert.equal(render(2).shell.active, "chosen");
+  client.call = async () => {
+    throw new Error("Folder unavailable");
+  };
+  await render(2).creation.newTerminal.open();
+  assert.equal(render(2).terminalChatId, "/p#1", "a host refusal leaves the attached Chat in place");
+  assert.equal(render(2).shell.active, "chosen");
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(alerts.at(-1)[1], "Folder unavailable");
+  render(2).run.dock("/p#2");
+  assert.equal(render(2).shell.active, "created", "the earlier successful shell remains available in its Chat");
+  assert.equal(render(2).shell.error, undefined);
 });
 
 function planPanelHost(initial) {
@@ -1973,10 +2136,10 @@ test("a standalone single-choice Chat question still sends on its pick", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0][0])), { choice: ["Read"] });
 });
 
-function composerQuestionHost(request) {
-  const react = hookHost();
+function composerQuestionHost(request, sessionId) {
+  const react = hookHost({ effects: true });
   const sent = [];
-  const { ComposerQuestion } = load("composer-question.tsx", {
+  const { ComposerQuestion, ActivityComposerQuestion } = load("composer-question.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Image: "Image", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View" },
@@ -2006,12 +2169,93 @@ function composerQuestionHost(request) {
   };
   const render = () => {
     react.begin();
-    return draw(ComposerQuestion({ request, busy: false, initialAnswers: {}, field: {}, submit: (...args) => sent.push(args) }));
+    const props = { request, busy: false, field: {}, submit: (...args) => sent.push(args) };
+    return draw(
+      sessionId
+        ? ActivityComposerQuestion({ ...props, hostId: "host", projectPath: "/fixture", sessionId })
+        : ComposerQuestion({ ...props, initialAnswers: {} }),
+    );
   };
   const send = (tree) =>
     find(find(tree, (n) => n.type === "PromptField").props.renderControls("mic"), (n) => n.type === "IconButton" && /Send|Next/.test(n.props.label));
-  return { render, sent, send };
+  return { render, sent, send, unmount: react.unmount };
 }
+
+test("a pending question restores the choice and tab only in the original Chat and request", () => {
+  const questions = ["Timing", "OTA host", "Keystore"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const open = (sessionId, requestId = "batch") => composerQuestionHost({ requestId, questions }, sessionId);
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  const original = open(1);
+  radio(original.render()).props.onPress();
+  assert.equal(header(original.render()), "OTA host");
+  original.unmount();
+  const other = open(2);
+  assert.equal(header(other.render()), "Timing");
+  assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  const returned = open(1);
+  assert.equal(header(returned.render()), "OTA host");
+  find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
+  assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
+  returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
+  assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
+  const revisited = open(1);
+  find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();
+  revisited.unmount();
+  assert.equal(radio(open(1).render()).props.accessibilityState.checked, false);
+});
+
+test("a host resolution clears only that Chat's pending choice, including while another Chat is open", async () => {
+  const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const request = { requestId: "remote", questions };
+  const pending = { questions: [request] };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
+  await render().connect({ address: "address", token: "token" });
+  await render().open("/fixture");
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  for (const id of [1, 2]) {
+    const composer = composerQuestionHost(request, id);
+    radio(composer.render()).props.onPress();
+    assert.equal(header(composer.render()), "OTA host");
+    composer.unmount();
+  }
+  const { runsStore, snapshot: shown } = render();
+  runsStore.confirm(snapshot("/fixture"));
+  runsStore.confirm(snapshot("/fixture"), "another-host");
+  runsStore.confirm(snapshot("/other"), "host");
+  assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
+  runsStore.update("host|/fixture", shown, {
+    epoch: "first",
+    seq: 2,
+    detailChats: [1],
+    runs: { "/fixture#1": { questions: [] } },
+    summaries: { "/fixture#2": pending },
+  });
+  const reopened = composerQuestionHost(request, 1);
+  assert.equal(header(reopened.render()), "Timing");
+  assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
+  reopened.unmount();
+  runs = { epoch: "first", seq: 1, runs: {} };
+  await render().refresh();
+  const other = composerQuestionHost(request, 2);
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  runs = { epoch: "restarted", seq: 0, runs: {} };
+  await render().refresh();
+  const ended = composerQuestionHost(request, 2);
+  assert.equal(header(ended.render()), "Timing");
+  assert.equal(radio(ended.render()).props.accessibilityState.checked, false);
+  ended.unmount();
+});
 
 test("a Chat question sits in the composer: one pick sends a lone question, the prompt is the typed answer", () => {
   const lone = composerQuestionHost({ requestId: "lone", questions: [{ id: "choice", question: "Choice?", options: [{ label: "Read" }], allowOther: true }] });
@@ -22856,6 +23100,185 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.match(strip(), /Saved copy/);
 });
 
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
+});
+
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
   const screen = chatHost();
   const react = hookHost();
@@ -24245,8 +24668,10 @@ test("artifact feedback opens its tab and reveals after ready, including a repea
 test("artifact route forwards a feedback target to the native viewer", () => {
   const params = { hostId: "mac", chatId: "/p#7", id: "page", kind: "html", tab: "headers", comment: "12345678", requestId: "2" };
   const { default: Screen } = load("app/artifact-sheet.tsx", {
+    react: { useEffect() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "expo-router": { useLocalSearchParams: () => params },
+    "../hosts-native": { savedNavigation: { setViewer: async () => {} } },
     "../artifact": { ArtifactSheet: "ArtifactSheet" },
     "../designs-sheet": { DesignsSheet: "DesignsSheet" },
   });
@@ -24466,6 +24891,24 @@ function panelHost(width = 390) {
     },
   };
 }
+
+test("the phone tab backdrop follows a partial swipe back to clear, blurring only on iOS", () => {
+  for (const OS of ["ios", "android"]) {
+    const { PickerBackdrop } = load("primitives/glass-surface.tsx", {
+      ...primitiveModules,
+      "react-native": { ...primitiveModules["react-native"], Platform: { OS } },
+    });
+    const draw = (value) => PickerBackdrop({ progress: { get: () => value } });
+    const strength = (node) => (OS === "ios" ? node.props.animatedProps.blurAmount : Object.assign({}, ...node.props.style).opacity);
+    const open = draw(-1);
+    assert.equal(open.type, OS === "ios" ? "BlurView" : "AnimatedView");
+    assert.equal(open.props.pointerEvents, "none");
+    assert.ok(strength(draw(-0.5)) > 0 && strength(draw(-0.5)) < strength(open));
+    assert.equal(strength(draw(0)), 0);
+    assert.equal(strength(draw(0.1)), 0);
+    assert.equal(strength(draw(-1.1)), strength(open));
+  }
+});
 
 test("a new iPad Chat clears docked Changes through attachment and in-place updates", () => {
   for (const transition of ["attach", "update"]) {
@@ -25428,12 +25871,13 @@ test("a comment pill opens under its pin or box, inside the viewer and above the
   const keep = () => find(frame().pill, (node) => node.type?.name === "RoundButton" && node.props.label === "Keep comment");
   assert.equal(keep().type.name, "RoundButton");
   const round = () => keep().type(keep().props);
+  assert.equal(find(round(), (node) => node.type === "Icon").props.icon, "ArrowUp01Icon");
   assert.equal(round().props.style.backgroundColor, "field");
   field.props.onChangeText("Bigger title");
-  assert.equal(round().props.style.backgroundColor, "ink", "the check fills once there is text");
+  assert.equal(round().props.style.backgroundColor, "ink", "the arrow button fills once there is text");
   round().props.onPress();
   field.props.onSubmitEditing();
-  assert.deepEqual(kept, [1, 1], "the check and Return both keep the draft");
+  assert.deepEqual(kept, [1, 1], "the arrow and Return both keep the draft");
   assert.equal(
     find(frame().pill, (node) => node.props.label === "Add a photo"),
     undefined,
@@ -26509,6 +26953,159 @@ function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
     "expo-file-system": { Directory, File, Paths: { document: "/document" } },
   });
 }
+
+test("Chat and Browser share the pending first Terminal and keep a later selection", async () => {
+  const react = hookHost();
+  const { useSelectedTerminal } = load("workspace-terminal.ts", { react, "react-native": {} });
+  const sheet = () => {
+    react.begin();
+    return useSelectedTerminal("mac|/p#1");
+  };
+  const result = deferred();
+  let opens = 0;
+  const client = {
+    call: (method) => {
+      assert.equal(method, "terminal:open");
+      opens++;
+      return result.promise;
+    },
+  };
+  const { open: openFromChat } = sheet();
+  const chat = openFromChat(client, "/p#1", undefined, undefined, true);
+  const { select, open: openFromBrowser } = sheet();
+  const browser = openFromBrowser(client, "/p#1", undefined, undefined, true);
+  select("other");
+  result.resolve({ id: "shared" });
+  assert.equal((await chat).id, "shared");
+  assert.equal((await browser).id, "shared");
+  assert.equal(opens, 1);
+  assert.equal(sheet().active, "other");
+  const first = deferred();
+  const folders = { call: (_method, [{ cwd }]) => (cwd === "/a" ? first.promise : Promise.resolve({ id: "b" })) };
+  const folderA = openFromChat(folders, "/p#1", "/a", undefined, true);
+  const folderB = openFromBrowser(folders, "/p#1", "/b", undefined, true);
+  first.resolve({ id: "a" });
+  assert.equal((await folderA).id, "a");
+  assert.equal((await folderB).id, "b");
+  assert.equal(sheet().active, "b");
+  const stale = sheet();
+  await openFromChat(
+    {
+      call: async () => {
+        throw new Error("Offline");
+      },
+    },
+    "/p#1",
+  );
+  assert.ok(sheet().error);
+  sheet().onList([{ id: "b" }]);
+  assert.ok(sheet().error);
+  await openFromBrowser({ call: async () => ({ id: "new" }) }, "/p#1");
+  assert.equal(sheet().error, undefined);
+  stale.onList([{ id: "b" }]);
+  assert.equal(sheet().active, "new");
+  sheet().onList([{ id: "b" }]);
+  assert.equal(sheet().active, undefined);
+});
+
+test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
+  const project = { path: "/p", state: { sessions } };
+  const render = (id, hostId = "mac") => {
+    react.begin();
+    return useChatTerminal({ hostId, projectPath: project.path, worktreeId: sessions[id].worktree_id }, project, `/p#${id}`, false);
+  };
+  render(1).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(render(2).terminalChatId, "/p#1");
+  assert.equal(render(3).terminalShown, false);
+  assert.equal(render(2, "other").terminalShown, false);
+  render(3).showTerminal();
+  render(2, "other").showTerminal();
+  render(2).hideTerminal();
+  assert.equal(render(1).terminalShown, false);
+  assert.equal(render(3).terminalShown, true);
+  assert.equal(render(3).terminalChatId, "/p#3");
+  assert.equal(render(2, "other").terminalShown, true);
+  assert.equal(render(2, "other").terminalChatId, "/p#2");
+  render(2).showTerminal();
+  assert.equal(render(1).terminalChatId, "/p#1");
+  sessions[1].archived = true;
+  assert.equal(render(2).terminalShown, false);
+  sessions[2].done_at = 1;
+  render(2).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  sessions[1].archived = false;
+  assert.equal(render(1).terminalShown, false);
+  delete sessions[2].done_at;
+  const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
+  const available = new Set(["/p#1", "/p#2", "/p#3"]);
+  let offline = false;
+  const client = {
+    url: "mac",
+    call: async (method, [{ chatId }]) => {
+      assert.equal(method, "terminal:list");
+      if (offline) throw new Error("Disconnected");
+      return { terminals: available.has(chatId) ? [{ id: chatId }] : [] };
+    },
+  };
+  const linked = (id) => {
+    react.begin();
+    return useChatTerminal(link, project, `/p#${id}`, false, client);
+  };
+  linked(1).showTerminal();
+  const { run, terminalChatId, hideTerminal: finishEarlierClose } = linked(3);
+  assert.equal(terminalChatId, "/p#1");
+  assert.equal(run.chatId, "/p#3");
+  run.dock(run.chatId);
+  finishEarlierClose();
+  assert.equal(linked(1).terminalShown, true);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  linked(1).hideTerminal();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(3).terminalChatId, "/p#1");
+  await showWorkspaceTerminal(link, project, 3, client);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  const pending = linked(1).showTerminal();
+  linked(3).hideTerminal();
+  await pending;
+  assert.equal(linked(3).terminalShown, false);
+  const first = linked(1).showTerminal();
+  const second = linked(2).showTerminal();
+  await Promise.all([first, second]);
+  assert.equal(linked(1).terminalChatId, "/p#2");
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  offline = true;
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalShown, false);
+  offline = false;
+  alerts
+    .at(-1)[2]
+    .find((button) => button.text === "Try again")
+    .onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).terminalShown, true);
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  available.delete("/p#1");
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  assert.equal(linked(1).terminalShown, true);
+  linked(1).hideTerminal();
+  available.clear();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).chat.id, 1);
+});
 
 test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

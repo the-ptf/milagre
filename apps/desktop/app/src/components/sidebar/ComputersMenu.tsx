@@ -6,6 +6,7 @@ import { MenuRow, MenuSeparator } from "../primitives/Popover";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { DOT_COLOR, computerTone, routeLine, settingsTooltip, useComputers, useHiddenComputers, type ComputerTone } from "../../lib/computers";
 import { setComputerHidden } from "../../lib/hidden-projects";
+import { useFleetReplacesPairing } from "../../lib/fleet-store";
 import { ThisComputer } from "../../lib/shortcut-hints";
 
 function HostRow({
@@ -86,6 +87,7 @@ export function ComputersMenu({
 }) {
   const { thisMac, computers } = useComputers();
   const hidden = useHiddenComputers();
+  const replaced = useFleetReplacesPairing();
   const pick = (run: () => void) => () => {
     onPicked();
     run();
@@ -115,8 +117,12 @@ export function ComputersMenu({
           onGear={pick(() => onOpenSettings(computer.id))}
         />
       ))}
-      <MenuSeparator />
-      <MenuRow icon={Add01Icon} title="Add computer" data-add-computer-row onClick={pick(onAddComputer)} />
+      {!replaced && (
+        <>
+          <MenuSeparator />
+          <MenuRow icon={Add01Icon} title="Add computer" data-add-computer-row onClick={pick(onAddComputer)} />
+        </>
+      )}
     </>
   );
 }
