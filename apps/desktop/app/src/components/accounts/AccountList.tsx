@@ -4,7 +4,7 @@ import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } 
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { Icon } from "../primitives/Icon";
-import { DefaultChip, ProviderTile, StatusLine } from "./account-parts";
+import { ProviderTile, StatusLine } from "./account-parts";
 
 export type AccountPick = { kind: "account"; key: string } | { kind: "terminal"; provider: string } | { kind: "limits" };
 
@@ -55,11 +55,11 @@ export function AccountList({
               onClick={() => onPick({ kind: "account", key })}
               className={`${ROW} min-h-14 py-2`}
             >
-              <ProviderTile provider={provider} />
+              <ProviderTile provider={provider} isDefault={isDefault} />
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-13 font-medium text-ink">{accountTitle(provider, account)}</span>
-                  {isDefault && <DefaultChip />}
+                <span className="truncate text-13 font-medium text-ink">
+                  {accountTitle(provider, account)}
+                  {isDefault && <span className="sr-only">, Default</span>}
                 </span>
                 <StatusLine tone={status.tone} label={status.label} />
               </span>

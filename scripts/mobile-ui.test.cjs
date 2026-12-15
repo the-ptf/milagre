@@ -11518,7 +11518,13 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
       "Codex, a terminal provider that is not installed, stays out of the list",
     );
     const terminal = rows[0].props;
-    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
+    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", undefined]);
+    assert.deepEqual(
+      rows.slice(0, 3).map((row) => row.props.leading.props.isDefault),
+      [true, false, false],
+      "the default account carries the badge on its logo instead of a Default value",
+    );
+    assert.equal(terminal.accessibilityLabel, "Claude · Terminal. Default. CLI login · Max");
     assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
     assert.equal(rows[2].props.subtitle, "Not signed in");
     assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");

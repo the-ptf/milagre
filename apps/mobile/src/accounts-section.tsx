@@ -5,7 +5,11 @@ import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } 
 import { providerName } from "@milagre/shared/providers";
 import { TONE_INK, useAccounts } from "./accounts-data";
 import type { Client } from "./client";
-import { ProviderLogo } from "./icons";
+import { Icon, ProviderLogo } from "./icons";
+import { Tick02Icon } from "./icon-data";
+import { radius } from "./design-tokens";
+import { useTheme } from "./theme";
+import type { ModelProvider } from "@milagre/shared/model";
 import { Group, InlineError, ListRow, useStyles } from "./ui";
 
 function useAutoSwitch(client: Client | null) {
@@ -24,6 +28,35 @@ function useAutoSwitch(client: Client | null) {
     }, [client]),
   );
   return autoSwitch;
+}
+
+function AccountLogo({ provider, isDefault }: { provider: ModelProvider; isDefault: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <ProviderLogo provider={provider} size={24} />
+      {isDefault ? (
+        <View
+          testID="default-badge"
+          style={{
+            position: "absolute",
+            right: -5,
+            bottom: -5,
+            width: 15,
+            height: 15,
+            borderRadius: radius.full,
+            borderWidth: 2,
+            borderColor: colors.surface,
+            backgroundColor: colors.green,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon icon={Tick02Icon} color={colors.onGreen} size={8} strokeWidth={3} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 export function AccountsSection({ client, current, hostId, computerName }: { client: Client | null; current: boolean; hostId?: string; computerName: string }) {
@@ -48,8 +81,8 @@ export function AccountsSection({ client, current, hostId, computerName }: { cli
                 title={accountTitle(provider, account)}
                 subtitle={status.label}
                 subtitleTone={TONE_INK[status.tone]}
-                value={isDefault ? "Default" : undefined}
-                leading={<ProviderLogo provider={provider} size={24} />}
+                accessibilityLabel={[accountTitle(provider, account), isDefault ? "Default" : null, status.label].filter(Boolean).join(". ")}
+                leading={<AccountLogo provider={provider} isDefault={isDefault} />}
                 onPress={() => open(provider, account.id)}
               />
             );

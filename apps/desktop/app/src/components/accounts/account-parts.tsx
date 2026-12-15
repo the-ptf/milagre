@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Tick02Icon } from "@hugeicons/core-free-icons";
 import type { AccountTone } from "@milagre/shared/account-list";
 import type { ModelProvider } from "@milagre/shared/model";
 import { ProviderLogo } from "../ProviderLogo";
@@ -20,11 +22,19 @@ export function StatusLine({ tone, label, className = "" }: { tone: AccountTone;
   );
 }
 
-export function ProviderTile({ provider, size = 32 }: { provider: ModelProvider; size?: 28 | 32 | 40 }) {
+export function ProviderTile({ provider, size = 32, isDefault = false }: { provider: ModelProvider; size?: 28 | 32 | 40; isDefault?: boolean }) {
   const box = size === 40 ? "size-10 rounded-card" : size === 32 ? "size-8 rounded-control" : "size-7 rounded-control";
   return (
-    <span aria-hidden className={`flex shrink-0 items-center justify-center border border-line bg-surface ${box}`}>
+    <span aria-hidden className={`relative flex shrink-0 items-center justify-center border border-line bg-surface ${box}`}>
       <ProviderLogo provider={provider} size={size === 40 ? 22 : 18} />
+      {isDefault && (
+        <span
+          data-default-badge
+          className="absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full bg-green text-on-green ring-2 ring-surface"
+        >
+          <HugeiconsIcon icon={Tick02Icon} size={9} strokeWidth={3} color="currentColor" />
+        </span>
+      )}
     </span>
   );
 }
