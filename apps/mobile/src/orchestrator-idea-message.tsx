@@ -8,6 +8,7 @@ import { MoreHorizontalIcon } from "./icon-data";
 import { Icon } from "./icons";
 import { projectName } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
+import { PromptDisclosure } from "./orchestrator-prompt-disclosure";
 import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
 import { bubbleRadius } from "./orchestrator-thread";
 import { PillButton } from "./primitives/pill-button";
@@ -57,7 +58,8 @@ function MoreMenu({ busy, run }: { busy: boolean; run: (action: IdeaAction) => v
 
 /**
  * An idea as one of Angelo's messages: what it came after and ⋯ on top, then the Project's icon beside the work, the
- * problem in one line and where it is, with Do it and Not now under it, or what the owner said and Undo.
+ * problem in one line, where it is and the brief its task would get, with Do it and Not now under it, or what the owner
+ * said and Undo.
  */
 export function IdeaMessage({
   message,
@@ -138,6 +140,9 @@ export function IdeaMessage({
             </Text>
           ) : null}
         </View>
+      </View>
+      <View style={{ marginTop: -space.sm, paddingLeft: idea.projectPath ? 20 + space.md : 0 }}>
+        <PromptDisclosure name="brief" text={idea.brief} />
       </View>
     </View>
   );

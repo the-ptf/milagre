@@ -7,6 +7,7 @@ import { undoHistory } from "../../lib/undo-history";
 import { Button, IconButton } from "../primitives/Button";
 import { MenuRow, Popover } from "../primitives/Popover";
 import { ANGELO_COLUMN, BUBBLE } from "./BriefCard";
+import { PromptDisclosure } from "./PromptDisclosure";
 import { Replyable } from "./Replyable";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -61,7 +62,8 @@ function MoreMenu({ busy, act }: { busy: boolean; act: (action: IdeaAction) => v
 
 /**
  * An idea as one of Angelo's messages: what it came after and ⋯ on top, then the Project's icon beside the work, the
- * problem in one line and where it is, with Do it and Not now under it, or what the owner said and Undo.
+ * problem in one line, where it is and the brief its task would get, with Do it and Not now under it, or what the owner
+ * said and Undo.
  */
 export function IdeaMessage({
   message,
@@ -99,6 +101,7 @@ export function IdeaMessage({
               {project || idea.detail ? (
                 <span className="mt-0.5 truncate text-12 leading-4 text-ink-3">{[project, idea.detail].filter(Boolean).join(" · ")}</span>
               ) : null}
+              <PromptDisclosure name="brief" text={idea.brief} />
             </div>
           </div>
         </div>
