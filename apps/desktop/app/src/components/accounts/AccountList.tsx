@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Add01Icon, DashboardSpeed02Icon } from "@hugeicons/core-free-icons";
-import { accountRows, accountStatus, accountTitle, rowKey, terminalRows } from "@milagre/shared/account-list";
+import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } from "@milagre/shared/account-list";
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { Icon } from "../primitives/Icon";
@@ -35,7 +35,7 @@ export function AccountList({
   autoSwitch: boolean | null;
 }) {
   const rows = accountRows(snapshot);
-  const terminal = terminalRows(snapshot);
+  const terminal = listedTerminalRows(snapshot);
   const installed = (provider: string) => snapshot?.providers.find((group) => group.provider === provider)?.installed !== false;
   return (
     <div className="relative" data-account-list>
@@ -67,6 +67,12 @@ export function AccountList({
             </button>
           );
         })}
+        <button type="button" data-add-account-row onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
+          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
+            <Icon icon={Add01Icon} size={16} />
+          </span>
+          Add account
+        </button>
         {terminal.length > 0 && <Heading>Signed in from a terminal</Heading>}
         {terminal.map((row) => (
           <button
@@ -99,12 +105,6 @@ export function AccountList({
             <span className="truncate text-13 font-medium text-ink">Usage limits</span>
             <span className="truncate text-12 text-ink-3">{autoSwitch === null ? "Checking…" : autoSwitch ? "Auto-switch on" : "Auto-switch off"}</span>
           </span>
-        </button>
-        <button type="button" onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
-          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
-            <Icon icon={Add01Icon} size={16} />
-          </span>
-          Add account
         </button>
       </nav>
     </div>

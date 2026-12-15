@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AccountsSnapshot, ProjectAccountScope } from "./model";
-import { accountRows, accountStatus, accountTitle, openAccounts, projectChoices, switchOrder, terminalRows, toggleTarget } from "./account-list.ts";
+import {
+  accountRows,
+  accountStatus,
+  accountTitle,
+  listedTerminalRows,
+  openAccounts,
+  projectChoices,
+  switchOrder,
+  terminalRows,
+  toggleTarget,
+} from "./account-list.ts";
 
 const snapshot: AccountsSnapshot = {
   providers: [
@@ -66,6 +76,11 @@ test("providers Milagre signs in are listed; the rest sit under the terminal sec
   assert.deepEqual(
     terminalRows(snapshot).map((row) => `${row.provider}:${row.detail}`),
     ["kiro:k@x.dev", "grok:Not installed", "claude:Not installed"],
+  );
+  assert.deepEqual(
+    listedTerminalRows(snapshot).map((row) => row.provider),
+    ["kiro"],
+    "a terminal provider that is not installed stays out of the list; Add account still offers it",
   );
 });
 
