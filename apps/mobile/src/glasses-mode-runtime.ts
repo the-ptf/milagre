@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { callTerms } from "@milagre/shared/dictation";
 import type { GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { columnItems } from "./orchestrator-board";
 import { sentAnswers, waitingKeys, withAnswers } from "./orchestrator-answers";
 import { glassesPromptItems } from "./glasses-board-prompts";
 import { useGlassesDialogVoice } from "./glasses-mode-dialog-voice";
-import { createGlassesEngine, type GlassesVoices } from "./glasses-mode-engine";
+import { createGlassesEngine, OPEN_MILAGRE, type GlassesVoices } from "./glasses-mode-engine";
 import { createGlassesReplies } from "./glasses-reply";
-import { useGlassesMode } from "./glasses-mode-setting";
+import { glassesStandbyOption, useGlassesMode, useGlassesStandbyLimit } from "./glasses-mode-setting";
 import type { GlassesPttPhase } from "./glasses-ptt";
-import { glassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
+import { glassesSessionPlan, steadyGlassesPlan, type GlassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
 import { useSession } from "./session";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
@@ -32,6 +33,7 @@ function glassesHint(input: { enabled: boolean; orchestratorOn: boolean; session
 
 export function useGlassesModeRuntime() {
   const [enabled] = useGlassesMode();
+  const { limitMs } = glassesStandbyOption(useGlassesStandbyLimit()[0]);
   const session = useSession();
   const home = useOrchestratorClient();
   const { snapshot, store } = useOrchestrator(home.client);
@@ -64,7 +66,10 @@ export function useGlassesModeRuntime() {
   const [call] = useState(() => `glasses-${Date.now().toString(36)}`);
   const [engine] = useState(() =>
     createGlassesEngine({
-      onSession: setSessionState,
+      onSession: (state) => {
+        setPttError("");
+        setSessionState(state);
+      },
       onPtt: (phase) => {
         if (phase === "opening") setPttError("");
         setPtt(phase);
@@ -82,7 +87,6 @@ export function useGlassesModeRuntime() {
     shown,
     speak: engine.speak,
     chime: engine.chime,
-    think: engine.think,
     replies,
     call,
     language: language ?? "en",
@@ -100,9 +104,26 @@ export function useGlassesModeRuntime() {
 
   const plan = glassesSessionPlan({ enabled, orchestratorOn, hostId: home.client ? home.hostId : null, language });
   const planKey = plan?.key ?? null;
+  const running = useRef<GlassesSessionPlan>(null);
   useEffect(() => {
-    void engine.sync(planKey && language ? { key: planKey, language } : null);
-  }, [engine, planKey, language]);
+    const next = planKey && language ? { key: planKey, language } : null;
+    const sync = () => {
+      running.current = steadyGlassesPlan({ current: running.current, next, enabled, active: AppState.currentState === "active" });
+      void engine.sync(running.current);
+    };
+    sync();
+    const watch = AppState.addEventListener("change", sync);
+    return () => watch.remove();
+  }, [enabled, engine, planKey, language]);
+
+  useEffect(() => {
+    const opened = AppState.addEventListener("change", (state) => {
+      if (state === "active") setPttError((current) => (current === OPEN_MILAGRE ? "" : current));
+    });
+    return () => opened.remove();
+  }, []);
+
+  useEffect(() => engine.setStandbyLimit(limitMs), [engine, limitMs]);
 
   useEffect(() => () => void engine.dispose(), [engine]);
 

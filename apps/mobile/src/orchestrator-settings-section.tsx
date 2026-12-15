@@ -1,10 +1,20 @@
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { router } from "expo-router";
 import { space } from "./design-tokens";
+import { useGlassesMode } from "./glasses-mode-setting";
 import { ANGELO_PAGE_GROUPS, angeloPageRoute } from "./orchestrator-pages";
 import { AngeloSettings, PAGES, WhileOn } from "./orchestrator-settings-pages";
 import { Group, Row } from "./settings-list";
 import { Toggle, useStyles } from "./ui";
+
+function MetaGlassesRow() {
+  const [glasses] = useGlassesMode();
+  return (
+    <Group inset={0}>
+      <Row title="Meta glasses" value={glasses ? "On" : "Off"} onPress={() => router.push("/meta-glasses")} />
+    </Group>
+  );
+}
 
 /** Settings › Church › Angelo: the switch, then a row per page, dimmed while it's off. */
 export function OrchestratorSettingsPage() {
@@ -33,6 +43,7 @@ export function OrchestratorSettingsPage() {
                 </Group>
               ))}
             </WhileOn>
+            {Platform.OS === "ios" && <MetaGlassesRow />}
           </>
         );
       }}

@@ -24,6 +24,7 @@ export const SETTINGS_PAGES = {
   voice: { title: "Voice" },
   "dictation-language": { title: "Dictation language" },
   "dictation-model": { title: "Speech model" },
+  "meta-glasses": { title: "Meta glasses", needs: "glasses" },
   notifications: { title: "Notifications" },
   "browser-settings": { title: "Browser" },
   archived: { title: "Archived Chats" },
@@ -46,7 +47,7 @@ export const SETTINGS_PAGES = {
   experimental: { title: "Church" },
   "design-system": { title: "Design system" },
   keybindings: { title: "Keybindings", needs: "ipad" },
-} as const satisfies Record<string, { title: string; needs?: "computer" | "ipad" }>;
+} as const satisfies Record<string, { title: string; needs?: "computer" | "ipad" | "glasses" }>;
 
 export type SettingsRoute = keyof typeof SETTINGS_PAGES;
 
@@ -229,7 +230,8 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Fix-up model",
     keywords: "correction automatic haiku codex gemini kiro",
   },
-  { page: "voice", title: "Glasses mode", keywords: "meta oakley ray-ban bluetooth glasses headset temple tap hands-free push to talk" },
+  { page: "meta-glasses", title: "Glasses mode", keywords: "meta oakley ray-ban bluetooth glasses headset temple tap hands-free push to talk" },
+  { page: "meta-glasses", title: "Turn microphone off after", keywords: "glasses background lock standby time limit orange dot battery" },
   { page: "voice", title: "Enable dictation", keywords: "voice microphone hide disable speech to text shortcut" },
   { page: "voice", title: "Spoken symbols", keywords: "dictation backticks inline code insert newline" },
   {
@@ -529,10 +531,14 @@ const SEARCH_ITEMS: readonly PhoneSettingsItem[] = [
  * The Settings pages and rows matching `query`, best first, as the Settings search and the Chats search list them. A page
  * of the connected Mac's settings counts only with one connected, and Keybindings only on an iPad, as on the list.
  */
-export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean; fleet?: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
+export function searchPhoneSettings(
+  query: string,
+  shows: { connected: boolean; ipad: boolean; fleet?: boolean; glasses?: boolean },
+): SettingsSearchHit<PhoneSettingsItem>[] {
   const shown = (route: SettingsRoute) => {
     if (route === "fleet") return shows.fleet === true;
     const needs: string | undefined = (SETTINGS_PAGES[route] as { needs?: string }).needs;
+    if (needs === "glasses") return shows.glasses === true;
     return needs === "computer" ? shows.connected : needs === "ipad" ? shows.ipad : true;
   };
   return searchSettings(

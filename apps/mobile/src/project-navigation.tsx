@@ -176,6 +176,7 @@ function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   };
 }
 
+const DEVICE_SETTINGS = { ipad: Platform.OS === "ios" && Platform.isPad, glasses: Platform.OS === "ios" };
 const noComputers = (fleet: FleetMembership) =>
   fleet === "none"
     ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
@@ -337,7 +338,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
             manyHosts,
             connected: Boolean(session.client),
             fleet,
-            ipad: Platform.OS === "ios" && Platform.isPad,
+            ...DEVICE_SETTINGS,
             settingsFirst,
           })
         : rows,
