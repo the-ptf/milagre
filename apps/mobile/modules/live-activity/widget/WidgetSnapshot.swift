@@ -26,7 +26,8 @@ struct WidgetSnapshot: Codable {
       limits.filter { ($0.resetsAt ?? .infinity) > now.timeIntervalSince1970 * 1000 }.max { $0.used < $1.used }
     }
     func isStale(at now: Date, online: Bool) -> Bool {
-      !limits.isEmpty && (!online || failed || limit(at: now) == nil || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter)
+      let reset = !limits.isEmpty && limit(at: now) == nil
+      return !online || failed || reset || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter
     }
   }
   var version: Int
