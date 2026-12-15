@@ -97,6 +97,7 @@ function starterChat(latest, worktree) {
   const existing = Object.values(latest.sessions).find(
     (item) =>
       item.worktree_id === worktree.id &&
+      !item.archived &&
       !item.readOnlyReason &&
       !item.handoverPending &&
       item.handoverDraft === undefined &&
@@ -104,8 +105,7 @@ function starterChat(latest, worktree) {
       !item.forkedFrom &&
       !hasMessages(latest, item),
   );
-  if (existing) return { state: latest, session: existing };
-  return newChat(latest, worktree);
+  return existing ? { state: latest, session: existing } : newChat(latest, worktree);
 }
 
 function newChat(latest, worktree) {

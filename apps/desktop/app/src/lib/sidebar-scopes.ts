@@ -136,7 +136,9 @@ export function mergeScopeChats(scopes: readonly { key: string; rows: readonly S
   const timeOf = (row: SidebarRecent, key: string) =>
     ranks
       ? freeRank(ranks, `${key}#${row.id}`, row.details, now)
-      : ((order === "created" ? (row.details?.firstAt ?? row.details?.lastAt) : row.details?.lastAt) ?? 0);
+      : order === "created"
+        ? (row.details?.firstAt ?? row.details?.lastAt ?? now)
+        : (row.details?.lastAt ?? 0);
   for (const pinned of [true, false]) {
     const queues = scopes.map(({ key, rows }, index) => ({ key, index, rows: rows.filter((row) => Boolean(row.pinned) === pinned), at: 0 }));
     type Queue = (typeof queues)[number];

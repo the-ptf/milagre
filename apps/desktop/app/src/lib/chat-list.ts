@@ -94,7 +94,7 @@ export function orderChats<T extends Orderable>(chats: T[], order: ChatOrdering,
   const key = (chat: T) => {
     const summary = chatSummary(chat.session, chat.sessionMessages);
     if (ranks) return freeRank(ranks, `${scope}#${chat.session.id}`, summary, now);
-    return (order === "recent" ? summary.lastId : summary.firstId) ?? 0;
+    return order === "recent" ? (summary.lastId ?? 0) : (summary.firstId ?? Number.MAX_SAFE_INTEGER);
   };
   const started = (chat: T) => chatSummary(chat.session, chat.sessionMessages).firstId ?? 0;
   return [...chats].sort((a, b) => comparePins(a.session, b.session) || key(b) - key(a) || started(b) - started(a));
