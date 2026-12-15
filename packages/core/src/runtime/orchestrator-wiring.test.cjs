@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { isTaskChat, signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
+const { claudeSignedIn, isTaskChat, signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
 const { createAccounts } = require("../orchestrator/limits.cjs");
 const { isHiddenTaskChat, isListedChat } = require("@milagre/shared/chats");
 const { applyStatePatch, diffState } = require("@milagre/shared/state-patch");
@@ -227,4 +227,15 @@ test("stopping a lookup whose turn waits for a provider handoff cancels the hand
   const queue = lookupQueue(states, { get: () => async () => true }, chats, { interrupt: async (key) => void log.push(`interrupt ${key}`) });
   assert.equal(await queue.interruptTurn("/home#7", "m1"), true);
   assert.deepEqual(log, ["cancel handoff /home#7"]);
+});
+
+test("call triage prefers Claude only when its CLI is installed and an account can answer", () => {
+  const snapshot = (claude) => ({
+    providers: [{ provider: "codex", selectedId: "default", accounts: [{ id: "default", state: "ready" }] }, ...(claude ? [claude] : [])],
+  });
+  const ready = { provider: "claude", installed: true, selectedId: "default", accounts: [{ id: "default", state: "ready" }] };
+  assert.equal(claudeSignedIn(snapshot(ready)), true);
+  assert.equal(claudeSignedIn(snapshot({ ...ready, installed: false, accounts: [{ id: "default", state: "unknown" }] })), false);
+  assert.equal(claudeSignedIn(snapshot({ ...ready, accounts: [{ id: "default", state: "signed-out" }] })), false);
+  assert.equal(claudeSignedIn(snapshot(null)), false);
 });
