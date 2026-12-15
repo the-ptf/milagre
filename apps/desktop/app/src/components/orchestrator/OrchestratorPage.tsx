@@ -172,6 +172,11 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
           boardShown={!settings.boardHidden}
           onProject={(path) => selectAngeloView("today", null, path)}
           onOpen={onOpenTask}
+          onAnswer={(taskId) => {
+            queue.show(taskId);
+            setHiddenFor(null);
+            selectAngeloView("chat");
+          }}
         />
       ) : board ? (
         <OrchestratorBoard

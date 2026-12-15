@@ -4,7 +4,7 @@ import type { AgentRun } from "@milagre/shared/agent-runs";
 import type { AgentSession } from "@milagre/shared/model";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import { boardItem, type BoardItem } from "./orchestrator-board.ts";
-import { todayDate, todayGithub, todayLinear, todayTasks } from "./orchestrator-today.ts";
+import { todayDate, todayTasks } from "./orchestrator-today.ts";
 
 const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask =>
   ({
@@ -37,7 +37,7 @@ test("a Board card becomes Today's task with the Chat's ask, the routing kinds r
           text: "",
           model: "x",
           steps: [],
-          approvals: [{ requestId: "r1", title: "npm test", command: "npm test" }],
+          approvals: [{ requestId: "r1", kind: "command", title: "Run this command?", command: "npm test" }],
           questions: [],
           answered: {},
         } as unknown as AgentRun,
@@ -47,7 +47,7 @@ test("a Board card becomes Today's task with the Chat's ask, the routing kinds r
     ),
   );
   assert.deepEqual([asking.id, asking.column, asking.kind, asking.since, asking.projectPath], ["t1", "needs", "chat", 1000, "/code/gym"]);
-  assert.deepEqual(asking.ask, { kind: "approval", chatId: "/code/gym#4", requestId: "r1", text: "npm test" });
+  assert.deepEqual(asking.ask, { kind: "approval", chatId: "/code/gym#4", requestId: "r1", text: "Allow npm test?", whole: true });
   assert.equal(todayTask(boardItem(task({ state: "needs-answer", question: { text: "Which?", options: [] } }), undefined, null, 0)).kind, "answer");
   assert.equal(todayTask(boardItem(task({ state: "needs-project" }), undefined, null, 0)).kind, "pick-project");
   const held = todayTask(boardItem(task({ state: "waiting", startAt: null }), undefined, null, 0));
@@ -56,17 +56,6 @@ test("a Board card becomes Today's task with the Chat's ask, the routing kinds r
   assert.deepEqual(todayTasks([boardItem(task({ state: "routing" }), undefined, null, 0)]), []);
   const done = todayTask(boardItem(task(), { chat: chat({ done_at: 5000 }) }, null, 0));
   assert.deepEqual([done.column, done.doneAt, done.ask], ["done", 5000, null]);
-});
-
-test("issues map to Today's rows and a failed read maps to none", () => {
-  assert.deepEqual(todayLinear({ issues: [{ key: "RD-1", title: "Fix", url: "u", priority: 1, state: {} } as never] }), [
-    { key: "RD-1", title: "Fix", url: "u", priority: 1 },
-  ]);
-  assert.deepEqual(todayLinear({ error: "nope" }), []);
-  assert.deepEqual(todayGithub({ issues: [{ number: 4, title: "Bug", url: "g" }] }, { path: "/code/gym", name: "gym" }), [
-    { projectPath: "/code/gym", projectName: "gym", number: 4, title: "Bug", url: "g" },
-  ]);
-  assert.deepEqual(todayGithub(null, { path: "/code/gym" }), []);
 });
 
 test("the header date reads weekday, day and month", () => {

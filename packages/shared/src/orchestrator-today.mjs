@@ -1,4 +1,5 @@
 import { startCountdown } from "./orchestrator-thread.mjs";
+import { pullRequestReady } from "./pull-request-list.mjs";
 import { clock } from "./routines.mjs";
 
 const MINUTE = 60_000;
@@ -31,11 +32,22 @@ export function todayPlace(task, { column, kind }) {
   return task.state === "waiting" && startCountdown(task) === null ? { column: "needs", kind: "held" } : { column, kind };
 }
 
+const RUN_COMMAND = "Run this command?";
+const SHOWN_COMMAND = 80;
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** An approval's row title, and whether it shows everything the owner would allow: one short command, and nothing else asked with it. */
+function approvalAsk({ kind, title, command = "" }) {
+  const whole = command.trim();
+  if (kind !== "command" || !whole || title !== RUN_COMMAND) return { text: title, whole: false };
+  if (whole.length <= SHOWN_COMMAND && !INVISIBLE.test(whole)) return { text: `Allow ${whole}?`, whole: true };
+  return { text: `Allow ${whole.split("\n")[0].slice(0, SHOWN_COMMAND).trim()}…?`, whole: false };
+}
+
 /** A Board card's pending ask (`pendingAsk` from subchat-states) as Today's row needs it; null when it asks nothing. */
 export function todayAsk(ask, chatId) {
   if (!ask || !chatId) return null;
-  if (ask.kind === "approval")
-    return { kind: "approval", chatId, requestId: ask.request.requestId, text: ask.request.command?.split("\n")[0].slice(0, 80) || ask.request.title };
+  if (ask.kind === "approval") return { kind: "approval", chatId, requestId: ask.request.requestId, ...approvalAsk(ask.request) };
   const question = ask.request.questions?.[0]?.question;
   return { kind: "question", chatId, requestId: ask.request.requestId, text: question || "Answer its question" };
 }
@@ -50,9 +62,11 @@ function taskNeed(task, now) {
   const base = { key: `task:${task.id}`, projectPath: task.projectPath ?? null, taskId: task.id, at: task.since ?? now };
   const ago = task.since ? todayAgo(task.since, now) : null;
   const waiting = ago ? ` · ${ago === "just now" ? "asked" : "waiting"} ${ago}` : "";
-  if (task.ask?.kind === "approval" && task.ask.chatId && task.ask.requestId) {
-    const action = { kind: "allow", label: "Allow", chatId: task.ask.chatId, requestId: task.ask.requestId, taskId: task.id };
-    return { ...base, title: `Allow ${task.ask.text}?`, meta: `${task.title}${waiting}`, action };
+  if (task.ask?.kind === "approval") {
+    const action = task.ask.whole
+      ? { kind: "allow", label: "Allow", chatId: task.ask.chatId, requestId: task.ask.requestId, taskId: task.id }
+      : { kind: "answer", label: "Review", taskId: task.id };
+    return { ...base, title: task.ask.text, meta: `${task.title}${waiting}`, action };
   }
   if (task.ask?.kind === "question")
     return { ...base, title: task.ask.text, meta: `${task.title}${waiting}`, action: { kind: "answer", label: "Answer", taskId: task.id } };
@@ -86,13 +100,19 @@ function pullRequestNeed(pr) {
   if (pr.mergeable === "CONFLICTING") return { ...base, meta: `${number} · has conflicts`, action: prAction(pr, "open-pr", "Open") };
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
   if (pr.checks?.state === "fail") return { ...base, meta: `${number} · checks failing`, action: prAction(pr, "open-pr", "Open") };
-  if (pr.reviewDecision === "APPROVED" && pr.mergeable === "MERGEABLE" && pr.checks?.state !== "running") {
+  if (pullRequestReady(pr)) {
     return { ...base, meta: `${number} · ${pr.checks?.state === "pass" ? "checks passed" : "approved"}`, action: prAction(pr, "merge", "Merge") };
   }
   return null;
 }
 
-const given = (requests, url) => requests.some((text) => text.includes(url));
+const given = (requests, url) =>
+  requests.some((text) =>
+    text
+      .split(url)
+      .slice(1)
+      .some((after) => !/^[\w-]/.test(after)),
+  );
 
 function queueItems({ linear, github, reviews, requests }) {
   const issues = linear
@@ -154,7 +174,9 @@ function workingItems({ tasks, routines, pullRequests, now }) {
         ? `${pr.checks.running} ${pr.checks.running === 1 ? "check" : "checks"} left`
         : pr?.reviewDecision === "APPROVED"
           ? "Approved"
-          : "Waiting for review";
+          : pr && pullRequestReady(pr)
+            ? "Checks passed"
+            : "Waiting for review";
       return {
         key: `watch:${routine.id}`,
         projectPath: (pr && prProject(pr)?.path) ?? null,
@@ -216,4 +238,30 @@ export function todaySections({ tasks = [], pullRequests = [], linear = [], gith
     working: workingItems({ tasks, routines, pullRequests: open, now }).filter(keep),
     done: doneItems({ tasks, merged, now }).filter(keep),
   };
+}
+
+const CLOSED_LINEAR = new Set(["completed", "canceled"]);
+
+/** The open issues assigned to the owner in every connected Linear workspace. `read` lists one workspace's, the last used without an id. */
+export async function readTodayLinear(read) {
+  const quiet = async (workspace) => {
+    const result = await Promise.resolve(read(workspace)).catch(() => null);
+    return Array.isArray(result?.issues) ? result : null;
+  };
+  const first = await quiet();
+  if (!first) return [];
+  const others = (first.workspaces ?? []).filter(({ id }) => id !== first.workspace);
+  const lists = [first, ...(await Promise.all(others.map(({ id }) => quiet(id))))];
+  return lists
+    .flatMap((list) => list?.issues ?? [])
+    .filter(({ state }) => !CLOSED_LINEAR.has(state?.type))
+    .map(({ key, title, url, priority }) => ({ key, title, url, ...(priority ? { priority } : {}) }));
+}
+
+/** One Project's open GitHub issues assigned to the owner, from `github:issues`. */
+export function todayGithub(result, { path, name }) {
+  if (!Array.isArray(result?.issues)) return [];
+  return result.issues
+    .filter(({ state }) => !state || state === "open")
+    .map(({ number, title, url }) => ({ projectPath: path, projectName: name ?? path.split("/").pop() ?? path, number, title, url }));
 }

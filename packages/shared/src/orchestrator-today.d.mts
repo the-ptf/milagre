@@ -1,8 +1,12 @@
+import type { LinearIssuesResult } from "./linear.ts";
 import type { OrchestratorTask } from "./orchestrator.mjs";
 import type { PendingAsk } from "./subchat-states.ts";
 import type { PullRequestListItem } from "./pull-request-list.d.mts";
 
-export type TodayAsk = { kind: "approval" | "question"; chatId: string; requestId: string; text: string };
+/** `text` is the row's title. `whole`: it shows everything an approval allows, so the row can offer Allow; otherwise it opens the request. */
+export type TodayAsk =
+  | { kind: "approval"; chatId: string; requestId: string; text: string; whole: boolean }
+  | { kind: "question"; chatId: string; requestId: string; text: string };
 
 /** One Angelo task as both apps' Boards place it. `since` is when it started waiting or working; `doneAt` when it finished. */
 export type TodayTask = {
@@ -71,3 +75,8 @@ export function todaySections(input: {
   project?: string | null;
   now: number;
 }): TodaySections;
+export function readTodayLinear(read: (workspace?: string) => LinearIssuesResult | null | Promise<LinearIssuesResult | null>): Promise<TodayLinearIssue[]>;
+export function todayGithub(
+  result: { issues?: { number: number; title: string; url: string; state?: string }[] } | { error: string } | null | undefined,
+  project: { path: string; name?: string },
+): TodayGithubIssue[];

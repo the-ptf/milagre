@@ -57,12 +57,14 @@ function ItemRow({
   env,
   primary,
   onOpen,
+  onAnswer,
   onOpenTask,
 }: {
   item: TodayItem;
   env: CardEnv;
   primary: boolean;
   onOpen: (item: Pick<TodayItem, "taskId" | "url">) => void;
+  onAnswer: (taskId: string) => void;
   onOpenTask: (taskId: string) => void;
 }) {
   const openable = Boolean(item.taskId || item.url);
@@ -78,14 +80,14 @@ function ItemRow({
     >
       <Lead item={item} env={env} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-13 font-medium text-ink">{item.title}</span>
+        <span className={`text-13 font-medium text-ink ${item.action?.kind === "allow" ? "break-words whitespace-pre-wrap" : "truncate"}`}>{item.title}</span>
         <span className="truncate text-12 text-ink-3">
           {item.meta}
           {item.tag && <span className="text-red-ink"> · {item.tag}</span>}
         </span>
       </div>
       {item.action ? (
-        <TodayActionButton action={item.action} primary={primary} onOpenTask={onOpenTask} />
+        <TodayActionButton action={item.action} primary={primary} onAnswer={onAnswer} onOpenTask={onOpenTask} />
       ) : item.idle ? (
         <Icon icon={TimeScheduleIcon} size={14} className="shrink-0 text-ink-3" />
       ) : (
@@ -123,6 +125,7 @@ export function OrchestratorToday({
   boardShown,
   onProject,
   onOpen,
+  onAnswer,
 }: {
   cards: readonly TaskCard[];
   tasks: readonly OrchestratorTask[];
@@ -131,6 +134,7 @@ export function OrchestratorToday({
   boardShown: boolean;
   onProject: (path: string | null) => void;
   onOpen: (key: string) => void;
+  onAnswer: (taskId: string) => void;
 }) {
   const today = useOrchestratorToday({ cards, tasks, projects: env.projects, project, now: env.now });
   const paths = new Set([...today.needs, ...today.queue, ...today.working, ...today.done].flatMap((item) => (item.projectPath ? [item.projectPath] : [])));
@@ -142,12 +146,18 @@ export function OrchestratorToday({
     else if (card?.key) onOpen(card.key);
     else selectAngeloView(boardShown ? "board" : "chat");
   };
+  const answer = (taskId: string) => {
+    if (cards.find((entry) => entry.task.id === taskId)?.kind === "answer") showTaskQuestion(taskId);
+    else onAnswer(taskId);
+  };
   const open = (item: Pick<TodayItem, "taskId" | "url">) => {
     if (item.taskId) openTask(item.taskId);
     else if (item.url) window.open(item.url, "_blank", "noopener,noreferrer");
   };
   const rows = (items: readonly TodayItem[], first = false) =>
-    items.map((item, index) => <ItemRow key={item.key} item={item} env={env} primary={first && index === 0} onOpen={open} onOpenTask={openTask} />);
+    items.map((item, index) => (
+      <ItemRow key={item.key} item={item} env={env} primary={first && index === 0} onOpen={open} onAnswer={answer} onOpenTask={openTask} />
+    ));
   return (
     <section
       data-orchestrator-today

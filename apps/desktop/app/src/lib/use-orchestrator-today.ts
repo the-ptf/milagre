@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import type { PullRequestListItem } from "@milagre/shared/pull-request-list";
-import { todaySections, type TodayGithubIssue, type TodayLinearIssue, type TodayRoutine } from "@milagre/shared/orchestrator-today";
+import {
+  readTodayLinear,
+  todayGithub,
+  todaySections,
+  type TodayGithubIssue,
+  type TodayLinearIssue,
+  type TodayRoutine,
+} from "@milagre/shared/orchestrator-today";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { TaskCard } from "./orchestrator-board.ts";
 import { readOrchestratorProjects } from "./orchestrator-names.ts";
@@ -28,34 +35,18 @@ async function readPullRequests(): Promise<PullRequestListItem[] | null> {
   return open && merged ? [...open, ...merged] : null;
 }
 
-async function readLinear(): Promise<TodayLinearIssue[]> {
-  const first = await local().listLinearIssues("", {});
-  if (!first || !("issues" in first)) return [];
-  const others = (first.workspaces ?? []).filter((workspace) => workspace.id !== first.workspace);
-  const more = await Promise.all(
-    others.map((workspace) =>
-      local()
-        .listLinearIssues("", { workspace: workspace.id })
-        .catch(() => null),
-    ),
-  );
-  return [first, ...more]
-    .flatMap((result) => (result && "issues" in result ? result.issues : []))
-    .filter((issue) => issue.state.type !== "completed" && issue.state.type !== "canceled")
-    .map((issue) => ({ key: issue.key, title: issue.title, url: issue.url, ...(issue.priority ? { priority: issue.priority } : {}) }));
-}
+const readLinear = () => readTodayLinear((workspace) => local().listLinearIssues("", workspace ? { workspace } : {}));
 
 async function readGithub(projects: readonly { path: string; name: string }[]): Promise<TodayGithubIssue[]> {
   const reads = await Promise.all(
-    projects.map(async (project) => {
-      const result = await local()
-        .listGithubIssues(project.path, "assignee:@me")
-        .catch(() => null);
-      if (!result || !("issues" in result)) return [];
-      return result.issues
-        .filter((issue) => issue.state === "open")
-        .map((issue) => ({ projectPath: project.path, projectName: project.name, number: issue.number, title: issue.title, url: issue.url }));
-    }),
+    projects.map(async (project) =>
+      todayGithub(
+        await local()
+          .listGithubIssues(project.path, "assignee:@me")
+          .catch(() => null),
+        project,
+      ),
+    ),
   );
   return reads.flat();
 }
@@ -75,10 +66,7 @@ function useSources(projects: readonly { path: string; name: string }[]): Source
         if (pullRequests) setSources((last) => ({ ...last, pullRequests }));
         else if (retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
       });
-      void readLinear().then(
-        (linear) => alive && setSources((last) => ({ ...last, linear })),
-        () => alive && setSources((last) => ({ ...last, linear: [] })),
-      );
+      void readLinear().then((linear) => alive && setSources((last) => ({ ...last, linear })));
       void readGithub(listed.map(([path, name]) => ({ path, name }))).then((github) => alive && setSources((last) => ({ ...last, github })));
     };
     reload();

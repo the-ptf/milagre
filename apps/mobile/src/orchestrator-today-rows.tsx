@@ -88,7 +88,10 @@ export function TodayRow({
       >
         <RowIcon item={item} client={client} names={names} />
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={2} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
+          <Text
+            numberOfLines={item.action?.kind === "allow" ? undefined : 2}
+            style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}
+          >
             {item.title}
           </Text>
           <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>

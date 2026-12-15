@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import type { PullRequestList, PullRequestListItem } from "@milagre/shared/pull-request-list";
-import { todaySections, type TodayGithubIssue, type TodayLinearIssue, type TodayRoutine, type TodaySections } from "@milagre/shared/orchestrator-today";
+import type { LinearIssuesResult } from "@milagre/shared/linear";
+import {
+  readTodayLinear,
+  todayGithub,
+  todaySections,
+  type TodayGithubIssue,
+  type TodayLinearIssue,
+  type TodayRoutine,
+  type TodaySections,
+} from "@milagre/shared/orchestrator-today";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { Client } from "./client";
-import { todayGithub, todayLinear, todayTasks } from "./orchestrator-today.ts";
+import { todayTasks } from "./orchestrator-today.ts";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { useOrchestratorClient } from "./use-orchestrator-client";
@@ -34,7 +43,7 @@ async function readFeeds(
 ): Promise<Omit<Feeds, "pullRequests"> & { pullRequests: PullRequestListItem[] | null }> {
   const [pullRequests, linear, routines] = await Promise.all([
     readPullRequests(client),
-    quiet(client.call<unknown>("linear:issues", [{ query: "" }])),
+    readTodayLinear((workspace) => client.call<LinearIssuesResult>("linear:issues", [{ query: "", ...(workspace ? { workspace } : {}) }])),
     quiet(client.call<{ routines?: TodayRoutine[] } | null>("routines:list", [])),
   ]);
   const github: TodayGithubIssue[] = [];
@@ -42,7 +51,7 @@ async function readFeeds(
     const result = await quiet(client.call<unknown>("github:issues", [{ projectPath: project.path, query: "assignee:@me" }]));
     github.push(...todayGithub(result as Parameters<typeof todayGithub>[0], project));
   }
-  return { pullRequests, linear: todayLinear(linear as Parameters<typeof todayLinear>[0]), github, routines: routines?.routines ?? [] };
+  return { pullRequests, linear, github, routines: routines?.routines ?? [] };
 }
 
 /**

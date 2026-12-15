@@ -18,7 +18,17 @@ async function merge(action: Extract<Action, { number: number }>) {
 }
 
 /** The row's one button. Merge asks once more, as the Angelo thread's does; the other kinds run at once. */
-export function TodayActionButton({ action, primary, onOpenTask }: { action: Action; primary: boolean; onOpenTask: (taskId: string) => void }) {
+export function TodayActionButton({
+  action,
+  primary,
+  onAnswer,
+  onOpenTask,
+}: {
+  action: Action;
+  primary: boolean;
+  onAnswer: (taskId: string) => void;
+  onOpenTask: (taskId: string) => void;
+}) {
   const [stage, setStage] = useState<Stage>("idle");
   const fail = (message: string) => (error: Error) => {
     setStage("idle");
@@ -33,6 +43,7 @@ export function TodayActionButton({ action, primary, onOpenTask }: { action: Act
       case "allow":
         return run(Promise.resolve(bridgeForKey(action.chatId).respondToPermission(action.chatId, action.requestId, "allow")), "Couldn't allow it", "done");
       case "answer":
+        return onAnswer(action.taskId);
       case "open-task":
         return onOpenTask(action.taskId);
       case "open-pr":

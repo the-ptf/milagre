@@ -161,7 +161,8 @@ with Today and the task list beside it, hidden and shown from the header.
 Angelo is on and what got done. `todaySections` in `@milagre/shared/orchestrator-today` builds it; each app maps in its own reads of
 the Board, the host's PR list, assigned Linear and GitHub issues and Angelo's Routines, so Today has no host state of its own. It
 differs from the Board in one place: a task held for Start now (auto-start off) is under Needs you, since Angelo isn't on it. An issue
-leaves Your queue once its link is in a task's request.
+leaves Your queue once its link is in a task's request. A row offers Allow only for a command its title shows whole; every other
+approval opens the request itself, so nobody approves what they couldn't read.
 
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.
