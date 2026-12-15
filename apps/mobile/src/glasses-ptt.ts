@@ -12,6 +12,8 @@ export type GlassesPttSteps = {
   openMic: () => Promise<void>;
   closeMic: () => Promise<void>;
   listenAgain: () => void;
+  /** Plays the thinking sound until the returned function is called or an answer starts. */
+  think: () => () => void;
   transcribe: (audio: Float32Array) => Promise<string>;
   respond: (text: string) => Promise<void>;
   apologize: (problem: GlassesProblem) => Promise<void>;
@@ -39,6 +41,7 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
   let phase: GlassesPttPhase = "idle";
   let lastPress = Number.NEGATIVE_INFINITY;
   let generation = 0;
+  let silence: (() => void) | null = null;
   const alive = (run: number) => run === generation;
 
   const move = (next: GlassesPttPhase) => {
@@ -72,6 +75,7 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
 
   const hangUp = async () => {
     generation += 1;
+    silence?.();
     if (steps.speaking()) steps.stopSpeaking();
     move("idle");
     await steps.chime("end").catch(() => {});
@@ -105,7 +109,10 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
     if (phase !== "listening") return;
     const run = generation;
     move("working");
+    const stopThinking = audio.length ? steps.think() : null;
+    silence = stopThinking;
     await answer(run, audio).catch(() => {});
+    stopThinking?.();
     if (!alive(run)) return;
     steps.listenAgain();
     move("listening");
@@ -132,6 +139,7 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
     },
     reset() {
       generation += 1;
+      silence?.();
       const wasOpen = phase !== "idle";
       move("idle");
       if (wasOpen) void steps.closeMic().catch(() => {});

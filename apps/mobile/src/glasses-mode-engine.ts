@@ -15,7 +15,7 @@ import { fetchSpeechModel, getTranscriber } from "./voice-models";
 import { readDictationModel } from "./hosts-native";
 import type { Client } from "./client";
 
-const TURN_SILENCE_MS = 900;
+const TURN_SILENCE_MS = 500;
 const NO_SPEECH_MS = 8000;
 /** About 0.8 s of samples that are all exactly zero: the input died on a route change. A quiet room is never this silent. */
 const DEAD_MIC_FRAMES = 25;
@@ -53,6 +53,28 @@ const traced = ({ onPtt, onError }: { onPtt: (phase: GlassesPttPhase) => void; o
     onError(message);
   },
 });
+
+function createThinkingCue(touch: () => void) {
+  let current: AbortController | null = null;
+  const stop = () => current?.abort();
+  const start = () => {
+    stop();
+    const cue = new AbortController();
+    current = cue;
+    touch();
+    cue.signal.addEventListener("abort", touch, { once: true });
+    void playThinkingCue(cue.signal).catch(() => {});
+    return () => cue.abort();
+  };
+  return { start, stop };
+}
+
+async function transcribeTurn(audio: Float32Array, options: { language: string; terms: string[]; model: string }) {
+  const transcriber = getTranscriber();
+  if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
+  const said = snapCallTerms((await transcriber.transcribe(pcm16(audio), options)).trim(), options.terms);
+  return onlyFiller(said) ? "" : said;
+}
 
 /** The sound that holds the audio session. A new one starts before the old one ends, so the session is never let go. */
 function createSessionHold() {
@@ -115,6 +137,7 @@ export function createGlassesEngine(input: {
   let language: GlassesLanguage = "en";
   let quiet: ReturnType<typeof setTimeout> | null = null;
   let loudest = 0;
+  const cue = createThinkingCue(() => touch());
   const { touch, ownAudio, touchedAt } = trackOwnAudio();
   const standby = createPhoneStandby(ownAudio);
 
@@ -128,6 +151,11 @@ export function createGlassesEngine(input: {
     if (!client || !voices) return Promise.reject(new Error("No computer"));
     return client.call<Line>("voice:synthesize", [line, voices]);
   };
+
+  const warm = (channel: string, ...args: unknown[]) =>
+    void context()
+      .client?.call(channel, args)
+      .catch(() => {});
 
   const clearQuiet = () => {
     if (quiet) clearTimeout(quiet);
@@ -162,7 +190,7 @@ export function createGlassesEngine(input: {
     current.done();
   };
 
-  const speak = async (line: string, onStart?: () => void) => {
+  const speak = async (line: string) => {
     const { client, voices } = context();
     if (!ready || !client || !voices || !line.trim()) return;
     stopSpeaker();
@@ -177,8 +205,8 @@ export function createGlassesEngine(input: {
         resolve();
       };
       const started = () => {
+        cue.stop();
         touch();
-        onStart?.();
       };
       const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: done, onSkipped: done, level });
       speaker = { playback, done };
@@ -187,21 +215,12 @@ export function createGlassesEngine(input: {
     });
   };
 
-  const transcribe = async (audio: Float32Array) => {
+  const transcribe = (audio: Float32Array) => {
     tracker.reset();
-    const transcriber = getTranscriber();
-    if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
-    const options = { language: whisperLanguage(language), terms: [...context().terms], model: speechModel };
-    const said = snapCallTerms((await transcriber.transcribe(pcm16(audio), options)).trim(), options.terms);
-    return onlyFiller(said) ? "" : said;
+    return transcribeTurn(audio, { language: whisperLanguage(language), terms: [...context().terms], model: speechModel });
   };
 
   const chime = (kind: "tap" | "start" | "end") => ownAudio(() => playCallChime(kind));
-  const think = (signal: AbortSignal) => {
-    touch();
-    signal.addEventListener("abort", touch, { once: true });
-    return playThinkingCue(signal);
-  };
 
   const ptt = createGlassesPtt({
     now: () => Date.now(),
@@ -210,12 +229,14 @@ export function createGlassesEngine(input: {
     speaking: () => !!speaker,
     stopSpeaking: stopSpeaker,
     chime,
+    think: cue.start,
     openMic: async () => {
       if (!(await askForMicrophone()).granted) throw new Error(MICROPHONE_BLOCKED);
       if (!standby.canListen) throw new Error(OPEN_MILAGRE);
       void getTranscriber()
         .prepare(whisperLanguage(language), speechModel)
         .catch(() => {});
+      warm("voice:prepare");
       await standby.callStarted();
       touch();
       try {
@@ -281,7 +302,10 @@ export function createGlassesEngine(input: {
     loudest = Math.max(loudest, loud.power);
     const chance = vad ? vad.feed(frame) : loud.chance;
     const event = tracker.feed(frame, chance);
-    if (event?.type === "start") clearQuiet();
+    if (event?.type === "start") {
+      clearQuiet();
+      warm("orchestrator:call:warm", { voices: context().voices });
+    }
     if (event?.type === "misfire") armQuiet();
     if (event?.type === "timeout") {
       trace(`heard ${(event.audio.length / 16_000).toFixed(1)} s, loudest ${loudest.toFixed(5)}`);
@@ -349,7 +373,6 @@ export function createGlassesEngine(input: {
     setStandbyLimit: (limitMs: number | null) => standby.setLimit(limitMs),
     speak,
     chime,
-    think,
     canAnnounce: () => ready && ptt.phase === "idle" && !speaker,
     dispose: () => {
       subscription?.remove();

@@ -31,6 +31,14 @@ function harness(patch: Partial<GlassesPttSteps> = {}) {
     openMic: async () => own("mic:open"),
     closeMic: async () => own("mic:close"),
     listenAgain: () => calls.push("listen"),
+    think: () => {
+      calls.push("think");
+      let on = true;
+      return () => {
+        if (on) calls.push("think:stop");
+        on = false;
+      };
+    },
     transcribe: async (audio) => {
       calls.push(`transcribe:${audio.length}`);
       return "what is running";
@@ -72,7 +80,19 @@ test("each pause in speech is answered and the call keeps listening without anot
   await settle(4);
   void ptt.end(new Float32Array(2));
   await settle(4);
-  assert.deepEqual(calls, [...START, "transcribe:4", "respond:what is running", "listen", "transcribe:2", "respond:what is running", "listen"]);
+  assert.deepEqual(calls, [
+    ...START,
+    "think",
+    "transcribe:4",
+    "respond:what is running",
+    "think:stop",
+    "listen",
+    "think",
+    "transcribe:2",
+    "respond:what is running",
+    "think:stop",
+    "listen",
+  ]);
   assert.deepEqual(phases, ["opening", "listening", "working", "listening", "working", "listening"]);
 });
 
@@ -112,7 +132,7 @@ test("hanging up while Angelo answers stops the answer and never listens again",
   await settle(4);
   reply();
   await settle(4);
-  assert.deepEqual(calls.slice(START.length), ["transcribe:2", "speech:stop", "chime:end", "mic:close"]);
+  assert.deepEqual(calls.slice(START.length), ["think", "transcribe:2", "think:stop", "speech:stop", "chime:end", "mic:close"]);
   assert.equal(ptt.phase, "idle");
 });
 
@@ -167,7 +187,7 @@ test("a failed transcription says so once and keeps listening", async () => {
   await settle();
   void ptt.end(new Float32Array(2));
   await settle(4);
-  assert.deepEqual(calls.slice(START.length), ["sorry:not-understood", "listen"]);
+  assert.deepEqual(calls.slice(START.length), ["think", "sorry:not-understood", "think:stop", "listen"]);
   assert.equal(ptt.phase, "listening");
 });
 
@@ -179,7 +199,7 @@ test("a second or more of speech that transcribes to nothing says it didn't catc
   await settle(4);
   void ptt.end(new Float32Array(800));
   await settle(4);
-  assert.deepEqual(calls.slice(START.length), ["sorry:not-understood", "listen", "listen"]);
+  assert.deepEqual(calls.slice(START.length), ["think", "sorry:not-understood", "think:stop", "listen", "think", "think:stop", "listen"]);
 });
 
 test("a message that can't be sent says so once, shows why and keeps listening", async () => {
@@ -192,7 +212,7 @@ test("a message that can't be sent says so once, shows why and keeps listening",
   await settle();
   void ptt.end(new Float32Array(2));
   await settle(4);
-  assert.deepEqual(calls.slice(-2), ["sorry:not-sent", "listen"]);
+  assert.deepEqual(calls.slice(-3), ["sorry:not-sent", "think:stop", "listen"]);
   assert.deepEqual(errors, ["Connect to a computer to use glasses mode."]);
 });
 
