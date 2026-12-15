@@ -52,6 +52,10 @@
       "entry": ["src/*.ts", "src/*.mjs"],
       "project": ["src/**"]
     },
+    "apps/console": {
+      "entry": ["src/worker.ts", "src/*.test.ts", "public/app.js", "agent/report-load.mjs"],
+      "project": ["src/**", "public/**/*.js", "agent/**"]
+    },
     "apps/design-share": {
       "entry": ["src/worker.ts", "src/*.test.mjs"],
       "project": ["src/**"]

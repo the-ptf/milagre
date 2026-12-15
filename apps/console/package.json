@@ -1,0 +1,22 @@
+{
+  "name": "@milagre/console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "dev": "npx wrangler@4.147.0 dev --host localhost --var ALLOW_LOCALHOST:true --var PUBLIC_ORIGIN:http://localhost",
+    "deploy": "npx wrangler@4.147.0 deploy"
+  },
+  "dependencies": {
+    "@hot-updater/cloudflare": "1.2.2",
+    "@hot-updater/server": "1.2.2",
+    "jose": "6.2.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@hot-updater/plugin-core": "1.2.2",
+    "typescript": "~7.0.2"
+  }
+}
