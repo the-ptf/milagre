@@ -81,6 +81,7 @@ const METHODS = new Set([
   "orchestrator:projects",
   "orchestrator:computers",
   "orchestrator:suggestion:resolve",
+  "orchestrator:idea:resolve",
   "orchestrator:settings:save",
   "orchestrator:send",
   "voice:status",

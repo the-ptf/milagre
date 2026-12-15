@@ -279,8 +279,8 @@ function routeForTask(task, routed, projects, computer, seen) {
         reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
       }
     : placeableRoute(requiredTask(standAlone(seen, task, routed, projects), task), task.request ?? task.prompt, computer);
-  const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
-  if (sourceProject) route.projectPath = sourceProject.path;
+  const pinned = task.pinnedProjectPath ?? (task.sourceChatId ? projectOfKey(task.sourceChatId) : null);
+  if (pinned && projects.some((project) => project.path === pinned)) route.projectPath = pinned;
   return route;
 }
 

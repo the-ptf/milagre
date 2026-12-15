@@ -1,4 +1,5 @@
 import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
+import { IDEA_DEFAULTS, normalizeIdea, normalizeIdeaSettings } from "./orchestrator-ideas.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
@@ -169,6 +170,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   babysitMemory: true,
   babysitLearn: false,
   babysitNotifyReady: true,
+  ...IDEA_DEFAULTS,
   tourDone: false,
 });
 
@@ -176,7 +178,6 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
 export const BABYSIT_TAKE_OVER = Object.freeze(["idle", "ask", "now"]);
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-const tally = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const oneLine = (value, max) => (typeof value === "string" ? text(value.replace(/[\r\n]+/g, " "), max) : null);
 const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
@@ -277,6 +278,7 @@ export function normalizeOrchestratorSettings(raw) {
     babysitNotifyReady: value.babysitNotifyReady !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
+    ...normalizeIdeaSettings(value),
     tourDone: value.tourDone === true,
   };
 }
@@ -300,6 +302,9 @@ function normalizeExecutionGrant(grant) {
   };
 }
 
+const projectField = (raw, key) => (typeof raw[key] === "string" && raw[key] ? { [key]: raw[key] } : {});
+const followUp = (raw) => (Number.isFinite(raw.followUpAt) ? { followUpAt: raw.followUpAt } : {});
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
@@ -309,7 +314,8 @@ export function normalizeOrchestratorTask(raw) {
     ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, ORCHESTRATOR_MAX_PROMPT) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
-    ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
+    ...projectField(raw, "scopeProjectPath"),
+    ...projectField(raw, "pinnedProjectPath"),
     execution: raw.execution === true,
     ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
@@ -322,8 +328,8 @@ export function normalizeOrchestratorTask(raw) {
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     checks: normalizeBriefChecks(raw.checks),
     rulesApproved: raw.rulesApproved === true,
-    fixRounds: tally(raw.fixRounds),
-    reroutes: tally(raw.reroutes),
+    fixRounds: Number.isInteger(raw.fixRounds) ? Math.max(raw.fixRounds, 0) : 0,
+    reroutes: Number.isInteger(raw.reroutes) ? Math.max(raw.reroutes, 0) : 0,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,
@@ -358,6 +364,7 @@ export function normalizeOrchestratorTask(raw) {
         : null,
     routine: routineRef(raw.routine, true),
     mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))] : [],
+    ...followUp(raw),
   };
 }
 
@@ -477,7 +484,7 @@ function normalizeBrief(raw) {
   };
 }
 
-export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled"]);
+export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled", "idea"]);
 
 /** One line of the owner's conversation with the Orchestrator: what they sent, what it replied and what happened to the tasks. */
 export function normalizeOrchestratorMessage(raw) {
@@ -500,6 +507,7 @@ export function normalizeOrchestratorMessage(raw) {
     call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
     ...(typeof raw.sentAs === "string" && raw.sentAs ? { sentAs: raw.sentAs.slice(0, 64) } : {}),
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
+    ...(raw.report === true ? { report: true } : {}),
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
@@ -512,6 +520,7 @@ export function normalizeOrchestratorMessage(raw) {
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),
+    ...(raw.kind === "idea" && { idea: normalizeIdea(raw.idea) }),
   };
 }
 
@@ -909,6 +918,11 @@ export function pickComputer({ candidates, preferences }) {
 }
 
 export const ASSISTANT_TASK_ID = "orchestrator-assistant";
+
+/** The `chatId` of a notification about Angelo's conversation, not a Chat: opening it shows the conversation. */
+export const ANGELO_NOTICE_CHAT = "milagre-angelo";
+/** The `requestId` prefix of a notification for a reply Angelo posted after working on it in the background. */
+export const ANGELO_NOTICE_PREFIX = "angelo:";
 
 /** Where the Orchestrator's own Chat lives (a hidden Chat in the No project home), or null before its first question. */
 export function normalizeOrchestratorAssistant(raw) {

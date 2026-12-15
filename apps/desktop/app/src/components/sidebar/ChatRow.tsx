@@ -2,7 +2,7 @@ import { linkChatWorktreesLabel } from "@milagre/shared/worktree-link";
 import { ChatTitle } from "./ChatTitle";
 import { type LinearIssue } from "@milagre/shared/linear";
 import { SpinnerRing } from "../primitives/SpinnerRing";
-import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Folder01Icon, GitBranchIcon, Link04Icon, MoreVerticalIcon, Pulse01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
@@ -24,6 +24,7 @@ import { RenameField } from "./RenameField";
 import { ChatHoverCard } from "./ChatHoverCard";
 import { ChatMenu } from "./ChatRowMenus";
 import { computerIcon, ROW_PR_LIMIT, MENU_WIDTH } from "./chat-row-parts";
+import { useNearScrollView } from "../../lib/near-scroll-view";
 export { PullRequestOpenContext } from "./ChatRowChips";
 
 function useMinute(on: boolean) {
@@ -140,30 +141,7 @@ function listenForDoneKey() {
   });
 }
 
-export const ChatRow = memo(function ChatRow({
-  item,
-  active,
-  collapsed,
-  onPick,
-  subchats,
-  onHover,
-  actions,
-  shortcutHint,
-  computer,
-  show = DESKTOP_CHAT_ROW_SHOW,
-  dimOffline = false,
-  dragging = false,
-  linked = NO_LINKS,
-  project,
-  projectImage,
-  projectInitial,
-  projectChats = false,
-  linkProjects,
-  chatKey,
-  subchat = false,
-  depth = 1,
-  family,
-}: {
+type ChatRowProps = {
   item: SidebarRecent;
   active: boolean;
   collapsed: boolean;
@@ -191,7 +169,33 @@ export const ChatRow = memo(function ChatRow({
     asking?: boolean;
     onToggle: () => void;
   };
-}) {
+};
+
+const ChatRowBody = memo(function ChatRowBody({
+  rootRef,
+  item,
+  active,
+  collapsed,
+  onPick,
+  subchats,
+  onHover,
+  actions,
+  shortcutHint,
+  computer,
+  show = DESKTOP_CHAT_ROW_SHOW,
+  dimOffline = false,
+  dragging = false,
+  linked = NO_LINKS,
+  project,
+  projectImage,
+  projectInitial,
+  projectChats = false,
+  linkProjects,
+  chatKey,
+  subchat = false,
+  depth = 1,
+  family,
+}: ChatRowProps & { rootRef: (element: HTMLDivElement | null) => void }) {
   const [archiving, setArchiving] = useState(false);
   const archivePending = useRef(false);
   const mark = item.mark ?? "idle";
@@ -260,6 +264,13 @@ export const ChatRow = memo(function ChatRow({
   const twoLines = factLine || item.worktreeCount !== undefined || Boolean(shownFamily);
   const prLines = factLine;
   const rowRef = useRef<HTMLDivElement>(null);
+  const attachRow = useCallback(
+    (element: HTMLDivElement | null) => {
+      rowRef.current = element;
+      rootRef(element);
+    },
+    [rootRef],
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const hoverTimer = useRef<number | null>(null);
   const [card, setCard] = useState<CardSpot | null>(null);
@@ -331,7 +342,7 @@ export const ChatRow = memo(function ChatRow({
   return (
     <>
       <div
-        ref={rowRef}
+        ref={attachRow}
         data-chat-id={item.id}
         data-subchat={subchat && !collapsed ? "" : undefined}
         className={`group/row relative ${inbox ? "pb-px" : ""} ${subchat && !collapsed ? (depth > 1 ? "pl-8" : "pl-4") : ""} ${dragging ? "opacity-50" : ""} ${computer?.offline && dimOffline ? "opacity-50" : ""}`}
@@ -657,4 +668,14 @@ export const ChatRow = memo(function ChatRow({
         )}
     </>
   );
+});
+
+/**
+ * A sidebar row, mounted only while it is near the visible part of the list or holds focus (its rename field, say); a
+ * placeholder of its height stands in otherwise.
+ */
+export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
+  const { near, ref, placeholder } = useNearScrollView(".sidebar-scroll", String(props.item.id), props.active);
+  if (near) return <ChatRowBody {...props} rootRef={ref} />;
+  return <div ref={ref} data-chat-id={props.item.id} {...placeholder} />;
 });

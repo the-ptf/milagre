@@ -12,6 +12,7 @@ import {
   type OrchestratorVideo,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
@@ -39,6 +40,7 @@ function apply(raw: OrchestratorSnapshot | null | undefined) {
   const next = raw.messages ? raw : { ...raw, messages: [] };
   received = next;
   snapshot = deleting.size ? { ...next, tasks: next.tasks.filter((task) => !deleting.has(task.id)) } : next;
+  if (page.view === "board" && (next.settings.boardHidden || !next.settings.enabled)) selectAngeloView("chat");
   loaded = true;
   listeners.forEach((notify) => notify());
 }
@@ -124,6 +126,7 @@ export async function sendOrchestratorTask(
     ...(call ? { call } : {}),
     ...(holdMs ? { holdMs } : {}),
   });
+  if (!task) return task;
   if (!("id" in task)) {
     requestTaskOpen(chatKey(task.projectPath, task.sessionId));
     return task;
@@ -166,6 +169,10 @@ export function readMessageImages(messageId: string) {
 
 export async function answerTask(taskId: string, answer: string) {
   withTask(await window.milagre.answerOrchestratorTask(taskId, answer));
+}
+
+export function resolveIdea(messageId: string, action: IdeaAction) {
+  return window.milagre.resolveIdea(messageId, action);
 }
 
 export async function startTaskNow(taskId: string) {
@@ -250,6 +257,8 @@ export async function forgetMemory() {
   apply({ ...snapshot, memory });
 }
 
+export type AngeloView = "chat" | "board" | "routines";
+let page: { view: AngeloView; boardProject: string | null } = { view: "chat", boardProject: null };
 let pendingOpen: string | null = null;
 let boxFocus = 0;
 const navListeners = new Set<() => void>();
@@ -272,6 +281,14 @@ export function requestTaskOpen(key: string | null) {
   pendingOpen = key;
   navChanged();
 }
+
+export function selectAngeloView(view: AngeloView, boardProject = view === "board" ? page.boardProject : null) {
+  page = { view, boardProject };
+  navChanged();
+}
+
+/** Which of Angelo's views its page shows (conversation, Board or Routines), for notifications. */
+export const useAngeloView = () => useSyncExternalStore(subscribeNav, () => page.view);
 
 export function focusOrchestratorBox() {
   boxFocus += 1;
@@ -296,9 +313,10 @@ export function useOrchestratorPageRequests(show: (view: "orchestrator") => void
 }
 
 export function useOrchestratorNav() {
+  const current = useSyncExternalStore(subscribeNav, () => page);
   const open = useSyncExternalStore(subscribeNav, () => pendingOpen);
   const focus = useSyncExternalStore(subscribeNav, () => boxFocus);
-  return { pendingOpen: open, boxFocus: focus };
+  return { ...current, pendingOpen: open, boxFocus: focus };
 }
 
 export function orchestratorEnabled() {

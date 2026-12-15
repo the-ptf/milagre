@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { checksEditable, roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
 import { startingStatus, startLabel } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
@@ -10,6 +10,7 @@ import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { DoneWhen } from "./DoneWhen";
+import { PromptDisclosure } from "./PromptDisclosure";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
 /** The thread's bubbles keep the approved conversation's 22px corners, rounder than any card. */
@@ -52,7 +53,6 @@ function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }
 
 /** What the Orchestrator will send for a task: its title and route, the summary, what it assumed and the full prompt. */
 export function BriefCard({ brief, card, env, className = "" }: { brief: OrchestratorBrief; card: TaskCard | undefined; env: CardEnv; className?: string }) {
-  const [full, setFull] = useState(false);
   const task = card?.task;
   const title = brief.title ?? task?.title ?? "";
   const meta = task
@@ -86,15 +86,7 @@ export function BriefCard({ brief, card, env, className = "" }: { brief: Orchest
         </>
       )}
       <DoneWhen checks={brief.checks} taskId={task?.id ?? null} editable={checksEditable(task)} />
-      <Button variant="quiet" size={24} aria-expanded={full} className="mt-2 -ml-2" onClick={() => setFull((open) => !open)}>
-        <Icon icon={File01Icon} size={14} />
-        {full ? "Hide the full prompt" : "See the full prompt"}
-      </Button>
-      {full && (
-        <pre className="mt-1 max-h-72 overflow-auto rounded-control bg-inset p-3 font-mono text-12 leading-5 whitespace-pre-wrap text-ink-2">
-          {brief.prompt}
-        </pre>
-      )}
+      <PromptDisclosure name="full prompt" text={brief.prompt} />
       <BriefActions card={card} now={env.now} />
     </div>
   );

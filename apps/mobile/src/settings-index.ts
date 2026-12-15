@@ -223,6 +223,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Fix-up model",
     keywords: "correction automatic haiku codex gemini kiro",
   },
+  { page: "voice", title: "Modo óculos", keywords: "meta oakley ray-ban bluetooth óculos glasses hands-free push to talk" },
   { page: "voice", title: "Enable dictation", keywords: "voice microphone hide disable speech to text shortcut" },
   { page: "voice", title: "Spoken symbols", keywords: "dictation backticks inline code insert newline" },
   {
@@ -342,6 +343,10 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Stepping into Chats",
     keywords: "babysit pull request heartbeat tray quiet hand off",
   },
+  { page: "orchestrator-settings", title: "Suggest follow-ups after my tasks", group: "Ideas", keywords: "angelo ideas related work suggestions" },
+  { page: "orchestrator-settings", title: "At most", group: "Ideas", keywords: "angelo ideas per day limit noise" },
+  { page: "orchestrator-settings", title: "Quiet hours", group: "Ideas", keywords: "angelo ideas night wait notify" },
+  { page: "orchestrator-settings", title: "Notify me about ideas", group: "Ideas", keywords: "angelo ideas notification push" },
   { page: "orchestrator-settings", title: "Take over", group: "Stepping into Chats", keywords: "babysit idle ask right away" },
   { page: "orchestrator-settings", title: "Babysit PRs from Angelo's tasks", group: "Babysitting", keywords: "babysit task pull requests" },
   { page: "orchestrator-settings", title: "Use my memory", group: "Babysitting", keywords: "babysit memory preferences" },

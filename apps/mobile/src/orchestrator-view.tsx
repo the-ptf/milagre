@@ -1,12 +1,13 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -16,6 +17,7 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
+import { useAngeloChatFocus } from "./use-angelo-view";
 import { isPhoneHeader } from "./chat-phone-header";
 import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
@@ -175,6 +177,17 @@ function useMentionComputers(home: OrchestratorHost) {
   );
 }
 
+function useTaskCalls(store: OrchestratorStore) {
+  return useMemo(
+    () => ({
+      startTask: (taskId: string) => store.act("orchestrator:task:start", [taskId]),
+      answer: (taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]),
+      resolveIdea: (messageId: string, action: IdeaAction) => store.act("orchestrator:idea:resolve", [messageId, action]),
+    }),
+    [store],
+  );
+}
+
 function Conversation({
   readError,
   snapshot,
@@ -247,8 +260,7 @@ function Conversation({
       void store.act(method, args).catch((failure: Error) => setSendError(failure.message || "That didn't work. Try again.")),
     [store],
   );
-  const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
-  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
+  const calls = useTaskCalls(store);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
   const choose = useCallback(
     (message: OrchestratorMessage, choice: string) => {
@@ -273,8 +285,7 @@ function Conversation({
       callId: call.callId,
       cheers,
       act,
-      startTask,
-      answer: answerTask,
+      ...calls,
       openTask,
       reply: replyTo,
       choose,
@@ -293,8 +304,7 @@ function Conversation({
       call.callId,
       cheers,
       act,
-      startTask,
-      answerTask,
+      calls,
       openTask,
       replyTo,
       choose,
@@ -432,7 +442,10 @@ export function OrchestratorView() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = useOrchestrator(home.client);
+  const angelo = useOrchestrator(home.client);
+  const { restoreBoard } = useLocalSearchParams<{ restoreBoard?: string }>();
+  useAngeloChatFocus(home.hostId, angelo, restoreBoard === "1");
+  const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = angelo;
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
@@ -469,9 +482,9 @@ export function OrchestratorView() {
       ) : noConversation ? (
         <EmptyState
           title={`Update Milagre on ${home.hostName || "your computer"}`}
-          action={{ title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
+          action={settings.boardHidden ? undefined : { title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
         >
-          {`To chat with ${settings.name}, this computer needs a newer Milagre. Its board still works.`}
+          {`To chat with ${settings.name}, this computer needs a newer Milagre.${settings.boardHidden ? "" : " Its board still works."}`}
         </EmptyState>
       ) : (
         <Conversation

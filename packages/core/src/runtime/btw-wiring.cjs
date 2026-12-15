@@ -56,13 +56,13 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
         accountId,
       };
     },
-    launch: async ({ chatId, requestId, context, resumeId, forkSession, emit: send }) => {
+    launch: async ({ chatId, requestId, context, tools: extra = [], resumeId, forkSession, emit: send }) => {
       const { skills } = await discoverSkills(context.cwd);
       const referenceRoots = [...new Set(skills.map((skill) => path.dirname(skill.path)))];
       const canvasReads = linked
         .forChat(chatId)
         .tools.filter((tool) => ["linked_overview", "read_linked_chat", "linked_git", "read_linked_file", "search_linked_files"].includes(tool.name));
-      const tools = [...createAdvisorReads({ roots: context.roots, referenceRoots }), ...canvasReads];
+      const tools = [...createAdvisorReads({ roots: context.roots, referenceRoots }), ...canvasReads, ...extra];
       transports.set(requestId, tools);
       try {
         const session = agents.createSession(context.provider, {
@@ -101,6 +101,7 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
     });
   return {
     ...btw,
+    aside: { ask: (chatId, prompt, tools) => btw.ask({ chatId, prompt }, { tools, idle: true }), shown: (chatId) => btw.read(chatId) !== null },
     close: async () => {
       await btw.close();
       await server.close();

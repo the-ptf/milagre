@@ -157,6 +157,10 @@ A dry **Run** of a **Flow**'s draft on the last issue it ran on: actions are ski
 **Angelo**:
 An Experimental bot the user talks to in one conversation. It answers questions about its work and starts each request as a **Task Chat** in the **Project**, on the model, **Account** and computer it picks, after expanding the request into a brief. Code, settings files and MCP tools still call it `orchestrator`; the user-chosen name defaults to Angelo.
 
+**Idea**:
+Work **Angelo** proposes on its own, as one of its messages in the conversation with Do it and Not now under it. It only reads until the user says Do it, which starts it as a **Task Chat**.
+_Avoid_: suggestion (that is the composer offer from another **Chat**), proposal
+
 **Task Chat**:
 A **Chat** that **Angelo** started. It stays in **Angelo**'s task list and out of the sidebar until the user moves it to the sidebar.
 

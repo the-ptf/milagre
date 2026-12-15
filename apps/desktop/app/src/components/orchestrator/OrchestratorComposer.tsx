@@ -184,7 +184,7 @@ export function OrchestratorComposer({
     }
     const task = await sendOrchestratorTask(text, images, reply?.id, undefined, videos);
     if (reply) onClearReply();
-    return "id" in task ? task : null;
+    return task && "id" in task ? task : null;
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>

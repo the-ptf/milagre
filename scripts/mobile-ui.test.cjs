@@ -346,6 +346,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
       // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
       // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
       if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
@@ -911,6 +913,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
+      if (id === "@milagre/shared/orchestrator-ideas" && !(id in modules)) return require("@milagre/shared/orchestrator-ideas");
       if (id === "@milagre/shared/provider-capabilities" && !(id in modules)) return require("@milagre/shared/provider-capabilities");
       if (id === "@milagre/shared/providers" && !(id in modules)) return require("@milagre/shared/providers");
       if (id === "@milagre/shared/secrets" && !(id in modules)) return require("@milagre/shared/secrets");
@@ -7370,6 +7373,31 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   return { PullDown, PageScroll, sheets };
 }
 
+test("a row that scrolls sideways fades only the side with more content", () => {
+  const react = hookHost();
+  react.forwardRef = (fn) => fn;
+  const { PageScroll } = pullDownHost(react);
+  const render = () => {
+    react.begin();
+    return PageScroll({ horizontal: true, fadeEdges: true, children: "Tabs" }, null);
+  };
+  const row = () => find(render(), (node) => node.type === "GestureScrollView").props;
+  const faded = () => {
+    const { colors, start, end } = render().props.maskElement.props;
+    assert.deepEqual([start.x, start.y, end.x, end.y], [0, 0, 1, 0], "the fade runs sideways");
+    return [colors[0] !== colors[1], colors.at(-1) !== colors[1]];
+  };
+  row().onLayout({ nativeEvent: { layout: { width: 300, height: 36 } } });
+  row().onContentSizeChange(300, 36);
+  assert.deepEqual(faded(), [false, false], "tabs that fit stay whole");
+  row().onContentSizeChange(700, 36);
+  assert.deepEqual(faded(), [false, true], "more tabs wait on the right");
+  row().onScroll({ nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+  assert.deepEqual(faded(), [true, true]);
+  row().onScroll({ nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+  assert.deepEqual(faded(), [true, false], "the last tab stays clear at the end");
+});
+
 test("shared mobile scrolling fades only the edges with more content and keeps native callbacks and its ref", () => {
   const react = hookHost();
   react.forwardRef = (fn) => fn;
@@ -9508,7 +9536,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -9528,9 +9556,21 @@ function pushHost(t, initial = "index") {
   const opening = deferred(),
     opens = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
+  const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
+  const angeloHomes = [],
+    connects = [],
+    connecting = deferred();
   const session = {
     booted: true,
-    hosts: [host],
+    hosts: [host, hidden],
+    connect: async (link, remember) => {
+      const current = ++generation;
+      connects.push([link.id, remember]);
+      await connecting.promise;
+      if (current !== generation) return false;
+      session.client = { url: link.id };
+      return true;
+    },
     snapshot: snapshot("/project"),
     client: { url: host.id },
     claimAutoOpen() {},
@@ -9552,11 +9592,16 @@ function pushHost(t, initial = "index") {
       "react/jsx-runtime": { jsx },
       "react-native": { Alert: { alert() {} }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-router": { router, usePathname: () => pathname, useGlobalSearchParams: () => params },
-      "./client": {},
+      "./client": { hostUrl: (link) => link.address },
       "./relay-native": { relayRuntime: {} },
       "./routes-native": routesNative(),
-      "./hosts-native": { savedHosts: { list: async () => [host] } },
+      "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
+      "./use-orchestrator-client": {
+        useShownOrchestratorHost: () => host.id,
+        holdsComputer: (id) => id !== hidden.id,
+        showOrchestratorOn: (id) => void angeloHomes.push(id),
+      },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -9588,6 +9633,15 @@ function pushHost(t, initial = "index") {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
       render();
     },
+    tapAngelo: (hostId) => {
+      receive({ kind: "milagre-angelo", hostId, eventId: `angelo:${hostId}` });
+      render();
+    },
+    hidden,
+    angeloHomes,
+    connects,
+    connecting,
+    computer: () => session.client.url,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9604,6 +9658,36 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an Angelo notice opens that computer's Angelo, connecting first to a computer hidden from the phone's list", async (t) => {
+  const screen = pushHost(t);
+  screen.tapAngelo("https://mac.example");
+  await settle();
+  assert.deepEqual(screen.connects, [], "a computer the phone already holds opens without a new connection");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  screen.back();
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example"], "a computer the phone can't reach yet isn't Angelo's home: the home would move off it");
+  screen.connecting.resolve();
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
+  assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
+
+test("leaving the screen while an Angelo notice connects to a hidden computer keeps the open computer and Angelo's home", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.equal(screen.connects.length, 1);
+  screen.switchChat("3");
+  screen.connecting.resolve();
+  await settle();
+  assert.equal(screen.computer(), "https://mac.example");
+  assert.deepEqual(screen.angeloHomes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");
@@ -20316,6 +20400,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   }
 });
 
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
+});
+
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {
   const react = { memo: (fn) => fn, useCallback: (fn) => fn, useEffect() {}, useRef: () => ({}), useState: (value) => [value, () => {}] };
   const { ChatReply } = load("chat-reply.tsx", {
@@ -23098,6 +23223,185 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.doesNotMatch(strip(), /Saved copy/);
   state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
   assert.match(strip(), /Saved copy/);
+});
+
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
 });
 
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {

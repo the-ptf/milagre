@@ -23,7 +23,7 @@ const { VERSION, MAX_FRAME_BYTES, wire } = require("./protocol.cjs");
 const { createPhone, RELAY_URL } = require("./phone.cjs");
 const { computerName } = require("./mobile-pairing.cjs");
 const { lanAddresses } = require("./lan-addresses.cjs");
-const { createMobilePush } = require("./mobile-push.cjs");
+const { createMobilePush, reportedByAngelo } = require("./mobile-push.cjs");
 const { createLiveActivity } = require("./live-activity.cjs");
 const { createExpoPush } = require("./expo-push.cjs");
 const { peerPolicy } = require("./peer-policy.cjs");
@@ -298,7 +298,18 @@ function createDaemonPush({ pushOptions, dataDir, isChatFocused, onError, runtim
       const project = await runtime().invoke(isLinkScopeKey(owner) ? "link:snapshot" : "project:snapshot", [
         isLinkScopeKey(owner) ? scopeFromKey(owner).linkId : owner,
       ]);
-      return attentionContext(project.state, project.link?.name || project.name || require("node:path").basename(project.path), sessionIdFromKey(chatId));
+      const context = attentionContext(
+        project.state,
+        project.link?.name || project.name || require("node:path").basename(project.path),
+        sessionIdFromKey(chatId),
+      );
+      const own = project.state?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator;
+      const angelo = own?.hidden
+        ? await runtime()
+            .invoke("orchestrator:read", [])
+            .catch(() => null)
+        : null;
+      return reportedByAngelo(own, angelo) ? { ...context, reportedByAngelo: true } : context;
     },
   });
   return { push, sender };
@@ -382,7 +393,7 @@ async function startDaemon({
     isChatSeen: (chatId) => isChatFocused(chatId) || push.viewing(chatId),
     notifyWaiting(notice) {
       broadcast("notification:waiting", notice);
-      if (/^(?:flow|reminder|babysit-ready):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
+      if (/^(?:flow|reminder|babysit-ready|angelo):/.test(String(notice?.requestId ?? ""))) push.notice(notice.chatId, notice);
       runtimeOptions.notifyWaiting?.(notice);
     },
     emit(channel, payload) {

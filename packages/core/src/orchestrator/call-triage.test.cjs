@@ -71,10 +71,12 @@ test("a fast model that is slow, unreadable or missing leaves the turn as it was
 });
 
 test("each provider's fast model takes the first reply, and providers without one keep today's path", () => {
-  assert.deepEqual(triageModel({ provider: "claude", model: "claude-opus-5-5" }), { provider: "claude", model: "claude-haiku-4-5" });
+  assert.deepEqual(triageModel({ provider: "claude", model: "claude-opus-5-5" }), { provider: "claude", model: "claude-haiku-5-5" });
   assert.deepEqual(triageModel({ provider: "codex", model: "gpt-6" }), { provider: "codex", model: "gpt-6-luna" });
   assert.equal(triageModel({ provider: "antigravity" }), null);
   assert.equal(triageModel(null), null);
+  assert.deepEqual(triageModel({ provider: "codex", model: "gpt-6.2-sol" }, { claude: true }), { provider: "claude", model: "claude-haiku-5-5" });
+  assert.deepEqual(triageModel({ provider: "antigravity" }, { claude: true }), { provider: "claude", model: "claude-haiku-5-5" });
 });
 
 test("the board lists running Chats outside Angelo's own, the ones that need the owner first, and open PRs newest first", async () => {

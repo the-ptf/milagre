@@ -127,6 +127,9 @@ const NOT_INDEXED: Record<string, string> = {
   "Show usage as": "aria label; the row is Show",
   "Dictation language": "aria label; the row is Language",
   "Pairing connection": "aria label; the row is Connect through",
+  "Ideas a day": "aria label; the row is At most",
+  "Quiet hours from": "aria label; the row is Quiet hours",
+  "Quiet hours to": "aria label; the row is Quiet hours",
   // Rows inside a section that only exist after another setting is turned on, or after opening a sub-page: the highlight cannot reach them.
   "Show Chat activity": "appears under Floating inbox once it is on",
   "Devices at once": "Simlock rows, shown once Simlock devices is on",

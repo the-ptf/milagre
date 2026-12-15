@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
 import { AiChat02Icon, BubbleChatIcon, KanbanIcon, Settings01Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import { requestAngeloSettings } from "../../lib/angelo-settings-request";
+import type { AngeloView } from "../../lib/orchestrator-store";
 import { ChipChevron } from "../primitives/Chip";
 import { MenuLabel, MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import { Mascot } from "./Mascot";
-
-export type AngeloView = "chat" | "board" | "routines";
 
 const VIEWS = [
   { value: "chat", label: "Chat", icon: BubbleChatIcon },
