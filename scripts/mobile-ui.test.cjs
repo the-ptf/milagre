@@ -25584,6 +25584,7 @@ test("a widget's call starts once on Angelo's page, and a link to the page never
       },
     },
     "./session": { useSession: () => ({ hosts: [] }) },
+    "./widget-usage-native": {},
   });
   widgetReact.begin();
   WidgetsProvider({ children: null });
@@ -25644,6 +25645,46 @@ test("calling Angelo from a closed app takes over the launch, and returns to Ang
     },
   });
   assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
+});
+
+test("the Accounts widget opens Usage on the computer it shows", async () => {
+  const open = async ({ computer, current = null, forgotten = false, connect = async () => true }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const hosts = { savedHosts: { list: async () => [{ id: "studio" }, { id: "mac" }] } };
+    const push = { pushStore: { read: async () => ({ pending: forgotten ? [{ id: computer, forgotten }] : [] }) } };
+    const session = {
+      booted: true,
+      client: current && { url: current },
+      connect: async (host) => {
+        went.push(`connect:${host.id}`);
+        return connect();
+      },
+    };
+    const { default: PlanUsage } = load("app/plan-usage.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { useLocalSearchParams: () => ({ computer }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../linked-computer": load("linked-computer.ts", { "./hosts-native": hosts, "./push-native": push }),
+      "../session": { useSession: () => session },
+      "../tab-navigation": { openSettingsPage: (href) => went.push(href) },
+    });
+    react.begin();
+    PlanUsage();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: PlanUsage().props.error };
+  };
+  assert.deepEqual(await open({ computer: "mac", current: "mac" }), { went: ["/usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "studio" }), { went: ["connect:mac", "/usage"], error: "" });
+  assert.deepEqual((await open({ computer: "mac", connect: async () => false })).went, ["connect:mac"], "something else was opened meanwhile");
+  assert.match((await open({ computer: "gone" })).error, /no longer paired/);
+  assert.match((await open({ computer: "mac", forgotten: true })).error, /no longer paired/);
+  const offline = async () => {
+    throw new Error("Your computer didn't answer.");
+  };
+  assert.deepEqual(await open({ computer: "mac", connect: offline }), { went: ["connect:mac"], error: "Your computer didn't answer." });
 });
 
 test("flow drafts serialize edits before Publish and keep failed saves available for retry", async () => {

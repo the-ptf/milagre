@@ -24,7 +24,7 @@ struct AccountRing: View {
           .opacity(stale && mode != .fullColor ? 0.5 : 1)
           .widgetAccentable()
       }
-      ProviderLogo(provider: account.provider, size: 22).grayscale(stale ? 1 : 0).opacity(stale ? 0.5 : 1)
+      ProviderLogo(provider: account.provider, size: 24).grayscale(stale ? 1 : 0).opacity(stale ? 0.5 : 1)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(account.label == account.name ? account.name : "\(account.name), \(account.label)")
@@ -59,7 +59,7 @@ struct AccountsView: View {
     let computer = entry.snapshot.computers.first
     let online = computer?.online ?? true
     let accounts = entry.snapshot.accounts ?? []
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         Text("Accounts").font(.footnote.weight(.semibold)).foregroundStyle(Ink.ink)
         Spacer(minLength: 0)
@@ -69,7 +69,7 @@ struct AccountsView: View {
       if accounts.isEmpty {
         EmptyNote(text: "Open Milagre to show your accounts here.")
       } else {
-        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
           ForEach(0..<slots / columns, id: \.self) { row in
             GridRow {
               ForEach(0..<columns, id: \.self) { column in
