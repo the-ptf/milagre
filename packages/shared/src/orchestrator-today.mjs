@@ -253,7 +253,7 @@ const CLOSED_LINEAR = new Set(["completed", "canceled"]);
 export async function readTodayLinear(read) {
   const quiet = async (workspace) => {
     const result = await Promise.resolve(read(workspace)).catch(() => null);
-    if (result?.notConnected) return { issues: [] };
+    if (result?.notConnected) return { ...result, issues: [] };
     return Array.isArray(result?.issues) ? result : null;
   };
   const first = await quiet();

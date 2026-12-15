@@ -196,6 +196,12 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
   ]);
   assert.deepEqual(asked, [undefined, "two", "three"]);
   assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear is off", notConnected: true })), []);
+  lists.one = { error: "Linear access was revoked", notConnected: true, workspace: "one", workspaces };
+  assert.deepEqual(
+    (await readTodayLinear(read)).map(({ key }) => key),
+    ["B-1"],
+    "a revoked workspace doesn't hide the others",
+  );
   assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear didn't answer" })), null);
   assert.deepEqual(await readTodayLinear(() => null), null);
 });

@@ -60,7 +60,7 @@ export type LinearIssue = {
 /** `workspace` is the one listed and `workspaces` every connected one, for the picker's tabs. */
 export type LinearIssuesResult =
   | { issues: LinearIssue[]; workspace?: string; workspaces?: { id: string; name: string }[] }
-  | { error: string; notConnected?: boolean };
+  | { error: string; notConnected?: boolean; workspace?: string; workspaces?: { id: string; name: string }[] };
 
 export { issueFirstMessage } from "./linear-issue.mjs";
 

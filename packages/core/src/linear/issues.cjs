@@ -185,7 +185,7 @@ function createLinearIssues({ linear, now = Date.now }) {
       const matches = (data?.searchIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node)).filter((issue) => issue && issue.key !== exact?.key);
       return { issues: exact ? [exact, ...matches] : matches, ...named };
     } catch (error) {
-      return { error: error.message, ...(NOT_CONNECTED_CODES.has(error.code) ? { notConnected: true } : {}) };
+      return { error: error.message, ...(NOT_CONNECTED_CODES.has(error.code) ? { notConnected: true, ...named } : {}) };
     }
   }
 
