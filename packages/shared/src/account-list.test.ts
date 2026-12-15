@@ -82,6 +82,14 @@ test("providers Milagre signs in are listed; the rest sit under the terminal sec
     ["kiro"],
     "a terminal provider that is not installed stays out of the list; Add account still offers it",
   );
+  const pi = (state: "ready" | "error" | "unknown"): AccountsSnapshot => ({
+    providers: [{ provider: "pi", installed: true, selectedId: "default", accounts: [{ id: "default", provider: "pi", label: "Pi", state }] }],
+  });
+  assert.deepEqual(
+    (["ready", "error", "unknown"] as const).map((state) => listedTerminalRows(pi(state)).length),
+    [1, 0, 0],
+    "Pi has no sign-in of its own: it is listed only once it has a model to run",
+  );
 });
 
 const scope = (key: string, accounts: ProjectAccountScope["accounts"] = {}): ProjectAccountScope => ({

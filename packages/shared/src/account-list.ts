@@ -71,7 +71,7 @@ export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
 }
 
 export function listedTerminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
-  return terminalRows(snapshot).filter((row) => row.installed);
+  return terminalRows(snapshot).filter((row) => row.installed && (row.provider !== "pi" || row.tone === "ready"));
 }
 
 export function rowKey(provider: ModelProvider, id: string) {
