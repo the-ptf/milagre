@@ -96,6 +96,7 @@ function createLocalMcpWiring({
       read: () => handlers.get("orchestrator:read")(null),
       saveSettings: (patch) => handlers.get("orchestrator:settings:save")(null, patch),
       answer: (taskId, answer) => handlers.get("orchestrator:task:answer")(null, taskId, answer),
+      react: (messageId, emoji) => handlers.get("orchestrator:message:react")(null, messageId, emoji),
     }),
   );
   const localMcp = require("../local-mcp.cjs").createLocalMcp({

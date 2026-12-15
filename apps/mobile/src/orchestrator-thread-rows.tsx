@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import type { AgentModels } from "@milagre/shared/model";
@@ -15,6 +15,7 @@ import { OrchestratorCallDivider } from "./orchestrator-call-divider";
 import { IdeaMessage } from "./orchestrator-idea-message";
 import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
+import { MessageReactions } from "./orchestrator-reactions";
 import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
@@ -64,6 +65,7 @@ function Highlight() {
 function Message({ entry, message, highlighted, context }: { entry: ThreadEntry; message: OrchestratorMessage; highlighted: boolean; context: ThreadContext }) {
   const { before, task, item, mentioned, quoted } = entry;
   const { client, projects, hostName } = context;
+  const [actions, setActions] = useState(false);
   const turn = before && before.role !== message.role ? { marginTop: space.lg } : null;
   if (message.role === "event")
     return (
@@ -74,6 +76,7 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
   const onReply = message.id.startsWith("sending-") ? undefined : () => context.reply(message);
   const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
   const replyTo = message.replyTo;
+  const toggleActions = onReply ? () => setActions((shown) => !shown) : undefined;
   return (
     <View style={[{ gap: space.sm }, turn]} onLayout={(event) => context.place(message.id, event.nativeEvent.layout.y)}>
       {highlighted ? <Highlight /> : null}
@@ -91,6 +94,7 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
           projects={projects}
           resolve={(action) => context.resolveIdea(message.id, action)}
           onReply={onReply}
+          onPress={toggleActions}
         />
       ) : message.text ? (
         swipe(
@@ -101,8 +105,12 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
             quoteBar={quoted === "bot" ? context.color : undefined}
             onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
             onReply={onReply}
+            onPress={toggleActions}
           />,
         )
+      ) : null}
+      {onReply ? (
+        <MessageReactions message={message} name={context.name} act={context.act} open={actions} onReply={onReply} onClose={() => setActions(false)} />
       ) : null}
       {message.role === "bot" && message.brief
         ? swipe(

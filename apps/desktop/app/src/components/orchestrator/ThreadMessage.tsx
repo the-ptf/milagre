@@ -5,7 +5,8 @@ import { leadingSkill, startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { ImageAttachment } from "../../model";
 import type { TaskCard } from "../../lib/orchestrator-board";
-import { readMessageImages } from "../../lib/orchestrator-store";
+import { reactToMessage, readMessageImages } from "../../lib/orchestrator-store";
+import { showToast } from "../../lib/toast";
 import { Attachments } from "../Attachments";
 import { PromptText } from "../PromptText";
 import { modelName } from "../../lib/orchestrator-names";
@@ -258,6 +259,15 @@ function Quote({
 
 const NO_FILES = () => false;
 
+/** The owner's reaction to a saved message; one still sending has none. */
+function reactTo(message: OrchestratorMessage) {
+  if (message.id.startsWith("sending-")) return undefined;
+  return (emoji: string | null) =>
+    void reactToMessage(message.id, emoji).catch((error: unknown) =>
+      showToast({ text: `Couldn't react: ${error instanceof Error ? error.message : String(error)}`, tone: "error" }),
+    );
+}
+
 /** What you sent, with its skill, Project, computer and photos as chips. */
 function SentText({ text, images }: { text: string; images: number }) {
   const skill = leadingSkill(text);
@@ -299,6 +309,7 @@ export function ThreadMessage({
   const quote = message.replyTo && <Quote quote={message.replyTo} quoted={quoted} color={color} onJump={onJump} />;
   const style = fresh ? { animation: ENTER } : undefined;
   const gap = spaced ? "mt-3" : "";
+  const onReact = reactTo(message);
   if (message.role === "event")
     return (
       <div data-thread-message={message.id} className={`flex flex-col ${gap}`} style={style}>
@@ -320,7 +331,7 @@ export function ThreadMessage({
           </div>
         ) : null}
         {(message.text || quote) && (
-          <Replyable end onReply={() => onReply(message)}>
+          <Replyable end onReply={() => onReply(message)} reactions={message.reactions} onReact={onReact}>
             <div
               className={`max-w-[70%] min-w-0 px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`}
               style={{ ...BUBBLE, background: userBubbleColor(color) }}
@@ -335,10 +346,10 @@ export function ThreadMessage({
   return (
     <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
       {message.kind === "idea" && message.idea ? (
-        <IdeaMessage message={message} idea={message.idea} env={env} quote={quote} className={ring} onReply={() => onReply(message)} />
+        <IdeaMessage message={message} idea={message.idea} env={env} quote={quote} className={ring} onReply={() => onReply(message)} onReact={onReact} />
       ) : null}
       {message.text && message.kind !== "idea" && (
-        <Replyable onReply={() => onReply(message)}>
+        <Replyable onReply={() => onReply(message)} reactions={message.reactions} onReact={onReact}>
           <div className={`${ANGELO_COLUMN} min-w-0 bg-surface px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`} style={BUBBLE}>
             {quote}
             {message.text}
@@ -346,7 +357,7 @@ export function ThreadMessage({
         </Replyable>
       )}
       {message.kind === "brief" && message.brief && (
-        <Replyable onReply={() => onReply(message)}>
+        <Replyable onReply={() => onReply(message)} {...(!message.text && { reactions: message.reactions, onReact })}>
           <BriefCard brief={message.brief} card={card} env={env} className={`transition-shadow ${ring}`} />
         </Replyable>
       )}

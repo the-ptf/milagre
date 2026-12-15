@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { isDirectRun } = require("@milagre/shared/direct-run");
 const { z } = require("zod");
 const { executionGrant } = require("./execution-grant.cjs");
+const { REACT_TOOL } = require("@milagre/shared/orchestrator-reactions");
 
 const handoffKey = (context, requestId, prompt) =>
   requestId
@@ -25,7 +26,7 @@ function accessAsk(context, requestScope, assertActive) {
   };
 }
 
-function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, callerMode, requestScope }) {
+function orchestratorMcpMethods({ send, read, saveSettings, answer, react, runDirect, callerMode, requestScope }) {
   return {
     directRun: (request, assertActive) => {
       assertActive();
@@ -38,6 +39,10 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, c
     orchestratorAnswer: ({ taskId, answer: text }, assertActive) => {
       assertActive();
       return answer(taskId, text);
+    },
+    orchestratorReact: ({ messageId, emoji }, assertActive) => {
+      assertActive();
+      return react(messageId, emoji);
     },
     orchestratorSend: async ({ prompt, replyTo, analysis, execution, requestId }, assertActive, context) => {
       assertActive();
@@ -114,6 +119,13 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
       "create",
       { taskId: z.string().min(1), answer: z.string().min(1).max(2000) },
       (args) => host.orchestratorAnswer(args, assertActive),
+    ),
+    act(
+      REACT_TOOL,
+      "Put the owner's emoji reaction on a message in their conversation with Angelo (an id from orchestrator_conversation), replacing their earlier one; emoji null takes it off. Shown under the message on desktop and phone. A reaction needs no reply.",
+      "create",
+      { messageId: z.string().min(1), emoji: z.string().min(1).max(16).nullable() },
+      (args) => host.orchestratorReact(args, assertActive),
     ),
     act(
       "orchestrator_send",

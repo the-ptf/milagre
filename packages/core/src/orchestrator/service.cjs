@@ -26,6 +26,7 @@ const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-lear
 const { createPlacement } = require("./placement.cjs");
 const { createStartTimings } = require("./start-timings.cjs");
 const { savedImages } = require("./images.cjs");
+const { ownerReaction } = require("./reactions.cjs");
 
 const HINT_FILES = ["AGENTS.md", "CLAUDE.md", "README.md"];
 const HINT_CHARS = 400;
@@ -474,6 +475,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     proposeIdeas: (entries, options) => ideas.proposeBatch(entries, options),
     ideaTitles: (projectPath) => ideas.titles(projectPath),
     resolveIdea: (messageId, action) => ideas.resolve(messageId, action),
+    react: (messageId, emoji) => ownerReaction(store, messageId, emoji, now()),
     ideasTick: () => ideas.tick(),
     ...flow.actions,
     stopMessage: (messageId) => flow.stopMessage(messageId),

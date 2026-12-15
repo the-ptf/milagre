@@ -68,6 +68,7 @@ export function IdeaMessage({
   projects,
   resolve,
   onReply,
+  onPress,
 }: {
   message: OrchestratorMessage;
   idea: OrchestratorIdea;
@@ -75,6 +76,8 @@ export function IdeaMessage({
   projects: Projects;
   resolve: (action: IdeaAction) => Promise<unknown>;
   onReply?: () => void;
+  /** A tap on the idea shows its React and Reply actions. */
+  onPress?: () => void;
 }) {
   const { colors, textPx } = useTheme();
   const [busy, setBusy] = useState(false);
@@ -91,8 +94,10 @@ export function IdeaMessage({
   const footnote = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote };
   const where = [project, idea.detail].filter(Boolean).join(" · ");
   const bubble = (
-    <View
+    <Pressable
       testID="idea-message"
+      accessible={false}
+      onPress={onPress}
       style={{
         alignSelf: "flex-start",
         maxWidth: ANGELO_COLUMN,
@@ -144,7 +149,7 @@ export function IdeaMessage({
       <View style={{ marginTop: -space.sm, paddingLeft: idea.projectPath ? 20 + space.md : 0 }}>
         <PromptDisclosure name="brief" text={idea.brief} />
       </View>
-    </View>
+    </Pressable>
   );
   return (
     <>

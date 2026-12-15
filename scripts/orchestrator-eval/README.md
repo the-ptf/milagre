@@ -73,3 +73,9 @@ The ambiguous "fix the login bug" may get a clarifying chat reply instead of a t
 | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | 140/147 | Every `run-*` case passes, but `photo-seen` fails 3/3: a screenshot of an error answered as chat or assist (main passes it)           |
 | 2     | 141/147 | A bug report, an error and a message with photos are never `run` or `chat`. Photo cases now flake as on main (14/15 each over 5 runs) |
+
+2026-12-15, `claude-haiku-4-5`, 54 cases × 1 run, after the optional `reaction` key:
+
+| Round | Passed | What changed                                                                                                                                                                                                                   |
+| ----- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | 49/54  | 12 of 54 answers carry a reaction (👍 or 🎉), on thanks, preferences and go-aheads. The failures also fail on main (`new-lanuq-pt`, both photo cases, `cancelled-widen` flakes) except `new-done-again`, which then passed 4/4 |

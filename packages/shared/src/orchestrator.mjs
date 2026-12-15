@@ -1,5 +1,6 @@
 import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
 import { IDEA_DEFAULTS, normalizeIdea, normalizeIdeaSettings } from "./orchestrator-ideas.mjs";
+import { reactionsField } from "./orchestrator-reactions.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
@@ -496,6 +497,7 @@ export function normalizeOrchestratorMessage(raw) {
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),
     ...(raw.kind === "idea" && { idea: normalizeIdea(raw.idea) }),
+    ...reactionsField(raw.reactions),
   };
 }
 

@@ -77,6 +77,7 @@ export function Bubble({
   quoteBar,
   onQuote,
   onReply,
+  onPress,
 }: {
   message: OrchestratorMessage;
   fill: string;
@@ -84,6 +85,8 @@ export function Bubble({
   quoteBar?: string;
   onQuote?: () => void;
   onReply?: () => void;
+  /** A tap shows the message's React and Reply actions. */
+  onPress?: () => void;
 }) {
   const { colors, textPx } = useTheme();
   const mine = message.role === "user";
@@ -91,15 +94,18 @@ export function Bubble({
   const actions = [
     ...(onReply ? [{ name: "reply", label: "Reply" }] : []),
     ...(quote && onQuote ? [{ name: "quote", label: "Go to the quoted message" }] : []),
+    ...(onPress ? [{ name: "react", label: "React" }] : []),
   ];
   return (
-    <View
+    <Pressable
       accessible
+      onPress={onPress}
       accessibilityLabel={`${mine ? (message.routine ? `Routine ${message.routine.name}` : "You") : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "reply") onReply?.();
         else if (event.nativeEvent.actionName === "quote") onQuote?.();
+        else if (event.nativeEvent.actionName === "react") onPress?.();
       }}
       style={{
         alignSelf: mine ? "flex-end" : "flex-start",
@@ -124,7 +130,7 @@ export function Bubble({
           {mine ? <SentText text={message.text} images={message.images} /> : message.text}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 

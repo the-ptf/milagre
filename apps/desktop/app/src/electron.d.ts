@@ -9,6 +9,7 @@ import type { BabysitSettings } from "@milagre/shared/babysit";
 import type {
   OrchestratorComputer,
   OrchestratorMemory,
+  OrchestratorMessage,
   OrchestratorMemoryNote,
   OrchestratorProject,
   OrchestratorSettings,
@@ -516,6 +517,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
   stopOrchestratorMessage: (messageId: string) => Promise<boolean>;
+  /** Puts the owner's emoji on a message in Angelo's conversation, replacing theirs; null takes it off. */
+  reactToOrchestratorMessage: (messageId: string, emoji: string | null) => Promise<OrchestratorMessage>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;

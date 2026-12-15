@@ -186,6 +186,22 @@ are rechecked at most once a minute, so signing in from the CLI reaches the next
 fallback is any signed-in account of the provider. Agents read the conversation with `orchestrator_conversation` and answer the
 Angelo's question with `orchestrator_answer`.
 
+### Reactions
+
+Any saved message from the owner or Angelo can carry emoji reactions, at most one from each side (`reactions` on the
+message, `{ emoji, by: "user" | "bot", at }`; `@milagre/shared/orchestrator-reactions`). They are stored with the message
+in the conversation, so they survive reloads and restarts and leave with it at the 150-message cap. A reaction never
+asks for a reply.
+
+- **The owner.** Desktop shows a smiley beside Reply on hover; the phone shows React and Reply when a bubble is tapped
+  (long press stays text selection). Both open the same bar: thumbs up, thumbs down, heart, laugh, party and More for
+  24 others. One pick closes it, the same pick again takes the reaction off, and a chip under the message toggles it too.
+  Everything goes through `orchestrator:message:react` (`messageId`, emoji or null), which agents reach with
+  `orchestrator_react`, reacting for the owner.
+- **Angelo.** The router may return `reaction`, one of the quick five, when a person would react (thanks, good news, a
+  joke); the host puts it on the owner's message after routing and changes nothing else about the turn. Anything outside
+  the five is dropped.
+
 The working line under the thread (`workingLine` in `orchestrator-thread.mjs`, the same on desktop and phone) says what
 is happening until the agent writes: "Reading your message…" while the routing context loads, "Deciding what to do with
 it…" during the router call (the message's `status`), then the task's `step` while it starts (asking other computers for
