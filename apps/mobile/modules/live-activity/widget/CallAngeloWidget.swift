@@ -46,6 +46,16 @@ struct AngeloMascot: View {
   }
 }
 
+struct CallDisc: View {
+  let look: AngeloLook
+  @Environment(\.widgetRenderingMode) private var mode
+  var body: some View {
+    let tinted = mode == .accented
+    Image(systemName: "waveform").font(.callout.weight(.semibold)).foregroundStyle(tinted ? .white : Ink.hex(look.ink))
+      .frame(width: 36, height: 36).background(tinted ? .white.opacity(0.25) : Ink.hex(look.color), in: Circle()).widgetAccentable()
+  }
+}
+
 private extension Image {
   @ViewBuilder func fullColorWhenTinted() -> some View {
     if #available(iOS 18.0, *) { widgetAccentedRenderingMode(.fullColor) } else { self }
@@ -61,7 +71,7 @@ struct CallAngeloView: View {
         if family == .accessoryCircular {
           ZStack {
             AccessoryWidgetBackground()
-            Image(systemName: "phone.and.waveform.fill").font(.title2).widgetAccentable()
+            Image(systemName: "phone.and.waveform.fill").font(.title2).widgetAccentable().accessibilityLabel(look.call)
           }
         } else {
           card
@@ -78,8 +88,7 @@ struct CallAngeloView: View {
       HStack(alignment: .top) {
         AngeloMascot(look: look).frame(width: 64, height: 64).padding(.leading, -6).padding(.top, -4)
         Spacer(minLength: 0)
-        Image(systemName: "waveform").font(.callout.weight(.semibold)).foregroundStyle(Ink.hex(look.ink))
-          .frame(width: 36, height: 36).background(Ink.hex(look.color), in: Circle()).widgetAccentable()
+        CallDisc(look: look)
       }
       Spacer(minLength: 8)
       Text("Call").font(.footnote).foregroundStyle(Ink.ink3)
