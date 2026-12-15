@@ -497,6 +497,7 @@ export function normalizeOrchestratorMessage(raw) {
     call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
     ...(typeof raw.sentAs === "string" && raw.sentAs ? { sentAs: raw.sentAs.slice(0, 64) } : {}),
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
+    ...(raw.report === true ? { report: true } : {}),
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
@@ -906,6 +907,11 @@ export function pickComputer({ candidates, preferences }) {
 }
 
 export const ASSISTANT_TASK_ID = "orchestrator-assistant";
+
+/** The `chatId` of a notification about Angelo's conversation, not a Chat: opening it shows the conversation. */
+export const ANGELO_NOTICE_CHAT = "milagre-angelo";
+/** The `requestId` prefix of a notification for a reply Angelo posted after working on it in the background. */
+export const ANGELO_NOTICE_PREFIX = "angelo:";
 
 /** Where the Orchestrator's own Chat lives (a hidden Chat in the No project home), or null before its first question. */
 export function normalizeOrchestratorAssistant(raw) {

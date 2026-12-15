@@ -71,3 +71,8 @@ export function runPaneState({
 export function readsOnPick({ onScreen, picked, unread }: { onScreen: string | null; picked: string; unread: boolean }): boolean {
   return unread && onScreen === picked;
 }
+
+/** What the window shows, for notifications: the Chat on screen, and whether Angelo's conversation is (not its Board or Routines). */
+export function notificationView(screen: Parameters<typeof chatOnScreen>[0] & { angeloView: string }) {
+  return { activeChatId: chatOnScreen(screen), angeloShown: screen.view === "orchestrator" && screen.angeloView === "chat" };
+}

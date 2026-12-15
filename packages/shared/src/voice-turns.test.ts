@@ -24,9 +24,11 @@ import {
   resumeAll,
   CONTINUATION_MS,
   spokenRequest,
+  announceWhenQuiet,
   thinkingCueSamples,
   THINKING_CUE,
   unsaid,
+  reportsBefore,
   type CallRefs,
   type CallWaiting,
 } from "./voice-turns.ts";
@@ -283,9 +285,12 @@ test("the desktop call keeps the first phrase when VAD registers the continuatio
 
 test("spokenRequest sends a finished turn alone, and drops filler pieces from a joined one", async () => {
   const request = spokenRequest({ holdMs: 0, wait: instant });
+  assert.equal(request.busy, false);
   const alone = request.end(Promise.resolve(" what is running? "));
+  assert.equal(request.busy, true, "a turn waiting to go out keeps the call busy");
   assert.equal(await alone.text, "what is running?");
   assert.equal(request.settle(alone.id), true);
+  assert.equal(request.busy, false);
   request.end(Promise.resolve("uh"));
   request.resume();
   const joined = request.end(Promise.resolve("last 24 hours"));
@@ -561,6 +566,57 @@ test("a question that stands gets a short word at once, made at setup, unless it
   refs.waiting.current = { after: new Set(), spoken: "Duas tarefas," };
   again().acknowledge();
   assert.deepEqual(spoken, ["Tá."]);
+});
+
+test("a result Angelo reports back later is said once the call only listens, never over an answer it waits for", () => {
+  const { refs, response, spoken, speakers } = callWithVoice();
+  const earlier = { id: "r0", role: "bot", text: "Old news.", answers: "u0", report: true };
+  const heard = reportsBefore([earlier]);
+  const messages = [
+    earlier,
+    { id: "u1", role: "user", text: "check my linear", call: "call-1" },
+    { id: "b1", role: "bot", text: "I'll check your Linear and tell you in the chat.", answers: "u1" },
+    { id: "r1", role: "bot", text: "Three open issues are yours.", answers: "u1", report: true },
+  ];
+  response.announce(messages, heard);
+  assert.deepEqual(spoken, [], "the call is waiting on another answer");
+  refs.waiting.current = null;
+  refs.live.current = "listening";
+  assert.equal(
+    response.announce(messages, heard, () => false),
+    "busy",
+    "the caller is mid-request: speaking now would reset their capture",
+  );
+  assert.deepEqual(spoken, []);
+  assert.equal(refs.live.current, "listening");
+  assert.equal(
+    response.announce(messages, heard, () => true),
+    "said",
+  );
+  assert.deepEqual(spoken, ["Three open issues are yours."], "only the report that landed during the call");
+  assert.equal(refs.live.current, "speaking");
+  speakers.at(-1)!.onDone();
+  assert.equal(refs.live.current, "listening");
+  response.announce(messages, heard);
+  assert.deepEqual(spoken, ["Three open issues are yours."], "each report is said once");
+});
+
+test("announceWhenQuiet asks again while the caller is busy, stops once a report is said, and cancels with the call", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const answers: Array<"said" | "busy" | null> = ["busy", "busy", "said"];
+  let asked = 0;
+  announceWhenQuiet(() => answers[asked++] ?? null, 400);
+  assert.equal(asked, 1);
+  t.mock.timers.tick(400);
+  t.mock.timers.tick(400);
+  assert.equal(asked, 3);
+  t.mock.timers.tick(4000);
+  assert.equal(asked, 3, "nothing more after the report was said");
+  let busy = 0;
+  const cancel = announceWhenQuiet(() => (busy++, "busy"), 400);
+  cancel();
+  t.mock.timers.tick(4000);
+  assert.equal(busy, 1, "a call that ended or moved on stops asking");
 });
 
 test("a timeout speaks the cached notice once, ignores late speech and resumes listening", async (t) => {

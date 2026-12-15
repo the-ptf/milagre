@@ -14,6 +14,9 @@ import {
   createTurnTracker,
   earlyTranscript,
   speakReply,
+  reportsBefore,
+  announceWhenQuiet,
+  type CallMessage,
   replyTimeout,
   callPlayback,
   voiceTiming,
@@ -193,6 +196,22 @@ function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => v
  * on the phone; Bochecha's voice is made by the computer (Kokoro in the host) and played here sentence by sentence.
  * Talking over a reply pauses it, and a noise lets it carry on.
  */
+/** Says each report Angelo posts during the call once the call only listens and the caller isn't mid-request. */
+function useReportAnnouncements(
+  phase: CallPhase,
+  messages: readonly CallMessage[],
+  response: () => { announce: (messages: readonly CallMessage[], heard: Set<string>, quiet: () => boolean) => "said" | "busy" | null },
+  heard: { current: Set<string> },
+  tracker: { current: { speaking: boolean } },
+  request: { current: { busy: boolean } },
+) {
+  useEffect(() => {
+    if (phase === "off" || phase === "setup") return;
+    const quiet = () => !tracker.current.speaking && !request.current.busy;
+    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
+  }, [messages, phase, response, heard, tracker, request]);
+}
+
 export function useOrchestratorCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
@@ -222,6 +241,7 @@ export function useOrchestratorCall(
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.phone }));
   const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), []);
   const known = useRef(messages);
+  const heardReports = useRef<Set<string>>(new Set());
   const config = useRef({ voices, client, send, terms, stopMessage });
   useLayoutEffect(() => {
     known.current = messages;
@@ -370,6 +390,7 @@ export function useOrchestratorCall(
   }, [onFrame]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
+  useReportAnnouncements(phase, messages, response, heardReports, tracker, request);
   useEffect(() => {
     for (const id of dueStops(messages, refs)) void config.current.stopMessage(id).catch(() => {});
   }, [messages, refs]);
@@ -403,6 +424,7 @@ export function useOrchestratorCall(
     setError(null);
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     callRef.current = id;
+    heardReports.current = reportsBefore(known.current);
     const stale = () => callRef.current !== id || live.current !== "setup";
     setCallId(id);
     move("setup");

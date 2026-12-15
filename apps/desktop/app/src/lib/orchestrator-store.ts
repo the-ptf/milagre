@@ -281,6 +281,9 @@ export function selectAngeloView(view: AngeloView, boardProject = view === "boar
   navChanged();
 }
 
+/** Which of Angelo's views its page shows (conversation, Board or Routines), for notifications. */
+export const useAngeloView = () => useSyncExternalStore(subscribeNav, () => page.view);
+
 export function focusOrchestratorBox() {
   boxFocus += 1;
   navChanged();
