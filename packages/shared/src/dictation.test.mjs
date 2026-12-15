@@ -14,6 +14,7 @@ import {
   speechModelFor,
   whisperPrompt,
   snapTerms,
+  snapCallTerms,
 } from "./dictation.mjs";
 
 test("terms lead with the app and project, keep code names and folders, and drop noise and repeats", () => {
@@ -343,8 +344,21 @@ test("a late fix-up never replaces a newer completed take", async () => {
 });
 
 test("a call hints the Orchestrator's name, the Project names and the newest task titles first", () => {
-  const terms = callTerms({ name: "bochecha", projects: ["milagre-ade", "rd-events"], tasks: ["Old task", "Newest task"] });
-  assert.deepEqual(terms.slice(0, 5), ["bochecha", "milagre-ade", "rd-events", "Newest task", "Old task"]);
-  assert.ok(terms.includes("Milagre"));
+  const tasks = Array.from({ length: 12 }, (_, index) => `Task ${index + 1}`);
+  const terms = callTerms({ name: "bochecha", projects: ["milagre-ade", "rd-events"], tasks });
+  assert.deepEqual(terms.slice(0, 4), ["bochecha", "milagre-ade", "rd-events", "Milagre"]);
+  assert.deepEqual(
+    terms.filter((term) => term.startsWith("Task ")),
+    ["Task 12", "Task 11", "Task 10", "Task 9", "Task 8"],
+  );
+  assert.ok(whisperPrompt(terms, "en").startsWith("bochecha, milagre-ade, rd-events, Milagre"));
   assert.equal(new Set(terms).size, terms.length);
+});
+
+test("a call's transcript spells its Project names when the hands-free mic only kept their sound", () => {
+  const terms = callTerms({ name: "Angelo", projects: ["happiergym", "LuxMed"], tasks: ["Fix the program list"] });
+  assert.equal(snapCallTerms("How many PRs on HappyRgem?", terms), "How many PRs on happiergym?");
+  assert.equal(snapCallTerms("What is LuxSummed?", terms), "What is LuxMed?");
+  assert.equal(snapCallTerms("Fix the program list", terms), "Fix the program list");
+  assert.equal(snapCallTerms("Ok, thanks", terms), "Ok, thanks");
 });

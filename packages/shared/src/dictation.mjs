@@ -105,6 +105,8 @@ const DEV_TERMS = [
 ];
 const NOISE = new Set(["src", "lib", "dist", "build", "test", "tests", "app", "apps", "packages", "index", "main", "utils", "scripts", "docs", "assets"]);
 const MAX_TERMS = 150;
+/** Task titles are long and change every day; past a few they crowd the names out of Whisper's prompt. */
+const CALL_TASKS = 5;
 const RECENT_FILES = 20;
 const CODE_NAME = /[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|[a-z]_[a-z]/;
 
@@ -352,13 +354,15 @@ function termShape(term) {
  * misheard sound is left for the AI fix-up. A two-word code name ("prompt editor") needs a word around it that says it is
  * code (hook, function, file...), because the same two words are ordinary speech.
  */
-export function snapTerms(text, terms) {
+export function snapTerms(text, terms, names = []) {
   const source = String(text ?? "");
   if (!source || !terms?.length) return source;
+  const named = new Set(names.map((name) => keyOf(String(name))));
   const shapes = new Map();
   const sounds = new Map();
   for (const term of terms) {
     const shape = termShape(String(term));
+    if (named.has(shape.key)) shape.brand = true;
     if (shape.key.length < 2 || shapes.has(shape.key)) continue;
     shapes.set(shape.key, shape);
     const sound = skeleton(shape.term);
@@ -761,8 +765,19 @@ export function lastDictationStore(read, write) {
  * tasks, so "Milagre" or "rd-events" isn't heard as something close.
  */
 export function callTerms({ name = "", projects = [], tasks = [] } = {}) {
-  const terms = [name, ...projects, ...Array.from({ length: Math.min(30, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]), ...APP_TERMS].map(
-    (term) => String(term ?? "").trim(),
-  );
+  const recent = Array.from({ length: Math.min(CALL_TASKS, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]);
+  const terms = [name, ...projects, ...APP_TERMS, ...recent].map((term) => String(term ?? "").trim());
   return [...new Set(terms.filter(Boolean))].slice(0, MAX_TERMS);
+}
+
+/**
+ * A call's transcript with its one-word names (the Orchestrator's name, Project names, Milagre's own words) spelled as
+ * the call knows them, matched by sound too: a hands-free microphone turns "happiergym" into "HappyRgem".
+ */
+export function snapCallTerms(text, terms) {
+  return snapTerms(
+    text,
+    terms,
+    terms.filter((term) => !/\s/.test(String(term))),
+  );
 }
