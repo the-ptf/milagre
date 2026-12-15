@@ -20314,6 +20314,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   }
 });
 
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
+});
+
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {
   const react = { memo: (fn) => fn, useCallback: (fn) => fn, useEffect() {}, useRef: () => ({}), useState: (value) => [value, () => {}] };
   const { ChatReply } = load("chat-reply.tsx", {
