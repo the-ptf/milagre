@@ -68,6 +68,11 @@ function routerAccount(snapshot, provider) {
   return group.accounts.find((account) => account.state === "ready")?.id ?? null;
 }
 
+function claudeSignedIn(snapshot) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === "claude");
+  return Boolean(group && routerAccount(snapshot, "claude") !== null);
+}
+
 const ACCOUNT_RECHECK_MS = 60_000;
 
 function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
@@ -362,7 +367,7 @@ function registerOrchestrator(
       },
       routerCall: (router) => routerCall(router),
       triageCall: (router) => {
-        const fast = triageModel(router);
+        const fast = triageModel(router, { claude: claudeSignedIn(accounts.snapshot()) });
         return fast ? routerCall(fast, TRIAGE_SCHEMA) : null;
       },
       board: () =>
