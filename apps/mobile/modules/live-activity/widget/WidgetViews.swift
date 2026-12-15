@@ -2,8 +2,11 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-private extension SnapshotEntry {
+extension SnapshotEntry {
   var computer: WidgetSnapshot.Computer? { snapshot.computers.first }
+}
+
+private extension SnapshotEntry {
   var online: Bool { computer?.online ?? true }
   var newest: WidgetSnapshot.Chat? { snapshot.needsYou.first ?? snapshot.running.first }
   var runningCount: Int { computer?.running ?? snapshot.running.count }

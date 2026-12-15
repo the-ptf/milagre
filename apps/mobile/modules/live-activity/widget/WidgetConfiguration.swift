@@ -96,8 +96,20 @@ struct ComputerConfiguration: WidgetConfigurationIntent {
 struct WorktreesConfiguration: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Worktrees"
   static var description = IntentDescription("Shows the Worktrees you pick, or the three that were active most recently.")
+  @Parameter(title: "Several computers", optionsProvider: SeveralComputers()) var several: String?
   @Parameter(title: "Computer") var computer: ComputerEntity?
   @Parameter(title: "Worktrees") var worktrees: [WorktreeEntity]?
+
+  static var parameterSummary: some ParameterSummary {
+    When(\.$several, .hasAnyValue) {
+      Summary {
+        \.$computer
+        \.$worktrees
+      }
+    } otherwise: {
+      Summary { \.$worktrees }
+    }
+  }
 }
 
 struct AccountsConfiguration: WidgetConfigurationIntent {
@@ -115,6 +127,31 @@ struct AccountsConfiguration: WidgetConfigurationIntent {
       }
     } otherwise: {
       Summary { \.$accounts }
+    }
+  }
+}
+
+enum UsageMetric: String, AppEnum {
+  case cost, tokens
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
+  static var caseDisplayRepresentations: [UsageMetric: DisplayRepresentation] = [.cost: "Cost", .tokens: "Tokens"]
+}
+
+struct AnalyticsConfiguration: WidgetConfigurationIntent {
+  static var title: LocalizedStringResource = "Analytics"
+  static var description = IntentDescription("Shows what the computer you pick used, or the one that was active most recently.")
+  @Parameter(title: "Several computers", optionsProvider: SeveralComputers()) var several: String?
+  @Parameter(title: "Computer") var computer: ComputerEntity?
+  @Parameter(title: "Show", default: .cost) var metric: UsageMetric
+
+  static var parameterSummary: some ParameterSummary {
+    When(\.$several, .hasAnyValue) {
+      Summary {
+        \.$computer
+        \.$metric
+      }
+    } otherwise: {
+      Summary { \.$metric }
     }
   }
 }

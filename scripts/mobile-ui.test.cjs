@@ -25648,8 +25648,8 @@ test("calling Angelo from a closed app takes over the launch, and returns to Ang
   assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
 });
 
-test("the Accounts widget opens Usage on the computer it shows", async () => {
-  const open = async ({ computer, current = null, forgotten = false, connect = async () => true }) => {
+test("the Accounts and Analytics widgets open Usage on the computer they show", async () => {
+  const open = async ({ computer, show, current = null, forgotten = false, connect = async () => true }) => {
     const react = hookHost({ effects: true });
     const went = [];
     const hosts = { savedHosts: { list: async () => [{ id: "studio" }, { id: "mac" }] } };
@@ -25665,7 +25665,7 @@ test("the Accounts widget opens Usage on the computer it shows", async () => {
     const { default: PlanUsage } = load("app/plan-usage.tsx", {
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
-      "expo-router": { useLocalSearchParams: () => ({ computer }) },
+      "expo-router": { useLocalSearchParams: () => ({ computer, show }) },
       "../link-screen": { LinkScreen: "LinkScreen" },
       "../linked-computer": load("linked-computer.ts", { "./hosts-native": hosts, "./push-native": push }),
       "../session": { useSession: () => session },
@@ -25678,6 +25678,7 @@ test("the Accounts widget opens Usage on the computer it shows", async () => {
     return { went, error: PlanUsage().props.error };
   };
   assert.deepEqual(await open({ computer: "mac", current: "mac" }), { went: ["/usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "mac", show: "tokens" }), { went: ["/token-usage"], error: "" });
   assert.deepEqual(await open({ computer: "mac", current: "studio" }), { went: ["connect:mac", "/usage"], error: "" });
   assert.deepEqual((await open({ computer: "mac", connect: async () => false })).went, ["connect:mac"], "something else was opened meanwhile");
   assert.match((await open({ computer: "gone" })).error, /no longer paired/);

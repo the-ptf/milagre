@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { UsageSnapshot } from "@milagre/shared/model";
 import * as logos from "@milagre/shared/provider-logos";
-import { createWidgetUsage } from "./widget-usage.ts";
+import type { TokenUsageReport } from "@milagre/shared/token-usage";
+import { createWidgetAnalytics, createWidgetUsage } from "./widget-usage.ts";
 
 const MINUTE = 60_000;
 const START = 1_000 * MINUTE;
@@ -37,7 +38,7 @@ function computer() {
   return { clock, asked, saved, host, client };
 }
 
-const used = (usage: ReturnType<typeof createWidgetUsage>, id = "host-a") => usage.accounts(id)?.[0]?.limits[0]?.used;
+const used = (usage: ReturnType<typeof createWidgetUsage>, id = "host-a") => usage.of(id)?.[0]?.limits[0]?.used;
 
 test("a computer is asked for saved numbers at most every five minutes, and for new ones only once those are old", async () => {
   const { clock, asked, saved, host, client } = computer();
@@ -56,8 +57,8 @@ test("a computer is asked for saved numbers at most every five minutes, and for 
   await usage.refresh(["host-a"]);
   assert.deepEqual(asked.slice(1), ["usage:accounts:cached", "usage:accounts:read"]);
   assert.equal(used(usage), 60);
-  assert.equal(usage.accounts("host-a")?.[0]?.readAt, clock.now);
-  assert.deepEqual(saved.at(-1), { "host-a": usage.accounts("host-a") });
+  assert.equal(usage.of("host-a")?.[0]?.readAt, clock.now);
+  assert.deepEqual(saved.at(-1), { "host-a": usage.of("host-a") });
 });
 
 test("a computer that doesn't answer keeps its last reading across launches, and a removed computer's is dropped", async () => {
@@ -71,11 +72,53 @@ test("a computer that doesn't answer keeps its last reading across launches, and
   const next = createWidgetUsage({ ...deps, known: () => ["host-a"], disk });
   await next.loaded;
   await next.refresh(["host-a"]);
-  assert.equal(next.accounts("host-a")?.[0]?.readAt, START);
+  assert.equal(next.of("host-a")?.[0]?.readAt, START);
   host.online = true;
   clock.now += 5 * MINUTE;
   await next.refresh(["host-a"]);
   assert.deepEqual(Object.keys(saved.at(-1)!), ["host-a"]);
+});
+
+test("token usage is kept only from a finished scan, so a number from before it never counts as read now", async () => {
+  const clock = { now: START };
+  const asked: unknown[][] = [];
+  const counts = { input: 0, cacheRead: 0, cacheWrite: 0, output: 5, reasoning: 0 };
+  const totals = (costUsd: number) => ({
+    ...counts,
+    requests: 1,
+    costUsd,
+    cost: { input: 0, cacheRead: 0, cacheWrite: 0, output: costUsd },
+    cacheSavingsUsd: 0,
+    unpricedTokens: 0,
+  });
+  const report = (costUsd: number, refreshing: boolean) =>
+    ({
+      refreshing,
+      totals: totals(costUsd),
+      calendar: [{ key: "2026-12-14", start: START, tokens: 5, costUsd }],
+      providers: [],
+      models: [],
+    }) as unknown as TokenUsageReport;
+  const answers = [report(1, true), report(1, true), report(9, false)];
+  const usage = createWidgetAnalytics({
+    clientFor: () => ({
+      call: async <T>(method: string, args?: unknown[]) => {
+        asked.push([method, ...(args ?? [])]);
+        return answers.shift() as T;
+      },
+    }),
+    known: () => ["host-a"],
+    now: () => clock.now,
+    timeZone: "Europe/Lisbon",
+    wait: async (ms) => {
+      assert.equal(usage.of("host-a"), undefined);
+      clock.now += ms * 60;
+    },
+    disk: { read: async () => null, write: () => {} },
+  });
+  assert.equal(await usage.refresh(["host-a"]), true);
+  assert.deepEqual(asked[0], ["token-usage:read", { range: "7d", timeZone: "Europe/Lisbon" }]);
+  assert.deepEqual([asked.length, usage.of("host-a")?.cost.total, usage.of("host-a")?.readAt], [3, "$9.00", clock.now]);
 });
 
 test("the widget draws the same provider marks as the app", () => {

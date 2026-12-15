@@ -26,6 +26,7 @@ enum Ink {
   static var orangeInk: Color { pair("orangeInk", 0xba4100, 0xf68f3c) }
   static var red: Color { pair("red", 0xe3474c, 0xee5c61) }
   static var redInk: Color { pair("redInk", 0xc62935, 0xfd696d) }
+  static var accent: Color { pair("accent", 0x007df3, 0x3e9afd) }
 }
 
 private struct MilagreScheme: ViewModifier {

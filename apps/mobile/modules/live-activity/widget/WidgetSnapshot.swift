@@ -33,6 +33,20 @@ struct WidgetSnapshot: Codable {
       return !online || failed || reset || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter
     }
   }
+  struct Analytics: Codable, Hashable {
+    struct Agent: Codable, Hashable { var provider: String; var name: String; var color: String; var value: String; var share: Double }
+    struct Week: Codable, Hashable { var month: String?; var levels: [Int] }
+    struct Quarter: Codable, Hashable { var total: String; var active: String; var busiest: String? }
+    struct Model: Codable, Hashable { var provider: String; var name: String; var value: String }
+    struct Figures: Codable, Hashable {
+      var total: String; var unit: String?; var details: [String]
+      var agents: [Agent]; var weeks: [Week]; var quarter: Quarter; var models: [Model]
+    }
+    static let staleAfter: Double = 60 * 60_000
+    var computerId: String; var readAt: Double; var cost: Figures; var tokens: Figures
+
+    func isStale(at now: Date) -> Bool { now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter }
+  }
   struct Theme: Codable, Hashable {
     var mode: String; var light: [String: String]; var dark: [String: String]
     var scheme: ColorScheme? { mode == "dark" ? .dark : mode == "light" ? .light : nil }
@@ -46,6 +60,7 @@ struct WidgetSnapshot: Codable {
   var running: [Chat]
   var needsYou: [Chat]
   var accounts: [Account]?
+  var analytics: [Analytics]?
   var theme: Theme?
 
   static let empty = WidgetSnapshot(version: 1, updatedAt: 0, hideTitles: false, computers: [], projects: [], worktrees: [], running: [], needsYou: [])
@@ -72,6 +87,7 @@ struct WidgetSnapshot: Codable {
     scoped.running = running.filter { $0.computerId == computer.id }
     scoped.needsYou = needsYou.filter { $0.computerId == computer.id }
     scoped.accounts = accounts?.filter { $0.computerId == computer.id }
+    scoped.analytics = analytics?.filter { $0.computerId == computer.id }
     return scoped
   }
 
@@ -96,9 +112,10 @@ enum WidgetLink {
     if voice { parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "voice", value: "1")] }
     return parts.url
   }
-  static func planUsage(computer: String?) -> URL? {
+  static func planUsage(computer: String?, tokens: Bool = false) -> URL? {
     var parts = URLComponents(string: "milagre://plan-usage")
-    parts?.queryItems = computer.map { [URLQueryItem(name: "computer", value: $0)] }
+    let items = [computer.map { URLQueryItem(name: "computer", value: $0) }, tokens ? URLQueryItem(name: "show", value: "tokens") : nil].compactMap { $0 }
+    if !items.isEmpty { parts?.queryItems = items }
     return parts?.url
   }
   static let home = URL(string: "milagre://projects")

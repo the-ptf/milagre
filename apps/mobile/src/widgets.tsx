@@ -9,7 +9,7 @@ import { callWhenReady } from "./call-when-ready";
 import { nativeActivity } from "./live-activity-native";
 import { useSession } from "./session";
 import { getThemeSettings, subscribeTheme } from "./theme-store";
-import { widgetUsage } from "./widget-usage-native";
+import { widgetTokens, widgetUsage } from "./widget-usage-native";
 
 const HIDE_TITLES_KEY = "milagre.widgets.hide-titles.v1";
 const WRITE_AFTER = 1000;
@@ -31,7 +31,8 @@ function widgetSources(views: readonly HostView[]): WidgetSource[] {
       const name = project.name || copy.project.name || project.path.split("/").at(-1) || "Project";
       return [{ path: copy.project.path, name, state: copy.project.state, runs: copy.runs.runs }];
     }),
-    accounts: widgetUsage.accounts(view.hostId),
+    accounts: widgetUsage.of(view.hostId),
+    analytics: widgetTokens.of(view.hostId),
   }));
 }
 
@@ -64,12 +65,13 @@ function useSnapshotWriter(hideTitles: boolean | null) {
     const refreshUsage = (views: HostView[]) => {
       if (AppState.currentState !== "active") return;
       const online = views.filter((view) => view.state === "online").map((view) => view.hostId);
-      void widgetUsage.refresh(online).then((asked) => {
-        if (asked && !stopped) write(0);
-        return undefined;
-      });
+      for (const readings of [widgetUsage, widgetTokens])
+        void readings.refresh(online).then((asked) => {
+          if (asked && !stopped) write(0);
+          return undefined;
+        });
     };
-    void widgetUsage.loaded.then(() => {
+    void Promise.all([widgetUsage.loaded, widgetTokens.loaded]).then(() => {
       if (!stopped) write();
       return undefined;
     });

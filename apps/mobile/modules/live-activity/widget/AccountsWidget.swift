@@ -173,12 +173,7 @@ struct AccountsView: View {
   var body: some View {
     let readings = entry.accounts.prefix(family == .systemLarge ? 6 : 4).map(reading)
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 4) {
-        Text("Accounts").font(.footnote.weight(.semibold)).foregroundStyle(Ink.ink)
-        Spacer(minLength: 0)
-        if let note = note(readings) { Text(note).font(.caption2).foregroundStyle(Ink.ink3) }
-      }
-      .lineLimit(1)
+      UsageHeader(page: .accounts, widget: entry.usage?.widget, note: note(readings))
       if readings.isEmpty {
         EmptyNote(text: "Open Milagre to show your accounts here.")
       } else {
@@ -211,7 +206,7 @@ struct AccountsView: View {
 struct AccountsWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "MilagreAccounts", intent: AccountsConfiguration.self, provider: AccountsProvider()) { entry in
-      AccountsView(entry: entry).milagrePage()
+      UsageView(entry: entry).milagrePage()
     }
     .configurationDisplayName("Accounts")
     .description("How much of each account's usage limit is used.")

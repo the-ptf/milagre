@@ -3,7 +3,8 @@ import test from "node:test";
 import type { AgentRun } from "./agent-runs.mjs";
 import type { AgentSession, ProviderUsage, QuestionRequest, UsageSnapshot } from "./model.ts";
 import { themes } from "./themes/index.ts";
-import { newChatLink, widgetAccounts, widgetSnapshot, widgetTheme, type WidgetSource } from "./widget-snapshot.ts";
+import type { TokenUsageDay, TokenUsageReport, TokenUsageTotals } from "./token-usage.ts";
+import { newChatLink, widgetAccounts, widgetAnalytics, widgetSnapshot, widgetTheme, type WidgetSource } from "./widget-snapshot.ts";
 
 const MINUTE = 60_000;
 const NOW = 100 * MINUTE + 1234;
@@ -218,6 +219,82 @@ test("accounts are added to a version 1 snapshot without an email, and only for 
   assert.equal(snapshot.version, 1);
   assert.deepEqual(snapshot.accounts, accounts);
   assert.doesNotMatch(JSON.stringify(snapshot), /example\.com/);
+});
+
+const DAY = 24 * 60 * MINUTE;
+const totals = (costUsd: number, output: number, cacheRead = 0): TokenUsageTotals => ({
+  input: 0,
+  cacheRead,
+  cacheWrite: 0,
+  output,
+  reasoning: 0,
+  requests: 1200,
+  costUsd,
+  cost: { input: 0, cacheRead: 0, cacheWrite: 0, output: costUsd },
+  cacheSavingsUsd: 0,
+  unpricedTokens: 0,
+});
+const calendar = (from: string, days: number, of: (at: number) => [costUsd: number, tokens: number]): TokenUsageDay[] =>
+  Array.from({ length: days }, (_, at) => {
+    const start = Date.parse(`${from}T00:00:00Z`) + at * DAY;
+    const [costUsd, tokens] = of(at);
+    return { key: new Date(start).toISOString().slice(0, 10), start, costUsd, tokens };
+  });
+const report = (extra: Partial<TokenUsageReport>) =>
+  ({ calendar: [], totals: totals(0, 0), providers: [], models: [], ...extra }) as unknown as TokenUsageReport;
+
+test("a computer's analytics say what its Usage page does: the week's total and agents, and a shade for each of 90 days", () => {
+  const analytics = widgetAnalytics(
+    "host-a",
+    report({
+      totals: { ...totals(2312, 0, 49_000_000), input: 1_000_000 },
+      calendar: calendar("2026-09-17", 90, (at) => (at === 86 ? [559, 9] : at % 2 ? [at, at] : [0, 0])),
+      providers: [
+        { provider: "codex", totals: totals(42, 1) },
+        { provider: "claude", totals: totals(2270, 1) },
+      ],
+      models: ["claude-opus-5-5", "claude-fable-5-2", "gpt-6.2-sol", "gpt-6.3-astra"].map((model, at) => ({
+        provider: "claude",
+        model,
+        priced: at !== 1,
+        totals: totals(100 - at, 1),
+      })),
+    }),
+    NOW,
+  );
+  const { cost, tokens } = analytics;
+  assert.equal(cost.total, "$2,312");
+  assert.equal(analytics.readAt, 100 * MINUTE);
+  assert.deepEqual(cost.details, ["50M tokens", "1.2k requests", "98% from cache"]);
+  assert.deepEqual(
+    cost.agents.map(({ provider, value, share }) => [provider, value, Math.round(share * 100)]),
+    [
+      ["claude", "$2,270", 98],
+      ["codex", "$42.00", 2],
+    ],
+  );
+  assert.deepEqual(cost.quarter, { total: "$2,584", active: "46 active days", busiest: "Dec 12 ($559)" });
+  assert.deepEqual(
+    cost.models.map(({ name, value }) => `${name} ${value}`),
+    ["claude-opus-5-5 $100", "claude-fable-5-2 Unpriced", "gpt-6.2-sol $98.00"],
+  );
+  assert.equal(cost.weeks.length, 14);
+  assert.deepEqual(cost.weeks[0], { month: "Sep", levels: [-1, -1, -1, 0, 1, 0, 1] });
+  assert.equal(cost.weeks.flatMap((week) => week.levels).filter((level) => level >= 0).length, 90);
+  assert.deepEqual([tokens.total, tokens.unit, tokens.details[0]], ["50M", "tokens", "$2,312"]);
+  assert.equal(tokens.models[1]?.value, "1");
+  assert.deepEqual(widgetSnapshot([source({ analytics }), source({ id: "host-b" })], { now: NOW, hideTitles: false }).analytics, [analytics]);
+});
+
+test("analytics count tokens when no price is known, and two months that start side by side name only the second", () => {
+  const { cost, tokens } = widgetAnalytics("host-a", report({ totals: totals(0, 3_000_000), calendar: calendar("2026-09-27", 10, () => [0, 300_000]) }), NOW);
+  assert.deepEqual(cost, tokens);
+  assert.deepEqual([cost.total, cost.unit, cost.quarter.total, cost.details], ["3M", "tokens", "3M tokens", ["1.2k requests", "0% from cache"]]);
+  assert.deepEqual(
+    cost.weeks.map((week) => week.month),
+    [undefined, undefined, "Oct"],
+  );
+  assert.deepEqual(widgetAnalytics("host-a", report({}), NOW).cost.agents, []);
 });
 
 test("the snapshot carries the phone's theme as plain hex colors a widget can read, for every theme and a custom one", () => {

@@ -2,9 +2,24 @@ import type { AgentRuns } from "./agent-runs.mjs";
 import { chatKey } from "./agent-runs.mjs";
 import { chatLink } from "./chat-link.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
-import type { AgentSession, CoordinatorState, UsageSnapshot } from "./model.ts";
+import type { AgentSession, CoordinatorState, ModelProvider, UsageSnapshot } from "./model.ts";
 import { PROVIDERS, providerName } from "./providers.mjs";
 import { resolvePalette, type CustomTheme, type Scheme, type ThemeChoice } from "./themes/index.ts";
+import {
+  TOKEN_USAGE_PROVIDERS,
+  TOKEN_USAGE_PROVIDER_COLORS,
+  cacheHitRate,
+  calendarLevels,
+  calendarSummary,
+  calendarWeeks,
+  formatMetric,
+  formatTokenCount,
+  formatUsd,
+  metricOf,
+  tokenTotal,
+  type TokenUsageMetric,
+  type TokenUsageReport,
+} from "./token-usage.ts";
 import { usageTone, type UsageTone } from "./usage.ts";
 
 export type WidgetStatus = "running" | "needs-you" | "done" | "failed" | "idle";
@@ -49,7 +64,20 @@ export type WidgetAccount = {
   failed: boolean;
 };
 
-const THEME_COLORS = ["page", "field", "ink", "ink2", "ink3", "ink4", "green", "greenInk", "orange", "orangeInk", "red", "redInk"] as const;
+export type WidgetFigures = {
+  total: string;
+  unit?: string;
+  details: string[];
+  agents: { provider: ModelProvider; name: string; color: string; value: string; share: number }[];
+  /** Columns of seven days, Monday first, each a shade from 0 to 5; -1 is a day before the first one or after today. */
+  weeks: { month?: string; levels: number[] }[];
+  quarter: { total: string; active: string; busiest?: string };
+  models: { provider: ModelProvider; name: string; value: string }[];
+};
+/** A computer's token usage as the Analytics widget draws it: the past 7 days and each of the past 90. `cost` counts tokens when no price is known. */
+export type WidgetAnalytics = { computerId: string; readAt: number; cost: WidgetFigures; tokens: WidgetFigures };
+
+const THEME_COLORS = ["page", "field", "ink", "ink2", "ink3", "ink4", "green", "greenInk", "orange", "orangeInk", "red", "redInk", "accent"] as const;
 type WidgetColors = Record<(typeof THEME_COLORS)[number], string>;
 /** The phone's color theme. `mode` is the owner's choice, so a widget stays dark when Milagre does. */
 export type WidgetTheme = { mode: "system" | Scheme; light: WidgetColors; dark: WidgetColors };
@@ -65,6 +93,7 @@ export type WidgetSnapshot = {
   running: WidgetChat[];
   needsYou: WidgetChat[];
   accounts: WidgetAccount[];
+  analytics: WidgetAnalytics[];
   theme?: WidgetTheme;
 };
 
@@ -75,10 +104,18 @@ export type WidgetSourceProject = {
   runs: AgentRuns;
 };
 
-export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[]; accounts?: WidgetAccount[] };
+export type WidgetSource = {
+  id: string;
+  name: string;
+  online: boolean;
+  seenAt: number;
+  projects: WidgetSourceProject[];
+  accounts?: WidgetAccount[];
+  analytics?: WidgetAnalytics;
+};
 
 const MINUTE = 60_000;
-const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 24 } as const;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 24, models: 3 } as const;
 const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 
 /** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */
@@ -181,6 +218,55 @@ export function widgetAccounts(
     .slice(0, LIMIT.accounts);
 }
 
+function widgetFigures(report: TokenUsageReport, metric: TokenUsageMetric, priced: boolean): WidgetFigures {
+  const whole = metricOf(metric, report.totals);
+  const used = tokenTotal(report.totals);
+  const quarter = calendarSummary(report.calendar, metric);
+  const levels = calendarLevels(report.calendar, metric);
+  const weeks = calendarWeeks(report.calendar);
+  return {
+    total: formatMetric(metric, whole),
+    ...(metric === "tokens" ? { unit: "tokens" } : {}),
+    details: [
+      ...(metric === "cost" ? [`${formatTokenCount(used)} tokens`] : priced ? [formatUsd(report.totals.costUsd)] : []),
+      `${formatTokenCount(report.totals.requests)} requests`,
+      ...(used > 0 ? [`${Math.round(cacheHitRate(report.totals) * 100)}% from cache`] : []),
+    ],
+    agents: TOKEN_USAGE_PROVIDERS.flatMap((provider) => {
+      const entry = report.providers.find((item) => item.provider === provider);
+      const value = entry ? metricOf(metric, entry.totals) : 0;
+      if (value <= 0) return [];
+      const color = TOKEN_USAGE_PROVIDER_COLORS[provider] ?? "";
+      return [{ provider, name: providerName(provider), color, value: formatMetric(metric, value), share: value / whole }];
+    }),
+    weeks: weeks.map(({ month, days }, at) => ({
+      ...(month && !weeks.slice(at + 1, at + 3).some((week) => week.month) ? { month } : {}),
+      levels: days.map((day) => (day ? (levels.get(day.key) ?? 0) : -1)),
+    })),
+    quarter: {
+      total: `${formatMetric(metric, quarter.total)}${metric === "tokens" ? " tokens" : ""}`,
+      active: `${quarter.active} active ${quarter.active === 1 ? "day" : "days"}`,
+      ...(quarter.busiest ? { busiest: `${quarter.busiest.label} (${formatMetric(metric, quarter.busiest.value)})` } : {}),
+    },
+    models: report.models.slice(0, LIMIT.models).map((model) => ({
+      provider: model.provider,
+      name: model.model,
+      value: metric === "cost" && !model.priced ? "Unpriced" : formatMetric(metric, metricOf(metric, model.totals)),
+    })),
+  };
+}
+
+/** A computer's token usage for the widget, from its report of the past 7 days. */
+export function widgetAnalytics(computerId: string, report: TokenUsageReport, now: number): WidgetAnalytics {
+  const priced = report.calendar.some((day) => day.costUsd > 0);
+  return {
+    computerId,
+    readAt: floorMinute(now),
+    cost: widgetFigures(report, priced ? "cost" : "tokens", priced),
+    tokens: widgetFigures(report, "tokens", priced),
+  };
+}
+
 export function widgetTheme(settings: { mode: WidgetTheme["mode"]; colorTheme: ThemeChoice; customTheme: CustomTheme | null }): WidgetTheme {
   const colors = (scheme: Scheme) => {
     const palette = resolvePalette(settings.colorTheme, scheme, settings.customTheme);
@@ -238,6 +324,7 @@ export function widgetSnapshot(
       .toSorted((a, b) => a.since - b.since)
       .slice(0, LIMIT.chats),
     accounts: sources.flatMap((source) => source.accounts ?? []),
+    analytics: sources.flatMap((source) => source.analytics ?? []),
     ...(theme ? { theme } : {}),
   };
 }
