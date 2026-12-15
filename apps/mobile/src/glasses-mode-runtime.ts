@@ -13,6 +13,7 @@ import { glassesSessionPlan, type GlassesSessionState } from "./glasses-session-
 import { useSession } from "./session";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
+import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 import { useAnswers, useOrchestratorBoard } from "./use-orchestrator-board";
 import type { OrchestratorStore } from "./orchestrator-store";
 
@@ -46,9 +47,14 @@ export function useGlassesModeRuntime() {
     if (!settings) return null;
     return { ...settings.callVoices, speed: settings.callSpeed, language: settings.callLanguage === "pt" ? "pt" : "en" };
   }, [settings]);
+  const listed = useOrchestratorProjects(orchestratorOn ? home.client : null);
+  const projectNames = useMemo(
+    () => routableProjects(listed, home.recent).map((project) => project.name ?? project.path.split("/").pop() ?? ""),
+    [listed, home.recent],
+  );
   const terms = useMemo(
-    () => (settings ? callTerms({ name: settings.name, projects: [], tasks: snapshot?.tasks.map((task) => task.title) ?? [] }) : []),
-    [settings, snapshot?.tasks],
+    () => (settings ? callTerms({ name: settings.name, projects: projectNames, tasks: snapshot?.tasks.map((task) => task.title) ?? [] }) : []),
+    [settings, projectNames, snapshot?.tasks],
   );
   const [sessionState, setSessionState] = useState<GlassesSessionState>({ phase: "off", error: "" });
   const [ptt, setPtt] = useState<GlassesPttPhase>("idle");

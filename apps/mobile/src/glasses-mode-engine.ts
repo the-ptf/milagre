@@ -1,6 +1,7 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
+import { snapCallTerms } from "@milagre/shared/dictation";
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
 import { createPhoneSpeaker, playCallChime, playThinkingCue, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
@@ -139,7 +140,7 @@ export function createGlassesEngine(input: {
     const transcriber = getTranscriber();
     if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
     const options = { language: whisperLanguage(language), terms: [...context().terms], model: speechModel };
-    const said = (await transcriber.transcribe(pcm16(audio), options)).trim();
+    const said = snapCallTerms((await transcriber.transcribe(pcm16(audio), options)).trim(), options.terms);
     return onlyFiller(said) ? "" : said;
   };
 
