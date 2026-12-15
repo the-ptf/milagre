@@ -24,7 +24,7 @@ export const REPEAT_MS = 600;
  * iOS and Bluetooth glasses answer our own chimes, spoken lines and microphone route changes with play/pause commands
  * that look exactly like a temple tap, so a command this soon after our audio started or stopped is not a tap.
  */
-export const ECHO_MS = 1500;
+export const ECHO_MS = 800;
 const MIC_FAILED = "The microphone didn't open.";
 
 const reason = (cause: unknown) => (cause instanceof Error && cause.message ? cause.message : "");

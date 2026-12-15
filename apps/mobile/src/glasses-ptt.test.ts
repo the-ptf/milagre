@@ -87,6 +87,16 @@ test("the next tap hangs up: it closes the microphone and plays the end chime", 
   assert.equal(ptt.phase, "idle");
 });
 
+test("a tap one second after the start chime hangs up instead of being taken for an echo", async () => {
+  const { ptt, calls, later } = harness();
+  ptt.press();
+  await settle();
+  later(1_000);
+  ptt.press();
+  await settle(4);
+  assert.deepEqual(calls, [...START, "mic:close", "chime:end"]);
+});
+
 test("hanging up while Angelo answers stops the answer and never listens again", async () => {
   let reply!: () => void;
   const { ptt, calls, later, setSpeaking } = harness({
