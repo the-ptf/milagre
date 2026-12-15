@@ -94,7 +94,10 @@ function wireScout({ store, orchestrator, routines, commands, agents, routing, a
     },
     signals: createScoutSignals({ pullRequests: async () => (await pullRequests?.openList?.())?.items ?? [], issues: createGithubIssues() }),
     investigate: investigator.investigate,
-    ideas: { proposeBatch: (entries, options) => orchestrator.proposeIdeas(entries, options) },
+    ideas: {
+      proposeBatch: (entries, options) => orchestrator.proposeIdeas(entries, options),
+      titles: (projectPath) => orchestrator.ideaTitles(projectPath),
+    },
   });
   const routine = routines ? createScoutRoutine({ store, routines }) : null;
   const wantedState = () => {

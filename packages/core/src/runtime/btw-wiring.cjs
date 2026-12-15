@@ -101,7 +101,7 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
     });
   return {
     ...btw,
-    aside: { ask: (chatId, prompt, tools) => btw.ask({ chatId, prompt }, { tools, idle: true }), running: (chatId) => btw.read(chatId)?.status === "running" },
+    aside: { ask: (chatId, prompt, tools) => btw.ask({ chatId, prompt }, { tools, idle: true }), shown: (chatId) => btw.read(chatId) !== null },
     close: async () => {
       await btw.close();
       await server.close();

@@ -18,7 +18,7 @@ const ISSUE = { kind: "issue", number: 9, title: "Crash on launch", url: "https:
 
 const idea = (title) => ({ title, text: `${title}.`, brief: `Do ${title}`, detail: null });
 
-function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}, proposals = {}, fail = [] } = {}) {
+function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}, proposals = {}, fail = [], proposed = {} } = {}) {
   const calls = { collected: [], investigated: [], batches: [] };
   const scout = createScout({
     settings: () => settings,
@@ -38,6 +38,7 @@ function scoutSetup({ settings = { enabled: true, ideasScout: true }, found = {}
       for (const proposal of proposals[projectPath] ?? []) calls.answers = [...(calls.answers ?? []), await tool.run(proposal)];
     },
     ideas: {
+      titles: (projectPath) => proposed[projectPath] ?? [],
       proposeBatch: (entries, { intro }) => {
         calls.batches.push({ entries, intro: intro(entries) });
         return { posted: entries.length, held: 0, dropped: 0 };
@@ -80,6 +81,14 @@ test("one idea reads in the singular", async () => {
   const { scout, calls } = scoutSetup({ found: { "/p/rdfood": [CI] }, proposals: { "/p/rdfood": [idea("Fix the failing test")] } });
   assert.equal((await scout.run("")).summary, "1 idea");
   assert.equal(calls.batches[0].intro, "Morning scout: 1 idea from rdfood.");
+});
+
+test("an investigation knows what Angelo already proposed in its Project", async () => {
+  const { scout, calls } = scoutSetup({ found: { "/p/rdfood": [CI], "/p/happiergym": [ISSUE] }, proposed: { "/p/rdfood": ["Pin the Node version"] } });
+  await scout.run("Brief");
+  const promptOf = (path) => calls.investigated.find((call) => call.projectPath === path).prompt;
+  assert.match(promptOf("/p/rdfood"), /even in other words:\n- Pin the Node version/);
+  assert.doesNotMatch(promptOf("/p/happiergym"), /already proposed/);
 });
 
 test("three ideas are the most a Run proposes, across Projects, and repeated titles are refused", async () => {
@@ -169,7 +178,7 @@ test("a Run looks at five Projects at most", async () => {
     projects: async () => many,
     signals: { collect: async (path) => (collected.push(path), []) },
     investigate: async () => {},
-    ideas: { proposeBatch: () => ({ posted: 0, held: 0, dropped: 0 }) },
+    ideas: { titles: () => [], proposeBatch: () => ({ posted: 0, held: 0, dropped: 0 }) },
   });
   await scout.run("");
   assert.deepEqual(collected, ["/p/p0", "/p/p1", "/p/p2", "/p/p3", "/p/p4"]);

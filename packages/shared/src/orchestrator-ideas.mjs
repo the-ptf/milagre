@@ -12,6 +12,9 @@ export const IDEA_DEFAULTS = Object.freeze({
   ideasNotify: true,
 });
 
+/** The setting that looks for each source's ideas. */
+const IDEA_SWITCH = Object.freeze({ "follow-up": "ideasFollowUps", scout: "ideasScout" });
+
 const TEXT_MAX = 1200;
 const TITLE_MAX = 120;
 const DETAIL_MAX = 80;
@@ -59,7 +62,7 @@ export function normalizeHeldIdea(raw) {
 
 function normalizeRecentIdea(raw) {
   const title = isObject(raw) ? line(raw.title, TITLE_MAX) : null;
-  return title && Number.isFinite(raw.at) ? { title, at: raw.at } : null;
+  return title && Number.isFinite(raw.at) ? { title, projectPath: optionalString(raw.projectPath), at: raw.at } : null;
 }
 
 /** Ideas waiting to be posted, the titles posted lately (the day's count and the ones not to propose again), and the daily scout's Routine. */
@@ -124,33 +127,46 @@ const plain = (value) =>
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
+    .replace(/[\u2018\u2019]/g, "'")
     .replace(/[^\p{L}\p{N}\s']/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-const NO = /^(?:no|nope|nah|not now|not yet|skip(?: it)?|pass|don'?t|nao|agora nao|deixa(?: pra la)?|pula|esquece)(?:\s|$)/;
+const NO = "no|nope|nah|not now|not yet|skip(?: it)?|pass|don'?t|nao|agora nao|claro que nao|deixa(?: pra la)?|pula|esquece";
 const YES =
-  /^(?:yes|yeah|yep|yup|sure|ok|okay|go(?: ahead| for it)?|do it|please do|sounds good|sim|claro|pode(?: ser| fazer)?|bora|manda(?: ver)?|faz(?: isso)?|faca|vai|beleza)(?:\s|$)/;
+  "yes|yeah|yep|yup|sure|ok|okay|go(?: ahead| for it)?|do it|please do(?: it)?|sounds good|sim|claro(?: que sim)?|pode(?: ser| fazer)?|bora|manda(?: ver)?|faz(?: isso)?|faca|vai|beleza";
+const MANNERS = "please|thanks|thank you|por favor|obrigad[oa]|valeu";
+const ONLY_NO = new RegExp(`^(?:${NO})(?: (?:${NO}|${MANNERS}))*$`);
+const ONLY_YES = new RegExp(`^(?:${YES})(?: (?:${YES}|${MANNERS}))*$`);
+const YES_FIRST = new RegExp(`^(?:${YES})(?= )`);
+const JOINED = /^(?:but|only|just|and|with|mas|so|apenas|e|com) /;
+const DOUBT = /\b(?:not|never|yet|later|tomorrow|wait|hold|nao|nem|nunca|ainda|depois|amanha|espera|calma|\w+n't)\b|\bno$/;
 
 const leadingWords = (said, count) => said.match(new RegExp(`^(?:[^\\p{L}\\p{N}]*[\\p{L}\\p{N}\\p{M}']+){${count}}`, "u"))?.[0].length ?? 0;
 
-/** What a typed reply to an idea decides: Do it (with what else it said) or Not now; null when it decides neither. */
-export function ideaReply(said) {
-  if (typeof said !== "string") return null;
+/**
+ * What a typed reply to an idea decides: Do it or Not now when it says nothing else, or null when the message is about
+ * more than that. A reply that quotes the idea may add to a clear yes ("yes, only on desktop"), kept in `rest`.
+ */
+export function ideaReply(said, { quoted = false } = {}) {
+  if (typeof said !== "string" || said.includes("?")) return null;
   const words = plain(said);
-  if (!words) return null;
-  const no = words.match(NO);
-  if (no) return { action: "dismiss", rest: "" };
-  const yes = words.match(YES);
+  if (ONLY_NO.test(words)) return { action: "dismiss", rest: "" };
+  if (ONLY_YES.test(words)) return { action: "accept", rest: "" };
+  const yes = quoted && words.match(YES_FIRST);
   if (!yes) return null;
-  const rest = said
-    .slice(leadingWords(said, yes[0].trim().split(" ").length))
-    .replace(/^[\s,.;:!?\u2026-]+/u, "")
-    .trim();
-  return { action: "accept", rest };
+  const after = said.slice(leadingWords(said, yes[0].split(" ").length));
+  const added = plain(after);
+  if (DOUBT.test(added) || !(/^\s*[,.;:!\u2013\u2014\u2026-]/u.test(after) || JOINED.test(added))) return null;
+  return { action: "accept", rest: after.replace(/^[\s,.;:!\u2013\u2014\u2026-]+/u, "").trim() };
 }
 
-/** The same idea in other words: titles compared without case, accents or punctuation. */
+/** The same idea in the same Project: titles compared without case, accents or punctuation. */
 export function sameIdea(a, b) {
-  return plain(a) === plain(b);
+  return (a.projectPath ?? null) === (b.projectPath ?? null) && plain(a.title) === plain(b.title);
+}
+
+/** Whether the owner still takes ideas from `source`: Angelo is on, and so is the setting that looks for them. */
+export function takesIdeas(settings, source) {
+  return settings.enabled === true && settings[IDEA_SWITCH[source]] === true;
 }

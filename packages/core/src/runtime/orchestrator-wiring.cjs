@@ -541,6 +541,7 @@ module.exports = {
   lookupQueue,
   readAssistantReply,
   registerOrchestrator,
+  registerTaskCommands,
   routerAccount,
   routerModels,
   signedInAccountUsage,
@@ -558,7 +559,7 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
   commands.handle("orchestrator:computers", () => orchestrator.computers());
   commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
   commands.handle("orchestrator:send", (event, prompt, options) =>
-    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff),
+    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff, { typed: !event?.localMcp }),
   );
   commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
   commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
@@ -609,6 +610,6 @@ function wireIdeas({ commands, store, orchestrator, heldState, shutdown, aside }
     taskOfChat: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
     sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
     aside,
-    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin) },
+    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin), titles: (projectPath) => orchestrator.ideaTitles(projectPath) },
   });
 }

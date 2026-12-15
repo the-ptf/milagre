@@ -1,5 +1,5 @@
-const { IDEA_TOOL, sameIdea } = require("@milagre/shared/orchestrator-ideas");
-const { ideaTool } = require("./idea-tool.cjs");
+const { IDEA_TOOL, sameIdea, takesIdeas } = require("@milagre/shared/orchestrator-ideas");
+const { alreadyProposed, ideaTool } = require("./idea-tool.cjs");
 
 const IDEAS_MAX = 3;
 const PROJECTS_MAX = 5;
@@ -37,22 +37,18 @@ const count = (n) => `${n} idea${n === 1 ? "" : "s"}`;
  * show because a Project couldn't be looked into.
  */
 function createScout({ settings, projects, signals, investigate, ideas }) {
-  const wanted = () => {
-    const config = settings();
-    return config.enabled && config.ideasScout;
-  };
-
   function investigationPrompt(prompt, project, found, left) {
     return [
       SCOUT_PREAMBLE,
       prompt,
       `Project: ${project.name} (${project.path})\nWhat turned up:\n${found.map((signal) => describe(signal)).join("\n\n")}`,
+      ...alreadyProposed(ideas.titles(project.path)),
       `Propose at most ${count(left)} with ${IDEA_TOOL}, most valuable first, only things clearly worth doing. If there is nothing, say "Nothing to add."`,
     ].join("\n\n");
   }
 
   async function run(prompt) {
-    if (!wanted()) return QUIET;
+    if (!takesIdeas(settings(), "scout")) return QUIET;
     const listed = (await projects()).toSorted((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)).slice(0, PROJECTS_MAX);
     const looked = await Promise.all(listed.map(async (project) => ({ project, found: await signals.collect(project.path) })));
     const proposals = [];
@@ -64,7 +60,8 @@ function createScout({ settings, projects, signals, investigate, ideas }) {
         description: `Propose a piece of work for the owner to approve: Angelo posts it with Do it and Not now, and starts it as a task only if they say Do it. At most ${IDEAS_MAX} ideas in all this morning; only for something clearly worth doing.`,
         run: async (input) => {
           if (proposals.length >= IDEAS_MAX) return "Angelo already has all the ideas it takes this morning. End your turn.";
-          if (proposals.some((entry) => sameIdea(entry.title, input.title))) return "You already proposed this idea. End your turn.";
+          if (proposals.some((entry) => sameIdea(entry, { title: input.title, projectPath: project.path })))
+            return "You already proposed this idea. End your turn.";
           proposals.push({ ...input, source: "scout", projectPath: project.path, fromTaskId: null, after: null });
           return "Angelo will ask the owner. Don't start the work; end your turn with one line saying what you proposed.";
         },

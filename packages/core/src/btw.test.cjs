@@ -151,3 +151,16 @@ test("an idle ask leaves the owner's side question running, even one still loadi
   assert.equal(f.sessions.length, 1);
   assert.equal(f.sessions[0].closed, false);
 });
+
+test("an idle ask leaves an answer the owner hasn't dismissed, and runs once it's gone", async (t) => {
+  const f = fixture(t);
+  const automatic = () => f.btw.ask({ ...request, prompt: "Look for follow-ups" }, { idle: true });
+  const { requestId } = await f.btw.ask(request);
+  await waitUntil(() => f.sessions[0]?.turns.length);
+  f.sessions[0].options.emit({ type: "text-delta", text: "The answer" });
+  f.sessions[0].options.emit({ type: "turn-completed" });
+  assert.equal(await automatic(), null);
+  assert.deepEqual([f.btw.read(request.chatId).requestId, f.btw.read(request.chatId).text], [requestId, "The answer"]);
+  await f.btw.stop(request.chatId, { clear: true });
+  assert.equal((await automatic()).question, "Look for follow-ups");
+});

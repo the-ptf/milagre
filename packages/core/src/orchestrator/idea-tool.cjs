@@ -25,4 +25,10 @@ function ideaTool({ description, run }) {
   return { name: IDEA_TOOL, description, input: IDEA_INPUT, readOnly: true, run };
 }
 
-module.exports = { ideaTool, IDEA_INPUT };
+/** What a look for ideas is told about the ones Angelo already proposed in the Project, so it doesn't reword one: no paragraph, or one. */
+function alreadyProposed(titles) {
+  if (!titles.length) return [];
+  return [`Angelo already proposed these here. Don't propose any of them again, even in other words:\n${titles.map((title) => `- ${title}`).join("\n")}`];
+}
+
+module.exports = { alreadyProposed, ideaTool, IDEA_INPUT };

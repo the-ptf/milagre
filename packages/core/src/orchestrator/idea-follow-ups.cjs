@@ -1,5 +1,5 @@
-const { IDEA_TOOL } = require("@milagre/shared/orchestrator-ideas");
-const { ideaTool } = require("./idea-tool.cjs");
+const { IDEA_TOOL, takesIdeas } = require("@milagre/shared/orchestrator-ideas");
+const { alreadyProposed, ideaTool } = require("./idea-tool.cjs");
 
 const FOLLOW_UP_PROMPT = [
   "Angelo here. Before this task wraps up, look once for related work worth doing next: the same bug elsewhere, a missing test, the same fix needed in another place, or a loose end this change left.",
@@ -19,10 +19,7 @@ function afterLabel(task, session) {
  * conversation; nothing runs until the owner says Do it.
  */
 function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, aside, ideas }) {
-  const wanted = () => {
-    const config = settings();
-    return config.enabled && config.ideasFollowUps;
-  };
+  const wanted = () => takesIdeas(settings(), "follow-up");
   const eligible = (task) => task && task.state === "started" && !task.remoteTaskId && !task.analysis && !task.review && !task.routine;
 
   function observe(chatId, event) {
@@ -30,10 +27,10 @@ function createIdeaFollowUps({ store, settings, now, taskOfChat, sessionOf, asid
     const task = taskOfChat(chatId);
     if (!eligible(task) || task.followUpAt) return;
     const session = sessionOf(chatId);
-    if (!session || session.archived || session.orchestrator?.blocked || session.queued?.length || aside.running(chatId)) return;
+    if (!session || session.archived || session.orchestrator?.blocked || session.queued?.length || aside.shown(chatId)) return;
     store.updateTask(task.id, () => ({ followUpAt: now() }));
     void Promise.resolve()
-      .then(() => aside.ask(chatId, FOLLOW_UP_PROMPT, [proposeTool(chatId)]))
+      .then(() => aside.ask(chatId, [FOLLOW_UP_PROMPT, ...alreadyProposed(ideas.titles(task.projectPath))].join("\n\n"), [proposeTool(chatId)]))
       .catch((error) => console.warn("[orchestrator] couldn't ask a task for follow-up ideas:", error.message));
   }
 

@@ -1,10 +1,20 @@
 const { randomUUID } = require("node:crypto");
 const { canRetractSuggestion } = require("@milagre/shared/orchestrator");
-const { IDEAS_WAITING_MAX, ideaReply, ideaShowAt, ideaTomorrow, inQuietHours, sameIdea, startOfDay } = require("@milagre/shared/orchestrator-ideas");
+const {
+  IDEAS_WAITING_MAX,
+  ideaReply,
+  ideaShowAt,
+  ideaTomorrow,
+  inQuietHours,
+  sameIdea,
+  startOfDay,
+  takesIdeas,
+} = require("@milagre/shared/orchestrator-ideas");
 
 const { LEARNED_SOURCE } = require("./memory-learn.cjs");
 
 const LIVE = new Set(["open", "later"]);
+const TITLES_MAX = 40;
 
 const neverNote = (title) => `Don't suggest ideas like "${title}".`;
 
@@ -24,6 +34,19 @@ function ideaPost(entry, at) {
   return { id: randomUUID(), at, role: "bot", kind: "idea", text, taskId: null, images: 0, pending: false, brief: null, idea };
 }
 
+/** Whether Angelo asked the owner something they haven't answered since: a choice, a question, or what a task waits on. */
+function askedSomething(messages, taskOf) {
+  const since = messages.slice(messages.findLastIndex((message) => message.role === "user" && !message.routine) + 1);
+  return since.some(
+    (message) =>
+      message.role === "bot" &&
+      message.kind !== "idea" &&
+      (message.choices?.length > 0 ||
+        message.text?.trimEnd().endsWith("?") ||
+        (message.taskId && ["needs-answer", "needs-project"].includes(taskOf(message.taskId)?.state))),
+  );
+}
+
 /**
  * Angelo's ideas: proposals it posts as its own messages, each with Do it and Not now. Nothing here changes code or
  * starts work until the owner says Do it; `startTask` makes that a task like one they typed.
@@ -33,14 +56,14 @@ function createIdeas({ store, settings, now, startTask, notify }) {
   const setIdea = (messageId, patch) => store.update((current) => withIdea(current, messageId, patch));
   const postedToday = (at) => store.read().ideas.recent.filter((entry) => entry.at >= startOfDay(at)).length;
 
-  function known(title) {
+  function proposed() {
     const { messages, ideas } = store.read();
-    return (
-      ideas.recent.some((entry) => sameIdea(entry.title, title)) ||
-      ideas.held.some((entry) => sameIdea(entry.title, title)) ||
-      messages.some((message) => message.kind === "idea" && message.idea && sameIdea(message.idea.title, title))
-    );
+    return [...ideas.recent, ...ideas.held, ...messages.flatMap((message) => (message.kind === "idea" && message.idea ? [message.idea] : []))];
   }
+  const known = (idea) => proposed().some((entry) => sameIdea(entry, idea));
+
+  /** The titles Angelo already proposed in a Project, newest last, whatever the owner said to them. */
+  const titles = (projectPath) => [...new Set(proposed().flatMap((entry) => (entry.projectPath === projectPath ? [entry.title] : [])))].slice(-TITLES_MAX);
 
   /** When an idea may be posted: now, the end of quiet hours, or tomorrow once today's are used up. */
   function whenToShow(at) {
@@ -64,7 +87,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
       ideas: {
         ...current.ideas,
         held: current.ideas.held.filter((entry) => !ids.has(entry.id)),
-        recent: [...current.ideas.recent, ...entries.map((entry) => ({ title: entry.title, at }))],
+        recent: [...current.ideas.recent, ...entries.map(({ title, projectPath }) => ({ title, projectPath, at }))],
       },
     }));
     const config = settings();
@@ -76,8 +99,8 @@ function createIdeas({ store, settings, now, startTask, notify }) {
 
   /** Posts the idea, or holds it for the end of quiet hours or for tomorrow once today's are used up. */
   function propose({ text, title, brief, detail = null }, { source, projectPath = null, fromTaskId = null, after = null }) {
-    if (!settings().enabled) return { status: "disabled" };
-    if (known(title)) return { status: "duplicate" };
+    if (!takesIdeas(settings(), source)) return { status: "disabled" };
+    if (known({ title, projectPath })) return { status: "duplicate" };
     const entry = { id: randomUUID(), title, brief, detail, after, text, source, projectPath, fromTaskId };
     const at = now();
     const showAt = whenToShow(at);
@@ -94,10 +117,9 @@ function createIdeas({ store, settings, now, startTask, notify }) {
    */
   function proposeBatch(entries, { intro }) {
     const config = settings();
-    if (!config.enabled) return { posted: 0, held: 0, dropped: entries.length };
     const fresh = [];
     for (const { text, title, brief, detail = null, source, projectPath = null, fromTaskId = null, after = null } of entries)
-      if (!known(title) && !fresh.some((entry) => sameIdea(entry.title, title)))
+      if (takesIdeas(config, source) && !known({ title, projectPath }) && !fresh.some((entry) => sameIdea(entry, { title, projectPath })))
         fresh.push({ id: randomUUID(), title, brief, detail, after, text, source, projectPath, fromTaskId });
     const at = now();
     const quietEnd = ideaShowAt(config.ideasQuiet, at);
@@ -115,7 +137,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
 
   /**
    * Outside quiet hours, posts waiting ideas as far as today's count allows: new ones at once, the ones the owner put
-   * off once their day comes.
+   * off once their day comes. Ideas from a source the owner turned off keep waiting.
    */
   function tick() {
     const config = settings();
@@ -123,7 +145,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     const at = now();
     const room = config.ideasPerDay - postedToday(at);
     if (room <= 0 || inQuietHours(config.ideasQuiet, at)) return;
-    const due = store.read().ideas.held.filter((entry) => !entry.again || entry.showAt <= at);
+    const due = store.read().ideas.held.filter((entry) => takesIdeas(config, entry.source) && (!entry.again || entry.showAt <= at));
     if (due.length) publish(due.slice(0, room), at);
   }
 
@@ -170,12 +192,14 @@ function createIdeas({ store, settings, now, startTask, notify }) {
   function reopen(message) {
     const { idea } = message;
     if (idea.status === "accepted") {
-      const task = idea.taskId ? store.task(idea.taskId) : null;
+      const task = store.task(idea.taskId);
+      const cancelled = store.read().messages.some((entry) => entry.kind === "cancelled" && entry.taskId === idea.taskId);
+      if (!task && !cancelled) throw new Error("This idea's task is gone, and it may have run. Ask Angelo for it again if you still want it.");
       if (task && !canRetractSuggestion(task)) throw new Error("That task has already started. Open it in Angelo.");
       store.update((current) => ({
         ...current,
         tasks: current.tasks.filter((entry) => entry.id !== idea.taskId),
-        messages: current.messages.filter((entry) => !idea.taskId || entry.taskId !== idea.taskId),
+        messages: current.messages.filter((entry) => entry.taskId !== idea.taskId),
       }));
     }
     if (idea.status === "never") {
@@ -204,15 +228,20 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     return ideaMessage(message.id)?.idea ?? null;
   }
 
+  /** The idea a message without a quote answers: the newest message, unless Angelo is still waiting for another answer. */
+  function unquotedTarget() {
+    const { messages } = store.read();
+    return messages.at(-1)?.kind === "idea" && !askedSomething(messages, store.task) ? messages.at(-1) : null;
+  }
+
   /**
    * A typed yes or no to an idea: to the one it quotes, or to the newest message when that is an open idea. Returns
    * `{ taskId }` (null after a no), or null when it decided nothing and the message goes to Angelo as usual.
    */
   function reply(words, replyTo, sentAs = null) {
-    const { messages } = store.read();
-    const target = replyTo ? ideaMessage(replyTo) : messages.at(-1)?.kind === "idea" ? messages.at(-1) : null;
+    const target = replyTo ? ideaMessage(replyTo) : unquotedTarget();
     if (!target?.idea || !LIVE.has(target.idea.status)) return null;
-    const decided = ideaReply(words);
+    const decided = ideaReply(words, { quoted: Boolean(replyTo) });
     if (!decided) return null;
     if (decided.action === "accept") return { taskId: accept(target, words, decided.rest, sentAs) };
     store.addMessage({ role: "user", text: words, replyTo: { id: target.id, text: target.idea.title }, ...(sentAs && { sentAs }) });
@@ -220,7 +249,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     return { taskId: null };
   }
 
-  return { propose, proposeBatch, resolve, reply, tick };
+  return { propose, proposeBatch, resolve, reply, tick, titles };
 }
 
 module.exports = { createIdeas, neverNote };
