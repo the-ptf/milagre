@@ -16,6 +16,19 @@ struct WidgetSnapshot: Codable {
     var name: String { title.isEmpty ? project : title }
     var detail: String { title.isEmpty ? branch : [project, branch].filter { !$0.isEmpty }.joined(separator: " · ") }
   }
+  struct Account: Codable, Hashable {
+    struct Limit: Codable, Hashable { var used: Double; var tone: String; var resetsAt: Double? }
+    static let staleAfter: Double = 60 * 60_000
+    var id: String; var computerId: String; var provider: String; var name: String; var label: String
+    var limits: [Limit]; var readAt: Double; var failed: Bool
+
+    func limit(at now: Date) -> Limit? {
+      limits.filter { ($0.resetsAt ?? .infinity) > now.timeIntervalSince1970 * 1000 }.max { $0.used < $1.used }
+    }
+    func isStale(at now: Date, online: Bool) -> Bool {
+      !limits.isEmpty && (!online || failed || limit(at: now) == nil || now.timeIntervalSince1970 * 1000 - readAt >= Self.staleAfter)
+    }
+  }
   var version: Int
   var updatedAt: Double
   var hideTitles: Bool
@@ -24,6 +37,7 @@ struct WidgetSnapshot: Codable {
   var worktrees: [Worktree]
   var running: [Chat]
   var needsYou: [Chat]
+  var accounts: [Account]?
 
   static let empty = WidgetSnapshot(version: 1, updatedAt: 0, hideTitles: false, computers: [], projects: [], worktrees: [], running: [], needsYou: [])
 
@@ -44,6 +58,7 @@ struct WidgetSnapshot: Codable {
     scoped.worktrees = worktrees.filter { $0.computerId == computer.id }
     scoped.running = running.filter { $0.computerId == computer.id }
     scoped.needsYou = needsYou.filter { $0.computerId == computer.id }
+    scoped.accounts = accounts?.filter { $0.computerId == computer.id }
     return scoped
   }
 }
@@ -53,6 +68,11 @@ enum WidgetLink {
     guard var parts = URLComponents(string: string) else { return nil }
     if voice { parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "voice", value: "1")] }
     return parts.url
+  }
+  static func planUsage(computer: String?) -> URL? {
+    var parts = URLComponents(string: "milagre://plan-usage")
+    parts?.queryItems = computer.map { [URLQueryItem(name: "computer", value: $0)] }
+    return parts?.url
   }
   static let home = URL(string: "milagre://projects")
   static let callAngelo = URL(string: "milagre://call-angelo")

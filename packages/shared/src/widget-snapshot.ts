@@ -2,8 +2,9 @@ import type { AgentRuns } from "./agent-runs.mjs";
 import { chatKey } from "./agent-runs.mjs";
 import { chatLink } from "./chat-link.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
-import type { AgentSession, CoordinatorState } from "./model.ts";
-import { providerName } from "./providers.mjs";
+import type { AgentSession, CoordinatorState, UsageSnapshot } from "./model.ts";
+import { PROVIDERS, providerName } from "./providers.mjs";
+import { usageTone, type UsageTone } from "./usage.ts";
 
 export type WidgetStatus = "running" | "needs-you" | "done" | "failed" | "idle";
 
@@ -35,6 +36,18 @@ export type WidgetWorktree = {
 
 export type WidgetProject = { id: string; computerId: string; name: string; lastAt: number; url: string };
 
+/** An account's usage limits as last read. `resetsAt` ends a limit's reading, and `failed` marks one the last check couldn't confirm. */
+export type WidgetAccount = {
+  id: string;
+  computerId: string;
+  provider: string;
+  name: string;
+  label: string;
+  limits: { used: number; tone: UsageTone; resetsAt: number | null }[];
+  readAt: number;
+  failed: boolean;
+};
+
 /** What the home screen and lock screen widgets show, written to the App Group container. Titles only, no Chat text. */
 export type WidgetSnapshot = {
   version: 1;
@@ -45,6 +58,7 @@ export type WidgetSnapshot = {
   worktrees: WidgetWorktree[];
   running: WidgetChat[];
   needsYou: WidgetChat[];
+  accounts: WidgetAccount[];
 };
 
 export type WidgetSourceProject = {
@@ -54,10 +68,10 @@ export type WidgetSourceProject = {
   runs: AgentRuns;
 };
 
-export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[] };
+export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[]; accounts?: WidgetAccount[] };
 
 const MINUTE = 60_000;
-const LIMIT = { chats: 8, worktrees: 24, projects: 12 } as const;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12, accounts: 4 } as const;
 const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
 
 /** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */
@@ -121,6 +135,44 @@ function readProject(computer: WidgetSource, project: WidgetSourceProject, hideT
   return { chats, worktrees };
 }
 
+/** A computer's accounts for the widget: the default account of each agent with a limit first. Read times use the phone's clock,
+ * and an account whose check failed keeps the limits it had. */
+export function widgetAccounts(
+  computerId: string,
+  usage: UsageSnapshot,
+  { now, previous = [] }: { now: number; previous?: readonly WidgetAccount[] },
+): WidgetAccount[] {
+  const hostNow = usage.generatedAt ? Date.parse(usage.generatedAt) : now;
+  const read = usage.providers.flatMap((item) => {
+    if (!item.account) return [];
+    const id = `${computerId}|${item.provider}|${item.account.id}`;
+    const failed = item.status === "error";
+    const before = failed && !item.windows.length ? previous.find((account) => account.id === id) : undefined;
+    const account: WidgetAccount = {
+      id,
+      computerId,
+      provider: item.provider,
+      name: providerName(item.provider),
+      label: item.account.label,
+      limits:
+        before?.limits ??
+        item.windows.map((window) => ({
+          used: Math.round(window.usedPercent),
+          tone: usageTone(window.usedPercent),
+          resetsAt: (window.resetsAt && Date.parse(window.resetsAt)) || null,
+        })),
+      readAt: before?.readAt ?? floorMinute(now - Math.max(0, hostNow - Date.parse(item.updatedAt))),
+      failed,
+    };
+    const rank = (account.limits.length ? 0 : 2) + (item.account.default ? 0 : 1);
+    return [{ account, order: rank * PROVIDERS.length + PROVIDERS.indexOf(item.provider) }];
+  });
+  return read
+    .toSorted((a, b) => a.order - b.order)
+    .map((item) => item.account)
+    .slice(0, LIMIT.accounts);
+}
+
 /** The widget snapshot for these computers, most recently active first. Times are whole minutes, so an unchanged
  * computer writes the same snapshot until a minute passes. */
 export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitles }: { now: number; hideTitles: boolean }): WidgetSnapshot {
@@ -166,5 +218,6 @@ export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitl
       .filter((chat) => chat.status === "needs-you")
       .toSorted((a, b) => a.since - b.since)
       .slice(0, LIMIT.chats),
+    accounts: sources.flatMap((source) => source.accounts ?? []),
   };
 }

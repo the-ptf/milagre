@@ -8,6 +8,7 @@ import { AngeloWidgetLook } from "./angelo-widget-look";
 import { callWhenReady } from "./call-when-ready";
 import { nativeActivity } from "./live-activity-native";
 import { useSession } from "./session";
+import { widgetUsage } from "./widget-usage-native";
 
 const HIDE_TITLES_KEY = "milagre.widgets.hide-titles.v1";
 const WRITE_AFTER = 1000;
@@ -17,25 +18,20 @@ const CALL_LINK = "milagre://call-angelo";
 const Context = createContext({ available: false, hideTitles: false, error: "", setHideTitles: async (_hide: boolean) => {} });
 export const useWidgets = () => useContext(Context);
 
-function widgetSources(views: readonly HostView[], hiddenComputers: ReadonlySet<string>): WidgetSource[] {
-  return views.flatMap((view) =>
-    hiddenComputers.has(view.hostId)
-      ? []
-      : [
-          {
-            id: view.hostId,
-            name: view.name,
-            online: view.state !== "offline",
-            seenAt: view.lastSuccess,
-            projects: view.projects.flatMap((project) => {
-              const copy = view.copies.get(project.path);
-              if (project.hidden || project.link || !copy || copy.project.link) return [];
-              const name = project.name || copy.project.name || project.path.split("/").at(-1) || "Project";
-              return [{ path: copy.project.path, name, state: copy.project.state, runs: copy.runs.runs }];
-            }),
-          },
-        ],
-  );
+function widgetSources(views: readonly HostView[]): WidgetSource[] {
+  return views.map((view) => ({
+    id: view.hostId,
+    name: view.name,
+    online: view.state !== "offline",
+    seenAt: view.lastSuccess,
+    projects: view.projects.flatMap((project) => {
+      const copy = view.copies.get(project.path);
+      if (project.hidden || project.link || !copy || copy.project.link) return [];
+      const name = project.name || copy.project.name || project.path.split("/").at(-1) || "Project";
+      return [{ path: copy.project.path, name, state: copy.project.state, runs: copy.runs.runs }];
+    }),
+    accounts: widgetUsage.accounts(view.hostId),
+  }));
 }
 
 function useSnapshotWriter(hideTitles: boolean | null) {
@@ -49,11 +45,14 @@ function useSnapshotWriter(hideTitles: boolean | null) {
     if (!native || hideTitles === null) return;
     const hiddenComputers = new Set(hidden.split("\n").filter(Boolean));
     let written = "";
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const write = (after = WRITE_AFTER) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const json = JSON.stringify(widgetSnapshot(widgetSources(allComputers.views(), hiddenComputers), { now: Date.now(), hideTitles }));
+        const views = allComputers.views().filter((view) => !hiddenComputers.has(view.hostId));
+        refreshUsage(views);
+        const json = JSON.stringify(widgetSnapshot(widgetSources(views), { now: Date.now(), hideTitles }));
         if (json === written) return;
         written = json;
         native.writeWidgetsAsync(json).catch(() => {
@@ -61,13 +60,25 @@ function useSnapshotWriter(hideTitles: boolean | null) {
         });
       }, after);
     };
-    write();
+    const refreshUsage = (views: HostView[]) => {
+      if (AppState.currentState !== "active") return;
+      const online = views.filter((view) => view.state === "online").map((view) => view.hostId);
+      void widgetUsage.refresh(online).then((asked) => {
+        if (asked && !stopped) write(0);
+        return undefined;
+      });
+    };
+    void widgetUsage.loaded.then(() => {
+      if (!stopped) write();
+      return undefined;
+    });
     const unsubscribe = allComputers.subscribe(() => write());
     const tick = setInterval(() => write(), REFRESH_EVERY);
     const appState = AppState.addEventListener("change", (state) => {
       if (state !== "inactive") write(0);
     });
     return () => {
+      stopped = true;
       clearTimeout(timer);
       clearInterval(tick);
       unsubscribe();

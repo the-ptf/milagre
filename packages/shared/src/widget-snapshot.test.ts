@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRun } from "./agent-runs.mjs";
-import type { AgentSession, QuestionRequest } from "./model.ts";
-import { newChatLink, widgetSnapshot, type WidgetSource } from "./widget-snapshot.ts";
+import type { AgentSession, ProviderUsage, QuestionRequest, UsageSnapshot } from "./model.ts";
+import { newChatLink, widgetAccounts, widgetSnapshot, type WidgetSource } from "./widget-snapshot.ts";
 
 const MINUTE = 60_000;
 const NOW = 100 * MINUTE + 1234;
@@ -131,4 +131,83 @@ test("an offline computer keeps its last state, and computers sort by their late
     snapshot.projects.map((item) => [item.name, item.url]),
     [["app", "milagre://new-chat?computer=host-a&project=%2Fcode%2Fapp"]],
   );
+});
+
+const HOST_AHEAD = 10 * MINUTE;
+const hostTime = (at: number) => new Date(at + HOST_AHEAD).toISOString();
+function usage(provider: ProviderUsage["provider"], id: string, used: number[], extra: Partial<ProviderUsage> = {}): ProviderUsage {
+  return {
+    provider,
+    status: "ok",
+    account: { id, label: id, email: `${id}@example.com`, state: "ready" },
+    windows: used.map((usedPercent, at) => ({
+      id: String(at),
+      label: "Session",
+      shortLabel: "5h",
+      usedPercent,
+      resetsAt: new Date(NOW + (at + 1) * 60 * MINUTE).toISOString(),
+    })),
+    updatedAt: hostTime(NOW - 3 * MINUTE),
+    ...extra,
+  };
+}
+const usageOf = (...providers: ProviderUsage[]): UsageSnapshot => ({ generatedAt: hostTime(NOW), providers });
+
+test("an account carries every limit with its tone and reset, read by the phone's clock even when the computer's is ahead", () => {
+  const [account] = widgetAccounts("host-a", usageOf(usage("claude", "work", [81.6, 96])), { now: NOW });
+  assert.deepEqual(account, {
+    id: "host-a|claude|work",
+    computerId: "host-a",
+    provider: "claude",
+    name: "Claude",
+    label: "work",
+    limits: [
+      { used: 82, tone: "warning", resetsAt: NOW + 60 * MINUTE },
+      { used: 96, tone: "critical", resetsAt: NOW + 120 * MINUTE },
+    ],
+    readAt: 97 * MINUTE,
+    failed: false,
+  });
+});
+
+test("the four shown are default accounts with a limit, then other accounts with one, then accounts without", () => {
+  const main = (item: ProviderUsage) => ({ ...item, account: { ...item.account!, default: true as const } });
+  const accounts = widgetAccounts(
+    "host-a",
+    usageOf(
+      main(usage("grok", "grok", [], { status: "unavailable" })),
+      usage("claude", "personal", [10]),
+      main(usage("claude", "work", [20])),
+      main(usage("codex", "main", [30])),
+      usage("pi", "pi", [], { status: "unavailable" }),
+    ),
+    { now: NOW },
+  );
+  assert.deepEqual(
+    accounts.map((account) => [account.id, account.limits.length]),
+    [
+      ["host-a|codex|main", 1],
+      ["host-a|claude|work", 1],
+      ["host-a|claude|personal", 1],
+      ["host-a|grok|grok", 0],
+    ],
+  );
+});
+
+test("a failed check keeps the account's last limits and their age, marked as failed", () => {
+  const previous = widgetAccounts("host-a", usageOf(usage("claude", "work", [40])), { now: NOW });
+  const failed = usage("claude", "work", [], { status: "error", updatedAt: hostTime(NOW + 30 * MINUTE) });
+  const [account] = widgetAccounts("host-a", usageOf(failed), { now: NOW + 30 * MINUTE, previous });
+  assert.deepEqual(account, { ...previous[0], failed: true });
+  assert.deepEqual(widgetAccounts("host-a", usageOf(failed), { now: NOW })[0]?.limits, []);
+  const unlimited = usage("claude", "work", [], { status: "unavailable" });
+  assert.deepEqual(widgetAccounts("host-a", usageOf(unlimited), { now: NOW, previous })[0]?.limits, [], "a limit that is gone is not kept");
+});
+
+test("accounts are added to a version 1 snapshot without an email, and only for computers that have them", () => {
+  const accounts = widgetAccounts("host-a", usageOf(usage("claude", "work", [40])), { now: NOW });
+  const snapshot = widgetSnapshot([source({ accounts }), source({ id: "host-b" })], { now: NOW, hideTitles: false });
+  assert.equal(snapshot.version, 1);
+  assert.deepEqual(snapshot.accounts, accounts);
+  assert.doesNotMatch(JSON.stringify(snapshot), /example\.com/);
 });

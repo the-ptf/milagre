@@ -63,12 +63,15 @@ enum Clock {
   }
 
   static func updated(_ ms: Double, at now: Date) -> String {
-    guard ms > 0 else { return "Open Milagre to update" }
+    ms > 0 ? "Updated \(ago(ms, at: now))" : "Open Milagre to update"
+  }
+
+  static func ago(_ ms: Double, at now: Date) -> String {
     let total = minutes(since: ms, at: now)
-    if total < 1 { return "Updated just now" }
-    if total < 60 { return "Updated \(total) min ago" }
-    if total < 24 * 60 { return "Updated \(total / 60) h ago" }
-    return "Updated \(total / (24 * 60)) d ago"
+    if total < 1 { return "just now" }
+    if total < 60 { return "\(total) min ago" }
+    if total < 24 * 60 { return "\(total / 60) h ago" }
+    return "\(total / (24 * 60)) d ago"
   }
 }
 
