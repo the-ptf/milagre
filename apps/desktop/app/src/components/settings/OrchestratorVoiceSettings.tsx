@@ -6,6 +6,7 @@ import { IconButton } from "../primitives/Button";
 import { speakLine } from "../../lib/call-voice";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
+import { RealtimeVoiceSettings } from "./RealtimeVoiceSettings";
 
 const SAMPLES: Record<CallLanguage, string> = {
   en: "Dark mode is asking whether to follow the phone's setting. Want me to answer it?",
@@ -71,6 +72,7 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
           onChange={(speed) => save({ callSpeed: Number(speed) })}
         />
       </Row>
+      <RealtimeVoiceSettings settings={settings} save={save} />
     </Group>
   );
 }

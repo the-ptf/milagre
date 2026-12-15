@@ -210,6 +210,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     if (call && message) {
       callTimings?.begin(message.id, message.at);
       flow.holdEffects(message.id, options?.holdMs);
+      flow.promise(message.id, options);
     }
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);

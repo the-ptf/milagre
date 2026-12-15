@@ -2,7 +2,7 @@ import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
-import { normalizeCallLanguage, normalizeCallSpeed, normalizeCallVoices } from "./orchestrator-voice.mjs";
+import { REALTIME_MODELS, normalizeCallLanguage, normalizeCallSpeed, normalizeCallVoices, normalizeRealtimeModel } from "./orchestrator-voice.mjs";
 
 export const ORCHESTRATOR_MASCOT = Object.freeze({
   version: 1,
@@ -155,6 +155,8 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   callVoices: Object.freeze({ en: "af_heart", pt: "pf_dora" }),
   callSpeed: 1,
   callLanguage: "en",
+  realtimeVoice: false,
+  realtimeModel: REALTIME_MODELS[0].id,
   name: "Angelo",
   boardHidden: false,
   autoStart: true,
@@ -262,6 +264,8 @@ export function normalizeOrchestratorSettings(raw) {
     callVoices: normalizeCallVoices(value.callVoices),
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),
+    realtimeVoice: value.realtimeVoice === true,
+    realtimeModel: normalizeRealtimeModel(value.realtimeModel),
     name: savedName(value.name),
     boardHidden: value.boardHidden === true,
     suggestSeparateWorkInChats: value.suggestSeparateWorkInChats === true,

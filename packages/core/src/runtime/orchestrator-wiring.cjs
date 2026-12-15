@@ -22,6 +22,8 @@ const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { TRIAGE_SCHEMA, triageModel } = require("../orchestrator/call-triage.cjs");
 const { readBoard } = require("../orchestrator/call-board.cjs");
+const { createRealtimeTools, realtimeSession, startRealtime } = require("../orchestrator/realtime.cjs");
+const { REALTIME_KEY_SECRET } = require("@milagre/shared/orchestrator-voice");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 const { pullRequestUrls } = require("../merged-work.cjs");
@@ -267,7 +269,7 @@ function isTaskChat(store, projectPath, session, taskId) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation, secrets },
   {
     projectRegistry,
     projectName,
@@ -437,6 +439,7 @@ function registerOrchestrator(
   });
   wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
+  registerRealtimeCommands(commands, orchestrator, store, secrets);
   const taskSweep = createTaskSweep({
     store,
     ports: {
@@ -518,6 +521,28 @@ module.exports = {
   signedInAccountUsage,
   withTaskChat,
 };
+
+/** A realtime call's three commands: start it (a client secret, or the answer to a desktop's WebRTC offer), run its tools, and keep its turns. */
+function registerRealtimeCommands(commands, orchestrator, store, secrets) {
+  const tools = createRealtimeTools({
+    context: () => orchestrator.callBoard(),
+    send: async (text, options) => {
+      const task = await orchestrator.send(text, options);
+      return { messageId: store.read().messages.findLast((message) => message.role === "user" && message.taskId === task?.id)?.id ?? null };
+    },
+  });
+  commands.handle("orchestrator:realtime:start", async (_event, options) => {
+    const settings = orchestrator.settings();
+    if (!settings.enabled || !settings.realtimeVoice) throw new Error("Realtime voice is off in Settings › Angelo › Voice calls.");
+    const sdp = typeof options?.sdp === "string" && options.sdp ? options.sdp : null;
+    const [key, context] = await Promise.all([secrets?.vault.hostValue(REALTIME_KEY_SECRET, "realtime voice call") ?? null, orchestrator.callBoard()]);
+    return startRealtime({ key, sdp, session: realtimeSession({ settings, context, transport: sdp ? "webrtc" : "websocket" }) });
+  });
+  commands.handle("orchestrator:realtime:tool", (_event, call, name, args) =>
+    tools(String(call ?? ""), String(name ?? ""), args && typeof args === "object" && !Array.isArray(args) ? args : {}),
+  );
+  commands.handle("orchestrator:realtime:turn", (_event, call, heard, said) => orchestrator.recordCallTurn(call, heard, said));
+}
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {
