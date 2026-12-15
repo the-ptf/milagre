@@ -9555,12 +9555,16 @@ function pushHost(t, initial = "index") {
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
   const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
   const angeloHomes = [],
-    connects = [];
+    connects = [],
+    connecting = deferred();
   const session = {
     booted: true,
     hosts: [host, hidden],
     connect: async (link, remember) => {
+      const current = ++generation;
       connects.push([link.id, remember]);
+      await connecting.promise;
+      if (current !== generation) return false;
       session.client = { url: link.id };
       return true;
     },
@@ -9590,7 +9594,11 @@ function pushHost(t, initial = "index") {
       "./routes-native": routesNative(),
       "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
-      "./use-orchestrator-client": { useShownOrchestratorHost: () => host.id, showOrchestratorOn: (id) => (angeloHomes.push(id), id !== hidden.id) },
+      "./use-orchestrator-client": {
+        useShownOrchestratorHost: () => host.id,
+        holdsComputer: (id) => id !== hidden.id,
+        showOrchestratorOn: (id) => void angeloHomes.push(id),
+      },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -9629,6 +9637,8 @@ function pushHost(t, initial = "index") {
     hidden,
     angeloHomes,
     connects,
+    connecting,
+    computer: () => session.client.url,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9655,9 +9665,25 @@ test("an Angelo notice opens that computer's Angelo, connecting first to a compu
   screen.back();
   screen.tapAngelo(screen.hidden.id);
   await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example"], "a computer the phone can't reach yet isn't Angelo's home: the home would move off it");
+  screen.connecting.resolve();
+  await settle();
   assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
   assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
   assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
+
+test("leaving the screen while an Angelo notice connects to a hidden computer keeps the open computer and Angelo's home", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.equal(screen.connects.length, 1);
+  screen.switchChat("3");
+  screen.connecting.resolve();
+  await settle();
+  assert.equal(screen.computer(), "https://mac.example");
+  assert.deepEqual(screen.angeloHomes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
 });
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {

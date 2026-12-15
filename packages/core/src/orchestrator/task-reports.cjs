@@ -1,4 +1,4 @@
-const { activityBusy, createActivityTracker, notificationPreview, outlivesTurn } = require("@milagre/shared/chat-activity");
+const { createActivityTracker, notificationPreview, outlivesTurn } = require("@milagre/shared/chat-activity");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { plainAnswer } = require("./assistant.cjs");
 
@@ -40,8 +40,8 @@ function reportText(task, { failed, body }) {
  * ends: what its agent said, or why its turn or the background work that turn started failed, as the reply to that
  * request. The request is the one that had reached the agent when the turn started (`message-sent` fires only when a
  * message starts or steers into a turn, never while it is queued), so a follow-up queued behind a running turn gets its
- * own report. A turn that ends while its background work goes on owes its report until the Chat settles, even when the
- * next request starts meanwhile. One report per request, so the owner's own turns in the task's Chat and the checks' fix
+ * own report. A turn that ends while background work goes on owes its report until the last of that work ends, even when
+ * the next request starts or fails meanwhile; a failed turn reports at once, since that work can't change it. One report per request, so the owner's own turns in the task's Chat and the checks' fix
  * rounds don't post again. A turn stopped by a usage limit is moved, not reported.
  */
 function createTaskReports({ store, chatKeyOf, say }) {
@@ -73,10 +73,11 @@ function createTaskReports({ store, chatKeyOf, say }) {
     chat.preview = "";
   }
   function settle(chat, chatKey) {
+    const working = activity.background(chatKey) > 0;
+    const due = chat.owed.filter((entry) => entry.failed || !working);
+    chat.owed = chat.owed.filter((entry) => !due.includes(entry));
     const task = taskOf(chatKey);
-    const owed = chat.owed.splice(0);
-    if (!task) return;
-    for (const entry of owed) {
+    for (const entry of task ? due : []) {
       const { messages } = store.read();
       const asked = messages.find((message) => message.id === entry.id);
       if (!asked || messages.some((message) => message.answers === asked.id && message.report)) continue;
@@ -84,6 +85,7 @@ function createTaskReports({ store, chatKeyOf, say }) {
       const outcome = !entry.failed && work ? { failed: true, body: `${work} failed` } : entry;
       say({ role: "bot", taskId: task.id, text: reportText(task, outcome), answers: asked.id, report: true }, { source: chatKey, urgent: outcome.failed });
     }
+    if (working) return;
     chat.owners.clear();
     chat.failures.clear();
   }
@@ -94,8 +96,8 @@ function createTaskReports({ store, chatKeyOf, say }) {
       else if (event?.type === "text-delta") chat.preview = notificationPreview(chat.preview, event.text, event.startsMessage);
       else if (event?.type === "subagent-update") background(chat, event.agent ?? {});
       else if (isTurnEnd(event)) ended(chat, chatKey, event);
-      const { previous, next } = activity.observe(chatKey, event);
-      if (previous !== next && activityBusy(previous) && !activityBusy(next) && chat.owed.length) settle(chat, chatKey);
+      const { next } = activity.observe(chatKey, event);
+      if (chat.owed.length && next !== "working" && next !== "waiting") settle(chat, chatKey);
     },
   };
 }

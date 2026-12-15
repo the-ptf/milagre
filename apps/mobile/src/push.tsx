@@ -7,7 +7,7 @@ import { relayRuntime } from "./relay-native";
 import { lanRoutes } from "./routes-native";
 import { savedHosts } from "./hosts-native";
 import { useSession } from "./session";
-import { showOrchestratorOn, useShownOrchestratorHost } from "./use-orchestrator-client";
+import { holdsComputer, showOrchestratorOn, useShownOrchestratorHost } from "./use-orchestrator-client";
 import { angeloNotificationHost, createPushController, notificationTarget, viewedAngelo, viewedChat, type PushView } from "./push-controller";
 import { nativeActivity } from "./live-activity-native";
 import { pushNative, pushStore } from "./push-native";
@@ -165,9 +165,13 @@ function usePushState() {
       const angelo = angeloNotificationHost(pending.data, hosts);
       if (angelo) {
         const url = hostUrl(angelo);
-        if (!showOrchestratorOn(url) && sessionRef.current.client?.url !== url && !(await sessionRef.current.connect(angelo, false))) return;
-        if (pending.ticket === ticket.current) openChat("/orchestrator");
-        return;
+        if (!holdsComputer(url) && sessionRef.current.client?.url !== url) {
+          const connecting = sessionRef.current.connect(angelo, false);
+          targetGeneration.current = sessionRef.current.navigationVersion();
+          if (!(await connecting) || pending.ticket !== ticket.current) return;
+        }
+        showOrchestratorOn(url);
+        return openChat("/orchestrator");
       }
       const target = notificationTarget(pending.data, hosts);
       if (!target) throw new Error("This notification belongs to a computer that is no longer paired. Pair it again to open its Chat.");

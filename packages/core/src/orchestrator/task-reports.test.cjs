@@ -147,6 +147,32 @@ test("a turn whose background work outlives it keeps its report when the next re
   );
 });
 
+for (const outcome of ["completed", "failed"])
+  test(`a request that fails reports at once, while an earlier turn's report waits for its background work, which ${outcome}`, (t) => {
+    const { store, reports, asked, said } = setup(t);
+    const watcher = (status) => ({ type: "subagent-update", agent: { id: "a1", title: "CI watcher", background: true, status } });
+    reports.observe(CHAT, { type: "message-sent" });
+    reports.observe(CHAT, { type: "turn-started" });
+    reports.observe(CHAT, watcher("running"));
+    reports.observe(CHAT, { type: "text-delta", text: "Waiting for CI.", startsMessage: true });
+    reports.observe(CHAT, { type: "turn-completed" });
+    const followUp = store.addMessage({ role: "user", text: "and post the link", taskId: "t1" });
+    reports.observe(CHAT, { type: "message-sent" });
+    reports.observe(CHAT, { type: "turn-started" });
+    reports.observe(CHAT, { type: "turn-failed", message: "Overloaded" });
+    const told = () => said.map((message) => [message.answers, message.text]);
+    const stopped = [followUp.id, "Merge the approved PR stopped: Overloaded. Open its Chat to see what happened."];
+    assert.deepEqual(told(), [stopped]);
+    reports.observe(CHAT, watcher("running"));
+    assert.deepEqual(told(), [stopped]);
+    reports.observe(CHAT, watcher(outcome));
+    const first =
+      outcome === "failed"
+        ? "Merge the approved PR stopped: CI watcher failed. Open its Chat to see what happened."
+        : "Merge the approved PR finished: Waiting for CI.";
+    assert.deepEqual(told(), [stopped, [asked.id, first]]);
+  });
+
 test("a turn seen only from its end, as after a restart, still reports to the task's latest request", (t) => {
   const { reports, asked, said } = setup(t);
   reports.observe(CHAT, { type: "text-delta", text: "Merged.", startsMessage: true });
