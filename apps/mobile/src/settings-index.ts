@@ -223,6 +223,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Fix-up model",
     keywords: "correction automatic haiku codex gemini kiro",
   },
+  { page: "voice", title: "Modo óculos", keywords: "meta oakley ray-ban bluetooth óculos glasses hands-free push to talk" },
   { page: "voice", title: "Enable dictation", keywords: "voice microphone hide disable speech to text shortcut" },
   { page: "voice", title: "Spoken symbols", keywords: "dictation backticks inline code insert newline" },
   {
