@@ -274,6 +274,8 @@ The launcher switches between light and dark without asking the app. Rings and t
 
 **Call Angelo** starts `CallAngeloActivity`, which saves the route and opens the app. The activity isn't exported, so no other app can start a call.
 
+Anything that removes a permission in `app.json` removes it from the whole Android app. `expo-image-picker` with `microphonePermission: false` took `RECORD_AUDIO` away from calls and dictation, so it names the same reason as `expo-audio` instead.
+
 ## Images
 
 `GET /media?projectPath=<abs>&path=<abs>` streams an image file to the paired app through the same authenticated bridge (token, Host and Origin rules). It serves only png, jpeg, gif, webp and heic files (checked by extension and file header) up to 15 MiB, and only from inside the Project's Worktrees, the Project's `.milagre/images` folder, the host profile's `mobile-attachments` folder and the folders where agents save generated images. Paths are resolved through symlinks first. Anything else returns 403, a non-image returns 415 and a relative path returns 400.

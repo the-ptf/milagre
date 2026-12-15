@@ -64,6 +64,9 @@ private const val MONTHS_HEIGHT = 16f
 /** How wide a calendar this tall wants to be. */
 fun calendarWidth(height: Float, weeks: Int) = max(1f, (height - MONTHS_HEIGHT - CELL_GAP * 6) / 7) * weeks + CELL_GAP * max(0, weeks - 1)
 
+/** How tall a calendar this wide gets. */
+fun calendarHeight(width: Float, weeks: Int) = max(1f, (width - CELL_GAP * max(0, weeks - 1)) / max(1, weeks)) * 7 + CELL_GAP * 6 + MONTHS_HEIGHT
+
 fun calendarBitmap(context: Context, width: Dp, height: Dp, weeks: List<Week>, layer: CalendarLayer): Bitmap = Drawing(context, width, height).run {
   val gap = px(CELL_GAP)
   val top = px(MONTHS_HEIGHT)

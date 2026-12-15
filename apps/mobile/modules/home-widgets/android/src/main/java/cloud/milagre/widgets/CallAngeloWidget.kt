@@ -80,16 +80,16 @@ private fun CallAngelo(look: AngeloLook) {
         Label(look.name, size = 16.sp, strong = true, modifier = GlanceModifier.defaultWeight().padding(horizontal = 8.dp))
         if (size.width >= 150.dp) CallDisc(look)
       }
-      else -> Card(look)
+      else -> Card(look, minOf(size.width * 0.45f, size.height * 0.4f).coerceIn(56.dp, 96.dp))
     }
   }
 }
 
 @Composable
-private fun Card(look: AngeloLook) {
+private fun Card(look: AngeloLook, mascot: Dp) {
   Column(GlanceModifier.fillMaxSize().padding(start = 10.dp, top = 12.dp, end = 16.dp, bottom = 14.dp)) {
     Row(GlanceModifier.fillMaxWidth()) {
-      Mascot(look, 64.dp)
+      Mascot(look, mascot)
       Spacer(GlanceModifier.defaultWeight())
       Box(GlanceModifier.padding(top = 4.dp)) { CallDisc(look) }
     }

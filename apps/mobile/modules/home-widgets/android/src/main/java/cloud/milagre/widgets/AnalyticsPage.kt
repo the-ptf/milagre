@@ -123,8 +123,9 @@ private const val LARGE_GAPS = 46
 @Composable
 private fun LargeAnalytics(figures: Figures, stale: Boolean, space: UsageSpace) {
   val text = LARGE_TEXT * LocalContext.current.resources.configuration.fontScale
-  val height = (space.height - text - LARGE_GAPS).coerceAtLeast(60f)
-  val width = min(space.width - 112, calendarWidth(height, figures.weeks.size))
+  val room = (space.height - text - LARGE_GAPS).coerceAtLeast(60f)
+  val width = min(space.width - 112, calendarWidth(room, figures.weeks.size))
+  val height = min(room, calendarHeight(width, figures.weeks.size))
   Column(GlanceModifier.fillMaxSize()) {
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
       UsageTotal(figures, stale, 26.sp)
@@ -134,10 +135,10 @@ private fun LargeAnalytics(figures: Figures, stale: Boolean, space: UsageSpace) 
     Spacer(GlanceModifier.height(8.dp))
     UsageSplit(figures.agents, space.width, named = true)
     Spacer(GlanceModifier.height(12.dp))
-    Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
+    Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
       UsageCalendar(figures.weeks, width, height)
       Spacer(GlanceModifier.width(12.dp))
-      Column(GlanceModifier.defaultWeight()) {
+      Column(GlanceModifier.defaultWeight().height(height.dp)) {
         Label(figures.quarter, number(stale), 14.sp, strong = true)
         Label("Past 90 days", "ink2")
         Label(figures.activeDays, "ink3")

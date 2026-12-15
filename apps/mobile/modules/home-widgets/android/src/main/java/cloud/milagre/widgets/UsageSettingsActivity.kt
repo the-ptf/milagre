@@ -143,7 +143,7 @@ private fun LazyListScope.accountChoices(snapshot: WidgetSnapshot, choice: Usage
       }
     }
   }
-  item { Note(if (several) "With none checked, the widget shows every account of the computers chosen above, or of the one active last." else "With none checked, the widget shows every account.") }
+  item { Note(if (several) "With none checked, the widget shows the accounts of the computers chosen above, or of the one active last." else "With none checked, the widget picks them itself, those with a limit first.") }
 }
 
 private fun filterBy(snapshot: WidgetSnapshot, choice: UsageChoice, computer: Computer): UsageChoice {
