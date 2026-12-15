@@ -254,6 +254,8 @@ export interface OrchestratorMessage {
   sources?: ReplySource[];
   /** On Angelo replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
+  /** A result Angelo reports back after its first reply to `answers` (a call's handoff, a task's start): shown on its own and spoken on a live call. */
+  report?: boolean;
   /** A message an Orchestrator Routine's Run sent, in place of the owner. */
   routine?: OrchestratorRoutineRef | null;
   /** On an idea Angelo proposed: what it would do and what the owner said to it. */
@@ -337,6 +339,8 @@ export function normalizeOrchestratorRunners(raw: unknown): Record<string, Orche
 
 /** The task id Angelo's own Chat carries in `session.orchestrator`: it belongs to no task. */
 export const ASSISTANT_TASK_ID: "orchestrator-assistant";
+export const ANGELO_NOTICE_CHAT: "milagre-angelo";
+export const ANGELO_NOTICE_PREFIX: "angelo:";
 
 export const ORCHESTRATOR_MASCOT: {
   readonly version: 1;

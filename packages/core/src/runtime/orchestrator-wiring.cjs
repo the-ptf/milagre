@@ -3,6 +3,7 @@ const { antigravityWindowQuota } = require("../antigravity-usage.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
+const { ANGELO_NOTICE_CHAT, ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
 const os = require("node:os");
 const path = require("node:path");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -16,7 +17,7 @@ const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { createIdeaFollowUps } = require("../orchestrator/idea-follow-ups.cjs");
-const { ANGELO_CONVERSATION, IDEA_ACTIONS } = require("@milagre/shared/orchestrator-ideas");
+const { IDEA_ACTIONS } = require("@milagre/shared/orchestrator-ideas");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
@@ -268,6 +269,15 @@ function isTaskChat(store, projectPath, session, taskId) {
   );
 }
 
+/**
+ * The notice for a message Angelo posted on its own (a reply after working on it, or an idea), or null: the Chat that did
+ * the work (`source`) may be snoozed, which holds back finished work but not a failure (`urgent`), as for that Chat's own push.
+ */
+function angeloNotice(message, { source = null, urgent = false, title = null } = {}, { name, sessionOf, now = Date.now() }) {
+  if (!urgent && source && Number(sessionOf(source)?.snoozed_until) > now) return null;
+  return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: title ?? name, body: message.text, ...(source && { source }) };
+}
+
 function registerOrchestrator(
   { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
@@ -283,8 +293,9 @@ function registerOrchestrator(
     remote,
     git,
     routines,
+    notifyWaiting,
   },
-  { heldState, scopeStates, executionScopeForChat, notifyWaiting, aside },
+  { heldState, scopeStates, executionScopeForChat, aside },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -397,6 +408,11 @@ function registerOrchestrator(
           .map((connector) => connector.name)
           .filter(Boolean),
       speakAhead: (lines, voices) => voice.ahead(lines, voices),
+      notify: (message, meta) => {
+        const sessionOf = (key) => heldState(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)];
+        const notice = angeloNotice(message, meta, { name: store.read().settings.name, sessionOf });
+        if (notice) notifyWaiting?.(notice);
+      },
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
@@ -435,7 +451,6 @@ function registerOrchestrator(
           .map((secret) => secret.name),
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
       withTimeout,
-      notify: (notice) => notifyWaiting?.({ ...notice, chatId: ANGELO_CONVERSATION }),
     },
   });
   wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates });
@@ -513,6 +528,7 @@ function registerOrchestrator(
 }
 
 module.exports = {
+  angeloNotice,
   claudeSignedIn,
   isTaskChat,
   lookupQueue,

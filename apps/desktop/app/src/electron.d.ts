@@ -1004,6 +1004,8 @@ export type MilagreBridge = DesktopBridgeBase & {
   syncNotifications: (state: {
     projectPath: string;
     activeChatId: string | null;
+    /** Angelo's conversation is on screen: its replies don't notify while the window is in front. */
+    angeloShown?: boolean;
     unread: string[];
     notifyOnCompletion: boolean;
     showDockBadge: boolean;
@@ -1040,8 +1042,6 @@ export type MilagreBridge = DesktopBridgeBase & {
   onOpenChat: (callback: (chatId: string) => void) => () => void;
   /** The "phone paired" notification was clicked: the window is back, and Settings → Phone & sharing should open. */
   onOpenPhoneSettings: (callback: () => void) => () => void;
-  /** A notification about Angelo's conversation was clicked, such as a new idea: the window is back, and Angelo should open. */
-  onOpenAngelo: (callback: () => void) => () => void;
 };
 
 declare global {

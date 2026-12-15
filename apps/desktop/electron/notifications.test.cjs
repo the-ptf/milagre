@@ -497,21 +497,6 @@ test("notification schedules silence waiting and completion alerts while retaini
   assert.equal(shown.length, 1);
 });
 
-test("an Angelo idea shows once and opens Angelo's conversation", () => {
-  const { notifier, shown, opened } = setup();
-  const idea = { chatId: "angelo:conversation", requestId: "angelo-idea:i1", title: "Angelo has an idea", body: "Want me to fix it there too?" };
-  assert.equal(notifier.notify(idea), true);
-  assert.equal(notifier.notify(idea), false);
-  assert.equal(notifier.open.size, 0);
-  shown[0].emit("click");
-  assert.deepEqual(opened, ["angelo:conversation"]);
-  assert.equal(
-    notifier.notify({ ...idea, chatId: "mac-2|angelo:conversation", requestId: "angelo-idea:i2" }),
-    false,
-    "another computer's Angelo can't open here",
-  );
-});
-
 test("a ready PR opens its Chat without registering a pending question", () => {
   const { notifier, shown, opened } = setup();
   const ready = { ...notice, requestId: "babysit-ready:r1" };
@@ -529,4 +514,22 @@ test("a ready PR opens its Chat without registering a pending question", () => {
   assert.equal(shown[2].closed, true);
   assert.deepEqual(opened, [notice.chatId]);
   assert.equal(notifier.notify(notice), false);
+});
+
+test("a reply Angelo posts after working in the background notifies like a finished turn and opens the conversation", () => {
+  const { notifier, shown, opened, state } = setup();
+  const reply = { chatId: "milagre-angelo", requestId: "angelo:m1", title: "Angelo", body: "Three open issues are yours." };
+  assert.equal(notifier.notify(reply), true);
+  assert.equal(shown[0].options.title, "Angelo");
+  shown[0].emit("click");
+  assert.deepEqual(opened, ["milagre-angelo"]);
+  state.focused = true;
+  notifier.sync({ activeChatId: "/p#2" });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m2" }), true, "Milagre is in front on another Chat");
+  notifier.sync({ activeChatId: null, angeloShown: true });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m3" }), false, "not while the conversation is on screen");
+  state.focused = false;
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m4" }), true, "on screen in a window in the background");
+  notifier.sync({ notifyOnCompletion: false });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m5" }), false, "Notify when done is off");
 });

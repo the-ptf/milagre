@@ -3,10 +3,10 @@ const { computerOfKey } = require("@milagre/shared/chat-scopes");
 const { completionNotice, notificationText } = require("@milagre/shared/attention");
 const { createActivityTracker } = require("@milagre/shared/chat-activity");
 const { parseNotificationChime } = require("@milagre/shared/notification-chimes");
-const { ANGELO_CONVERSATION, IDEA_NOTICE } = require("@milagre/shared/orchestrator-ideas");
 
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
 const { thisComputer } = require("@milagre/shared/host-computer");
+const { ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
 
 const MAX_TITLE = 120;
 
@@ -53,15 +53,17 @@ class AttentionNotifier {
     this.unread = new Set();
     /** @type {string | null} */
     this.activeChatId = null;
+    this.angeloShown = false;
     this.notifyOnCompletion = true;
     this.showDockBadge = true;
     this.open = new Map();
     this.asked = new Map();
   }
 
-  /** @param {{ projectPath?: string; activeChatId?: string | null; unread?: string[]; notifyOnCompletion?: boolean; showDockBadge?: boolean }} [state] */
-  sync({ projectPath, activeChatId = null, unread = [], notifyOnCompletion = true, showDockBadge = true } = {}) {
+  /** @param {{ projectPath?: string; activeChatId?: string | null; angeloShown?: boolean; unread?: string[]; notifyOnCompletion?: boolean; showDockBadge?: boolean }} [state] */
+  sync({ projectPath, activeChatId = null, angeloShown = false, unread = [], notifyOnCompletion = true, showDockBadge = true } = {}) {
     this.activeChatId = typeof activeChatId === "string" ? activeChatId : null;
+    this.angeloShown = angeloShown === true;
     this.notifyOnCompletion = notifyOnCompletion === true;
     this.showDockBadge = showDockBadge === true;
     if (typeof projectPath === "string") {
@@ -134,13 +136,15 @@ class AttentionNotifier {
   /** @param {{ chatId?: string; requestId?: string; title?: string; body?: string }} [notice] */
   notify({ chatId, requestId, title, body } = {}) {
     const key = keyOf(String(chatId), String(requestId));
-    const ready = Boolean(chatId && (requestId?.startsWith("babysit-ready:") || (requestId?.startsWith(IDEA_NOTICE) && chatId === ANGELO_CONVERSATION)));
+    const angelo = Boolean(chatId && requestId?.startsWith(ANGELO_NOTICE_PREFIX));
+    const ready = Boolean(chatId && requestId?.startsWith("babysit-ready:")) || angelo;
     if (
+      (angelo && !this.notifyOnCompletion) ||
       (!ready && !this.open.has(key)) ||
       this.open.get(key) ||
       this.readyNotifications.has(key) ||
       this.isHidden(String(chatId)) ||
-      this.isAppFocused() ||
+      (this.isAppFocused() && (!angelo || this.angeloShown)) ||
       !notificationAllowed(this.schedule, this.now())
     )
       return false;

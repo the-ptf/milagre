@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { angeloTarget, createPushController, notificationTarget, shouldPresentNotification, SHEETS_OVER_CHAT, viewedChat } from "./push-controller.ts";
+import {
+  angeloNotificationHost,
+  createPushController,
+  notificationTarget,
+  shouldPresentNotification,
+  SHEETS_OVER_CHAT,
+  viewedAngelo,
+  viewedChat,
+} from "./push-controller.ts";
 import { createPushStore } from "./push-store.ts";
 import type { SavedHost } from "./hosts-store.ts";
 const deviceId = "b6e2df4b-972b-4e7b-bc65-6cda0a173798";
@@ -159,16 +167,25 @@ test("foreground alerts are suppressed for the current Chat only", () => {
   assert.equal(shouldPresentNotification(data, { hostId: "https://other.example", chatId: "/project#1" }), true);
 });
 
-test("an Angelo notice opens a remembered computer's Angelo, and is quiet while Angelo is on screen", () => {
+test("an Angelo reply opens the conversation on its computer and shows unless the phone shows the conversation", () => {
   const angelo = { kind: "milagre-angelo", hostId: host.id, eventId: "event-2" };
-  assert.deepEqual(angeloTarget(angelo, [host]), { host, eventId: "event-2" });
-  assert.equal(angeloTarget({ ...angelo, hostId: "https://unknown.example" }, [host]), null);
-  assert.equal(angeloTarget(data, [host]), null);
-  assert.equal(notificationTarget(angelo, [host]), null);
-  const onAngelo = viewedChat("/orchestrator", { hostId: host.id, chatId: "angelo:conversation" }, null, host.id);
-  assert.equal(shouldPresentNotification(angelo, onAngelo), false);
+  assert.equal(angeloNotificationHost(angelo, [host]), host);
+  assert.equal(angeloNotificationHost({ ...angelo, hostId: "https://unknown.example" }, [host]), null);
+  assert.equal(angeloNotificationHost(data, [host]), null);
+  assert.equal(notificationTarget(angelo, [host]), null, "it opens no Chat");
+  const conversation = viewedAngelo("/orchestrator", host.id);
+  assert.deepEqual(viewedChat("/orchestrator", conversation, null, host.id), conversation);
+  assert.equal(viewedAngelo("/chat", host.id), null);
+  assert.equal(shouldPresentNotification(angelo, conversation), false);
   assert.equal(shouldPresentNotification(angelo, { hostId: host.id, chatId: "/project#1" }), true);
-  assert.equal(shouldPresentNotification(data, onAngelo), true);
+  assert.equal(shouldPresentNotification(angelo, null), true);
+  assert.equal(shouldPresentNotification(data, conversation), true);
+  const home = "https://studio.example";
+  const shown = viewedAngelo("/orchestrator", home);
+  assert.equal(shouldPresentNotification({ ...angelo, hostId: home }, shown), false, "Angelo shows its home's conversation");
+  assert.equal(shouldPresentNotification(angelo, shown), true, "a Chat open on the Mac doesn't show the Mac's Angelo");
+  assert.deepEqual(viewedChat("/confirm-sheet", null, shown, host.id, home), shown, "a sheet over Angelo keeps it viewed");
+  assert.equal(viewedChat("/confirm-sheet", null, shown, host.id, host.id), null);
 });
 
 test("a sheet over the Chat keeps it viewed; other pages and another computer do not", () => {

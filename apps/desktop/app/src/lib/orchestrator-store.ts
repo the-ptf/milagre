@@ -49,10 +49,6 @@ function start() {
   if (started) return;
   started = true;
   window.milagre.onOrchestrator?.(apply);
-  window.milagre.onOpenAngelo?.(() => {
-    selectAngeloView("chat");
-    requestOrchestratorPage();
-  });
   void window.milagre
     .readOrchestrator?.()
     .then(apply)
@@ -290,6 +286,9 @@ export function selectAngeloView(view: AngeloView, boardProject = view === "boar
   page = { view, boardProject };
   navChanged();
 }
+
+/** Which of Angelo's views its page shows (conversation, Board or Routines), for notifications. */
+export const useAngeloView = () => useSyncExternalStore(subscribeNav, () => page.view);
 
 export function focusOrchestratorBox() {
   boxFocus += 1;

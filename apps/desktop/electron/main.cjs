@@ -1,5 +1,4 @@
 // @ts-check
-const { ANGELO_CONVERSATION } = require("@milagre/shared/orchestrator-ideas");
 const { createAgentCursor } = require("./agent-cursor.cjs");
 const { createQuitHandler } = require("./quit.cjs");
 const { createEditorOpener } = require("./editor-open.cjs");
@@ -39,6 +38,19 @@ function hasOpenedProjectsBefore() {
 }
 const { pathToFileURL } = require("node:url");
 const { connectDesktopRuntime } = require("./daemon-runtime.cjs");
+const { ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
+const angeloNotice = (notice) => String(notice?.requestId ?? "").startsWith(ANGELO_NOTICE_PREFIX);
+
+/**
+ * The notice to show for a host event, this computer's or a paired one's: a waiting notice follows Notify when waiting. A
+ * reply from this computer's Angelo follows Notify when done, which the notifier checks; another computer's Angelo isn't
+ * the conversation this one opens.
+ */
+function waitingNotice(channel, payload, notifyWhenWaiting) {
+  if (channel === "computers:event")
+    return payload.channel === "notification:waiting" && notifyWhenWaiting && !angeloNotice(payload.payload) ? payload.payload : null;
+  return channel === "notification:waiting" && (notifyWhenWaiting || angeloNotice(payload)) ? payload : null;
+}
 const { ensureDaemon } = require("@milagre/daemon/bootstrap");
 const { loadLoginEnvironment } = require("@milagre/core/agents/environment");
 const { detectEditors, openInEditor, requireWorktreeRoot } = require("@milagre/core/editors");
@@ -102,8 +114,6 @@ function startPasskeys() {
     passkeys.attach(session);
   };
 }
-const notificationChannel = (chatId) => (chatId === ANGELO_CONVERSATION ? "notification:open-angelo" : "notification:open-chat");
-
 async function startDesktop() {
   const hostOptions = {
     dataDir: app.getPath("userData"),
@@ -423,7 +433,7 @@ async function startDesktop() {
   showMainWindow = () => bringForward(mainWindow, background);
   const openFromNotification = (channel, ...args) => showMainWindow()?.webContents.send(channel, ...args);
   ipcMain.handle("deep-link:ready", (event) => chatLinks.ready(event.sender));
-  const openChatFromNotification = (chatId) => openFromNotification(notificationChannel(chatId), chatId);
+  const openChatFromNotification = (chatId) => openFromNotification("notification:open-chat", chatId);
 
   const notifier = new AttentionNotifier({
     createNotification: ({ title, subtitle, body, silent }) =>
@@ -519,7 +529,6 @@ async function startDesktop() {
         }
         if (channel === "computers:event") {
           if (payload.channel === "agent:event") notifier.observe(payload.payload.chatId, payload.payload.event);
-          if (payload.channel === "notification:waiting" && notifyWhenWaiting && notificationsSupported()) notifier.notify(payload.payload);
         }
         routeBrowserPanelClose(channel, payload, {
           closePage: (chatKey, targetId) => panelPages.closePage(chatKey, targetId),
@@ -528,7 +537,8 @@ async function startDesktop() {
         });
         if (channel === "computers:forgotten") notifier.forgetComputer(payload.computerId);
         if (channel === "agent:event") notifier.observe(payload.chatId, payload.event);
-        if (channel === "notification:waiting" && notifyWhenWaiting && notificationsSupported()) notifier.notify(payload);
+        const notice = waitingNotice(channel, payload, notifyWhenWaiting);
+        if (notice && notificationsSupported()) notifier.notify(notice);
         if (channel === "phone:paired") void deviceNotices.paired(payload);
         if (channel === "app-update:auto") updates.setAuto(payload?.autoUpdate === true);
         if (channel === "keybindings:changed" && payload?.rules) setForwardedRules(payload.rules);

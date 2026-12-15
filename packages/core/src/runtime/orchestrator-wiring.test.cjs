@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { claudeSignedIn, isTaskChat, signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
+const { angeloNotice, claudeSignedIn, isTaskChat, signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
 const { createAccounts } = require("../orchestrator/limits.cjs");
 const { isHiddenTaskChat, isListedChat } = require("@milagre/shared/chats");
 const { applyStatePatch, diffState } = require("@milagre/shared/state-patch");
@@ -238,4 +238,21 @@ test("call triage prefers Claude only when its CLI is installed and an account c
   assert.equal(claudeSignedIn(snapshot({ ...ready, installed: false, accounts: [{ id: "default", state: "unknown" }] })), false);
   assert.equal(claudeSignedIn(snapshot({ ...ready, accounts: [{ id: "default", state: "signed-out" }] })), false);
   assert.equal(claudeSignedIn(snapshot(null)), false);
+});
+
+test("Angelo's notice names the Chat that did the work, and a snoozed Chat's finished work stays quiet but its failure doesn't", () => {
+  const sessions = { "/p#3": { snoozed_until: 5000 }, "/p#4": { snoozed_until: 500 } };
+  const options = { name: "Angelo", sessionOf: (key) => sessions[key], now: 1000 };
+  const message = { id: "m1", text: "Merge the PR finished: merged #12." };
+  assert.deepEqual(angeloNotice(message, { source: "/p#4" }, options), {
+    chatId: "milagre-angelo",
+    requestId: "angelo:m1",
+    title: "Angelo",
+    body: message.text,
+    source: "/p#4",
+  });
+  assert.equal(angeloNotice(message, { source: "/p#3" }, options), null, "snoozed until 5000");
+  assert.equal(angeloNotice(message, { source: "/p#3", urgent: true }, options)?.requestId, "angelo:m1", "a failure reaches you anyway");
+  assert.equal(angeloNotice(message, undefined, options)?.source, undefined);
+  assert.equal(angeloNotice(message, { title: "Angelo has an idea" }, options)?.title, "Angelo has an idea", "an idea names itself");
 });

@@ -1,15 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { canRetractSuggestion } = require("@milagre/shared/orchestrator");
-const {
-  IDEA_NOTICE,
-  IDEAS_WAITING_MAX,
-  ideaReply,
-  ideaShowAt,
-  ideaTomorrow,
-  inQuietHours,
-  sameIdea,
-  startOfDay,
-} = require("@milagre/shared/orchestrator-ideas");
+const { IDEAS_WAITING_MAX, ideaReply, ideaShowAt, ideaTomorrow, inQuietHours, sameIdea, startOfDay } = require("@milagre/shared/orchestrator-ideas");
 
 const { LEARNED_SOURCE } = require("./memory-learn.cjs");
 
@@ -72,8 +63,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
       },
     }));
     const config = settings();
-    if (config.ideasNotify)
-      for (const post of posts) notify({ requestId: `${IDEA_NOTICE}${post.idea.id}`, title: `${config.name} has an idea`, body: post.text });
+    if (config.ideasNotify) for (const post of posts) notify(post, { title: `${config.name} has an idea` });
     return posts;
   }
 

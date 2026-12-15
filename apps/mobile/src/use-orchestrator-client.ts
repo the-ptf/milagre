@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { allComputers, useComputerViews } from "./all-computers";
 import type { Client, RecentProject } from "./client";
 import { showMascotAvatar } from "./mascot-avatar";
-import { chooseOrchestratorHome, type OrchestratorReading } from "./orchestrator-home";
+import { chooseOrchestratorHome, shownOrchestratorHost, type OrchestratorReading } from "./orchestrator-home";
 import type { OrchestratorState } from "./orchestrator-store";
 import { pairingStorage } from "./pairing-storage";
 import { useSession } from "./session";
@@ -35,6 +35,23 @@ const subscribe = (listener: () => void) => {
   };
 };
 const readHome = () => home;
+
+/**
+ * Shows `hostId`'s Angelo from now on, as when a notification about its conversation is opened. A computer the phone
+ * holds no connection to must be the open one first: the home moves off a computer it can't reach.
+ */
+export const showOrchestratorOn = (hostId: string) => setHome(hostId);
+
+/** Whether the phone holds a connection to `hostId` besides the open computer's; it holds none to a hidden computer. */
+export const holdsComputer = (hostId: string) => allComputers.clientFor(hostId) !== null;
+
+/** The computer whose Angelo conversation the phone shows (see `useOrchestratorClient`), without reading its state. */
+export function useShownOrchestratorHost(): string | null {
+  const session = useSession();
+  const saved = useSyncExternalStore(subscribe, readHome);
+  useComputerViews();
+  return shownOrchestratorHost(saved, session.client?.url ?? null, (id) => allComputers.clientFor(id) !== null);
+}
 const readLoaded = () => loaded;
 
 /** Show `hostId`'s Angelo from now on, as when the owner opens a notification from it. */
@@ -64,9 +81,9 @@ export function useOrchestratorClient(): OrchestratorHost {
   const ready = useSyncExternalStore(subscribe, readLoaded);
   const views = useComputerViews();
   const current = session.client?.url ?? null;
-  const homeClient = saved === null ? null : saved === current ? session.client : allComputers.clientFor(saved);
-  const client = homeClient ?? session.client;
-  const hostId = homeClient ? saved : current;
+  const hostId = shownOrchestratorHost(saved, current, (id) => allComputers.clientFor(id) !== null);
+  const client = hostId !== null && hostId !== current ? (allComputers.clientFor(hostId) ?? session.client) : session.client;
+  const homeClient = saved !== null && hostId === saved ? client : null;
   const shown = useOrchestratorState(client);
   const homeOff = !!homeClient && homeClient !== session.client && reading(shown) === false;
   const elsewhere = useOrchestrator(homeOff ? session.client : null);

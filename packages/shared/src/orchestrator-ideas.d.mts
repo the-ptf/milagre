@@ -64,9 +64,6 @@ export const IDEA_SOURCES: readonly IdeaSource[];
 export const IDEA_ACTIONS: readonly IdeaAction[];
 export const IDEAS_PER_DAY: readonly number[];
 export const IDEA_TOOL: "orchestrator_propose_idea";
-export const IDEA_NOTICE: "angelo-idea:";
-/** The chat id a notification about Angelo's conversation carries; opening it opens Angelo. */
-export const ANGELO_CONVERSATION: "angelo:conversation";
 /** New ideas wait in line up to this many; past it Angelo turns new ones away. */
 export const IDEAS_WAITING_MAX: number;
 export const IDEA_DEFAULTS: Readonly<IdeaSettings>;

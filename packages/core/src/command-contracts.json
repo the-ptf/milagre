@@ -11013,6 +11013,10 @@
             }
           ]
         },
+        "angeloShown": {
+          "enum": [false, true],
+          "description": "Angelo's conversation is on screen: its replies don't notify while the window is in front."
+        },
         "unread": {
           "type": "array",
           "items": {

@@ -29,7 +29,7 @@ const IDEA = {
 
 function ideasSetup(t, { clock = { now: at(14, 12) }, settings = {}, reply = BRIEFED } = {}) {
   const notices = [];
-  const context = setup(t, { reply, now: () => clock.now, extraPorts: { notify: (notice) => notices.push(notice) } });
+  const context = setup(t, { reply, now: () => clock.now, extraPorts: { notify: (message, meta) => notices.push({ id: message.id, ...meta }) } });
   context.store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...settings }) }));
   const ideaMessages = () => context.store.read().messages.filter((message) => message.kind === "idea");
   const propose = (idea = IDEA) => context.orchestrator.proposeIdea(idea, { source: "follow-up", projectPath: "/p/rdfood", fromTaskId: null });
@@ -43,7 +43,7 @@ test("an idea is Angelo's own message with a notification, and Do it starts a ta
   assert.equal(message.role, "bot");
   assert.equal(message.text, IDEA.text);
   assert.equal(message.idea.status, "open");
-  assert.deepEqual(notices, [{ requestId: `angelo-idea:${message.idea.id}`, title: "Angelo has an idea", body: IDEA.text }]);
+  assert.deepEqual(notices, [{ id: message.id, title: "Angelo has an idea" }]);
 
   const idea = orchestrator.resolveIdea(message.id, "accept");
   assert.equal(idea.status, "accepted");

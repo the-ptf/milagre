@@ -3,8 +3,6 @@ export const IDEA_SOURCES = Object.freeze(["follow-up", "scout"]);
 export const IDEA_ACTIONS = Object.freeze(["accept", "dismiss", "later", "never", "undo"]);
 export const IDEAS_PER_DAY = Object.freeze([3, 5, 10, 20, 30]);
 export const IDEA_TOOL = "orchestrator_propose_idea";
-export const IDEA_NOTICE = "angelo-idea:";
-export const ANGELO_CONVERSATION = "angelo:conversation";
 export const IDEAS_WAITING_MAX = 30;
 export const IDEA_DEFAULTS = Object.freeze({
   ideasFollowUps: false,

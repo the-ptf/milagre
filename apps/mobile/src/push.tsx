@@ -1,15 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { useGlobalSearchParams, usePathname } from "expo-router";
 import { openChat } from "./tab-navigation";
-import { createClient } from "./client";
+import { createClient, hostUrl } from "./client";
 import { relayRuntime } from "./relay-native";
 import { lanRoutes } from "./routes-native";
 import { savedHosts } from "./hosts-native";
 import { useSession } from "./session";
-import { angeloTarget, createPushController, notificationTarget, viewedChat, type PushView } from "./push-controller";
-import { ANGELO_CONVERSATION } from "@milagre/shared/orchestrator-ideas";
-import { setOrchestratorHome, useOrchestratorHostId } from "./use-orchestrator-client";
+import { holdsComputer, showOrchestratorOn, useShownOrchestratorHost } from "./use-orchestrator-client";
+import { angeloNotificationHost, createPushController, notificationTarget, viewedAngelo, viewedChat, type PushView } from "./push-controller";
 import { nativeActivity } from "./live-activity-native";
 import { pushNative, pushStore } from "./push-native";
 import type { PushPreferences, PushState } from "./push-store";
@@ -53,17 +52,15 @@ function usePushState() {
       onError: setError,
     }),
   );
-  const angeloHost = useOrchestratorHostId();
   const targetMatches =
     (!params.hostId || params.hostId === session.client?.url) && (!params.projectPath || params.projectPath === session.snapshot?.project.path);
+  const angeloHost = useShownOrchestratorHost();
   const chat: PushView =
     path === "/chat" && targetMatches && session.client && session.snapshot && params.id && /^\d+$/.test(String(params.id))
       ? { hostId: session.client.url, chatId: `${session.snapshot.project.path}#${params.id}` }
-      : path === "/orchestrator" && angeloHost
-        ? { hostId: angeloHost, chatId: ANGELO_CONVERSATION }
-        : null;
+      : viewedAngelo(path, angeloHost ?? undefined);
   const [shown, setShown] = useState<PushView>(null);
-  const view = viewedChat(path, chat, shown, session.client?.url);
+  const view = viewedChat(path, chat, shown, session.client?.url, angeloHost);
   if (view?.hostId !== shown?.hostId || view?.chatId !== shown?.chatId) setShown(view);
   const viewRef = useRef(view);
   useLayoutEffect(() => {
@@ -165,15 +162,16 @@ function usePushState() {
         (host) => !removals.some((item) => item.forgotten && item.id === host.id && item.token === host.token && item.lastUsed === host.lastUsed),
       );
       if (pending.ticket !== ticket.current || pending.navigationVersion !== sessionRef.current.navigationVersion()) return;
-      const angelo = angeloTarget(pending.data, hosts);
+      const angelo = angeloNotificationHost(pending.data, hosts);
       if (angelo) {
-        const connecting = sessionRef.current.connect(angelo.host, false);
-        targetGeneration.current = sessionRef.current.navigationVersion();
-        if ((await connecting) && pending.ticket === ticket.current) {
-          setOrchestratorHome(angelo.host.id);
-          router.push("/orchestrator");
+        const url = hostUrl(angelo);
+        if (!holdsComputer(url) && sessionRef.current.client?.url !== url) {
+          const connecting = sessionRef.current.connect(angelo, false);
+          targetGeneration.current = sessionRef.current.navigationVersion();
+          if (!(await connecting) || pending.ticket !== ticket.current) return;
         }
-        return;
+        showOrchestratorOn(url);
+        return openChat("/orchestrator");
       }
       const target = notificationTarget(pending.data, hosts);
       if (!target) throw new Error("This notification belongs to a computer that is no longer paired. Pair it again to open its Chat.");
