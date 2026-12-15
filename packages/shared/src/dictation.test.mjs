@@ -361,4 +361,6 @@ test("a call's transcript spells its Project names when the hands-free mic only 
   assert.equal(snapCallTerms("What is LuxSummed?", terms), "What is LuxMed?");
   assert.equal(snapCallTerms("Fix the program list", terms), "Fix the program list");
   assert.equal(snapCallTerms("Ok, thanks", terms), "Ok, thanks");
+  assert.equal(snapCallTerms("Update the LuxMed UI.", terms), "Update the LuxMed UI.");
+  assert.equal(snapCallTerms("Update the Lux Med UI.", terms), "Update the LuxMed UI.");
 });

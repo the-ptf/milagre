@@ -392,34 +392,41 @@ export function snapTerms(text, terms, names = []) {
     }
     return null;
   };
+  const windowAt = (i, size) => {
+    const window = tokens.slice(i, i + size);
+    return window.some((token, index) => index > 0 && !joinable(window[index - 1], token)) ? null : window;
+  };
+  const exactAt = (i, size) => {
+    const window = windowAt(i, size);
+    if (!window) return null;
+    const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
+    const candidates = [keyOf(window.map((token) => token.text).join(""))];
+    if (spokenDot)
+      candidates.push(
+        keyOf(
+          window
+            .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
+            .map((token) => token.text)
+            .join(""),
+        ),
+      );
+    for (const [index, key] of candidates.entries()) {
+      const shape = shapes.get(key);
+      if (shape && (index === 0 || shape.file) && trusted(shape, i, size)) return { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
+    }
+    return null;
+  };
+  const soundAt = (i, size) => {
+    const window = windowAt(i, size);
+    const near = window && sounds.get(skeleton(window.map((token) => token.text).join("")));
+    if (!near || skeleton(near.term)[0] !== skeleton(window[0].text)[0]) return null;
+    return { start: window[0].start, end: window.at(-1).end, term: near.term, size };
+  };
   const edits = [];
   for (let i = 0; i < tokens.length;) {
     let matched = null;
-    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) {
-      const window = tokens.slice(i, i + size);
-      if (window.some((token, index) => index > 0 && !joinable(window[index - 1], token))) continue;
-      const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
-      const letters = window.map((token) => token.text).join("");
-      const candidates = [keyOf(letters)];
-      if (spokenDot)
-        candidates.push(
-          keyOf(
-            window
-              .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
-              .map((token) => token.text)
-              .join(""),
-          ),
-        );
-      for (const [index, key] of candidates.entries()) {
-        const shape = shapes.get(key);
-        if (!shape || (index > 0 && !shape.file) || !trusted(shape, i, size)) continue;
-        matched = { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
-        break;
-      }
-      if (matched || size > NEAR_WINDOW) continue;
-      const near = sounds.get(skeleton(letters));
-      if (near && skeleton(near.term)[0] === skeleton(window[0].text)[0]) matched = { start: window[0].start, end: window.at(-1).end, term: near.term, size };
-    }
+    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) matched = exactAt(i, size);
+    for (let size = 1; size <= Math.min(NEAR_WINDOW, tokens.length - i) && !matched; size++) matched = soundAt(i, size);
     const joined = !matched && glued(tokens[i]);
     if (joined) matched = { start: tokens[i].start, end: tokens[i].end, term: `${joined.prefix} ${joined.shape.term}`, size: 1 };
     if (matched) {
