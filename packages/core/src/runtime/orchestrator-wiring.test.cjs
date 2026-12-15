@@ -254,4 +254,5 @@ test("Angelo's notice names the Chat that did the work, and a snoozed Chat's fin
   assert.equal(angeloNotice(message, { source: "/p#3" }, options), null, "snoozed until 5000");
   assert.equal(angeloNotice(message, { source: "/p#3", urgent: true }, options)?.requestId, "angelo:m1", "a failure reaches you anyway");
   assert.equal(angeloNotice(message, undefined, options)?.source, undefined);
+  assert.equal(angeloNotice(message, { title: "Angelo has an idea" }, options)?.title, "Angelo has an idea", "an idea names itself");
 });

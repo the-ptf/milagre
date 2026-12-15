@@ -16,6 +16,8 @@ const { createTaskImages } = require("../orchestrator/images.cjs");
 const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { createIdeaFollowUps } = require("../orchestrator/idea-follow-ups.cjs");
+const { IDEA_ACTIONS } = require("@milagre/shared/orchestrator-ideas");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
@@ -235,12 +237,12 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
-function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState }) {
+function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates }) {
   routines?.useOrchestrator?.(
     routineRuns(
       (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
       executionScopeForChat,
-      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+      async (chatId) => (await scopeStates.loadWithMembers(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
     ),
   );
   routines?.useAngelo?.({
@@ -268,12 +270,12 @@ function isTaskChat(store, projectPath, session, taskId) {
 }
 
 /**
- * The notice for a reply Angelo posted after working on it, or null: the Chat that did the work (`source`) may be snoozed,
- * which holds back finished work but not a failure (`urgent`), as for that Chat's own push.
+ * The notice for a message Angelo posted on its own (a reply after working on it, or an idea), or null: the Chat that did
+ * the work (`source`) may be snoozed, which holds back finished work but not a failure (`urgent`), as for that Chat's own push.
  */
-function angeloNotice(message, { source = null, urgent = false } = {}, { name, sessionOf, now = Date.now() }) {
+function angeloNotice(message, { source = null, urgent = false, title = null } = {}, { name, sessionOf, now = Date.now() }) {
   if (!urgent && source && Number(sessionOf(source)?.snoozed_until) > now) return null;
-  return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: name, body: message.text, ...(source && { source }) };
+  return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: title ?? name, body: message.text, ...(source && { source }) };
 }
 
 function registerOrchestrator(
@@ -293,7 +295,7 @@ function registerOrchestrator(
     routines,
     notifyWaiting,
   },
-  { heldState, loadState, executionScopeForChat },
+  { heldState, scopeStates, executionScopeForChat, aside },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -451,7 +453,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
+  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,
@@ -493,6 +495,7 @@ function registerOrchestrator(
     sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
   });
   commands.handle("orchestrator:suggestion:resolve", (_event, id, action) => suggestions.resolve(id, action));
+  const followUps = wireIdeas({ commands, store, orchestrator, heldState, shutdown, aside });
   const taskTools = createTaskTools({
     taskOf: (chatId) => states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator ?? null,
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
@@ -503,6 +506,7 @@ function registerOrchestrator(
       autopilot.observe(chatId, event);
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
+      followUps.observe(chatId, event);
     },
     limitRouting: (chatId) => orchestrator.limitRouting(chatId),
     tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...orchestrator.assistantTools(chatId)],
@@ -530,6 +534,7 @@ module.exports = {
   lookupQueue,
   readAssistantReply,
   registerOrchestrator,
+  registerTaskCommands,
   routerAccount,
   routerModels,
   signedInAccountUsage,
@@ -547,7 +552,7 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
   commands.handle("orchestrator:computers", () => orchestrator.computers());
   commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
   commands.handle("orchestrator:send", (event, prompt, options) =>
-    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff),
+    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff, { typed: !event?.localMcp }),
   );
   commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
   commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
@@ -572,4 +577,32 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
   commands.handle("orchestrator:memory:merge", (_event, memory) => memorySync.merge(memory));
+}
+
+const IDEAS_TICK_MS = 60_000;
+
+/** Angelo's ideas: Do it and Not now from the apps, follow-up reviews after its tasks, and held ideas posted when their time comes. */
+function wireIdeas({ commands, store, orchestrator, heldState, shutdown, aside }) {
+  commands.handle("orchestrator:idea:resolve", (_event, messageId, action) => {
+    if (!IDEA_ACTIONS.includes(action)) throw new Error("Unknown idea action.");
+    return orchestrator.resolveIdea(String(messageId), action);
+  });
+  const timer = setInterval(() => {
+    try {
+      orchestrator.ideasTick();
+    } catch (error) {
+      console.warn("[orchestrator] couldn't post held ideas:", error.message);
+    }
+  }, IDEAS_TICK_MS);
+  timer.unref?.();
+  shutdown?.stop(() => clearInterval(timer));
+  return createIdeaFollowUps({
+    store,
+    settings: () => store.read().settings,
+    now: () => Date.now(),
+    taskOfChat: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
+    sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
+    aside,
+    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin), titles: (projectPath) => orchestrator.ideaTitles(projectPath) },
+  });
 }

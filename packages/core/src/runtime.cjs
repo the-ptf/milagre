@@ -1527,7 +1527,7 @@ function createRuntime(options) {
       routines,
       notifyWaiting: options.notifyWaiting,
     },
-    { heldState, loadState: (scope) => scopeStates.loadWithMembers(scope), executionScopeForChat: localMcp.executionScopeForChat },
+    { heldState, scopeStates, executionScopeForChat: localMcp.executionScopeForChat, aside: btw.aside },
   );
   autopilot = taskRuntime.autopilot;
 

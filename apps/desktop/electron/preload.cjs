@@ -178,7 +178,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "resolveIdea" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -196,6 +196,7 @@ function hostSettingsBridge(invoke, listen) {
     saveDoneSettings: (patch) => invoke("done:settings:save", patch),
     onDoneSettings: (callback) => listen("done:settings", callback),
     resolveWorkSuggestion: (id, action) => invoke("orchestrator:suggestion:resolve", id, action),
+    resolveIdea: (messageId, action) => invoke("orchestrator:idea:resolve", messageId, action),
     readOrchestrator: () => invoke("orchestrator:read"),
     readOrchestratorProjects: () => invoke("orchestrator:projects"),
     readOrchestratorComputers: () => invoke("orchestrator:computers"),

@@ -9,6 +9,7 @@ const {
   normalizeOrchestratorAssistant,
   normalizeOrchestratorRunners,
 } = require("@milagre/shared/orchestrator");
+const { normalizeOrchestratorIdeas } = require("@milagre/shared/orchestrator-ideas");
 
 const { qualifyKey } = require("@milagre/shared/chat-scopes");
 
@@ -41,6 +42,7 @@ function fresh() {
     messages: [],
     assistant: null,
     runners: {},
+    ideas: normalizeOrchestratorIdeas(null),
   };
 }
 
@@ -66,6 +68,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
         messages: normalizeOrchestratorMessages(qualifyReceivedSources(raw?.messages, ledger?.received)),
         assistant: normalizeOrchestratorAssistant(raw?.assistant),
         runners: normalizeOrchestratorRunners(raw?.runners),
+        ideas: normalizeOrchestratorIdeas(raw?.ideas),
       };
     } catch {
       cache = fresh();
@@ -96,6 +99,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       messages: normalizeOrchestratorMessages(next.messages),
       assistant: normalizeOrchestratorAssistant(next.assistant),
       runners: normalizeOrchestratorRunners(next.runners),
+      ideas: normalizeOrchestratorIdeas(next.ideas),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     keepCorrupt();

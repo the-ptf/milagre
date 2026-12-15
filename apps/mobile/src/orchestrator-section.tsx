@@ -192,6 +192,7 @@ export function OrchestratorSection({
   starting,
   sidebar,
   voice,
+  ideas,
 }: {
   settings: OrchestratorSettings;
   models: AgentModels | null;
@@ -200,6 +201,7 @@ export function OrchestratorSection({
   starting?: React.ReactNode;
   sidebar?: React.ReactNode;
   voice?: React.ReactNode;
+  ideas?: React.ReactNode;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -376,6 +378,7 @@ export function OrchestratorSection({
           <NameRow key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
         </Group>
         {voice}
+        {ideas}
         {computers ? (
           <Group title="Computers" inset={0}>
             <View style={{ gap: space.xs, paddingVertical: space.md }}>

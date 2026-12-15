@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { OrchestratorIdeasSection } from "./orchestrator-ideas-section";
 import { OrchestratorVoiceSection } from "./orchestrator-voice-section";
 import { router } from "expo-router";
 import { TASK_OUTCOMES, TASK_PERMISSION_MODES, normalizeTaskOutcome, type OrchestratorMemory, type OrchestratorSettings } from "@milagre/shared/orchestrator";
@@ -75,6 +76,7 @@ export function OrchestratorSettingsPage() {
           </Group>
         }
         sidebar={<SidebarSection settings={settings} save={save} />}
+        ideas={<OrchestratorIdeasSection settings={settings} save={save} />}
         voice={<OrchestratorVoiceSection settings={settings} client={client} save={save} />}
         computers={computers?.length ? <ComputersPreferences settings={settings} computers={computers} save={save} /> : null}
       />

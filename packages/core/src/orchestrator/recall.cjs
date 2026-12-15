@@ -42,11 +42,20 @@ const day = (at) => new Date(at).toISOString().slice(0, 10);
 
 const cancelledTitle = (message) => message.text.replace(/^Cancelled /, "");
 
+const IDEA_ANSWER = {
+  open: "not answered yet",
+  accepted: "they said do it",
+  dismissed: "they said not now",
+  later: "they said to ask tomorrow",
+  never: "they don't want ideas like it",
+};
+
 function lineOf(message) {
   if (cancellation(message)) return `(the developer cancelled the task "${flat(cancelledTitle(message), 120)}" before it started)`;
   const photos = message.images ? ` [attached ${message.images === 1 ? "1 photo" : `${message.images} photos`}]` : "";
   const videos = message.videos?.length ? ` [attached ${message.videos.length === 1 ? "1 video" : `${message.videos.length} videos`}]` : "";
-  return `${message.role === "user" ? "developer" : "you"}: ${flat(message.text)}${photos}${videos}`;
+  const idea = message.idea ? `(your idea "${flat(message.idea.title, 120)}", ${IDEA_ANSWER[message.idea.status]}) ` : "";
+  return `${message.role === "user" ? "developer" : "you"}: ${idea}${flat(message.text)}${photos}${videos}`;
 }
 
 /**

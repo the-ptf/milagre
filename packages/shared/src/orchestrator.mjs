@@ -1,4 +1,5 @@
 import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
+import { IDEA_DEFAULTS, normalizeIdea, normalizeIdeaSettings } from "./orchestrator-ideas.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
@@ -168,6 +169,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   babysitMemory: true,
   babysitLearn: false,
   babysitNotifyReady: true,
+  ...IDEA_DEFAULTS,
   tourDone: false,
 });
 
@@ -275,6 +277,7 @@ export function normalizeOrchestratorSettings(raw) {
     babysitNotifyReady: value.babysitNotifyReady !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
+    ...normalizeIdeaSettings(value),
     tourDone: value.tourDone === true,
   };
 }
@@ -298,6 +301,9 @@ function normalizeExecutionGrant(grant) {
   };
 }
 
+const projectField = (raw, key) => (typeof raw[key] === "string" && raw[key] ? { [key]: raw[key] } : {});
+const followUp = (raw) => (Number.isFinite(raw.followUpAt) ? { followUpAt: raw.followUpAt } : {});
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
@@ -307,7 +313,8 @@ export function normalizeOrchestratorTask(raw) {
     ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
-    ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
+    ...projectField(raw, "scopeProjectPath"),
+    ...projectField(raw, "pinnedProjectPath"),
     execution: raw.execution === true,
     ...(raw.review === true && { review: true }),
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
@@ -355,6 +362,7 @@ export function normalizeOrchestratorTask(raw) {
         : null,
     routine: routineRef(raw.routine, true),
     mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))] : [],
+    ...followUp(raw),
   };
 }
 
@@ -474,7 +482,7 @@ function normalizeBrief(raw) {
   };
 }
 
-export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled"]);
+export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled", "idea"]);
 
 /** One line of the owner's conversation with the Orchestrator: what they sent, what it replied and what happened to the tasks. */
 export function normalizeOrchestratorMessage(raw) {
@@ -510,6 +518,7 @@ export function normalizeOrchestratorMessage(raw) {
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),
+    ...(raw.kind === "idea" && { idea: normalizeIdea(raw.idea) }),
   };
 }
 

@@ -279,6 +279,10 @@
       "types": "./src/orchestrator-cards.d.mts",
       "default": "./src/orchestrator-cards.mjs"
     },
+    "./orchestrator-ideas": {
+      "types": "./src/orchestrator-ideas.d.mts",
+      "default": "./src/orchestrator-ideas.mjs"
+    },
     "./done": {
       "types": "./src/done.d.mts",
       "default": "./src/done.mjs"
