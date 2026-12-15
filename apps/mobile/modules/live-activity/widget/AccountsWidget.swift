@@ -68,9 +68,12 @@ private struct AccountRing: View {
       ProviderLogo(provider: reading.account.provider, size: logo).grayscale(reading.stale ? 1 : 0).opacity(reading.stale ? 0.5 : 1)
     }
     .padding(RingTrack.width / 2)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(reading.name)
-    .accessibilityValue(reading.spoken)
+  }
+}
+
+private extension View {
+  func spoken(_ reading: AccountReading) -> some View {
+    accessibilityElement(children: .ignore).accessibilityLabel(reading.name).accessibilityValue(reading.spoken)
   }
 }
 
@@ -93,7 +96,7 @@ private struct SmallAccounts: View {
         GridRow {
           ForEach(row * 2..<row * 2 + 2, id: \.self) { index in
             Group {
-              if index < readings.count { AccountRing(reading: readings[index]) } else { EmptyRing() }
+              if index < readings.count { AccountRing(reading: readings[index]).spoken(readings[index]) } else { EmptyRing() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
           }
@@ -109,16 +112,18 @@ private struct MediumAccounts: View {
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
       ForEach(0..<4, id: \.self) { index in
-        VStack(spacing: 4) {
+        Group {
           if index < readings.count {
             let reading = readings[index]
-            AccountRing(reading: reading, logo: 26)
-            VStack(spacing: 0) {
-              Text(reading.percent ?? "–").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(reading.ink)
-              Text(reading.shortName).font(.caption2).foregroundStyle(Ink.ink3)
+            VStack(spacing: 4) {
+              AccountRing(reading: reading, logo: 26)
+              VStack(spacing: 0) {
+                Text(reading.percent ?? "–").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(reading.ink)
+                Text(reading.shortName).font(.caption2).foregroundStyle(Ink.ink3)
+              }
+              .lineLimit(1)
             }
-            .lineLimit(1)
-            .accessibilityHidden(true)
+            .spoken(reading)
           } else {
             EmptyRing()
           }
@@ -152,9 +157,9 @@ private struct LargeAccounts: View {
             .font(.caption).foregroundStyle(Ink.ink3)
           }
           .lineLimit(1)
-          .accessibilityHidden(true)
         }
         .frame(maxHeight: 76)
+        .spoken(reading)
       }
       Spacer(minLength: 0)
     }
