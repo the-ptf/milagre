@@ -11524,7 +11524,12 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
     assert.equal(rows[4].props.subtitle, "kiro@example.test");
     assert.equal(rows[5].props.value, "Auto-switch on");
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
+    const accountsGroup = find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini.");
+    assert.deepEqual(
+      findAll(accountsGroup, (n) => n.type === "ListRow").map((row) => row.props.title),
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Kiro"],
+      "the terminal login sits in the Accounts group, not under Rules",
+    );
     assert.ok(!find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"), "terminal logins sit in the one account list");
     rows[1].props.onPress();
     rows[4].props.onPress();
