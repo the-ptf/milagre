@@ -1,0 +1,33 @@
+name = "milagre-console"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "console.milagre.cloud", custom_domain = true }]
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+PUBLIC_ORIGIN = "https://console.milagre.cloud"
+GITHUB_REPOSITORY = "the-ptf/milagre"
+
+[[d1_databases]]
+binding = "UPDATES"
+database_name = "milagre-updates"
+database_id = "a1b27e01-bcbf-4d96-a33a-858b81fa280b"
+
+[[r2_buckets]]
+binding = "BUNDLES"
+bucket_name = "milagre-updates"
+
+[[durable_objects.bindings]]
+name = "CONSOLE"
+class_name = "Console"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Console"]

@@ -12,6 +12,7 @@ const root = path.resolve(__dirname, "..");
 test("npm discovers the desktop and shared packages from the repository root", () => {
   const workspaces = JSON.parse(execFileSync("npm", ["query", ".workspace"], { cwd: root, encoding: "utf8" }));
   assert.deepEqual(workspaces.map((item) => item.name).sort(), [
+    "@milagre/console",
     "@milagre/core",
     "@milagre/daemon",
     "@milagre/design-share",
