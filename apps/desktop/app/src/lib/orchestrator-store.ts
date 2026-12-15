@@ -12,6 +12,7 @@ import {
   type OrchestratorVideo,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
@@ -172,6 +173,10 @@ export function readMessageImages(messageId: string) {
 
 export async function answerTask(taskId: string, answer: string) {
   withTask(await window.milagre.answerOrchestratorTask(taskId, answer));
+}
+
+export function resolveIdea(messageId: string, action: IdeaAction) {
+  return window.milagre.resolveIdea(messageId, action);
 }
 
 export async function startTaskNow(taskId: string) {

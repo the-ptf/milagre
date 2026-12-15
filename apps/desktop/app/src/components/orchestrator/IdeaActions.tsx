@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
+import { resolveIdea } from "../../lib/orchestrator-store";
 import { undoHistory } from "../../lib/undo-history";
 import { Button, IconButton } from "../primitives/Button";
 import { MenuRow, Popover } from "../primitives/Popover";
@@ -21,8 +22,7 @@ export function IdeaActions({ messageId, idea }: { messageId: string; idea: Orch
   const act = (action: IdeaAction) => {
     setMenu(false);
     setBusy(true);
-    window.milagre
-      .resolveIdea(messageId, action)
+    resolveIdea(messageId, action)
       .catch((error: Error) => undoHistory.notify(error.message))
       .finally(() => setBusy(false));
   };

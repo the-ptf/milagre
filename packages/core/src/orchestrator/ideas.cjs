@@ -41,7 +41,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     const config = settings();
     const { id, title, brief, source, projectPath, fromTaskId, text, sources } = entry;
     const idea = { id, title, brief, source, projectPath, fromTaskId, status: "open", taskId: null, askAt: null };
-    const message = store.addMessage({ role: "bot", kind: "idea", text, sources, idea });
+    const message = store.addMessage({ role: "bot", kind: "idea", at: now(), text, sources, idea });
     if (message && config.ideasNotify) notify({ requestId: `${IDEA_NOTICE}${id}`, title: `${config.name} has an idea`, body: text });
     return message;
   }

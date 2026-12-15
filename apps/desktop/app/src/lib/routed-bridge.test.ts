@@ -70,6 +70,8 @@ const ALLOWED: Record<string, string[]> = {
     "forgetOrchestratorMemory",
     "openOrchestratorAssistant",
     "warmOrchestratorCall",
+    "resolveIdea",
+    "onOpenAngelo",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
   // A call with the Orchestrator is this Mac's too: its microphone, speech detection, Whisper and voice.
