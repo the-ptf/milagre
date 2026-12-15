@@ -32,7 +32,10 @@ const IDEA = {
 function ideasSetup(t, { clock = { now: at(14, 12) }, settings = {}, reply = BRIEFED } = {}) {
   const notices = [];
   const context = setup(t, { reply, now: () => clock.now, extraPorts: { notify: (message, meta) => notices.push({ id: message.id, ...meta }) } });
-  context.store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: true, ...settings }) }));
+  context.store.update((current) => ({
+    ...current,
+    settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: true, ideasScout: true, ...settings }),
+  }));
   const ideaMessages = () => context.store.read().messages.filter((message) => message.kind === "idea");
   const propose = (idea = IDEA) => context.orchestrator.proposeIdea(idea, { source: "follow-up", projectPath: "/p/rdfood", fromTaskId: null });
   const type = (words, options = {}) => context.orchestrator.send(words, options, null, null, { typed: true });
@@ -172,6 +175,83 @@ test("turning quiet hours off posts the ideas they held at the next tick", (t) =
   assert.deepEqual(store.read().ideas.held, []);
 });
 
+const scoutIdea = (title) => ({ ...IDEA, title, source: "scout", projectPath: "/p/rdfood", fromTaskId: null, after: null });
+const introOf = (posted) => `Morning scout: ${posted.length} from rdfood.`;
+
+test("a scout batch posts the intro and its ideas in one write, notifies once, and drops duplicates", (t) => {
+  const { orchestrator, store, notices, ideaMessages, propose, events } = ideasSetup(t);
+  propose({ ...IDEA, title: "Already here" });
+  notices.length = 0;
+  const before = events.length;
+  const result = orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("already  here"), scoutIdea("Two"), scoutIdea("one")], { intro: introOf });
+  assert.deepEqual(result, { posted: 2, held: 0, dropped: 2 });
+  assert.equal(events.length - before, 1, "one write");
+  const [existing, intro, one, two] = store.read().messages;
+  assert.equal(existing.kind, "idea");
+  assert.deepEqual([intro.role, intro.kind, intro.text], ["bot", "text", "Morning scout: 2 from rdfood."]);
+  assert.deepEqual(
+    [one, two].map((message) => [message.idea.title, message.idea.source, message.idea.after, message.idea.status]),
+    [
+      ["One", "scout", null, "open"],
+      ["Two", "scout", null, "open"],
+    ],
+  );
+  assert.equal(ideaMessages().length, 3);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(notices, [{ id: intro.id, title: "Angelo has 2 ideas" }], "the notice is the intro message's");
+});
+
+test("a one-idea scout batch notifies like a single idea", (t) => {
+  const { orchestrator, notices } = ideasSetup(t);
+  orchestrator.proposeIdeas([scoutIdea("One")], { intro: introOf });
+  assert.deepEqual(
+    notices.map((notice) => notice.title),
+    ["Angelo has an idea"],
+  );
+});
+
+test("a scout batch in quiet hours holds its ideas without an intro, and they post one by one later", (t) => {
+  const { orchestrator, store, notices, ideaMessages, clock } = ideasSetup(t, { clock: { now: at(14, 23) } });
+  assert.deepEqual(orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("Two")], { intro: introOf }), { posted: 0, held: 2, dropped: 0 });
+  assert.deepEqual(store.read().messages, []);
+  assert.deepEqual(notices, []);
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.deepEqual(
+    ideaMessages().map((message) => message.idea.title),
+    ["One", "Two"],
+  );
+  assert.ok(store.read().messages.every((message) => message.kind === "idea"));
+  assert.deepEqual(
+    notices.map((notice) => notice.title),
+    ["Angelo has 2 ideas"],
+    "ideas released together notify once",
+  );
+});
+
+test("a scout batch posts what the day's count allows and holds the rest for tomorrow", (t) => {
+  const { orchestrator, store, ideaMessages } = ideasSetup(t, { settings: { ideasPerDay: 3 } });
+  orchestrator.proposeIdeas([scoutIdea("One"), scoutIdea("Two")], { intro: introOf });
+  const result = orchestrator.proposeIdeas([scoutIdea("Three"), scoutIdea("Four")], { intro: introOf });
+  assert.deepEqual(result, { posted: 1, held: 1, dropped: 0 });
+  assert.equal(ideaMessages().length, 3);
+  assert.deepEqual(
+    store.read().ideas.held.map((entry) => [entry.title, entry.showAt]),
+    [["Four", at(15, 8)]],
+  );
+});
+
+test("nothing posts in a scout batch while Angelo is off, and the scout's Routine id survives posting", (t) => {
+  const { orchestrator, store, ideaMessages } = ideasSetup(t);
+  store.update((current) => ({ ...current, ideas: { ...current.ideas, scoutRoutineId: "r1" } }));
+  orchestrator.proposeIdeas([scoutIdea("One")], { intro: introOf });
+  orchestrator.ideasTick();
+  assert.equal(store.read().ideas.scoutRoutineId, "r1");
+  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled: false }) }));
+  assert.deepEqual(orchestrator.proposeIdeas([scoutIdea("Two")], { intro: introOf }), { posted: 0, held: 0, dropped: 1 });
+  assert.equal(ideaMessages().length, 1);
+});
+
 test("Not now, Ask me tomorrow and Don't suggest like this each undo, and the last one teaches memory", (t) => {
   const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t);
   propose();
@@ -185,11 +265,18 @@ test("Not now, Ask me tomorrow and Don't suggest like this each undo, and the la
   assert.equal(never.status, "never");
   const note = store.read().memory.notes.find((entry) => entry.text.includes(IDEA.title));
   assert.equal(note.project, "/p/rdfood");
+  const elsewhere = { ...note, id: "elsewhere", project: "/p/happiergym" };
+  store.update((current) => ({ ...current, memory: { ...current.memory, notes: [...current.memory.notes, elsewhere] } }));
   orchestrator.resolveIdea(message.id, "undo");
-  assert.equal(
-    store.read().memory.notes.some((entry) => entry.text.includes(IDEA.title)),
-    false,
+  assert.deepEqual(
+    store
+      .read()
+      .memory.notes.filter((entry) => entry.text.includes(IDEA.title))
+      .map((entry) => entry.project),
+    ["/p/happiergym"],
+    "Undo takes back this Project's note only",
   );
+  store.update((current) => ({ ...current, memory: { ...current.memory, notes: current.memory.notes.filter((entry) => entry.id !== "elsewhere") } }));
 
   assert.equal(orchestrator.resolveIdea(message.id, "later").askAt, at(15, 8));
   store.addMessage({ role: "bot", text: "Something else" });
@@ -285,6 +372,21 @@ test("turning ideas off also holds the ones already waiting", (t) => {
   assert.equal(ideaMessages().length, 1);
 });
 
+test("turning the scout off holds its ideas and leaves the follow-ups' alone", (t) => {
+  const { orchestrator, store, clock, ideaMessages, propose } = ideasSetup(t, { clock: { now: at(14, 23) } });
+  propose();
+  const scouted = { ...IDEA, title: "From the scout", source: "scout", projectPath: "/p/rdfood" };
+  assert.equal(orchestrator.proposeIdeas([scouted], { intro: () => "Morning scout" }).held, 1);
+  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasScout: false }) }));
+  clock.now = at(15, 8);
+  orchestrator.ideasTick();
+  assert.deepEqual(
+    ideaMessages().map((message) => message.idea.title),
+    [IDEA.title],
+  );
+  assert.deepEqual(orchestrator.proposeIdeas([{ ...scouted, title: "Another" }], { intro: () => "Morning scout" }), { posted: 0, held: 0, dropped: 1 });
+});
+
 test("Undo refuses once the idea's task ran and left the board, but takes back one cancelled before it started", async (t) => {
   const { orchestrator, store, ideaMessages, propose } = ideasSetup(t);
   propose();
@@ -373,4 +475,45 @@ test("a finished task looks once for follow-ups in a read-only side question, an
 
   store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ideasFollowUps: false }) }));
   await assert.rejects(tool.run({ ...IDEA, title: "Another" }), /no longer an Angelo task/);
+});
+
+test("a follow-up look that never started is tried again at the task's next completed turn", async (t) => {
+  const { store, orchestrator } = ideasSetup(t, { settings: { ideasFollowUps: true } });
+  store.update((current) => ({
+    ...current,
+    tasks: [
+      ...current.tasks,
+      { id: "t1", prompt: "Fix #1702", title: "Fix #1702", state: "started", projectPath: "/p/rdfood", sessionId: 3, provider: "claude" },
+    ],
+  }));
+  const answers = [null, new Error("closing"), { status: "running" }];
+  const asked = [];
+  const warn = console.warn;
+  console.warn = () => {};
+  t.after(() => (console.warn = warn));
+  const followUps = createIdeaFollowUps({
+    store,
+    settings: () => store.read().settings,
+    now: () => 5,
+    taskOfChat: () => store.task("t1"),
+    sessionOf: () => ({ id: 3 }),
+    aside: {
+      ask: async () => {
+        asked.push(1);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+      shown: () => false,
+    },
+    ideas: { propose: (input, origin) => orchestrator.proposeIdea(input, origin), titles: orchestrator.ideaTitles },
+  });
+  for (const expected of [1, 2, 3]) {
+    followUps.observe("/p/rdfood#3", { type: "turn-completed" });
+    await until(() => asked.length === expected);
+    await until(() => (expected < 3 ? store.task("t1").followUpAt === undefined : store.task("t1").followUpAt === 5));
+  }
+  followUps.observe("/p/rdfood#3", { type: "turn-completed" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked.length, 3, "a look that started isn't repeated");
 });

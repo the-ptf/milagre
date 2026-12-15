@@ -26,6 +26,15 @@ const {
 const { PLAN_TOOL_NAMES } = require("../chat-plan-tools.cjs");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 
+test("every provider's plain command request is one Today can show whole", async () => {
+  const { todayAsk } = await import("@milagre/shared/orchestrator-today");
+  const whole = (request) => todayAsk({ kind: "approval", request }, "/p#1").whole;
+  assert.equal(whole(claudeRequest("Bash", { command: "npm test" }, { requestId: "r1" })), true);
+  assert.equal(whole(codexCommandRequest("r2", { command: "/bin/zsh -lc 'npm test'" })), true);
+  assert.equal(whole(codexCommandRequest("r3", { command: "npm test", networkApprovalContext: { host: "npmjs.org" } })), false);
+  assert.equal(whole(claudeRequest("Write", { file_path: "/a", content: "x" }, { requestId: "r4" })), false);
+});
+
 test("a mode Milagre doesn't know weighs as Ask for a caller and above Full for the Chat a message would run in", () => {
   assert.equal(callerMode("unknown"), "ask");
   assert.equal(callerMode(undefined), "ask");

@@ -24,7 +24,7 @@ before task execution starts. Turning suggestions off clears the trays and prese
 ## Ideas
 
 Angelo proposes work on its own as **ideas**: an ordinary Angelo message in the conversation (`kind: "idea"`, the proposal in
-`message.idea`). The bubble reads "Idea · after #1702" (the `after` label: the task's newest PR, else its title) with ⋯ (Ask me tomorrow,
+`message.idea`). The bubble reads "Idea · after #1702" (the `after` label: the task's newest PR, else its title; "Idea · from the morning scout" for a scout idea, `ideaLabel` in `@milagre/shared/orchestrator-ideas`) with ⋯ (Ask me tomorrow,
 Don't suggest like this) in its top right, then the Project's icon level with the title, the problem in one short line (`message.text`)
 and a short detail line (the Project's name and `detail`, such as "failing since 07:12"). See the brief opens what the task would be
 told, so the owner can read it before Do it. Do it and Not now sit under the bubble. Ideas carry no file or PR chips. Nothing an idea names runs until the
@@ -46,7 +46,7 @@ agent nor an MCP connection can approve an idea for the owner.
   asked earlier. Only a reply that quotes the idea may say more: a clear yes and what it adds ("yes, only on desktop") start it with
   the addition in the brief, and any doubt ("yes, but not now") doesn't. Everything else, MCP sends, a call's speech and messages with
   attachments go to the router whole, which reads each idea's title and answer in the conversation: starting work nobody approved or
-  losing a request is worse than asking. Answering several ideas in one free-form reply needs a router intent, which arrives with the daily scout.
+  losing a request is worse than asking. Answering several ideas in one free-form reply needs a router intent, which doesn't exist yet.
 - **Follow-ups.** Settings › Church › Angelo › Ideas › Suggest follow-ups after my tasks (off by default): after a task Chat's first
   completed turn that isn't blocked or queued, the host asks it one side question (`FOLLOW_UP_PROMPT` in `idea-follow-ups.cjs`) and
   marks the task `followUpAt` so it happens once. The side question is a /btw session (`btw.cjs`): forked from the task's Chat,
@@ -55,6 +55,24 @@ agent nor an MCP connection can approve an idea for the owner.
   it, an optional detail, and the brief the task would get), which only that session has, and calls it at most once or says "Nothing
   to add." It is told the titles already proposed in the Project, so it doesn't reword one. The look waits for a later turn while the
   Chat shows a side question, running or answered, since it would replace it. Remote, analysis, review and Routine tasks are skipped.
+- **Daily scout.** Settings › Church › Angelo › Ideas › Scout my Projects every morning (`ideasScout`, off by default) keeps one Routine named "Daily scout"
+  in Angelo's Routines, every day at 9:00 in the computer's time zone (`scout-routine.cjs`; its id is `ideas.scoutRoutineId`). It is
+  created while Angelo and the setting are on, removed when either turns off, and re-checked on startup and whenever the setting or the
+  Routines change. Deleting it in Routines turns the setting off instead of bringing it back; pausing it leaves the setting on. Its
+  prompt is the scout's brief (`SCOUT_PROMPT`) and the owner can edit it. A Run of this Routine isn't an Angelo task: the wiring
+  hands it to `scout.cjs`, and the Run finishes `acted` ("2 ideas") or `quiet` ("Nothing worth doing today") with that summary, or
+  fails with the reason when it has no idea because a look failed (an account at its limit), so it
+  doesn't wait on a task's Chat and never blocks other Routines. The scout looks at up to five of Angelo's local, visible Projects in
+  name order and reads only what it can with `gh`, per Project (`scout-signals.cjs`): the default branch's CI with the failed
+  GitHub Actions log's tail, the owner's open PRs that are failing, have changes requested, conflict or sat three days, review
+  requests waiting a day (from the host's cached PR list), and up to five issues assigned to the owner. Reads that fail leave their
+  signals out. Each Project with signals gets one investigation (`scout-wiring.cjs`): a read-only side session like a /btw question
+  (`analysisOnly`, Claude when it is signed in, else the first provider with a usable account), at most ten minutes, which proposes
+  with the same `orchestrator_propose_idea` tool as a follow-up. At most three ideas per Run, none repeating another's title.
+  The Run then posts one Angelo message ("Morning scout: 2 ideas from rdfood and happiergym.") followed by the ideas, in one write
+  (`proposeBatch`), with one notification ("Angelo has 2 ideas"). The day's cap, quiet hours and duplicate rule are the same as for any
+  idea; ideas that can't post now wait like any held idea, and the intro is skipped when none can post now. Nothing is investigated
+  when Angelo or the setting is off.
 - **Noise guards.** At most `ideasPerDay` ideas post per local day (10 by default); past it, and during quiet hours (`ideasQuiet`, 22:00
   to 8:00 by default), an idea waits in `orchestrator.json`'s `ideas.held` and posts when its time comes (a one-minute tick in the
   wiring, which also posts waiting ones once quiet hours are turned off or the cap raised). While Angelo or the setting that looks for
@@ -148,6 +166,13 @@ would run anywhere else becomes a task (`standAlone` in `task-flow.cjs`). Each m
 thread, which shows them as Chats do.
 On an iPad wide enough for a docked panel, the phone app shows the desktop layout: the conversation in a centered column
 with Today and the task list beside it, hidden and shown from the header.
+
+**Today** (in the Angelo menu on desktop, the Peel menu on the phone) lists what needs the owner, what they could hand Angelo, what
+Angelo is on and what got done. `todaySections` in `@milagre/shared/orchestrator-today` builds it; each app maps in its own reads of
+the Board, the host's PR list, assigned Linear and GitHub issues and Angelo's Routines, so Today has no host state of its own. It
+differs from the Board in one place: a task held for Start now (auto-start off) is under Needs you, since Angelo isn't on it. An issue
+leaves Your queue once its link is in a task's request. A row offers Allow only for a command its title shows whole; every other
+approval opens the request itself, so nobody approves what they couldn't read.
 
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.

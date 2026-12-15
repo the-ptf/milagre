@@ -119,7 +119,12 @@ test("a key that doesn't exist is not an error for a search, but a failed search
       throw new LinearError("Linear isn't connected.", "revoked");
     },
   });
-  assert.deepEqual(await createLinearIssues({ linear: revoked }).list(), { error: "Linear isn't connected.", notConnected: true });
+  assert.deepEqual(await createLinearIssues({ linear: revoked }).list(), {
+    error: "Linear isn't connected.",
+    notConnected: true,
+    workspace: "acme",
+    workspaces: [{ id: "acme", name: "Acme" }],
+  });
 });
 
 test("worktrees fetch several stored keys in one query and treat a missing one as no chip", async () => {

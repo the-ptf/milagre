@@ -123,12 +123,20 @@ export function activePullRequestFilters(filters) {
   return Object.keys(PULL_REQUEST_FILTER_DEFAULTS).filter((key) => key !== "state" && filters[key] !== PULL_REQUEST_FILTER_DEFAULTS[key]).length;
 }
 
+const reviewed = (item) => item.reviewDecision === "APPROVED" || item.reviewDecision === null;
+
+/** Nothing is left but the merge: approved, or no review required and the checks passed. */
+export function pullRequestReady(item) {
+  if (item.isDraft || item.mergeable !== "MERGEABLE" || !reviewed(item)) return false;
+  return item.checks.state === "pass" || (item.checks.state === "none" && item.reviewDecision === "APPROVED");
+}
+
 function readiness(item) {
   if (item.isDraft) return 5;
   if (item.checks.state === "fail" || item.mergeable === "CONFLICTING" || item.reviewDecision === "CHANGES_REQUESTED") return 4;
   if (item.checks.state === "running") return 3;
   if (item.reviewDecision === "REVIEW_REQUIRED") return 2;
-  if (item.reviewDecision === "APPROVED" || item.reviewDecision === null) return item.checks.state === "pass" || item.checks.state === "none" ? 0 : 1;
+  if (reviewed(item)) return item.checks.state === "pass" || item.checks.state === "none" ? 0 : 1;
   return 1;
 }
 

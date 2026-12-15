@@ -146,6 +146,10 @@ export function useAnswerQueue(cards: readonly TaskCard[]) {
     setStep(by);
     setError("");
   };
+  const show = (taskId: string) => {
+    setFocus(taskId);
+    setError("");
+  };
   const send = async (run: () => Promise<unknown>) => {
     if (pending.current || !card) return;
     const id = sentId(card);
@@ -168,5 +172,5 @@ export function useAnswerQueue(cards: readonly TaskCard[]) {
     }
   };
   const act: Act = (run) => void send(run).catch(() => {});
-  return { shown, at, card, busy, error, step, key: card ? `${sentId(card)}:${at}` : "", move, act, send };
+  return { shown, at, card, busy, error, step, key: card ? `${sentId(card)}:${at}` : "", move, show, act, send };
 }
