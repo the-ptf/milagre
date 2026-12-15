@@ -24,6 +24,7 @@ function select(id: string, onAssistant: () => Promise<void>) {
   else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "waiting") router.push("/orchestrator-tasks");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");
+  else if (id === "today") router.push("/orchestrator-today");
   else if (id === "board") router.push("/orchestrator-board");
   else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }

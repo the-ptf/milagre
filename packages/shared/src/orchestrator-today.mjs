@@ -41,6 +41,8 @@ export function todayAsk(ask, chatId) {
 }
 
 const plainTitle = (title) => title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "");
+const sentence = (title) => title.charAt(0).toUpperCase() + title.slice(1);
+const prTitle = (pr) => sentence(plainTitle(pr.title));
 const prProject = (pr) => pr.projects?.[0] ?? null;
 const prAction = (pr, kind, label) => ({ kind, label, url: pr.url, number: pr.number, cwd: prProject(pr)?.cwd ?? null });
 
@@ -79,7 +81,7 @@ function taskNeed(task, now) {
 }
 
 function pullRequestNeed(pr) {
-  const base = { key: `pr:${pr.url}`, projectPath: prProject(pr)?.path ?? null, title: plainTitle(pr.title), at: Date.parse(pr.updatedAt) || 0, url: pr.url };
+  const base = { key: `pr:${pr.url}`, projectPath: prProject(pr)?.path ?? null, title: prTitle(pr), at: Date.parse(pr.updatedAt) || 0, url: pr.url };
   const number = `#${pr.number}`;
   if (pr.mergeable === "CONFLICTING") return { ...base, meta: `${number} · has conflicts`, action: prAction(pr, "open-pr", "Open") };
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
@@ -125,7 +127,7 @@ function queueItems({ linear, github, reviews, requests }) {
   const asked = reviews.map((pr) => ({
     key: `review:${pr.url}`,
     projectPath: prProject(pr)?.path ?? null,
-    title: plainTitle(pr.title),
+    title: prTitle(pr),
     meta: `#${pr.number}${pr.author?.login ? ` · from ${pr.author.login}` : ""}`,
     url: pr.url,
     action: prAction(pr, "open-pr", "Review"),

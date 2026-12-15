@@ -57,10 +57,10 @@ test("Needs you leads with what stops Angelo, then the owner's PRs", () => {
       ["Allow npm publish --dry-run?", "Export workouts to Strava · waiting 12 min", "allow", "Allow"],
       ["Localize the interface", "Ready to start · 11 min", "start", "Start now"],
       ["Pick a Project for “Where does it go?”", "Angelo isn't sure where it goes", "open-task", "Pick"],
-      ["stop the passkey sheet flashing", "#1702 · checks passed", "merge", "Merge"],
-      ["pull request 1688", "#1688 · changes requested", "open-pr", "Open"],
-      ["pull request 1690", "#1690 · has conflicts", "open-pr", "Open"],
-      ["pull request 1691", "#1691 · checks failing", "open-pr", "Open"],
+      ["Stop the passkey sheet flashing", "#1702 · checks passed", "merge", "Merge"],
+      ["Pull request 1688", "#1688 · changes requested", "open-pr", "Open"],
+      ["Pull request 1690", "#1690 · has conflicts", "open-pr", "Open"],
+      ["Pull request 1691", "#1691 · checks failing", "open-pr", "Open"],
     ],
   );
   assert.deepEqual(today.needs[0].action, { kind: "allow", label: "Allow", chatId: "/p/happiergym#4", requestId: "r1", taskId: "t1" });
@@ -95,7 +95,7 @@ test("Your queue holds assigned issues, urgent first, and review requests; an is
       ["Apple Watch shows an old streak", "MAG-219 · Linear", "Urgent", "Give to Angelo"],
       ["Tidy the settings copy", "MAG-220 · Linear", null, "Give to Angelo"],
       ["Glasses mode crashes on tap", "#1660 · GitHub", null, "Give to Angelo"],
-      ["docs search", "#1699 · from jefo3", null, "Review"],
+      ["Docs search", "#1699 · from jefo3", null, "Review"],
     ],
   );
   assert.equal(today.queue[0].action.prompt, "Work on Linear issue MAG-219: Apple Watch shows an old streak\nhttps://linear.app/x/issue/MAG-219");
@@ -165,7 +165,7 @@ test("one Project's Today drops the other Projects' rows and the ones that have 
   });
   assert.deepEqual(
     today.needs.map((item) => item.title),
-    ["pull request 1702"],
+    ["Pull request 1702"],
   );
   assert.deepEqual(today.queue, []);
 });

@@ -141,6 +141,7 @@ export default function Layout() {
                                 <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
                                 <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
                                 <Stack.Screen name="orchestrator-board" options={{ title: "Board" }} />
+                                <Stack.Screen name="orchestrator-today" options={{ title: "Today" }} />
                                 <Stack.Screen
                                   name="orchestrator-tasks"
                                   options={{ ...sheet, ...titled, sheetAllowedDetents: [0.86, 1], sheetInitialDetentIndex: 0 }}

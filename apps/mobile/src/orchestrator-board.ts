@@ -6,6 +6,7 @@ import {
   taskBlockedText,
   taskLimitText,
   taskDesignPick,
+  taskDoneAt,
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
@@ -56,6 +57,8 @@ export type BoardItem = {
   opening: string | null;
   /** The computer its Chat runs on, when this phone can't reach it; null while it can. */
   away?: TaskAway | null;
+  /** When its Chat became Done (ms), for Today. */
+  doneAt?: number | null;
 };
 
 export type TaskAway = { computer: string; reason: "offline" | "unpaired"; seen: number };
@@ -201,6 +204,7 @@ export function boardItem(
         (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
         state.detail),
     designPick: pick.pick,
+    doneAt: taskDoneAt(chat.chat, Boolean(chat.run)),
   };
 }
 

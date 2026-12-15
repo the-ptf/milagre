@@ -27302,3 +27302,75 @@ test("phone storage migrates an active Changes tab without leaving an unusable r
   assert.deepEqual(Array.from(restored("work").tabs, tabId), ["chat:4", "diff", "chat:7"]);
   assert.equal(restored("work").active, "diff");
 });
+
+test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, Start now starts the task and Answer opens its question", async () => {
+  const react = hookHost();
+  const sent = [];
+  const pushed = [];
+  const client = {
+    call: async (method, args) => {
+      sent.push([method, args]);
+      return null;
+    },
+    live: () => ({ close() {} }),
+  };
+  const { createOrchestratorStore } = require("../apps/mobile/src/orchestrator-store.ts");
+  const store = createOrchestratorStore(client, { subscribe: () => () => {} });
+  const give = { kind: "give", label: "Give to Angelo", url: "https://linear.app/x/RD-1", prompt: "Work on Linear issue RD-1: Fix\nhttps://linear.app/x/RD-1" };
+  const row = (key, extra = {}) => ({ key, projectPath: null, title: key, meta: "meta", ...extra });
+  const today = {
+    needs: [
+      row("task:t3", { taskId: "t3", action: { kind: "answer", label: "Answer", taskId: "t3" } }),
+      row("task:t4", { taskId: "t4", action: { kind: "start", label: "Start now", taskId: "t4" } }),
+    ],
+    queue: [row("linear:RD-1", { source: "linear", action: give })],
+    working: [row("task:t1", { taskId: "t1" })],
+    done: [{ key: "task:t2", projectPath: null, title: "Shipped", at: 1 }],
+  };
+  const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
+  const actions = load("use-today-actions.ts", {
+    react,
+    "react-native": { Linking: { openURL: async () => {} } },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
+    "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
+    "./pr-nav": { openPullRequest() {} },
+    "./pr-store": { writePr: async () => ({ ok: true }) },
+    "./session": { useSession: () => ({ client }) },
+  });
+  const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
+    "expo-router": { Stack: { Screen: "StackScreen" } },
+    "expo-router/react-navigation": { useHeaderHeight: () => 106 },
+    "./bottom-fade": { EdgeFade: "EdgeFade" },
+    "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
+    "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
+    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-today-actions": actions,
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PageScroll: "PageScroll" },
+  });
+  react.begin();
+  const tree = OrchestratorTodayScreen();
+  const sections = findAll(tree, (node) => typeof node.type === "function" && node.type.name === "Section");
+  assert.deepEqual(
+    sections.map((node) => node.props.title),
+    ["Needs you", "Your queue", "Angelo is on it", "Done today"],
+  );
+  const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  await queue.props.perform(queue.props.item.action);
+  assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
+  for (const kind of ["start", "answer"]) {
+    const need = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === kind);
+    await need.props.perform(need.props.item.action);
+  }
+  assert.equal(sent.find(([method]) => method === "orchestrator:task:start")?.[1][0], "t4");
+  assert.deepEqual(
+    pushed.map((route) => `${route.pathname}?id=${route.params.id}`),
+    ["/orchestrator-waiting?id=t3"],
+  );
+});

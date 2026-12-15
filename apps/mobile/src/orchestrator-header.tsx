@@ -16,6 +16,7 @@ const menu = (name: string) =>
     { id: "assistant", title: `Open ${name}'s Chat`, systemImage: "bubble.left.and.text.bubble.right" },
     { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
     { id: "settings", title: "Settings", systemImage: "gearshape" },
+    { id: "today", title: "Today", systemImage: "sun.max" },
     { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
     { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath" },
   ] as const;
@@ -24,6 +25,7 @@ function choose(id: string, onAssistant: () => Promise<void>) {
   if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open the Chat", error.message));
   else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");
+  else if (id === "today") router.push("/orchestrator-today");
   else if (id === "board") router.push("/orchestrator-board");
   else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }

@@ -134,6 +134,12 @@ leaves the conversation, and `orchestrator:message:images` serves them to the th
 On an iPad wide enough for a docked panel, the phone app shows the desktop layout: the conversation in a centered column
 with Today and the task list beside it, hidden and shown from the header.
 
+**Today** (in the Angelo menu on desktop, the Peel menu on the phone) lists what needs the owner, what they could hand Angelo, what
+Angelo is on and what got done. `todaySections` in `@milagre/shared/orchestrator-today` builds it; each app maps in its own reads of
+the Board, the host's PR list, assigned Linear and GitHub issues and Angelo's Routines, so Today has no host state of its own. It
+differs from the Board in one place: a task held for Start now (auto-start off) is under Needs you, since Angelo isn't on it. An issue
+leaves Your queue once its link is in a task's request.
+
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.
 
