@@ -3,6 +3,7 @@ const { antigravityWindowQuota } = require("../antigravity-usage.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
+const { ANGELO_NOTICE_CHAT, ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
 const os = require("node:os");
 const path = require("node:path");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -281,6 +282,7 @@ function registerOrchestrator(
     remote,
     git,
     routines,
+    notifyWaiting,
   },
   { heldState, loadState, executionScopeForChat },
 ) {
@@ -395,6 +397,13 @@ function registerOrchestrator(
           .map((connector) => connector.name)
           .filter(Boolean),
       speakAhead: (lines, voices) => voice.ahead(lines, voices),
+      notify: (message) =>
+        notifyWaiting?.({
+          chatId: ANGELO_NOTICE_CHAT,
+          requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`,
+          title: store.read().settings.name,
+          body: message.text,
+        }),
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,

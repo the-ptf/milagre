@@ -12,6 +12,7 @@ import {
   createTurnTracker,
   pcm16,
   speakReply,
+  reportsBefore,
   replyTimeout,
   callPlayback,
   voiceTiming,
@@ -181,6 +182,7 @@ export function useVoiceCall(
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.desktop }));
   const spokenText = useRef("");
   const known = useRef(messages);
+  const heardReports = useRef<Set<string>>(new Set());
   const spokenLanguage = whisperLanguage(CALL_LANGUAGES.find((entry) => entry.value === voices.language)?.whisper ?? "en", whisper);
   const config = useRef({ voices, whisper, language: spokenLanguage, send, terms, stopMessage });
   const transcribe = useCallback((audio: Float32Array) => {
@@ -335,6 +337,9 @@ export function useVoiceCall(
   }, [fail, mute.micOff, onTurn]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
+  useEffect(() => {
+    if (phase !== "off" && phase !== "setup") response().announce(messages, heardReports.current);
+  }, [messages, phase, response]);
 
   useEffect(() => {
     if (phase === "thinking") return replyTimeout(refs, { onTimeout: () => response().report("timeout"), cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
@@ -360,6 +365,7 @@ export function useVoiceCall(
     setError(null);
     const id = crypto.randomUUID();
     callRef.current = id;
+    heardReports.current = reportsBefore(known.current);
     const stale = () => callRef.current !== id || live.current !== "setup";
     setCallId(id);
     move("setup");

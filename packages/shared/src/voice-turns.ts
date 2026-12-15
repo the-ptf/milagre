@@ -413,6 +413,7 @@ export type CallMessage = {
   replyDraft?: string | null;
   answers?: string | null;
   sentAs?: string | null;
+  report?: boolean;
 };
 
 /**
@@ -543,6 +544,17 @@ export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): s
   refs.unstopped?.current.push(said.id);
   return null;
 }
+
+/**
+ * The results Angelo reported back after the call moved on (a lookup's answer after its handoff, a task that finished or
+ * failed) that this call hasn't said yet, oldest first. `heard` holds the ones said, and the ones there when it began.
+ */
+function unheardReports(messages: readonly CallMessage[], heard: ReadonlySet<string>): CallMessage[] {
+  return messages.filter((message) => message.role === "bot" && message.report === true && !heard.has(message.id) && message.text.trim());
+}
+
+/** The reports already in the conversation when a call begins: it only says the ones that land during it. */
+export const reportsBefore = (messages: readonly CallMessage[]) => new Set(unheardReports(messages, new Set()).map((message) => message.id));
 
 const answered = (messages: readonly CallMessage[], id: string) =>
   messages.some((message) => message.answers === id && (message.role === "bot" || message.kind === "failed"));
@@ -712,8 +724,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     fallback.finish();
   }
 
-  function make(fallback?: T) {
-    const turn = fallback ? null : timing.current;
+  function make(fallback?: T, timed = !fallback) {
+    const turn = timed ? timing.current : null;
     let skipped = false;
     const made = create({
       async synthesize(line) {
@@ -765,8 +777,26 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     if (said.lines.has(word)) speaker().add(word);
   }
 
+  /**
+   * Says the next result Angelo reported back while the call only listens: nothing waits on an answer and nothing plays.
+   * The rest wait for the call to be free again.
+   */
+  function announce(messages: readonly CallMessage[], heard: Set<string>) {
+    const now = refs.live.current;
+    if ((now !== "listening" && now !== "muted") || refs.waiting.current || refs.held.current || (playback.current && !playback.current.stopped)) return;
+    const next = unheardReports(messages, heard)[0];
+    if (!next) return;
+    heard.add(next.id);
+    move("speaking");
+    refs.spokenText.current = next.text;
+    const current = make(undefined, false);
+    current.add(spokenAnswer(next.text));
+    current.finish();
+  }
+
   return {
     acknowledge,
+    announce,
     prepare(language: "en" | "pt") {
       said.acks = callAcks(language);
       for (const word of said.acks.words)

@@ -7,7 +7,7 @@ import { relayRuntime } from "./relay-native";
 import { lanRoutes } from "./routes-native";
 import { savedHosts } from "./hosts-native";
 import { useSession } from "./session";
-import { createPushController, notificationTarget, viewedChat, type PushView } from "./push-controller";
+import { angeloNotificationHost, createPushController, notificationTarget, viewedAngelo, viewedChat, type PushView } from "./push-controller";
 import { nativeActivity } from "./live-activity-native";
 import { pushNative, pushStore } from "./push-native";
 import type { PushPreferences, PushState } from "./push-store";
@@ -56,7 +56,7 @@ function usePushState() {
   const chat: PushView =
     path === "/chat" && targetMatches && session.client && session.snapshot && params.id && /^\d+$/.test(String(params.id))
       ? { hostId: session.client.url, chatId: `${session.snapshot.project.path}#${params.id}` }
-      : null;
+      : viewedAngelo(path, session.client?.url);
   const [shown, setShown] = useState<PushView>(null);
   const view = viewedChat(path, chat, shown, session.client?.url);
   if (view?.hostId !== shown?.hostId || view?.chatId !== shown?.chatId) setShown(view);
@@ -160,6 +160,7 @@ function usePushState() {
         (host) => !removals.some((item) => item.forgotten && item.id === host.id && item.token === host.token && item.lastUsed === host.lastUsed),
       );
       if (pending.ticket !== ticket.current || pending.navigationVersion !== sessionRef.current.navigationVersion()) return;
+      if (angeloNotificationHost(pending.data, hosts)) return openChat("/orchestrator");
       const target = notificationTarget(pending.data, hosts);
       if (!target) throw new Error("This notification belongs to a computer that is no longer paired. Pair it again to open its Chat.");
       const opening = sessionRef.current.openNotificationTarget(target.host, target.projectPath, target.sessionId);

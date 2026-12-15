@@ -56,7 +56,8 @@ task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
 (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.
 With `autoStart` off (Start tasks on their own) the task waits with `startAt: null` and no timer until the owner starts or
-cancels it, restarts included. Started, failed and cancelled tasks leave an event message.
+cancels it, restarts included. Started, failed and cancelled tasks leave an event message, and a task's result comes
+back as a reply ([Getting back to the owner](#getting-back-to-the-owner)).
 
 The router reads the conversation the way a long Chat would, within a budget (`recall.cjs`): the newest messages up to
 8,000 characters (at most 40, each cut at 800), not a fixed count. When the message asks again something that has left
@@ -128,7 +129,35 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it.
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it.
+
+### Getting back to the owner
+
+Whatever Angelo said it would look into comes back in this conversation, never only in a Chat of its own. The Chat's
+answer is saved as a bot message that `answers` the owner's message. When that message already has a bot reply (the
+router's "Checking your calendar.", or a call's handoff line), the answer carries `report: true` (`answering` in
+`assistant.cjs`). A started task on this computer does the same once its agent's work for the request ends
+(`task-reports.cjs`, from the Chat's completion as `chat-activity.mjs` reads it, background work included): "<title>
+finished: <the agent's first paragraph, as plain text>" (the thread doesn't render markdown; the Chat keeps the rest), or
+"<title> stopped: <why>. Open its Chat to see what happened.", as a `report` that answers the task's latest request
+(the message that made it or a follow-up passed to it), once per request, so the owner's own turns in that Chat and the
+checks' fix rounds don't post again. A turn stopped by a usage limit is moved to
+another account, not reported.
+
+Each such message notifies on its own: the wiring's `notify` port sends a waiting notice for `ANGELO_NOTICE_CHAT` with an
+`angelo:<message id>` request id. Desktop shows it as a completion notification (Notify on completion) and opens Angelo
+on click; the daemon pushes it to phones with Notify on completion as `milagre-angelo`, which opens Angelo and stays
+quiet while the phone shows Angelo. The hidden Chats behind it (this one, and a hidden task Chat Angelo started from the
+owner's message on this computer: `reportedByAngelo` in `mobile-push.cjs`) no longer push their own completion, which
+opened a transcript the owner never asked to read. Approvals and questions in those Chats still push, and a visible
+runner Chat still notifies as any Chat.
+
+The thread gives a `report` its own row (`threadRows`), so it shows while a call or glasses session that asked it is
+still live, and a live call speaks it (`announce` in `voice-turns.ts`, desktop `useVoiceCall` and phone
+`orchestrator-call`): only while the call listens, never over an answer it waits for or plays, each report once, and
+not those that came before the call. A task placed on another computer reports nowhere yet (no event stream reaches the
+origin's Angelo), and a task's approvals and questions stay in the Needs you card and their push, not in the
+conversation. Glasses mode doesn't speak replies yet; it can use the same `announce` and `reportsBefore`.
 
 Angelo's own Chats (this one and the Project runners below, any Chat whose `orchestrator.taskId` is `ASSISTANT_TASK_ID`)
 steer every message that arrives while they work, whatever Settings › Chat › Follow-ups says: the host ignores a Queue
@@ -274,12 +303,13 @@ sure (confidence 0.7); the answer is the reply to the message and the router nev
 one sentence that names the task, PR, Project or service and says Angelo will tell them in the chat, spoken at once as
 the message's draft and saved as its reply once the call's hold passes, so the call stops waiting and its thinking
 music stops. The message stays `pending`, and the router then routes it as before, told what the call promised, with
-no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading.
+no draft spoken: the task card, the lookup's answer or the run's result land in the conversation, written for reading,
+as a `report` the call speaks once it listens again ([Getting back to the owner](#getting-back-to-the-owner)).
 A part of the board it couldn't read (the read timed out, or the PR list came back with errors) is "not known right
 now", never empty, and with no board at all it can only hand off. A typed message, a reply to a message, photos,
 videos, a Routine Run, an execution handoff, an analysis or a message over 2,000 characters skip it, and a fast model
 that is missing, signed out, unreadable, unsure or slower than 2.5 s leaves the turn exactly as below.
-Both apps wait for the first bot message that `answers` the caller's message, so neither changed for it.
+Both apps wait for the first bot message that `answers` the caller's message; a later one is a report.
 
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
 over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece
@@ -298,10 +328,11 @@ the remaining continuation wait. `routerMs` runs from send to the first speech r
 audio received, including transport and any benefit from synthesis ahead of time. `playbackMs` and `totalMs` use the
 player clock to estimate playback start. They cannot measure delay between the player and the listener.
 
-The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
-call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
-Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
-the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
+The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started or a
+lookup answered after a handoff would leave nothing on screen until hang-up. `threadRows` gives each task message of
+the call (its brief, Started, failed, cancelled) and each `report` a row of its own after the call's line: the task
+card with its countdown and Start now shows the moment the router places it, and a late answer the moment it lands, on
+desktop and phone, while the call's transcript still holds every line.
 
 ## Task Chat visibility and parent navigation
 

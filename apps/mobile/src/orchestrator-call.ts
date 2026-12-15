@@ -14,6 +14,7 @@ import {
   createTurnTracker,
   earlyTranscript,
   speakReply,
+  reportsBefore,
   replyTimeout,
   callPlayback,
   voiceTiming,
@@ -222,6 +223,7 @@ export function useOrchestratorCall(
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.phone }));
   const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), []);
   const known = useRef(messages);
+  const heardReports = useRef<Set<string>>(new Set());
   const config = useRef({ voices, client, send, terms, stopMessage });
   useLayoutEffect(() => {
     known.current = messages;
@@ -371,6 +373,9 @@ export function useOrchestratorCall(
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
   useEffect(() => {
+    if (phase !== "off" && phase !== "setup") response().announce(messages, heardReports.current);
+  }, [messages, phase, response]);
+  useEffect(() => {
     for (const id of dueStops(messages, refs)) void config.current.stopMessage(id).catch(() => {});
   }, [messages, refs]);
   useEffect(() => {
@@ -403,6 +408,7 @@ export function useOrchestratorCall(
     setError(null);
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     callRef.current = id;
+    heardReports.current = reportsBefore(known.current);
     const stale = () => callRef.current !== id || live.current !== "setup";
     setCallId(id);
     move("setup");

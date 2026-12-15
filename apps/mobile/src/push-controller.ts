@@ -2,6 +2,7 @@ import type { SavedHost } from "./hosts-store.ts";
 import type { PushPreferences, PushStore } from "./push-store.ts";
 import { isChatScope } from "./chat-scope.ts";
 import { parseNotificationChime } from "@milagre/shared/notification-chimes";
+import { ANGELO_NOTICE_CHAT } from "@milagre/shared/orchestrator";
 
 export type PushView = { hostId: string; chatId: string } | null;
 export type NotificationTarget = { host: SavedHost; projectPath: string; sessionId: number; eventId: string };
@@ -22,6 +23,12 @@ export function notificationTarget(value: unknown, hosts: SavedHost[]): Notifica
     return null;
   const host = hosts.find((host) => host.id === data.hostId);
   return host ? { host, projectPath: data.projectPath, sessionId: Number(data.sessionId), eventId: data.eventId } : null;
+}
+/** The computer of a notification about Angelo's conversation, which opens the conversation, not a Chat. */
+export function angeloNotificationHost(value: unknown, hosts: SavedHost[]): SavedHost | null {
+  const data = value as Record<string, unknown> | null;
+  if (!data || data.kind !== "milagre-angelo" || typeof data.hostId !== "string" || typeof data.eventId !== "string" || data.eventId.length > 128) return null;
+  return hosts.find((host) => host.id === data.hostId) ?? null;
 }
 export const SHEETS_OVER_CHAT = new Set([
   "confirm-sheet",
@@ -45,12 +52,17 @@ export const SHEETS_OVER_CHAT = new Set([
   "routine-form",
   "viewer",
 ]);
+/** Angelo's conversation, open on the phone: its replies don't notify while it shows. */
+export function viewedAngelo(path: string, hostId: string | undefined): PushView {
+  return path === "/orchestrator" && hostId ? { hostId, chatId: ANGELO_NOTICE_CHAT } : null;
+}
 export function viewedChat(path: string, chat: PushView, previous: PushView, connected: string | undefined): PushView {
-  if (path === "/chat") return chat;
+  if (path === "/chat" || path === "/orchestrator") return chat;
   return previous && previous.hostId === connected && SHEETS_OVER_CHAT.has(path.slice(1)) ? previous : null;
 }
 export function shouldPresentNotification(value: unknown, view: PushView) {
   const data = value as Record<string, unknown> | null;
+  if (view && data?.kind === "milagre-angelo") return !(data.hostId === view.hostId && view.chatId === ANGELO_NOTICE_CHAT);
   return !(view && data?.kind === "milagre-chat" && data.hostId === view.hostId && `${data.projectPath}#${data.sessionId}` === view.chatId);
 }
 

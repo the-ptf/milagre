@@ -27,6 +27,7 @@ import {
   thinkingCueSamples,
   THINKING_CUE,
   unsaid,
+  reportsBefore,
   type CallRefs,
   type CallWaiting,
 } from "./voice-turns.ts";
@@ -561,6 +562,29 @@ test("a question that stands gets a short word at once, made at setup, unless it
   refs.waiting.current = { after: new Set(), spoken: "Duas tarefas," };
   again().acknowledge();
   assert.deepEqual(spoken, ["Tá."]);
+});
+
+test("a result Angelo reports back later is said once the call only listens, never over an answer it waits for", () => {
+  const { refs, response, spoken, speakers } = callWithVoice();
+  const earlier = { id: "r0", role: "bot", text: "Old news.", answers: "u0", report: true };
+  const heard = reportsBefore([earlier]);
+  const messages = [
+    earlier,
+    { id: "u1", role: "user", text: "check my linear", call: "call-1" },
+    { id: "b1", role: "bot", text: "I'll check your Linear and tell you in the chat.", answers: "u1" },
+    { id: "r1", role: "bot", text: "Three open issues are yours.", answers: "u1", report: true },
+  ];
+  response.announce(messages, heard);
+  assert.deepEqual(spoken, [], "the call is waiting on another answer");
+  refs.waiting.current = null;
+  refs.live.current = "listening";
+  response.announce(messages, heard);
+  assert.deepEqual(spoken, ["Three open issues are yours."], "only the report that landed during the call");
+  assert.equal(refs.live.current, "speaking");
+  speakers.at(-1)!.onDone();
+  assert.equal(refs.live.current, "listening");
+  response.announce(messages, heard);
+  assert.deepEqual(spoken, ["Three open issues are yours."], "each report is said once");
 });
 
 test("a timeout speaks the cached notice once, ignores late speech and resumes listening", async (t) => {

@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPushController, notificationTarget, shouldPresentNotification, SHEETS_OVER_CHAT, viewedChat } from "./push-controller.ts";
+import {
+  angeloNotificationHost,
+  createPushController,
+  notificationTarget,
+  shouldPresentNotification,
+  SHEETS_OVER_CHAT,
+  viewedAngelo,
+  viewedChat,
+} from "./push-controller.ts";
 import { createPushStore } from "./push-store.ts";
 import type { SavedHost } from "./hosts-store.ts";
 const deviceId = "b6e2df4b-972b-4e7b-bc65-6cda0a173798";
@@ -157,6 +165,21 @@ test("foreground alerts are suppressed for the current Chat only", () => {
   assert.equal(shouldPresentNotification(data, { hostId: host.id, chatId: "/project#2" }), true);
   assert.equal(shouldPresentNotification(data, null), true);
   assert.equal(shouldPresentNotification(data, { hostId: "https://other.example", chatId: "/project#1" }), true);
+});
+
+test("an Angelo reply opens the conversation on its computer and shows unless the phone shows the conversation", () => {
+  const angelo = { kind: "milagre-angelo", hostId: host.id, eventId: "event-2" };
+  assert.equal(angeloNotificationHost(angelo, [host]), host);
+  assert.equal(angeloNotificationHost({ ...angelo, hostId: "https://unknown.example" }, [host]), null);
+  assert.equal(angeloNotificationHost(data, [host]), null);
+  assert.equal(notificationTarget(angelo, [host]), null, "it opens no Chat");
+  const conversation = viewedAngelo("/orchestrator", host.id);
+  assert.deepEqual(viewedChat("/orchestrator", conversation, null, host.id), conversation);
+  assert.equal(viewedAngelo("/chat", host.id), null);
+  assert.equal(shouldPresentNotification(angelo, conversation), false);
+  assert.equal(shouldPresentNotification(angelo, { hostId: host.id, chatId: "/project#1" }), true);
+  assert.equal(shouldPresentNotification(angelo, null), true);
+  assert.equal(shouldPresentNotification(data, conversation), true);
 });
 
 test("a sheet over the Chat keeps it viewed; other pages and another computer do not", () => {

@@ -6,6 +6,7 @@ const { parseNotificationChime } = require("@milagre/shared/notification-chimes"
 
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
 const { thisComputer } = require("@milagre/shared/host-computer");
+const { ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
 
 const MAX_TITLE = 120;
 
@@ -133,8 +134,10 @@ class AttentionNotifier {
   /** @param {{ chatId?: string; requestId?: string; title?: string; body?: string }} [notice] */
   notify({ chatId, requestId, title, body } = {}) {
     const key = keyOf(String(chatId), String(requestId));
-    const ready = Boolean(chatId && requestId?.startsWith("babysit-ready:"));
+    const angelo = Boolean(chatId && requestId?.startsWith(ANGELO_NOTICE_PREFIX));
+    const ready = Boolean(chatId && requestId?.startsWith("babysit-ready:")) || angelo;
     if (
+      (angelo && !this.notifyOnCompletion) ||
       (!ready && !this.open.has(key)) ||
       this.open.get(key) ||
       this.readyNotifications.has(key) ||

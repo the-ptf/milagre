@@ -8,6 +8,7 @@ const { createActivityTracker } = require("@milagre/shared/chat-activity");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { notificationChimeChannel, notificationChimeSound, parseNotificationChime } = require("@milagre/shared/notification-chimes");
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
+const { ANGELO_NOTICE_CHAT, ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const validOwner = (owner) => path.isAbsolute(owner) || isLinkScopeKey(owner);
 
 const FOCUS_MS = 15000;
@@ -53,6 +54,20 @@ function registration(value) {
     chime: parseNotificationChime(value.chime),
     schedule: parseNotificationSchedule(value.schedule),
   };
+}
+
+/**
+ * Whether Angelo posts this hidden Chat's results in its conversation, which notifies on its own: its assistant Chat, and
+ * a task Chat it started on this computer from the owner's message. `own` is the Chat's `orchestrator` mark, `angelo` this
+ * computer's Angelo.
+ */
+function reportedByAngelo(own, angelo) {
+  if (!own?.hidden || typeof own.taskId !== "string") return false;
+  if (own.taskId === ASSISTANT_TASK_ID) return true;
+  return Boolean(
+    angelo?.tasks?.some((task) => task.id === own.taskId && !task.remoteTaskId) &&
+    angelo.messages?.some((message) => message.role === "user" && message.taskId === own.taskId),
+  );
 }
 
 function createMobilePush({ dataDir, send, context, isChatFocused = () => false, now = Date.now, onError = () => {} }) {
@@ -106,6 +121,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       const metadata = await context(chatId);
       if (!metadata) return;
       if (!requestId && !completion?.failed && metadata.snoozedUntil > occurredAt) return;
+      if (!requestId && metadata.reportedByAngelo) return;
       const notice = requestId ? attentionNotice(event, metadata) : completionNotice(metadata.chatTitle, completion);
       const validEvent = () => epoch === version && chats.get(chatId) === run && (requestId ? !run.ended && run.requests.has(requestId) : run.ended);
       if (!notice || !validEvent()) return;
@@ -149,8 +165,9 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       if (closed || !devices.size) return;
       const occurredAt = now();
       const eventId = randomUUID();
+      const angelo = chatId === ANGELO_NOTICE_CHAT;
       for (const device of devices.values()) {
-        if (!device.notifyWhenWaiting || !notificationAllowed(device.schedule, occurredAt)) continue;
+        if (!(angelo ? device.notifyOnCompletion : device.notifyWhenWaiting) || !notificationAllowed(device.schedule, occurredAt)) continue;
         const isCurrent = () => current(device, chatId);
         if (!isCurrent()) continue;
         const sending = Promise.resolve(
@@ -162,7 +179,9 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
               sound: notificationChimeSound(device.chime),
               channelId: notificationChimeChannel(device.chime),
               ttl: 300,
-              data: { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId },
+              data: angelo
+                ? { kind: "milagre-angelo", hostId: device.hostId, eventId }
+                : { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId },
             },
             isCurrent,
           ),
@@ -229,6 +248,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       if (!devices.has(deviceId)) throw new Error("Push device is not registered");
       if (
         chatId !== null &&
+        chatId !== ANGELO_NOTICE_CHAT &&
         (typeof chatId !== "string" ||
           chatId.length > 4096 ||
           !Number.isSafeInteger(sessionIdFromKey(chatId)) ||
@@ -293,4 +313,4 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
     },
   };
 }
-module.exports = { createMobilePush, FOCUS_MS };
+module.exports = { createMobilePush, reportedByAngelo, FOCUS_MS };

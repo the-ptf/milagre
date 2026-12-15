@@ -135,16 +135,26 @@ function settleMessage(store, callTimings, messageId) {
     store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
 }
 
+/** Every answer comes back from work in the background, so it notifies; after a first reply (a call's handoff) it is a report. */
+function answering(store, now, notify) {
+  return (message) => {
+    const report = store.read().messages.some((entry) => entry.answers === message.answers && entry.role === "bot");
+    const saved = store.addMessage({ at: now(), ...message, ...(report && { report: true }) });
+    if (saved) notify(saved);
+    return saved;
+  };
+}
+
 /**
  * The Orchestrator's own Chats: one hidden Chat in the No project home, on the assistant model, that answers what the
  * router can't from its task list (connected services, the web, files), and one Chat per Project, in its sidebar, that
  * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
  * conversation as the reply to the owner's message.
  */
-function createAssistant({ store, settings, ports, callTimings = null, now = Date.now }) {
+function createAssistant({ store, settings, ports, callTimings = null, now = Date.now, notify = () => {} }) {
   const waiting = [];
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
-  const say = (message) => store.addMessage({ at: now(), ...message });
+  const say = answering(store, now, notify);
   const settle = (messageId) => settleMessage(store, callTimings, messageId);
   const { stopping, halt, stop } = lookupStops({ waiting, ports, settle });
   const opening = new Map();
