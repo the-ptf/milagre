@@ -231,6 +231,7 @@ impl CefHost {
         if let Some(host) = page.browser.host() {
             let mut own = PageOwnDevTools::new(sink.clone());
             page.own = host.add_dev_tools_message_observer(Some(&mut own));
+            host.send_dev_tools_message(Some(own::history_message().as_bytes()));
         }
         place(&mut page, spec, parent);
         Some(page)
