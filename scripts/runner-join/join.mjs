@@ -12,6 +12,7 @@ import {
   checkDownload,
   consoleEnv,
   decodeJoinCode,
+  fetchOk,
   loadAgentPlist,
   missingTools,
   runnerAsset,
@@ -29,6 +30,7 @@ load to the console every 30 seconds.`;
 const home = os.homedir();
 const RUNNER_DIR = join(home, "actions-runner-milagre");
 const AGENTS = join(home, "Library", "LaunchAgents");
+const RELEASE = "https://api.github.com/repos/actions/runner/releases/latest";
 
 const stop = (message) => {
   console.error(`\n${message}`);
@@ -65,14 +67,14 @@ function tools() {
 
 async function installRunner(code, name, environment, replace) {
   if (existsSync(join(RUNNER_DIR, ".runner")) && !replace) stop(`${RUNNER_DIR} already holds a runner. Run again with -- --replace to set it up anew.`);
-  mkdirSync(RUNNER_DIR, { recursive: true });
-  const release = await (
-    await fetch("https://api.github.com/repos/actions/runner/releases/latest", { headers: { accept: "application/vnd.github+json" } })
-  ).json();
+  const token = process.env.GITHUB_TOKEN || output("gh", ["auth", "token"]);
+  const headers = token ? { accept: "application/vnd.github+json", authorization: `Bearer ${token}` } : { accept: "application/vnd.github+json" };
+  const release = await (await fetchOk(RELEASE, "the runner lookup", { headers })).json();
   const asset = runnerAsset(release);
   say(`Downloading ${asset.name}`);
-  const bytes = Buffer.from(await (await fetch(asset.url)).arrayBuffer());
+  const bytes = Buffer.from(await (await fetchOk(asset.url, `the ${asset.name} download`)).arrayBuffer());
   checkDownload(bytes, asset.sha256);
+  mkdirSync(RUNNER_DIR, { recursive: true });
   const archive = join(os.tmpdir(), asset.name);
   writeFileSync(archive, bytes);
   run("tar", ["-xzf", archive, "-C", RUNNER_DIR]);
@@ -149,4 +151,4 @@ Distribution certificate in this user's login keychain, or a cloud-managed one w
 Admin key: import the certificate first if the key isn't.`);
 }
 
-await main();
+await main().catch((error) => stop(error.message));
