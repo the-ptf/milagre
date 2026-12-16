@@ -140,7 +140,11 @@ pub fn close(s: &mut State) -> bool {
     let pills = &mut s.chat_column.pills;
     pills.start_menu = false;
     pills.start = None;
-    pills.open.take().is_some()
+    let closed = pills.open.take();
+    if closed == Some(Panel::Documents) && !documents::pill_shown(s) {
+        s.chat_column.pills.documents.refocus = true;
+    }
+    closed.is_some()
 }
 
 /// Escape closes the stop confirm, else the open panel, unless a menu, Settings or the palette hears it first.
