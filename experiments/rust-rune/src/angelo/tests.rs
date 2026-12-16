@@ -93,7 +93,7 @@ fn a_brief_expands_and_replying_sends_the_message_id_and_image() {
     assert!(rt.find("angelo/message/trail-reply/tasks").is_some());
     assert!(rt.find(&format!("{}/open-pr", review_row(&rt.state))).is_some());
     click(&mut rt, "angelo/message/trail-brief/prompt", 3.0);
-    assert!(rt.presented("angelo/message/trail-brief/full-prompt").is_some_and(|(rect, _)| rect[3] > 24.0));
+    assert!(rt.presented("angelo/message/trail-brief/prompt/full").is_some_and(|(rect, _)| rect[3] > 24.0));
     click(&mut rt, "angelo/message/trail-reply/reply", 4.0);
     assert!(rt.find("angelo/reply").is_some());
     rt.paste("Use the screenshot for the preview.");

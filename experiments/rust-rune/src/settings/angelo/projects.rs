@@ -1,9 +1,9 @@
-//! Projects and memory (`OrchestratorProjectsSettings.tsx`): the Memory row, a search over the Projects, a row per
+//! Projects (`OrchestratorProjectsSettings.tsx`): a search over the Projects, a row per
 //! Project to route to or not, and the dialog that edits a Project's hints.
 
 use rune::{El, TextEdit, Tx, col, row, text, text_input};
 
-use super::model::{memory_summary, save_project};
+use super::model::save_project;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::rows::{check_box, group};
@@ -18,33 +18,6 @@ use crate::ui::overlay::dialog::{DialogSpec, dialog};
 use crate::ui::project_tile;
 
 pub const FOOTER: &str = "Hints tell the router what each Project is. Empty, it reads the Project's AGENTS.md, CLAUDE.md or README.";
-
-fn memory_row(look: Look, s: &State) -> El {
-    let t = look.t;
-    row()
-        .key("settings/angelo-memory")
-        .role("button")
-        .label("Memory")
-        .focusable(true)
-        .min_h(48.0)
-        .w_full()
-        .px(16.0)
-        .py(8.0)
-        .gap(24.0)
-        .center_y()
-        .justify_between()
-        .hover(t.hover)
-        .no_window_drag()
-        .child(
-            col()
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text("Memory").medium13(look))
-                .child(text(memory_summary(&s.settings.pages.angelo.memory)).hint12(look)),
-        )
-        .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3))
-        .on_press(|s: &mut State| s.settings.pages.angelo.memory_page = true)
-}
 
 fn line(look: Look, words: String) -> El {
     text(words).hint12(look).px(16.0).py(12.0).w_full().wrap()
@@ -107,7 +80,7 @@ fn project_row(look: Look, project: &super::model::Project) -> El {
 pub fn group_el(look: Look, s: &State) -> El {
     let t = look.t;
     let angelo = &s.settings.pages.angelo;
-    let mut rows = vec![memory_row(look, s)];
+    let mut rows = Vec::new();
     let projects = angelo.projects.as_deref();
     let needle = angelo.query.text.trim().to_lowercase();
     if projects.is_some_and(|list| !list.is_empty()) {
@@ -146,7 +119,7 @@ pub fn group_el(look: Look, s: &State) -> El {
             rows.extend(shown.into_iter().map(|project| project_row(look, project)));
         }
     }
-    group(look, s, Some("Projects and memory"), Some(FOOTER), rows)
+    group(look, s, None, Some(FOOTER), rows)
 }
 
 fn close(s: &mut State, _: &mut Tx) {

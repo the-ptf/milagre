@@ -80,7 +80,7 @@ fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let conversation = if snapshot.messages.is_empty() {
         conversation.child(empty(s, look))
     } else {
-        conversation.child(thread(s, look)).child(
+        conversation.child(thread(s, look, layer)).child(
             row()
                 .key("angelo/dock")
                 .w_full()

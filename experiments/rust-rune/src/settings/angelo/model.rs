@@ -87,6 +87,14 @@ pub fn defaults() -> Map<String, Value> {
         "autoStart": true,
         "startDelaySeconds": 10,
         "learnFromChat": true,
+        "suggestSeparateWorkInChats": false,
+        "suggestionScope": "personal",
+        "ideasFollowUps": false,
+        "ideasScout": false,
+        "ideasPerDay": 10,
+        "ideasQuiet": { "from": 22, "to": 8 },
+        "ideasNotify": true,
+        "ideasVoice": true,
         "tourDone": false,
     });
     value.as_object().cloned().unwrap_or_default()
@@ -143,7 +151,7 @@ pub struct Model {
     pub computers: Option<Vec<Computer>>,
     pub error: Option<String>,
     pub memory_error: Option<String>,
-    pub memory_page: bool,
+    pub page: Option<super::pages::Page>,
     pub confirm_forget: bool,
     pub name: TextEdit,
     pub delay: TextEdit,
@@ -195,7 +203,7 @@ pub fn parse_settings(raw: Option<&Value>) -> Map<String, Value> {
     let mut settings = defaults();
     if let Some(saved) = raw.and_then(Value::as_object) {
         for (key, value) in saved {
-            if !value.is_null() {
+            if !value.is_null() || key == "ideasQuiet" {
                 settings.insert(key.clone(), value.clone());
             }
         }
@@ -304,8 +312,8 @@ const COMPUTERS: &str = "angelo/computers";
 /// Reads Angelo's settings and memory, then its Projects and computers. The page stays empty until the settings
 /// answer, and Projects reads "Loading Projects…" until its list does.
 pub fn load(s: &mut State) {
-    let memory_page = s.settings.pages.angelo.memory_page;
-    s.settings.pages.angelo = Model { memory_page, ..Model::default() };
+    let page = s.settings.pages.angelo.page;
+    s.settings.pages.angelo = Model { page, ..Model::default() };
     s.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| {
         let model = &mut s.settings.pages.angelo;
         match answer {

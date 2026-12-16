@@ -29,6 +29,23 @@ pub struct Message {
     pub task_ids: Vec<String>,
     /// The Routine whose Run sent it.
     pub routine: Option<String>,
+    /// On an idea Angelo proposed: what it would do and what the owner said to it.
+    pub idea: Option<Idea>,
+}
+
+/// An idea Angelo proposed (`normalizeIdea`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Idea {
+    pub id: String,
+    pub title: String,
+    pub brief: String,
+    pub detail: Option<String>,
+    pub after: Option<String>,
+    /// `open`, `accepted`, `dismissed`, `later` or `never`.
+    pub status: String,
+    /// `follow-up` or `scout`.
+    pub source: String,
+    pub project: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -36,6 +53,8 @@ pub struct Brief {
     pub title: Option<String>,
     pub summary: String,
     pub assumptions: Vec<String>,
+    /// What done means, editable until the task starts.
+    pub checks: Vec<super::checks::Check>,
     pub prompt: String,
 }
 
@@ -215,6 +234,7 @@ pub fn parse_message(m: &Value) -> Message {
             title: opt_text(brief, "title"),
             summary: text_of(brief, "summary"),
             assumptions: list(brief, "assumptions").iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            checks: super::checks::normalize(brief.get("checks")),
             prompt: text_of(brief, "prompt"),
         }),
         cards: list(m, "cards")
@@ -235,7 +255,22 @@ pub fn parse_message(m: &Value) -> Message {
         reply_to: m.get("replyTo").and_then(|reply| Some((opt_text(reply, "id")?, text_of(reply, "text")))),
         task_ids: list(m, "taskIds").iter().filter_map(|id| id.as_str().map(str::to_string)).collect(),
         routine: routine_name(m),
+        idea: m.get("idea").and_then(idea),
     }
+}
+
+fn idea(raw: &Value) -> Option<Idea> {
+    let status = opt_text(raw, "status").filter(|status| ["open", "accepted", "dismissed", "later", "never"].contains(&status.as_str()));
+    Some(Idea {
+        id: opt_text(raw, "id")?,
+        title: opt_text(raw, "title")?,
+        brief: opt_text(raw, "brief")?,
+        detail: opt_text(raw, "detail"),
+        after: opt_text(raw, "after"),
+        status: status.unwrap_or_else(|| "open".into()),
+        source: if raw["source"] == "scout" { "scout".into() } else { "follow-up".into() },
+        project: opt_text(raw, "projectPath"),
+    })
 }
 
 pub fn parse_task(t: &Value) -> Task {

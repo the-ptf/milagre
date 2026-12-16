@@ -9,8 +9,11 @@
 pub mod actions;
 pub mod board;
 pub mod cards;
+pub mod checks;
 mod composer;
+mod disclosure;
 pub mod header;
+mod ideas;
 pub mod pane;
 pub(crate) mod photos;
 pub mod queue;
@@ -28,6 +31,8 @@ pub mod view;
 
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod ideas_tests;
 #[cfg(test)]
 mod pane_tests;
 #[cfg(test)]
@@ -75,6 +80,8 @@ pub struct Angelo {
     expanded: std::collections::HashSet<String>,
     confirmed: Option<String>,
     running_actions: std::collections::HashSet<String>,
+    idea_busy: std::collections::HashSet<String>,
+    check_drafts: std::collections::HashMap<String, checks::Draft>,
     tour: tour::Tour,
     started: started::Started,
     pub error: Option<String>,
