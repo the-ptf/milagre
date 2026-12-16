@@ -445,42 +445,17 @@ test("full control answers a secret request in a shared Project's Chat; chats-on
   assert.equal(answered.length, 1);
 });
 
-test("through Fleet a secret is saved only as a new one for the Chat's Project, never replacing one or for every Project", async () => {
+test("through Fleet full control saves a secret answer like a direct pairing: replacing one or for every Project", async () => {
   const project = "/shared";
   const chatId = `${project}#1`;
-  const offers = {
-    "milagre-secret-new": { name: "TOKEN", project: true, replaces: false },
-    "milagre-secret-old": { name: "TOKEN", project: true, replaces: true },
-  };
   const answered = [];
-  const invoke = async (method, args) => {
-    if (method === "chat:runs")
-      return {
-        runs: { [chatId]: { questions: Object.entries(offers).map(([requestId, saveAs]) => ({ requestId, secretRequest: { description: "", saveAs } })) } },
-      };
+  const invoke = async (_method, args) => {
     answered.push(args[0].requestId + ":" + (args[0].answers?.save?.[0] ?? "declined"));
     return true;
   };
   const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
   const answer = (requestId, save) => full.call("agent:answer-question", [{ chatId, requestId, answers: { secret: ["value"], save: [save] } }], invoke);
-  await answer("milagre-secret-new", "project");
-  await answer("milagre-secret-old", "none");
+  for (const save of ["project", "all", "none"]) assert.equal(await answer("milagre-secret-old", save), true);
   await full.call("agent:answer-question", [{ chatId, requestId: "milagre-secret-old", answers: null }], invoke);
-  await assert.rejects(answer("milagre-secret-old", "project"), /only be saved as a new secret for this Project/);
-  await assert.rejects(answer("milagre-secret-new", "all"), /only be saved as a new secret for this Project/);
-  await assert.rejects(answer("milagre-secret-gone", "project"), /only be saved as a new secret for this Project/);
-  assert.deepEqual(answered, ["milagre-secret-new:project", "milagre-secret-old:none", "milagre-secret-old:declined"]);
-  let access = { access: "full", projects: [project] };
-  const revoking = require("./fleet-policy.cjs").createFleetPolicy(() => access);
-  const revokedWhileLooking = async (method, args) => {
-    if (method === "chat:runs") access = { access: "chats", projects: [project] };
-    return invoke(method, args);
-  };
-  const call = revoking.call(
-    "agent:answer-question",
-    [{ chatId, requestId: "milagre-secret-new", answers: { secret: ["value"], save: ["project"] } }],
-    revokedWhileLooking,
-  );
-  await assert.rejects(call, /Outside this device's Fleet access/);
-  assert.equal(answered.length, 3);
+  assert.deepEqual(answered, ["milagre-secret-old:project", "milagre-secret-old:all", "milagre-secret-old:none", "milagre-secret-old:declined"]);
 });
