@@ -330,15 +330,18 @@ fn report(look: Look, key: &str, from: &str, status: &str, body_text: &str) -> E
         .children((!body_text.trim().is_empty()).then(|| text(body_text.to_owned()).font(body(look)).color(t.ink2).wrap().selectable(true)))
 }
 
-fn limit(look: Look, key: &str, provider: crate::data::Provider) -> El {
+fn limit(look: Look, key: &str, provider: crate::data::Provider, resets_at: Option<&str>, notice: &str) -> El {
     let t = look.t;
+    let usage = crate::logic::usage::limit::UsageLimit { provider, account_id: None, resets_at: resets_at.map(str::to_owned) };
+    let headline =
+        crate::logic::usage::limit::limit_headline(&usage, crate::settings::usage::now(), &crate::logic::usage::time::SystemZone, notice);
     frame(look, key).gap(8.0).px(12.0).py(8.0).child(
         row().w_full().gap(8.0).items_start().child(icons::glyph(&icons::CLOCK_01, IconSize::S16, t.orange_ink)).child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(text(format!("{} hit its usage limit", provider.name())).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
-                .child(text("It resets later.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+                .child(text(headline.title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
+                .child(text(headline.detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
         ),
     )
 }
@@ -362,7 +365,7 @@ pub fn card(look: Look, key: &str, card: &Card) -> El {
             .children(names.iter().map(|name| super::images::thumbnail(look, &format!("{key}/{name}"), name, TILE).fill(t.field))),
         Card::Generated(name) => super::images::generated(look, key, name),
         Card::Artifact { id, title, format, version, .. } => artifact(look, key, id, title, format, *version),
-        Card::Limit { provider } => limit(look, key, *provider),
+        Card::Limit { provider, resets_at, notice } => limit(look, key, *provider, resets_at.as_deref(), notice),
         Card::Thought(thought) => text(thought.clone()).key(key.to_owned()).font(look.ap.chat()).color(t.ink2).wrap().selectable(true),
         Card::Stopped => text("Turn stopped").key(key.to_owned()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(8.0),
     }

@@ -107,7 +107,7 @@ pub enum Card {
     /// A design or HTML page the agent showed.
     Artifact { id: String, title: String, format: String, version: u64, group: Option<String> },
     /// A reply the plan's usage limit stopped.
-    Limit { provider: Provider },
+    Limit { provider: Provider, resets_at: Option<String>, notice: String },
     /// The last thinking of a finished reply, when no text came after it (`unspokenThought`).
     Thought(String),
     /// "Turn stopped" under a reply the user stopped.
@@ -387,6 +387,12 @@ pub struct ReplySource<'a> {
     pub settled: bool,
 }
 
+/// What a reply the usage limit stopped shows besides its card (`limitReply`).
+pub fn limit_of(message: &ChatMessage) -> Option<crate::logic::usage::limit::LimitReply> {
+    let ChatContext::Limit { notice, .. } = message.context.as_ref()? else { return None };
+    Some(crate::logic::usage::limit::limit_reply(&message.body, notice.as_deref(), !message.steps.is_empty()))
+}
+
 fn reply(rows: &mut Rows, message: &ChatMessage) {
     let id = format!("m{}", message.id);
     if let Some(card) = message.context.as_ref().and_then(super::dividers::divider) {
@@ -394,12 +400,15 @@ fn reply(rows: &mut Rows, message: &ChatMessage) {
         return;
     }
     let failed = message.outcome == Some(Outcome::Failed) && message.context.is_none() && message.steps.is_empty();
-    reply_rows(rows, &ReplySource { id: &id, body: &message.body, steps: &message.steps, credits: message.credits, failed, settled: true }, None);
+    let limit = limit_of(message);
+    let body = limit.as_ref().map_or(&*message.body, |limit| limit.reply.as_str());
+    reply_rows(rows, &ReplySource { id: &id, body, steps: &message.steps, credits: message.credits, failed, settled: true }, None);
     if message.outcome == Some(Outcome::Cancelled) {
         rows.card(format!("{id}.x"), Card::Stopped);
     }
-    if let Some(ChatContext::Limit { provider, .. }) = &message.context {
-        rows.card(format!("{id}.l"), Card::Limit { provider: *provider });
+    if let Some(ChatContext::Limit { provider, resets_at, .. }) = &message.context {
+        let notice = limit.map(|limit| limit.notice).unwrap_or_default();
+        rows.card(format!("{id}.l"), Card::Limit { provider: *provider, resets_at: resets_at.as_deref().map(str::to_owned), notice });
     }
 }
 

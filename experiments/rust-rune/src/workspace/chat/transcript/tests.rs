@@ -739,3 +739,46 @@ fn only_the_thirty_two_newest_selections_are_kept() {
     kept.save("chat", "q1", Some(Selection::default()));
     assert!(kept.get("chat", "q1").is_none(), "page 0 with nothing picked is not kept");
 }
+
+fn limited(id: u64, body: &str, notice: Option<&str>) -> crate::data::ChatMessage {
+    let mut message = crate::data::ChatMessage::text(id, 1, Role::Assistant, body);
+    message.outcome = Some(crate::data::Outcome::Failed);
+    message.context = Some(crate::data::ChatContext::Limit {
+        provider: crate::data::Provider::Codex,
+        account_id: None,
+        window: None,
+        resets_at: None,
+        notice: notice.map(Into::into),
+    });
+    message
+}
+
+#[test]
+fn a_reply_the_usage_limit_stopped_shows_its_card_and_not_the_providers_message() {
+    let notice = "You've hit your usage limit. Try again at 3:05 PM.";
+    let (items, keys) = rows(&[limited(1, notice, Some(notice))]);
+    assert_eq!(keys, ["m1.l"], "only the card is left");
+    assert!(matches!(&items[0], TranscriptItem::Card(card) if matches!(&**card, Card::Limit { notice: shown, .. } if shown == notice)));
+    let (items, keys) = rows(&[limited(2, &format!("Half done\n\n{notice}"), None)]);
+    assert_eq!(keys, ["m2", "m2.l"]);
+    assert!(matches!(&items[0], TranscriptItem::Assistant(body) if body == "Half done"));
+}
+
+#[test]
+fn the_limit_card_names_the_providers_reset_and_has_no_copy_or_fork_row() {
+    let notice = "You've hit your usage limit. Try again at 3:05 PM.";
+    let (mut rt, _) = runtime_with(move |s| {
+        s.model.edit_chat(|chat| {
+            let id = chat.thread.messages.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+            chat.thread.messages.push(limited(id, notice, Some(notice)));
+            let (items, keys) = rows(&chat.thread.messages);
+            chat.items = items;
+            chat.thread.keys = keys;
+        });
+    });
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(texts.iter().any(|text| text == notice), "the card's detail reads the provider's notice: {texts:?}");
+    let last = rt.state.model.chat.thread.messages.last().expect("the limited reply").id;
+    assert!(rt.presented(&format!("chat/row/m{last}/actions")).is_none(), "no empty action row under the card");
+}

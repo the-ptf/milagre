@@ -765,6 +765,7 @@ fn typed_context(o: &Obj<'_>, kind: &str) -> Result<Option<ChatContext>> {
                 account_id: o.opt_str("accountId")?,
                 window: o.opt_str("window")?,
                 resets_at: o.opt_str("resetsAt")?,
+                notice: o.opt_str("notice")?,
             }
         }
         "account-switch" => {
