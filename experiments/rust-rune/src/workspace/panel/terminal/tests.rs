@@ -37,31 +37,19 @@ impl Run {
         run
     }
 
-    /// ⌘J under the strip: the Terminal's tab in front, then Show beside the Chat for the drawer, clicked into.
+    /// ⌘J opens the drawer below the Chat, clicked into.
     fn open() -> Run {
         let mut run = Run::new(|_| {});
         run.key(cmd('j'));
-        run.frames(3);
-        let tab = run.front_tab();
-        assert!(tab.starts_with("terminal:"), "⌘J brings the Terminal's tab forward: {tab}");
-        assert_eq!(run.rt.presented_focus_key(), Some(BODY), "the new Terminal takes the keyboard");
-        run.rt.update(move |s, _| s.tabs_set_beside(&tab, true));
         run.frames(10);
+        assert!(run.shown().is_some(), "⌘J opens the Terminal drawer");
+        assert_eq!(run.rt.presented_focus_key(), Some(BODY), "the new Terminal takes the keyboard");
         run.press(BODY);
         run
     }
 
-    fn front_tab(&self) -> String {
-        crate::workspace::tabs::sync::front(&self.rt.state).map(|tab| tab.id()).unwrap_or_default()
-    }
-
-    fn tab_ids(&self) -> Vec<String> {
-        let s = &self.rt.state;
-        s.tabs.current.as_ref().map(|ws| s.tabs.set(&ws.key).tabs.iter().map(|open| open.id()).collect()).unwrap_or_default()
-    }
-
     fn shown(&self) -> Option<bool> {
-        crate::workspace::tabs::stage::terminal_stage(&self.rt.state)
+        (*self.rt.state.terminal_open).then_some(true)
     }
 
     fn frames(&mut self, n: usize) {
@@ -199,7 +187,7 @@ fn closing_a_busy_terminal_asks_first() {
     assert!(run.rt.find(&format!("terminal/tab/{id}/end")).is_some(), "the tab offers End");
     run.press(&format!("terminal/tab/{id}/end"));
     assert!(run.ids().is_empty());
-    assert_eq!(run.shown(), None, "closing the last Terminal closes its tab");
+    assert_eq!(run.shown(), None, "closing the last Terminal closes the drawer");
 }
 
 #[test]
@@ -216,8 +204,6 @@ fn new_terminals_add_tabs_and_command_w_closes_the_shown_one() {
     run.key(cmd('w'));
     assert_eq!(run.ids(), vec![second.clone()]);
     assert_eq!(run.active(), second);
-    assert!(run.tab_ids().iter().any(|id| id.ends_with(&format!(":{second}"))), "the other Terminal keeps its tab");
-    assert!(!run.tab_ids().iter().any(|id| id.ends_with(&format!(":{first}"))), "the closed one's tab goes");
 }
 
 #[test]
@@ -234,7 +220,6 @@ fn a_shell_that_exits_leaves_and_the_last_hides_the_drawer() {
 fn each_chat_keeps_its_own_terminals() {
     let mut run = Run::open();
     let first = run.active();
-    let first_tab = run.front_tab();
     run.rt.update(|s, _| *s.open = Some(OTHER.to_owned()));
     run.frames(3);
     assert_eq!(run.shown(), None, "another Chat shows itself, not the first Chat's Terminal");
@@ -244,7 +229,6 @@ fn each_chat_keeps_its_own_terminals() {
     run.rt.update(|s, _| *s.open = Some("/fixture/milagre-ade#73".to_owned()));
     run.frames(3);
     assert_eq!(run.ids(), vec![first]);
-    assert!(run.tab_ids().contains(&first_tab), "its Terminal's tab stays in the strip");
 }
 
 #[test]

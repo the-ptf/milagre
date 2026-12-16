@@ -33,7 +33,6 @@ fn tab_ids_match_main() {
     assert_eq!(chat(4).id(), "chat:4");
     assert_eq!(page(4, "p1").id(), "browser:4:p1");
     assert_eq!(Tab::Designs { chat: 4, page: "canvas".into() }.id(), "designs:4:canvas");
-    assert_eq!(Tab::Terminal { chat: 4, terminal: "t".into() }.id(), "terminal:4:t");
     assert_eq!(Tab::Diff.id(), "diff");
     assert_eq!(Tab::Pr { number: 12 }.id(), "pr:12");
 }

@@ -49,7 +49,7 @@ fn checks_look(look: Look, state: ChecksState) -> (&'static Icon, Color) {
     match state {
         ChecksState::Pass => (&icons::CHECKMARK_CIRCLE_02, t.green_ink),
         ChecksState::Fail => (&icons::CANCEL_CIRCLE, t.red_ink),
-        ChecksState::Running => (&icons::LOADING_03, t.orange_ink),
+        ChecksState::Running => (&icons::LOADING_03, t.orange),
         ChecksState::None => (&icons::CIRCLE, t.ink3),
     }
 }
@@ -63,6 +63,11 @@ fn check_look(look: Look, state: CheckState) -> (&'static Icon, Color) {
         CheckState::Skipped => (&icons::MINUS_SIGN_CIRCLE, t.ink3),
         CheckState::Neutral => (&icons::CIRCLE, t.ink3),
     }
+}
+
+/// A check's lead: its icon, or the default spinner while it runs (#1690).
+fn lead(look: Look, running: bool, icon: &'static Icon, color: Color, size: f32) -> El {
+    if running { spinner_ring(look, size, look.t.orange) } else { ic(icon, size, color) }
 }
 
 fn check_row(look: Look, key: String, check: &Check) -> El {
@@ -81,7 +86,7 @@ fn check_row(look: Look, key: String, check: &Check) -> El {
         .gap(8.0)
         .center_y()
         .radius(4.0)
-        .child(ic(icon, 14.0, color))
+        .child(lead(look, check.state == CheckState::Running, icon, color, 14.0))
         .child(name)
         .child(text(check_duration(check)).font(ui(look, TEXT_11, MEDIUM)).color(t.ink3).nowrap());
     if let Some(url) = check.url.clone() {
@@ -147,7 +152,7 @@ fn checks(s: &State, look: Look, pr: &PrRow, layer: &mut Layer) -> Option<El> {
         .hover_fill(look.t.hover)
         .role("button")
         .label(aria.clone())
-        .child(ic(icon, 14.0, color))
+        .child(lead(look, pr.checks.state == ChecksState::Running, icon, color, 14.0))
         .child(text(label).font(ui(look, TEXT_12, MEDIUM)).color(color).nowrap());
     let row_for_read = pr.clone();
     let toggle = key.clone();

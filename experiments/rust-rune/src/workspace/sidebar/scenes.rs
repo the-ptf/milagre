@@ -127,7 +127,14 @@ pub fn long_lines(s: &mut State) {
         row.computer = "Harbor office long-named studio computer".into();
         row.diff = Some((1204, 87));
         row.linear = Some("NWH-1042".into());
-        row.prs = vec![PrBadge { number: Some(1471), icon: PrIcon::Ready, tone: PrTone::Green, description: "Ready to merge".into() }; 1 + n % 2];
+        row.prs =
+            vec![PrBadge { number: Some(1471), icon: PrIcon::Ready, tone: PrTone::Green, description: "Ready to merge".into() }; 1 + n % 2];
         row.offline = n % 3 == 0;
     }
+}
+
+/// Angelo off: the list's first row starts 8 points under the card's top edge (`.sidebar-scroll:first-child`).
+pub fn no_angelo(s: &mut State) {
+    s.angelo.asked = true;
+    s.angelo.snapshot.enabled = false;
 }

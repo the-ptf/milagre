@@ -436,3 +436,14 @@ fn an_idle_window_wakes_only_for_its_spinners_steps_and_its_clocks() {
     let most = 5.0 * (f64::from(crate::ui::SPIN_FPS) + 1.0) + 4.0;
     assert!(f64::from(wakes) <= most, "{wakes} wakes in 5 s of idle, more than a spinner's steps and a clock's ticks ({most})");
 }
+
+#[test]
+fn the_first_row_sits_below_the_card_edge_when_angelo_is_off() {
+    let mut run = Run::new();
+    run.rt.update(|s, _| s.angelo.snapshot.enabled = false);
+    run.frame();
+    run.frame();
+    let list = run.rt.presented(super::LIST_SCROLL).expect("the list").0;
+    let first = run.rt.presented(&format!("sidebar/item/{PINNED}")).or_else(|| run.rt.presented("sidebar/rows")).expect("the rows").0;
+    assert!(first[1] >= list[1] + super::LIST_TOP_INSET - 0.5, "{first:?} under {list:?}");
+}

@@ -178,6 +178,8 @@ pub fn tray(s: &State, look: Look, tray: Tray) -> Option<El> {
         Tray::Docked => {
             col().key("composer/menu/slot").w_full().h(0.0).child(panel.pin(Some(TRAY_INSET), None, Some(TRAY_INSET), Some(-RADIUS_WINDOW)))
         }
-        Tray::Centered => col().key("composer/menu/slot").w_full().h(0.0).child(panel.pin(Some(TRAY_INSET), None, Some(TRAY_INSET), Some(0.0))),
+        Tray::Centered => {
+            col().key("composer/menu/slot").w_full().h(0.0).child(panel.pin(Some(TRAY_INSET), None, Some(TRAY_INSET), Some(0.0)))
+        }
     })
 }

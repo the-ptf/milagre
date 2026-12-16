@@ -40,10 +40,6 @@ pub fn drawer(s: &State, look: Look, layer: &mut Layer) -> El {
     el().key("terminal").role("region").label("Terminals").w_full().h(shown_height(s)).child(section(s, look, layer)).child(handle(s))
 }
 
-pub fn full_stage(s: &State, look: Look, layer: &mut Layer) -> El {
-    col().key("terminal/stage").role("region").label("Terminal").w_full().h_full().child(section(s, look, layer))
-}
-
 fn section(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let section = col()
@@ -116,15 +112,7 @@ fn header(s: &State, look: Look, layer: &mut Layer) -> El {
         .child(plus);
     let hide = IconButton::new("terminal/hide", &icons::ARROW_DOWN_01, "Hide Terminals")
         .shortcut(shortcut(s, Command::ToggleTerminal))
-        .on_press(|s: &mut State, _: &mut Tx| {
-            if let Some(front) = crate::workspace::tabs::sync::front(s)
-                && matches!(front.tab, crate::workspace::tabs::set::Tab::Terminal { .. })
-            {
-                s.tabs_close(&front.id());
-            } else {
-                *s.terminal_open = false;
-            }
-        })
+        .on_press(|s: &mut State, _: &mut Tx| *s.terminal_open = false)
         .build(look);
     row()
         .key("terminal/header")

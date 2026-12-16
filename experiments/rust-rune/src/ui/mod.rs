@@ -94,7 +94,12 @@ pub fn dot(color: Color, size: f32) -> El {
 
 /// The desktop's `SpinnerRing`: the arc goes round the track once every [`SPIN_PERIOD`] seconds.
 pub fn spinner(t: &Theme, size: f32) -> El {
+    spinner_in(t, size, t.ink3)
+}
+
+/// [`spinner`] with its arc in `color` (`SpinnerRing`'s `color`).
+pub fn spinner_in(t: &Theme, size: f32, color: Color) -> El {
     el().size(size, size)
         .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
-        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(SPIN))
+        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(color).absolute(0.0, 0.0).looping(SPIN))
 }

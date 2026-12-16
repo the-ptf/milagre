@@ -75,10 +75,6 @@ pub fn page_names(s: &State) -> PageNames {
         .iter()
         .filter_map(|open| match &open.tab {
             Tab::Browser { chat, page } => Some((open.id(), name(*chat, page))),
-            Tab::Terminal { terminal, .. } => {
-                let title = s.terminals.sessions.get(terminal.as_str())?.info.title.to_string();
-                Some((open.id(), title))
-            }
             _ => None,
         })
         .collect()
@@ -108,7 +104,6 @@ pub fn describe(s: &State, ws: &Workspace, pages: &PageNames, tab: &Tab) -> (Str
             page if page.starts_with("library:") => ("Design library".into(), &icons::LIBRARY),
             _ => ("Artifact".into(), &icons::FILE_01),
         },
-        Tab::Terminal { .. } => (title("Terminal"), &icons::COMPUTER_TERMINAL_01),
         Tab::Diff => ("Changes".into(), &icons::FILE_DIFF),
         Tab::Pr { number } => (format!("Pull request #{number}"), &icons::GIT_PULL_REQUEST),
     }

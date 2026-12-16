@@ -205,13 +205,6 @@ fn refollow(s: &mut State, ws: &Workspace, front: Option<&OpenTab>) -> bool {
     let target = match tab {
         Some(Tab::Browser { chat, .. }) if !docked => Tab::Chat { chat: *chat },
         Some(Tab::Browser { .. }) => return false,
-        Some(Tab::Terminal { terminal: id, .. })
-            if s.terminals.sessions.contains_key(id.as_str())
-                && s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.as_deref()) != Some(id.as_str()) =>
-        {
-            crate::workspace::panel::terminal::stage(s, id);
-            return true;
-        }
         Some(Tab::Designs { .. }) if s.dock.is_open(PanelKind::Artifacts) => {
             let expanded = !front.expect("design tab").beside;
             if s.designs.expanded == expanded {
