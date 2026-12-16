@@ -146,7 +146,7 @@ export function useRealtimeCall(client: Client | null, messages: readonly Orches
       opened = socket;
       if (!settingUp()) throw new Error("hung up");
       const send = (event: Record<string, unknown>) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(event));
-      const player = createPcmPlayer({ level, onIdle: () => current?.call.played() });
+      const player = createPcmPlayer({ level, onIdle: () => current?.call.played(), onLost: () => current?.call.lost() });
       const call = createRealtimeCall({
         send,
         phase: (next: RealtimePhase) => move(next),

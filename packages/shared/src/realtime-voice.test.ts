@@ -254,13 +254,19 @@ test("a realtime yes starts an idea only as the caller's first turn after the qu
   assert.deepEqual(report.ran, []);
 });
 
-test("a realtime question that was talked over, cancelled or refused takes no yes, and can be asked on another call", async () => {
+test("a realtime question that was talked over, partly lost, cancelled or refused takes no yes, and can be asked on another call", async () => {
   const cut = {
     "talked over": ({ say }: ReturnType<typeof askedAbout>) =>
       say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" }),
     failed: ({ say, call }: ReturnType<typeof askedAbout>) => {
       say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" });
       say({ type: "response.done", response: { status: "failed" } });
+      call.played();
+    },
+    "partly lost": ({ say, call }: ReturnType<typeof askedAbout>) => {
+      say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" });
+      call.lost();
+      say({ type: "response.done", response: { status: "completed" } });
       call.played();
     },
     refused: ({ say }: ReturnType<typeof askedAbout>) => say({ type: "error", error: { code: "conversation_already_has_active_response" } }),

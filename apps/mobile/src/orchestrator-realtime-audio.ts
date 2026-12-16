@@ -13,9 +13,9 @@ type Piece = { player: AudioPlayer; file: File; bytes: number; loudness: number[
 /**
  * Plays a realtime reply as it streams in. expo-audio plays files, not a stream, so what has arrived is written to a
  * WAV and played; whatever arrives meanwhile is the next file. OpenAI sends speech faster than it is spoken, so a reply
- * is two or three files. `stop` says how much of which item was heard, for OpenAI to forget the rest.
+ * is two or three files. `onLost` means one of them couldn't be written, so part of the reply is missing. `stop` says how much of which item was heard, for OpenAI to forget the rest.
  */
-export function createPcmPlayer({ level, onIdle }: { level: { current: number }; onIdle: () => void }) {
+export function createPcmPlayer({ level, onIdle, onLost }: { level: { current: number }; onIdle: () => void; onLost: () => void }) {
   let waiting: Uint8Array[] = [];
   let waitingBytes = 0;
   let itemId = "";
@@ -60,15 +60,14 @@ export function createPcmPlayer({ level, onIdle }: { level: { current: number };
     const mine = generation;
     const bytes = take();
     writing = true;
-    let file: File;
-    try {
-      file = await soundFile(bytes, REALTIME_RATE);
-    } finally {
-      writing = false;
-    }
-    if (mine !== generation) {
-      file.delete();
+    const file = await soundFile(bytes, REALTIME_RATE).catch(() => null);
+    writing = false;
+    if (!file || mine !== generation) {
+      file?.delete();
+      const lost = mine === generation;
+      if (lost) onLost();
       if (waitingBytes) void playNext();
+      else if (lost) onIdle();
       return;
     }
     const player = createAudioPlayer({ uri: file.uri });

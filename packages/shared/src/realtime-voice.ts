@@ -250,6 +250,8 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     receive,
     /** The transport finished playing what it had (WebSocket only). */
     played: quiet,
+    /** The transport couldn't play part of the reply (WebSocket only): a question in it was not heard whole. */
+    lost: dropQuestion,
     /** Cuts the reply or the thinking short and listens: a tap on the mascot, or Space on desktop. */
     interrupt() {
       if (phase === "listening" && !playing) return;

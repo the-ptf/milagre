@@ -209,7 +209,9 @@ export function createGlassesEngine(input: {
         cue.stop();
         touch();
       };
-      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: () => done(true), onSkipped: () => done(false), level });
+      let skipped = false;
+      const onSkipped = () => void (skipped = true);
+      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: () => done(!skipped), onSkipped, level });
       speaker = { playback, done };
       playback.add(line);
       playback.finish();
