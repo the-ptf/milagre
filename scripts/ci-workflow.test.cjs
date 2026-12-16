@@ -362,7 +362,7 @@ test("phone builds and OTA updates run only from main or a native release branch
 });
 
 test("the MBP builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
-  const workflow = read("mobile-release-local.yml");
+  const workflow = read("mobile-release.yml");
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "it only runs by hand");
   assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, "it never overlaps another MBP run");
   const job = workflow.jobs.release;
@@ -406,7 +406,7 @@ test("the MBP builds a phone release only for a Hot Updater branch with a curren
   assert.match(
     attach,
     /Milagre-\$\{tag#v\}-\$\(\[ "\$abi" = arm64-v8a \] && echo android \|\| echo "\$abi"\)\$beta\.apk/,
-    "the same names Mobile release uses",
+    "only the arm64-v8a APK carries the name /download/android serves",
   );
   assert.doesNotMatch(all, /vars\.ANDROID_KEYSTORE_PATH/, "the keystore comes from a secret, not a file on the runner");
   const keystore = job.steps.find((step) => step.name === "Write the Android keystore");

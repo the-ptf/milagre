@@ -9,7 +9,7 @@ const APK_ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64"];
 
 export function hotUpdaterFingerprint({ packageJson, fingerprint, platform, env = process.env }) {
   if (!packageJson.dependencies?.["@hot-updater/react-native"])
-    throw new Error("apps/mobile doesn't depend on @hot-updater/react-native, so this build would take no OTA updates. Ship it with Mobile release on EAS.");
+    throw new Error("apps/mobile doesn't depend on @hot-updater/react-native, so this build would take no OTA updates.");
   const hash = fingerprint?.[platform]?.hash;
   if (typeof hash !== "string" || !hash)
     throw new Error(`apps/mobile/fingerprint.json has no ${platform} hash. Run npx hot-updater fingerprint create in apps/mobile and commit it.`);

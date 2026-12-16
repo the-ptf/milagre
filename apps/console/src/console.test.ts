@@ -76,7 +76,7 @@ function setup(caller: Caller | null = { kind: "person" }) {
     "runs?per_page=50&status=in_progress": { workflow_runs: [run(1)] },
     "runs?per_page=50&status=queued": { workflow_runs: [] },
     "runs?per_page=50&status=pending": { workflow_runs: [] },
-    "runs?per_page=50&status=waiting": { workflow_runs: [run(2, { status: "waiting", name: "Mobile release (local)" })] },
+    "runs?per_page=50&status=waiting": { workflow_runs: [run(2, { status: "waiting", name: "Mobile release" })] },
     "runs/1/jobs?per_page=100": {
       jobs: [
         job({
@@ -94,12 +94,11 @@ function setup(caller: Caller | null = { kind: "person" }) {
       ],
     },
     "runs/2/jobs?per_page=100": { jobs: [] },
-    "workflows/mobile-release-local.yml/runs?per_page=8": {
+    "workflows/mobile-release.yml/runs?per_page=8": {
       workflow_runs: [run(3, { status: "completed", conclusion: "success" }), run(4, { status: "completed", conclusion: "failure" })],
     },
     "runs/3/jobs?per_page=100": { jobs: [job({})] },
     "runs/4/jobs?per_page=100": { jobs: [] },
-    "workflows/mobile-release.yml/runs?per_page=8": { workflow_runs: [] },
   };
   const core: UpdateCore = {
     listReleases: async () => [row(1)] as never,
