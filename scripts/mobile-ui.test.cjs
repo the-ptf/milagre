@@ -11024,7 +11024,7 @@ test("simulator sheet preserves its native header and bounds chooser/viewer cont
   }
 });
 
-function browserHost(client) {
+function browserHost(client, other) {
   const sheets = [];
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
@@ -11067,6 +11067,7 @@ function browserHost(client) {
   const source = load(
     "browser.tsx",
     {
+      "./all-computers": { allComputers: { clientFor: (host) => (host === other?.url ? other : null) } },
       "./confirm-store": { confirmSheet: (...args) => sheets.push(args) },
       react,
       "./comment-activity": require("../apps/mobile/src/comment-activity.ts"),
@@ -11126,6 +11127,14 @@ function browserHost(client) {
 }
 const WEBVIEW_PROPS = { loopbackOnly: new Set(), onControls() {}, onLoaded() {}, onPin() {}, onPositions() {}, picking: false, pins: [] };
 const BROWSER_PAGE = { id: "browser-1:" + "A".repeat(32), title: "Login", url: "https://example.com/login", browser: "Chrome 141", source: "agent" };
+
+test("Today opens the browser on Angelo's computer without changing the current Chat session", (t) => {
+  const home = { url: "home", call: async () => [] };
+  const h = browserHost({ url: "current" }, home);
+  t.after(() => h.cleanup());
+  const tree = h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
+  assert.equal(find(tree, (node) => node.type?.name === "BrowserWebView").props.client, home);
+});
 
 test("mobile browser link loads on the device without opening a desktop page", async (t) => {
   const calls = [];
@@ -27615,7 +27624,7 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
     "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
     "./use-orchestrator-today": {
-      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, openOnGithub: false, refresh() {} }),
+      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, unavailable: {}, openOnGithub: false, refresh() {} }),
     },
     "./use-today-actions": actions,
     "./theme": themeHooks,
@@ -27658,7 +27667,7 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   });
   const home = { client: null, hostId: "mac", recent: [] };
   let listChanged = () => {};
-  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], today: true, workspace: "w", workspaces: [] });
   const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
   home.client = first;
   const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
@@ -27686,11 +27695,18 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  react.begin();
+  assert.deepEqual(
+    useOrchestratorToday().activity.map((bar) => bar.count),
+    [null, 1],
+  );
   linear = () => Promise.reject(new Error("offline"));
   listChanged();
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
   home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
   react.begin();
   assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");

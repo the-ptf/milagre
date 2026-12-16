@@ -55,6 +55,7 @@ function createPullRequestPages({ graphql, now }) {
     const cursors = new Set();
     for (;;) {
       for (const node of connection?.nodes ?? []) if (node?.url) rows.set(node.url, node);
+      if (state === "merged") source.oldest = Date.parse(connection?.nodes?.at(-1)?.updatedAt);
       source.pages++;
       source.cursor = connection?.pageInfo?.endCursor ?? null;
       source.hasNext = Boolean(connection?.pageInfo?.hasNextPage && source.cursor);
@@ -98,7 +99,8 @@ function createPullRequestPages({ graphql, now }) {
       for (const [url, node] of stillOlder(previous.rows, rows, sources)) rows.set(url, node);
       sources = sources.map((source) => {
         const before = previous.sources.find((old) => old.owner === source.owner && old.name === source.name);
-        return before && before.pages > source.pages ? before : source;
+        if (!before || before.pages <= source.pages) return source;
+        return state === "merged" ? { ...before, recent: source } : before;
       });
     }
     return { at: now(), rows, sources, viewer };
@@ -107,13 +109,22 @@ function createPullRequestPages({ graphql, now }) {
   /** The next page of `source`, added to `rows`. */
   async function nextPage(state, q, rows, source) {
     const { connection } = await page(state, q, source, source.cursor);
-    for (const node of connection?.nodes ?? []) if (node?.url) rows.set(node.url, node);
-    source.pages++;
-    source.cursor = connection?.pageInfo?.endCursor ?? null;
-    source.hasNext = Boolean(connection?.pageInfo?.hasNextPage && source.cursor);
+    await fill(state, q, rows, source, connection);
   }
 
-  return { readQuery, nextPage };
+  async function readSince(q, rows, source, since) {
+    const current = source.recent ?? source;
+    const seen = new Set();
+    while (current.hasNext && current.oldest >= since) {
+      if (seen.has(current.cursor)) throw new Error("GitHub repeated a pull request page.");
+      seen.add(current.cursor);
+      await nextPage("merged", q, rows, current);
+      if (current !== source && current.pages >= source.pages) Object.assign(source, current);
+    }
+    return !current.hasNext || Number.isFinite(current.oldest);
+  }
+
+  return { readQuery, nextPage, readSince };
 }
 
 module.exports = { createPullRequestPages, PAGE, ROW_FIELDS, STATS, ROW, FULL_ROW };

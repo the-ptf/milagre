@@ -92,22 +92,6 @@ function githubRepo(origin) {
   return match && NAME.test(match[1]) && NAME.test(match[2]) ? { owner: match[1], name: match[2] } : null;
 }
 
-function nextRecentCursor(entry, since) {
-  for (const query of entry?.queries.values() ?? []) {
-    const oldest = new Map();
-    for (const row of query.rows.values()) {
-      const repo = row.repository?.nameWithOwner?.toLowerCase();
-      const at = Date.parse(row.updatedAt);
-      oldest.set(repo, Math.min(oldest.get(repo) ?? Infinity, at));
-    }
-    for (const source of query.sources) {
-      const at = source.owner ? oldest.get(`${source.owner}/${source.name}`.toLowerCase()) : Math.min(...oldest.values());
-      if (source.hasNext && at >= since) return source.cursor;
-    }
-  }
-  return null;
-}
-
 /** Search queries for `repos` that each stay under GitHub's limit. */
 function searchQueries(repos, state) {
   const tail = ` is:pr ${STATE_QUALIFIER[state] ?? STATE_QUALIFIER.open} sort:updated-desc`.replace(/\s+/g, " ");
@@ -403,20 +387,25 @@ function createPullRequestList({
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
     else if (force || !entry) entry = await refresh(key, projects);
-    if (key === "merged" && Number.isFinite(updatedSince)) {
-      const seen = new Set();
-      for (;;) {
-        const cursor = nextRecentCursor(lists.get(key), updatedSince);
-        if (!cursor || seen.has(cursor)) break;
-        seen.add(cursor);
-        await loadMore(key);
+    const recent = key === "merged" && Number.isFinite(updatedSince);
+    let covered = null;
+    if (recent) {
+      if (entry.errors.length || [...entry.queries.values()].some((query) => query.sources.some((source) => !("oldest" in source)))) {
+        entry = await refresh(key, projects);
       }
+      const results = await Promise.all(
+        [...entry.queries].flatMap(([q, query]) => query.sources.map((source) => pages.readSince(q, query.rows, source, updatedSince).catch(() => false))),
+      );
+      if (results.every(Boolean) && !entry.incomplete && !entry.errors.length) covered = entry;
+      persist();
     }
     const byRepo = await repositories(projects, !force);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
     if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
-    return answer(key, entry, byRepo, stats, chatsFor);
+    const result = answer(key, entry, byRepo, stats, chatsFor);
+    if (covered === entry && !missing) result.coveredSince = updatedSince;
+    return result;
   }
 
   function sweep() {

@@ -69,7 +69,7 @@ test("Today follows every open assignment page, deduplicates across pages and le
       if (!document.includes("query Today")) return { viewer: { assignedIssues: { nodes: [node("ENG-2")] } } };
       assert.match(document, /"triage", "backlog", "unstarted", "started"/);
       const nodes = Array.from({ length: 50 }, (_, i) => node(`ENG-${Number(after) + i}`, { project: { name: "Milagre" } }));
-      return { viewer: { assignedIssues: { nodes, pageInfo: { hasNextPage: after !== "98", endCursor: String(Number(after) + 49) } } } };
+      return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo: { hasNextPage: after !== "98", endCursor: String(Number(after) + 49) } } } };
     },
   });
   const service = createLinearIssues({ linear });
@@ -78,6 +78,28 @@ test("Today follows every open assignment page, deduplicates across pages and le
   assert.equal(issues.at(-1).projectName, "Milagre");
   assert.equal((await service.list()).issues.length, 1);
   assert.equal((await service.list("", { today: true })).issues.length, 148);
+  assert.equal(linear.calls.length, 4);
+});
+
+test("Today discards a Linear read if an assignment page belongs to another account", async () => {
+  let changed = true;
+  const linear = fakeLinear({
+    answer: (_, { after }) => ({
+      viewer: {
+        email: after && changed ? "other@x" : "v@x",
+        assignedIssues: {
+          nodes: [node(after ? "ENG-2" : "ENG-1")],
+          pageInfo: { hasNextPage: !after, endCursor: "next" },
+        },
+      },
+    }),
+  });
+  const service = createLinearIssues({ linear });
+  assert.match((await service.list("", { today: true })).error, /account changed/);
+  changed = false;
+  const result = await service.list("", { today: true });
+  assert.equal(result.today, true);
+  assert.equal(result.issues.length, 2);
   assert.equal(linear.calls.length, 4);
 });
 

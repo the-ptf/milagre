@@ -291,6 +291,9 @@ export function createOrchestratorStore(
       emit({ error: "" });
       try {
         const saved = await run<OrchestratorSettings>("orchestrator:settings:save", [patch]);
+        if (patch.todayOpenOnGithub !== undefined && saved?.todayOpenOnGithub !== patch.todayOpenOnGithub) {
+          throw new Error("Update Milagre on Angelo’s computer to change how Today opens GitHub links.");
+        }
         if (confirmed && saved) confirmed = { ...confirmed, settings: saved };
         patches = patches.filter((item) => item !== entry);
         emit({ savedSettings: state.savedSettings && saved ? saved : state.savedSettings });

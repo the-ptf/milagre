@@ -49,6 +49,7 @@ function Section({
   count,
   dot,
   loading,
+  unavailable,
   empty,
   children,
 }: {
@@ -56,6 +57,7 @@ function Section({
   count: number;
   dot?: boolean;
   loading: boolean;
+  unavailable: boolean;
   empty: string;
   children: React.ReactNode;
 }) {
@@ -64,7 +66,8 @@ function Section({
       <div className="flex h-7 items-center gap-1.5 px-2 text-12 font-medium text-ink-2">
         {dot && <span aria-hidden className="size-2 rounded-full bg-orange" />}
         {title}
-        {(!loading || count > 0) && <span className="font-normal text-ink-3 tabular-nums">{count}</span>}
+        {!unavailable && (!loading || count > 0) && <span className="font-normal text-ink-3 tabular-nums">{count}</span>}
+        {unavailable && !loading && count > 0 && <span className="text-ink-3">Some items unavailable</span>}
         {loading && (
           <SweepText role="status" running className="overflow-hidden text-ink-3">
             {count ? "Refreshing…" : "Loading…"}
@@ -91,7 +94,11 @@ function Section({
           ))}
         </div>
       ) : (
-        <EmptyState title={empty} className="px-3 py-4" preview={{ icons: [GitPullRequestIcon, Ticket01Icon, Tick02Icon], tone: "ink" }} />
+        <EmptyState
+          title={unavailable ? "Temporarily unavailable" : empty}
+          className="px-3 py-4"
+          preview={{ icons: [GitPullRequestIcon, Ticket01Icon, Tick02Icon], tone: "ink" }}
+        />
       )}
     </section>
   );
@@ -193,7 +200,7 @@ export function OrchestratorToday({
   onAnswer: (taskId: string) => void;
 }) {
   const [selected, setSelected] = useState<PullRequestRow | "browser" | null>(null);
-  const { today, activity, loading } = useOrchestratorToday({ cards, tasks, projects: env.projects, project, now: env.now });
+  const { today, activity, loading, unavailable } = useOrchestratorToday({ cards, tasks, projects: env.projects, project, now: env.now });
   const paths = new Set([...today.needs, ...today.queue, ...today.working, ...today.done].flatMap((item) => (item.projectPath ? [item.projectPath] : [])));
   const projects = env.projects.filter((entry) => entry.path === project || paths.has(entry.path));
   const filter = project && projects.some((entry) => entry.path === project) ? project : ALL;
@@ -256,7 +263,7 @@ export function OrchestratorToday({
                 <div key={label} className="min-w-0 flex-1">
                   <div className="mb-1.5 flex items-baseline justify-between gap-2 text-12 text-ink-2">
                     {label}
-                    <span className="text-13 font-semibold text-ink tabular-nums">{pending ? "…" : count.toLocaleString()}</span>
+                    <span className="text-13 font-semibold text-ink tabular-nums">{pending ? "…" : (count?.toLocaleString() ?? "Unavailable")}</span>
                   </div>
                   <div aria-hidden className="h-1 overflow-hidden rounded-full bg-hover-2">
                     <div
@@ -270,18 +277,31 @@ export function OrchestratorToday({
           </div>
           <div className="grid grid-cols-1 gap-x-5 @min-[720px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <Section title="Needs you" empty="Nothing needs you right now" loading={loading.needs} count={today.needs.length} dot={today.needs.length > 0}>
+              <Section
+                title="Needs you"
+                empty="Nothing needs you right now"
+                loading={loading.needs}
+                unavailable={unavailable.needs}
+                count={today.needs.length}
+                dot={today.needs.length > 0}
+              >
                 {rows(today.needs, true)}
               </Section>
-              <Section title="Your queue" empty="Your queue is clear" loading={loading.queue} count={today.queue.length}>
+              <Section title="Your queue" empty="Your queue is clear" loading={loading.queue} unavailable={unavailable.queue} count={today.queue.length}>
                 {rows(today.queue)}
               </Section>
             </div>
             <div className="min-w-0">
-              <Section title="Angelo is on it" empty="No work in progress" loading={loading.working} count={today.working.length}>
+              <Section
+                title="Angelo is on it"
+                empty="No work in progress"
+                loading={loading.working}
+                unavailable={unavailable.working}
+                count={today.working.length}
+              >
                 {rows(today.working)}
               </Section>
-              <Section title="Done today" empty="Nothing finished today yet" loading={loading.done} count={today.done.length}>
+              <Section title="Done today" empty="Nothing finished today yet" loading={loading.done} unavailable={unavailable.done} count={today.done.length}>
                 {today.done.map((item) => (
                   <DoneRow env={env} key={item.key} item={item} onOpen={open} />
                 ))}

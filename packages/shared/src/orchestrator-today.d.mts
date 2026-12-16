@@ -1,7 +1,7 @@
 import type { LinearIssuesResult } from "./linear.ts";
 import type { OrchestratorTask } from "./orchestrator.mjs";
 import type { PendingAsk } from "./subchat-states.ts";
-import type { PullRequestListItem } from "./pull-request-list.d.mts";
+import type { PullRequestList, PullRequestListItem } from "./pull-request-list.d.mts";
 
 /** `text` is the row's title. `whole`: it shows everything an approval allows, so the row can offer Allow; otherwise it opens the request. */
 export type TodayAsk =
@@ -90,7 +90,7 @@ export function todaySections(input: {
 }): TodaySections;
 export function readTodayLinear(
   read: (workspace?: string) => LinearIssuesResult | null | Promise<LinearIssuesResult | null>,
-): Promise<TodayLinearIssue[] | null>;
+): Promise<TodayFeed<TodayLinearIssue> | null>;
 export function todayGithub(
   result: { issues?: { number: number; title: string; url: string; state?: string }[] } | { error: string } | null | undefined,
   project: { path: string; name?: string },
@@ -102,5 +102,14 @@ export function todayDestination(
 ): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
 export function todayLoading(feeds: { pullRequests: boolean; github: boolean; linear: boolean; routines: boolean }): Record<keyof TodaySections, boolean>;
 
-export function todayActivity(done: TodayDone[], linearCount: number | null): { label: string; count: number; percent: number }[];
-export function todayPrRequest(state: "open" | "merged", now: number): { state: "open" | "merged"; updatedSince?: number };
+export type TodayFeed<T> = { items: T[]; complete: boolean };
+export function todayFeed<T>(previous: TodayFeed<T> | undefined, result: TodayFeed<T> | null): TodayFeed<T>;
+export function todayActivity(
+  done: TodayDone[],
+  linearCount: number | null,
+  unavailable?: { pullRequests?: boolean; linear?: boolean },
+): { label: string; count: number | null; percent: number }[];
+export function readTodayPullRequests(
+  read: (request: { state: "open" | "merged"; updatedSince?: number }) => Promise<PullRequestList>,
+  now: number,
+): Promise<TodayFeed<PullRequestListItem>>;

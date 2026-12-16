@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import type { PullRequestList, PullRequestListItem } from "@milagre/shared/pull-request-list";
+import type { GithubIssuesResult } from "@milagre/shared/github-issue";
 import type { LinearIssuesResult } from "@milagre/shared/linear";
 import {
   readTodayLinear,
   todayGithub,
   todayActivity,
-  todayPrRequest,
+  readTodayPullRequests,
+  todayFeed,
+  type TodayFeed,
   todayLoading,
   todaySections,
   type TodayGithubIssue,
@@ -28,8 +31,9 @@ const NO_TASKS: OrchestratorTask[] = [];
 const REFRESH_MS = 2 * 60_000;
 const RETRY_MS = 15_000;
 
-type Feeds = { pullRequests: PullRequestListItem[]; linear: TodayLinearIssue[]; github: TodayGithubIssue[]; routines: TodayRoutine[] };
-const NO_FEEDS: Feeds = { pullRequests: [], linear: [], github: [], routines: [] };
+type Items = { pullRequests: PullRequestListItem; linear: TodayLinearIssue; github: TodayGithubIssue; routines: TodayRoutine };
+type Feeds = { [K in keyof Items]?: TodayFeed<Items[K]> };
+const NO_FEEDS: Feeds = {};
 
 type Reads = { client: Client; started: Record<keyof Feeds, number>; applied: Record<keyof Feeds, number>; retry: ReturnType<typeof setTimeout> | undefined };
 const NO_READS = { pullRequests: 0, linear: 0, github: 0, routines: 0 };
@@ -38,31 +42,22 @@ function quiet<T>(read: Promise<T>): Promise<T | null> {
   return read.catch(() => null);
 }
 
-/** Open and merged PRs, or null when a read failed, so the last ones stay until a retry reads them. */
-async function readPullRequests(client: Client): Promise<PullRequestListItem[] | null> {
-  const lists = await Promise.all(
-    (["open", "merged"] as const).map((state) => quiet(client.call<PullRequestList>("pull-requests:list", [todayPrRequest(state, Date.now())]))),
-  );
-  if (lists.some((list) => !list)) return null;
-  return lists.flatMap((list) => (list && Array.isArray(list.items) ? list.items : []));
-}
-
 /** Angelo's Routines, or null when the read failed. */
-async function readRoutines(client: Client): Promise<TodayRoutine[] | null> {
+async function readRoutines(client: Client): Promise<TodayFeed<TodayRoutine> | null> {
   const result = await quiet(client.call<{ routines?: TodayRoutine[] } | null>("routines:list", []));
-  return result ? (result.routines ?? []) : null;
+  return result ? { items: result.routines ?? [], complete: true } : null;
 }
 
 /** The Projects' assigned issues, or null when every Project's read failed. */
-async function readGithub(client: Client, projects: readonly { path: string; name?: string }[]): Promise<TodayGithubIssue[] | null> {
+async function readGithub(client: Client, projects: readonly { path: string; name?: string }[]): Promise<TodayFeed<TodayGithubIssue> | null> {
   const github: TodayGithubIssue[] = [];
   let read = 0;
   for (const project of projects) {
-    const result = await quiet(client.call<unknown>("github:issues", [{ projectPath: project.path, query: "assignee:@me" }]));
-    if (Array.isArray((result as { issues?: unknown } | null)?.issues)) read += 1;
-    github.push(...todayGithub(result as Parameters<typeof todayGithub>[0], project));
+    const result = await quiet(client.call<GithubIssuesResult>("github:issues", [{ projectPath: project.path, query: "assignee:@me" }]));
+    if (result && ("issues" in result || result.code === "issues-off" || result.code === "no-github")) read += 1;
+    github.push(...todayGithub(result, project));
   }
-  return projects.length && !read ? null : github;
+  return projects.length && !read ? null : { items: github, complete: read === projects.length };
 }
 
 const readLinear = (client: Client) =>
@@ -109,16 +104,22 @@ export function useOrchestratorToday() {
       .split("\n")
       .filter(Boolean)
       .map((line) => ({ path: line.split("\t")[0] ?? "", name: line.split("\t")[1] || undefined }));
-    async function publish<K extends keyof Feeds>(feed: K, read: Promise<Feeds[K] | null>) {
+    async function publish<K extends keyof Feeds>(feed: K, read: Promise<TodayFeed<Items[K]> | null>) {
       const order = ++mine.started[feed];
       const value = await read;
       if (reads.current !== mine || order < mine.applied[feed]) return true;
       mine.applied[feed] = order;
       if (order === mine.started[feed]) setFinished((last) => ({ ...last, [feed]: batch }));
-      if (value) setHeld((last) => ({ client, feeds: { ...(last.client === client ? last.feeds : NO_FEEDS), [feed]: value } }));
-      return Boolean(value);
+      setHeld((last) => {
+        const previous = last.client === client ? last.feeds : NO_FEEDS;
+        return { client, feeds: { ...previous, [feed]: todayFeed<Items[K]>(previous[feed], value) } };
+      });
+      return value?.complete;
     }
-    void publish("pullRequests", readPullRequests(client)).then((read) => {
+    void publish(
+      "pullRequests",
+      readTodayPullRequests((request) => client.call<PullRequestList>("pull-requests:list", [request]), Date.now()),
+    ).then((read) => {
       if (!read && !mine.retry) mine.retry = setTimeout(() => ((mine.retry = undefined), setTick((count) => count + 1)), RETRY_MS);
     });
     void publish("linear", readLinear(client));
@@ -134,14 +135,20 @@ export function useOrchestratorToday() {
     [],
   );
   const refresh = useCallback(() => setTick((count) => count + 1), []);
+  const failed = {
+    pullRequests: !client || feeds.pullRequests?.complete === false,
+    linear: !client || feeds.linear?.complete === false,
+    github: !client || feeds.github?.complete === false,
+    routines: !client || feeds.routines?.complete === false,
+  };
   const today = useMemo<TodaySections>(
     () =>
       todaySections({
         tasks: todayTasks(items),
-        pullRequests: feeds.pullRequests,
-        linear: feeds.linear,
-        github: feeds.github,
-        routines: feeds.routines,
+        pullRequests: feeds.pullRequests?.items,
+        linear: feeds.linear?.items,
+        github: feeds.github?.items,
+        routines: feeds.routines?.items,
         requests: (snapshot?.tasks ?? NO_TASKS).map((task) => task.request ?? task.prompt),
         project: null,
         now,
@@ -150,7 +157,8 @@ export function useOrchestratorToday() {
   );
   return {
     today,
-    activity: todayActivity(today.done, feeds.linear.length),
+    activity: todayActivity(today.done, feeds.linear?.items.length ?? 0, failed),
+    unavailable: todayLoading(failed),
     now,
     items,
     home,

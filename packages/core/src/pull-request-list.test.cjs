@@ -385,6 +385,39 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
 
 const minutes = (count) => new Date(Date.UTC(2026, 10, 1) + count * 60_000).toISOString();
 
+test("Today pages from the refreshed first page even with retained history and a failed continuation", async () => {
+  let today = false;
+  let fail = false;
+  const { exec } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    if (fail && page === 1) return new Error("gh: unavailable");
+    const nodes = Array.from({ length: 99 }, (_, index) => {
+      const n = page * 99 + index;
+      return slim((today ? 1000 : 0) + n, { state: "MERGED", updatedAt: minutes((today ? 120 : -1) - n) });
+    });
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } } } };
+  });
+  for (const more of [false, true]) {
+    today = false;
+    const list = createPullRequestList({ exec, retry: noWait });
+    const options = { projects: [projects[0]], state: "merged" };
+    await list.list(options);
+    if (more) await list.list({ ...options, more });
+    today = true;
+    fail = true;
+    const updatedSince = Date.parse(minutes(1));
+    const partial = await list.list({ ...options, updatedSince, force: true });
+    assert.equal(partial.coveredSince, undefined);
+    fail = false;
+    const result = await list.list({ ...options, updatedSince });
+    assert.equal(result.coveredSince, updatedSince);
+    assert.equal(result.items.filter((row) => Date.parse(row.updatedAt) >= updatedSince).length, 120);
+    list.close();
+  }
+});
+
 test("merged PRs past GitHub's 1000 search results page through each repository instead", async () => {
   const { exec, calls } = fakeGh((query, q, args) => {
     if (isStats(query)) return statsAnswer(query);

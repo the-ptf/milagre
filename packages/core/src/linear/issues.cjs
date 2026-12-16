@@ -11,7 +11,7 @@ const ASSIGNED = `query Assigned {
   viewer { assignedIssues(first: 50, orderBy: updatedAt, filter: { state: { type: { in: ["started", "unstarted"] } } }) { nodes { ${ISSUE_FIELDS} } } }
 }`;
 const TODAY = `query Today($after: String) {
-  viewer { assignedIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
+  viewer { email assignedIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
     nodes { identifier title url priority state { name type color } project { name } team { name } }
     pageInfo { hasNextPage endCursor }
   } }
@@ -169,12 +169,14 @@ function createLinearIssues({ linear, now = Date.now }) {
     return null;
   }
 
-  async function todayIssues(workspace) {
+  async function todayIssues(workspace, account) {
     const issues = new Map();
     const cursors = new Set();
     let after = null;
     for (;;) {
       const data = await linear.query(workspace, TODAY, { after });
+      const current = linear.workspaces().find((item) => item.id === workspace);
+      if (!current || current.viewer?.email !== account || data.viewer.email !== account) throw new Error("The Linear account changed while loading Today.");
       const { nodes, pageInfo } = data.viewer.assignedIssues;
       for (const node of nodes) {
         const issue = fromWorkspace(workspace, node);
@@ -192,7 +194,11 @@ function createLinearIssues({ linear, now = Date.now }) {
     if (unready) return unready;
     const connected = linear.workspaces();
     const chosen = connected.find((item) => item.id === String(workspace ?? "").toLowerCase()) ?? connected[0];
-    const named = { workspace: chosen.id, workspaces: connected.map((item) => ({ id: item.id, name: item.organization.name })) };
+    const named = {
+      workspace: chosen.id,
+      ...(today ? { today: true } : {}),
+      workspaces: connected.map((item) => ({ id: item.id, name: item.organization.name })),
+    };
     const text = typeof query === "string" ? query.trim() : "";
     try {
       if (!text) {
@@ -201,7 +207,7 @@ function createLinearIssues({ linear, now = Date.now }) {
         const hit = assigned.get(key);
         if (!fresh && hit?.account === account && now() - hit.at < ISSUE_TTL_MS) return { issues: hit.issues, ...named };
         const issues = today
-          ? await todayIssues(chosen.id)
+          ? await todayIssues(chosen.id, account)
           : ((await linear.query(chosen.id, ASSIGNED))?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
         assigned.set(key, { at: now(), account, issues });
         return { issues, ...named };

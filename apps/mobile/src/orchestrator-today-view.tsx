@@ -28,12 +28,14 @@ function Section({
   title,
   count,
   loading,
+  unavailable,
   empty,
   dot = false,
   children,
 }: {
   title: string;
   loading: boolean;
+  unavailable: boolean;
   empty: string;
   count: number;
   dot?: boolean;
@@ -47,7 +49,9 @@ function Section({
         {dot && count > 0 ? <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.orange }} /> : null}
         <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}>
           {title}
-          <Text style={{ color: colors.ink3, fontWeight: "400", fontVariant: ["tabular-nums"] }}>{loading && !count ? "" : `  ${count}`}</Text>
+          <Text style={{ color: colors.ink3, fontWeight: "400", fontVariant: ["tabular-nums"] }}>
+            {unavailable ? (!loading && count ? "  ·  Some items unavailable" : "") : loading && !count ? "" : `  ${count}`}
+          </Text>
         </Text>
         {loading && (
           <ShimmerText settledChildren={status} style={{ fontSize: type.footnote, color: colors.ink3 }}>
@@ -56,7 +60,7 @@ function Section({
         )}
       </View>
       {!count && !loading ? (
-        <EmptyState title={empty} preview={{ icons: [GitMergeIcon, Clock01Icon, Tick02Icon], tone: "ink3" }} />
+        <EmptyState title={unavailable ? "Temporarily unavailable" : empty} preview={{ icons: [GitMergeIcon, Clock01Icon, Tick02Icon], tone: "ink3" }} />
       ) : (
         <View
           style={{
@@ -101,7 +105,7 @@ export function OrchestratorTodayScreen() {
   const styles = useStyles();
   const headerHeight = useHeaderHeight();
   const { colors } = useTheme();
-  const { today, activity, now, items, home, store, refresh, loading, openOnGithub } = useOrchestratorToday();
+  const { today, activity, now, items, home, store, refresh, loading, unavailable, openOnGithub } = useOrchestratorToday();
   const listed = useOrchestratorProjects(home.client);
   const names = new Map(routableProjects(listed, home.recent).flatMap((project) => (project.name ? [[project.path, project.name] as const] : [])));
   const { perform, openRow } = useTodayActions({ items, home, store, refresh, openOnGithub });
@@ -115,7 +119,7 @@ export function OrchestratorTodayScreen() {
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: type.footnote, color: colors.ink2 }}>{label}</Text>
                 <Text style={{ fontSize: type.footnote, fontVariant: ["tabular-nums"], fontWeight: "600", color: colors.ink }}>
-                  {!count && (index === 0 ? loading.done : loading.queue) ? "…" : count.toLocaleString()}
+                  {!count && (index === 0 ? loading.done : loading.queue) ? "…" : (count?.toLocaleString() ?? "Unavailable")}
                 </Text>
               </View>
               <View style={{ height: 4, borderRadius: radius.full, backgroundColor: colors.hover }}>
@@ -139,7 +143,7 @@ export function OrchestratorTodayScreen() {
             ["Angelo is on it", "working", today.working, "No work in progress"],
           ] as const
         ).map(([title, role, rows, empty]) => (
-          <Section key={role} loading={loading[role]} empty={empty} title={title} count={rows.length} dot={role === "needs"}>
+          <Section key={role} loading={loading[role]} unavailable={unavailable[role]} empty={empty} title={title} count={rows.length} dot={role === "needs"}>
             {rows.map((item, index) => (
               <TodayRow
                 key={item.key}
@@ -154,7 +158,7 @@ export function OrchestratorTodayScreen() {
             ))}
           </Section>
         ))}
-        <Section title="Done today" loading={loading.done} empty="Nothing finished today yet" count={today.done.length}>
+        <Section title="Done today" loading={loading.done} unavailable={unavailable.done} empty="Nothing finished today yet" count={today.done.length}>
           {today.done.map((item) => (
             <DoneRow client={home.client} names={names} key={item.key} item={item} onOpen={openRow} />
           ))}

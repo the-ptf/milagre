@@ -230,6 +230,12 @@ function doneItems({ tasks, merged, now }) {
  * issue already given to Angelo leaves Your queue. `project` keeps one Project's rows (rows without one drop out).
  */
 export function todaySections({ tasks = [], pullRequests = [], linear = [], github = [], routines = [], requests = [], project = null, now }) {
+  if (project) {
+    pullRequests = pullRequests.map((pr) => {
+      const selected = pr.projects?.find((entry) => entry.path === project);
+      return selected && selected !== prProject(pr) ? { ...pr, projects: [selected, ...pr.projects.filter((entry) => entry !== selected)] } : pr;
+    });
+  }
   const open = pullRequests.filter((pr) => pr.state === "OPEN" && !pr.isDraft);
   const watched = new Set(routines.filter(angeloWatch).map((routine) => routine.trigger.url));
   const taskNeeds = tasks.filter((task) => task.column === "needs").map((task) => taskNeed(task, now));
@@ -253,7 +259,9 @@ const CLOSED_LINEAR = new Set(["completed", "canceled"]);
 /** The open issues assigned to the owner in every connected Linear workspace, none when Linear is off or disconnected, or null when they couldn't be read. `read` lists one workspace's, the last used without an id. */
 export async function readTodayLinear(read) {
   const quiet = async (workspace) => {
-    const result = await Promise.resolve(read(workspace)).catch(() => null);
+    const result = await Promise.resolve()
+      .then(() => read(workspace))
+      .catch(() => null);
     if (result?.notConnected) return { ...result, issues: [] };
     return Array.isArray(result?.issues) ? result : null;
   };
@@ -261,10 +269,15 @@ export async function readTodayLinear(read) {
   if (!first) return null;
   const others = (first.workspaces ?? []).filter(({ id }) => id !== first.workspace);
   const lists = [first, ...(await Promise.all(others.map(({ id }) => quiet(id))))];
-  return lists
+  const items = lists
     .flatMap((list) => list?.issues ?? [])
     .filter(({ state }) => !CLOSED_LINEAR.has(state?.type))
     .map(({ key, title, url, priority, projectName }) => ({ key, title, url, ...(projectName ? { projectName } : {}), ...(priority ? { priority } : {}) }));
+  const complete = lists.every((list, i) => {
+    if (list?.notConnected) return i === 0 && !list.workspace;
+    return list?.today && (i === 0 || list.workspace === others[i - 1].id);
+  });
+  return { items, complete };
 }
 
 /** One Project's open GitHub issues assigned to the owner, from `github:issues`. */
@@ -287,15 +300,33 @@ export function todayLoading({ pullRequests, github, linear, routines }) {
   return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests };
 }
 
-export function todayActivity(done, linearCount) {
-  const merged = done.filter((item) => item.pr).length;
-  const max = Math.max(1, merged, linearCount ?? 0);
-  const bar = (label, count) => ({ label, count, percent: (100 * count) / max });
+export function todayActivity(done, linearCount, unavailable = {}) {
+  const merged = unavailable.pullRequests ? null : done.filter((item) => item.pr).length;
+  const linear = unavailable.linear ? null : linearCount;
+  const max = Math.max(1, merged ?? 0, linear ?? 0);
+  const bar = (label, count) => ({ label, count, percent: (100 * (count ?? 0)) / max });
   const bars = [bar("My PRs merged today", merged)];
-  if (linearCount !== null) bars.push(bar("Open Linear issues", linearCount));
+  if (linearCount !== null) bars.push(bar("Open Linear issues", linear));
   return bars;
 }
 
-export function todayPrRequest(state, now) {
-  return state === "merged" ? { state, updatedSince: startOfDay(now) } : { state };
+export async function readTodayPullRequests(read, now) {
+  const updatedSince = startOfDay(now);
+  const quiet = async (request) => {
+    try {
+      return await read(request);
+    } catch {
+      return null;
+    }
+  };
+  const [open, merged] = await Promise.all([quiet({ state: "open" }), quiet({ state: "merged", updatedSince })]);
+  const valid = (list) => Array.isArray(list?.items) && !list.errors?.length;
+  const complete = valid(open) && valid(merged) && merged.coveredSince === updatedSince;
+  return { items: [...(open?.items ?? []), ...(merged?.items ?? [])], complete };
+}
+
+export function todayFeed(previous, result) {
+  const complete = result?.complete ?? false;
+  const items = complete || !previous?.items.length ? (result?.items ?? []) : previous.items;
+  return { items, complete };
 }

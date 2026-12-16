@@ -52,6 +52,7 @@ export type PullRequestListItem = {
 export type PullRequestList = {
   viewer: string | null;
   fetchedAt: number;
+  coveredSince?: number;
   repos: string[];
   items: PullRequestListItem[];
   errors: string[];
