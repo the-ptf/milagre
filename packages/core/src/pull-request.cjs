@@ -34,22 +34,24 @@ const execOptions = (cwd) => ({
 
 /**
  * Whether the checked-out branch has any PR, in any state (OPEN, CLOSED or MERGED): `known: false` when git or gh
- * failed, so a caller can tell "no PR" (`known: true, pr: null`) from "couldn't ask". Never throws.
+ * failed, so a caller can tell "no PR" (`known: true, pr: null`) from "couldn't ask". With mergeUrl, checks that
+ * exact PR against the branch and its push origin, even if GitHub has renamed the repository. Never throws.
  */
-async function readPullRequestState(cwd, exec = execFileAsync, { matchOrigin = false } = {}) {
+async function readPullRequestState(cwd, exec = execFileAsync, { mergeUrl } = {}) {
   try {
     const git = createGit({ execFile: callbackExec(exec) }).read;
     const { stdout: branchOutput } = await git.checked(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     const branch = branchOutput.trim();
     if (!branch) return { known: false, pr: null };
-    if (matchOrigin) {
+    if (mergeUrl) {
       const origin = originId((await git.checked(cwd, ["remote", "get-url", "--push", "origin"])).stdout);
-      if (!origin) return { known: false, pr: null };
-      const { stdout } = await scheduled(exec)("gh", ["repo", "view", origin, "--json", "nameWithOwner"], execOptions(cwd));
-      const repo = JSON.parse(stdout).nameWithOwner;
-      if (!repo) return { known: false, pr: null };
-      const pr = await readBranchPullRequest(cwd, branch, exec, repo);
-      return { known: true, pr: pr && new URL(pr.url).host === origin.split("/")[0] ? pr : null };
+      if (!origin || new URL(mergeUrl).host !== origin.split("/")[0]) return { known: false, pr: null };
+      const gh = async (args) => JSON.parse((await scheduled(exec)("gh", args, execOptions(cwd))).stdout);
+      const pr = await gh(["pr", "view", mergeUrl, "--json", "url,title,state,isDraft,headRefName,headRepository,headRepositoryOwner"]);
+      if (pr.url !== mergeUrl || pr.headRefName !== branch) return { known: true, pr: null };
+      const head = `${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`.toLowerCase();
+      const { nameWithOwner } = await gh(["repo", "view", origin, "--json", "nameWithOwner"]);
+      return { known: true, pr: head === nameWithOwner.toLowerCase() ? pr : null };
     }
     const { stdout } = await scheduled(exec)("gh", ["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", FIELDS], execOptions(cwd));
     return { known: true, pr: JSON.parse(stdout)[0] ?? null };

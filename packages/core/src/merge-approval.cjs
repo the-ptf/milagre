@@ -8,7 +8,7 @@ function createMergeApproval({
   chatWorktrees,
   chats,
   agents,
-  branch = (cwd) => readPullRequestState(cwd, undefined, { matchOrigin: true }),
+  branch = (cwd, mergeUrl) => readPullRequestState(cwd, undefined, { mergeUrl }),
   read = readPullRequestSnapshot,
   merge = mergeWatchedPullRequest,
 }) {
@@ -22,7 +22,7 @@ function createMergeApproval({
     const target = parsePullRequestUrl(url);
     if (!target || !Number.isSafeInteger(target.number)) throw new Error("Use the full GitHub pull request URL.");
     const roots = await chatWorktrees(chatId);
-    const matches = await Promise.all(roots.map(({ path }) => branch(path)));
+    const matches = await Promise.all(roots.map(({ path }) => branch(path, url)));
     const pr = matches.find((match) => match.pr?.url === url)?.pr;
     if (pr?.state !== "OPEN" || pr.isDraft !== false) throw new Error("This URL must be an open, non-draft PR for a branch in this Chat.");
     const snapshot = await read(target, { confirming: true });

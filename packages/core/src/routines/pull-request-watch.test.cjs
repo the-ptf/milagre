@@ -480,6 +480,6 @@ test("a stopping turn cannot ask again during cleanup, and a new turn can ask", 
   chat.approval.cancel("chat");
   await assert.rejects(chat.run(), /stopping/);
   assert.deepEqual(chat.events, []);
-  chat.approval.observe("chat", { type: "turn-cancelled" });
+  chat.approval.observe("chat", { type: "turn-cancelled", limitResumeAborted: true });
   assert.match(await chat.run(), /GitHub merged/);
 });

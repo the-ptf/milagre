@@ -429,6 +429,7 @@ function createRuntime(options) {
   let subchatEscalation = null;
   function publishAgentEvent(chatId, event, state, seq) {
     if (state) limitResume?.trackState(projectOfKey(chatId), state);
+    mergeApproval.observe(chatId, event);
     if (event.limitResumeAborted) {
       void track(() => checkpoints.discard(chatId, event.messageId), background).catch((error) =>
         console.warn("Milagre couldn't discard a cancelled continuation's checkpoint:", error.message),
@@ -437,13 +438,12 @@ function createRuntime(options) {
       return;
     }
     const origin = routines?.observe(chatId, event);
-    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports, mergeApproval]) watcher?.observe(chatId, event);
+    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
       );
-      secrets?.chatSecrets.cancel(chatId);
-      bugReports?.cancel(chatId);
+      for (const service of [secrets?.chatSecrets, bugReports]) service?.cancel(chatId);
     }
     options.observeAgentEvent?.(chatId, event);
     subchatEscalation?.observe(chatId, event);

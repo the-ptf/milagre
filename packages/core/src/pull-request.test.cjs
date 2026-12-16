@@ -463,33 +463,24 @@ test("a pushed branch reads as the newest PR from that repository's branch, neve
   );
 });
 
-test("merge approval matches the push origin even after a rename and ignores the same branch on a fork", async () => {
-  const lookup = (owners) =>
+test("merge approval checks the exact PR against the branch and renamed push origin, including fork PRs", async () => {
+  const lookup = (login, headRefName = "feature") =>
     readPullRequestState(
       "/project",
       async (command, args) => {
         if (command === "git") return { stdout: args.includes("get-url") ? "git@github.com:example/former-name.git" : "feature" };
         if (args[0] === "repo") {
           assert.equal(args[2], "github.com/example/former-name");
-          return { stdout: JSON.stringify({ nameWithOwner: "example/project" }) };
+          return { stdout: JSON.stringify({ nameWithOwner: "example/fork" }) };
         }
-        assert.equal(args[3], "feature");
+        assert.deepEqual(args.slice(0, 3), ["pr", "view", url]);
         return {
-          stdout: JSON.stringify(
-            owners.map((login, i) => ({
-              url: url.replace("10213", String(21 + i)),
-              number: 21 + i,
-              state: "OPEN",
-              title,
-              isDraft: false,
-              headRepository: { name: "project" },
-              headRepositoryOwner: { login },
-            })),
-          ),
+          stdout: JSON.stringify({ url, state: "OPEN", title, isDraft: false, headRefName, headRepository: { name: "fork" }, headRepositoryOwner: { login } }),
         };
       },
-      { matchOrigin: true },
+      { mergeUrl: url },
     );
-  assert.equal((await lookup(["fork"])).pr, null);
-  assert.equal((await lookup(["fork", "example"])).pr.number, 22);
+  assert.equal((await lookup("stranger")).pr, null);
+  assert.equal((await lookup("example", "different")).pr, null);
+  assert.equal((await lookup("example")).pr.url, url);
 });
