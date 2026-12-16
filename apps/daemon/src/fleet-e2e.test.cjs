@@ -305,3 +305,20 @@ test("full control keeps files and Browser page leases within the shared Project
   policy.close();
   assert.equal(calls.at(-1), "browser:release-page-url");
 });
+
+test("full control answers a secret request in a shared Project's Chat; chats-only and other Projects can't", async () => {
+  const project = "/shared";
+  const answer = { chatId: `${project}#1`, requestId: "milagre-secret-1", answers: { secret: ["value"], save: ["none"] } };
+  const answered = [];
+  const invoke = async (method, args) => {
+    answered.push([method, args[0]]);
+    return true;
+  };
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  assert.equal(await full.call("agent:answer-question", [answer], invoke), true);
+  assert.deepEqual(answered, [["agent:answer-question", answer]]);
+  await assert.rejects(full.call("agent:answer-question", [{ ...answer, chatId: "/other#1" }], invoke), /Outside/);
+  const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  await assert.rejects(chatsOnly.call("agent:answer-question", [answer], invoke), /Outside/);
+  assert.equal(answered.length, 1);
+});

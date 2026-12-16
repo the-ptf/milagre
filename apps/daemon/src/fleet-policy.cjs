@@ -1,5 +1,4 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
-const { isSecretRequest } = require("@milagre/core/chat-secrets");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
   throw Object.assign(new Error("Outside this device's Fleet access."), {
@@ -242,7 +241,6 @@ function createFleetPolicy(access) {
     }
     if (owned.has(method)) {
       requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
-      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) refused();
       const result = await invoke(method, args);
       const owner = projectOfKey(args[0].chatId);
       if (method === "browser:open") viewers.set(result.viewerId, owner);
