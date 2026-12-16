@@ -80,6 +80,8 @@ brew install --cask the-ptf/tap/milagre
 
 Each stable release's `homebrew` job in `publish.yml` commits the `milagre.rb` cask it generated (below) to the tap, with the `HOMEBREW_TAP_DEPLOY_KEY` secret: a deploy key with write access to the tap only. The tap stays its own repository because `brew tap` clones the whole repository and the short `the-ptf/tap/milagre` name needs a repository called `homebrew-tap`. Uninstalling keeps saved Chats and settings.
 
+For a computer without the desktop app, the `milagre` CLI is on [npm](https://www.npmjs.com/package/milagre) at the same version as each stable release (`npm install --global milagre`, Node.js 24+); see Publish below.
+
 | Platform | Architecture         | Installers         | Distribution                                                                       |
 | -------- | -------------------- | ------------------ | ---------------------------------------------------------------------------------- |
 | macOS    | Apple Silicon, Intel | DMG, ZIP           | Homebrew tap and signed GitHub releases                                            |
