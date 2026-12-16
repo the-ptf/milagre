@@ -124,7 +124,7 @@ test("milagre help and version work without starting a daemon, and invalid comma
   for (const name of ["serve", "pair", "status", "stop", "devices", "request", "help"]) assert.match(help, new RegExp(`\\n  ${name} +\\S`));
   assert.ok(!help.includes("\u001b["), "Piped help must not contain terminal color codes");
   const metadata = require("../package.json");
-  assert.equal((await exec(process.execPath, [command, "--version"])).stdout.trim(), metadata.cliVersion ?? metadata.version);
+  assert.equal((await exec(process.execPath, [command, "--version"])).stdout.trim(), metadata.version);
   await assert.rejects(exec(process.execPath, [command, "serve", "--data-dir", "relative"]), /absolute/);
   await assert.rejects(exec(process.execPath, [command, "serv"]), /Unknown command/);
 });

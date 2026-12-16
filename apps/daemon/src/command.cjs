@@ -3,8 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { parseCommandArgs } = require("./command-args.cjs");
 const { setTimeout: delay } = require("node:timers/promises");
-const metadata = require("../package.json");
-const version = metadata.cliVersion ?? metadata.version;
+const { version } = require("../package.json");
 const { COMMANDS, renderHelp } = require("./command-help.cjs");
 
 async function printPairing(client, { output = process.stdout, qr = output.isTTY, timeoutMs = 20000 } = {}) {
