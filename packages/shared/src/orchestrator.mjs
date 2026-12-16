@@ -646,7 +646,7 @@ export function taskOutcomePrompt(outcome) {
   if (outcome === "reply") return `Complete the requested work and report the result, including validation and any remaining blockers. ${BLOCKED_PROMPT}`;
   const requirement =
     outcome === "merged"
-      ? "The task is Done only after its pull request is merged. Open a pull request with the completed work, then ask the owner before merging. An open PR stays In review."
+      ? "The task is Done only after its pull request is merged. Open a pull request with the completed work, then ask the owner before merging. When only that approval remains, use milagre request_merge_approval with the PR URL in the url field. It waits and merges on approval. An open PR stays In review."
       : "The task is Done only after a pull request exists for the completed work. Commit the changes, push the task branch and open a pull request.";
   return `${requirement} Include the PR URL in your final reply. Do not stop at local changes or a summary. If a PR cannot be created or the request needs no code changes, explain the blocker to the owner. ${BLOCKED_PROMPT} Never make an empty or unrelated PR to satisfy this requirement. Merging, deploying and publishing still require the owner's approval.`;
 }

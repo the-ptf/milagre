@@ -153,6 +153,7 @@ function createAutopilot({ store, ports, now = () => Date.now(), schedule = setT
   }
 
   async function consider(chatId, event) {
+    if (event.kind === "merge") return;
     const context = contextOf(ports.sessionOf(chatId));
     const settings = store.read().settings;
     if (!context || !settings.enabled || settings.autopilot === "off") return;

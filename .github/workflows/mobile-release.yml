@@ -1,8 +1,8 @@
-# Builds a new native phone app on the MacBook Pro runner (scripts/mobile-build-local.mjs): iOS to
+# Builds a new native phone app on one of our build computers (scripts/mobile-build-local.mjs): iOS to
 # TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. It builds only a
 # branch whose app takes Hot Updater bundles and whose apps/mobile/fingerprint.json is current, so "Mobile OTA" reaches
-# the build, and waits for Victor's approval on the mobile-release environment. Runs on the MBP share one concurrency
-# group, so two builds never overlap there.
+# the build, and waits for Victor's approval on the mobile-release environment. Releases share one concurrency group, so
+# two never pick the same build number. A Mac joins with npm run runner:join (scripts/runner-join).
 name: Mobile release
 on:
   workflow_dispatch:
@@ -19,12 +19,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mobile-mbp
+  group: mobile-release
   cancel-in-progress: false
 jobs:
   release:
     name: Release ${{ inputs.platform }}
-    runs-on: [self-hosted, macOS, mbp]
+    runs-on: [self-hosted, macOS, milagre-build]
     timeout-minutes: 180
     environment: mobile-release
     permissions:

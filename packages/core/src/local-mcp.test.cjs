@@ -1258,6 +1258,12 @@ test("chat_respond answers another Chat's approval or question, with the user's 
   await assert.rejects(host.respond({ projectPath, chatId, requestId: "p1", decision: "allow" }), /outside client/);
 
   const full = steeringHost(t, { run, modes: (root) => ({ [`${root}#2`]: "full" }) });
+  run.approvals.push({ requestId: "m1", kind: "merge", tool: "Merge approval", title: "Merge PR #1?" });
+  for (const caller of [undefined, full.caller])
+    await assert.rejects(
+      full.host.respond({ projectPath: full.projectPath, chatId: full.chatId, requestId: "m1", decision: "allow" }, caller),
+      /Only the owner/,
+    );
   await full.host.respond({ projectPath: full.projectPath, chatId: full.chatId, requestId: "p1", decision: "allow" }, full.caller);
   assert.deepEqual(
     full.calls.map(([kind]) => kind),

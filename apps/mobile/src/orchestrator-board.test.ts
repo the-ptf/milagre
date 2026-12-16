@@ -1,3 +1,4 @@
+import { glassesPromptItems } from "./glasses-board-prompts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentRun } from "@milagre/shared/agent-runs";
@@ -160,6 +161,22 @@ test("a finished task is Done; one its agent marked blocked or that asks a quest
   assert.deepEqual([asking.column, asking.mark, asking.detail], ["needs", "question", "Asks: Which sender domain?"]);
   assert.equal(boardItem(task({ outcome: "reply" }), { chat: blocked, run: run() }, null, 0).column, "running", "a new turn in a blocked task runs");
   assert.equal(boardItem(task({ outcome: "reply" }), { chat: { ...blocked, done_at: 5 } }, null, 0).column, "done", "marking the Chat Done accepts it");
+});
+
+test("Glasses mode leaves merge requests on the phone for explicit approval", () => {
+  const item = (kind: "merge" | "command") =>
+    boardItem(
+      task({ outcome: "reply" }),
+      { chat: chat(), run: run({ approvals: [{ kind, requestId: kind, tool: kind, title: kind, allowForChat: false }] }) },
+      null,
+      0,
+    );
+  const merge = item("merge");
+  assert.equal(merge.ask?.kind, "approval");
+  assert.deepEqual(
+    glassesPromptItems([merge, item("command")]).map((row) => row.prompt.text),
+    ["command"],
+  );
 });
 
 test("a waiting card carries what its Chat asks, so the phone can answer it outside the Chat", () => {

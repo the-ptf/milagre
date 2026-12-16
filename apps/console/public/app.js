@@ -147,6 +147,18 @@ function computerCard({ name, online, load, job }, now) {
       h("span", { class: "tile" }, icon("laptop")),
       h("div", { class: "grow" }, h("h2", {}, name), h("div", { class: "small" }, detail)),
       online !== null && h("span", { class: `pill ${online ? "good" : "bad"}` }, online ? "Online" : "Offline"),
+      h(
+        "button",
+        {
+          class: "button remove",
+          "data-key": `remove-${name}`,
+          "aria-label": `Remove ${name}`,
+          title: `Remove ${name}`,
+          disabled: state.saving,
+          onclick: () => confirmRemove(name),
+        },
+        icon("trash-2"),
+      ),
     ),
     job && jobCard(job, now),
     load && meters(load, now),
@@ -223,7 +235,12 @@ function runnersPage({ computers, runs, more, at }) {
       "div",
       { class: "top" },
       h("h1", {}, "Runners"),
-      hasLoad && segments("Time range", { hour: RANGES.hour.name, day: RANGES.day.name }, state.range, chooseRange),
+      h(
+        "div",
+        { class: "tools" },
+        hasLoad && segments("Time range", { hour: RANGES.hour.name, day: RANGES.day.name }, state.range, chooseRange),
+        h("button", { class: "button primary", "data-key": "add-computer", onclick: addComputer }, icon("plus"), "Add computer"),
+      ),
     ),
     ...runs.filter((run) => run.state === "approval").map(approvalNotice),
     label("Your computers"),
@@ -495,6 +512,77 @@ function overviewPage({ runners, builds, updates }) {
   ];
 }
 
+async function addComputer() {
+  const code = h("textarea", { class: "code mono", readonly: true, rows: 3, "aria-label": "Join code" }, "Making a code…");
+  const copy = h(
+    "button",
+    { class: "button secondary", disabled: true, onclick: () => navigator.clipboard.writeText(code.value).then(() => (copy.lastChild.textContent = "Copied")) },
+    icon("copy"),
+    h("span", {}, "Copy code"),
+  );
+  const until = h("p", { class: "small" });
+  const dialog = h("dialog", { "aria-label": "Add a computer", onclose: () => dialog.remove() });
+  dialog.append(
+    h("h2", {}, "Add a computer"),
+    h(
+      "ol",
+      { class: "steps" },
+      h("li", {}, "On the new Mac, sign in as the user who will run the builds and keep it awake."),
+      h("li", {}, "Clone ", h("span", { class: "mono" }, REPOSITORY), ", then run ", h("span", { class: "mono" }, "npm run runner:join"), " in it."),
+      h("li", {}, "Paste this code when it asks. It works once."),
+    ),
+    code,
+    until,
+    h("div", { class: "actions" }, h("button", { class: "button secondary", onclick: () => dialog.close() }, "Done"), copy),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const answer = await ask("join", { method: "POST" });
+    code.value = answer.code;
+    until.textContent = `Use it before ${new Date(answer.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+    copy.disabled = false;
+  } catch (error) {
+    code.value = "";
+    until.textContent = error.message;
+    until.classList.add("failed");
+  }
+}
+
+function confirmRemove(name) {
+  const dialog = h("dialog", { "aria-label": `Remove ${name}?`, onclose: () => dialog.remove() });
+  const remove = async () => {
+    dialog.close();
+    change({ saving: true });
+    try {
+      await ask(`computers/${encodeURIComponent(name)}`, { method: "DELETE" });
+      state.error = "";
+    } catch (error) {
+      state.error = error.message;
+    }
+    change({ saving: false });
+    void refresh();
+  };
+  dialog.append(
+    h("h2", {}, `Remove ${name}?`),
+    h(
+      "p",
+      {},
+      "GitHub forgets its runner, so it takes no more builds, and the console forgets its load. On the Mac, run ",
+      h("span", { class: "mono" }, "npm run runner:leave"),
+      " to uninstall the runner, or it keeps reporting its load. Add it back any time with Add computer.",
+    ),
+    h(
+      "div",
+      { class: "actions" },
+      h("button", { class: "button secondary", onclick: () => dialog.close() }, "Cancel"),
+      h("button", { class: "button danger", onclick: remove }, "Remove"),
+    ),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function confirmOff(update) {
   const dialog = h("dialog", { "aria-label": "Turn this update off?", onclose: () => dialog.remove() });
   const off = () => {
@@ -521,6 +609,7 @@ async function ask(path, options) {
     location.reload();
     throw new Error("Signing in again…");
   }
+  if (answer.status === 204) return null;
   const body = await answer.json();
   if (!answer.ok) throw new Error(answer.status === 502 ? `${body.error} ${GITHUB_TOKEN_HELP}` : body.error);
   return body;

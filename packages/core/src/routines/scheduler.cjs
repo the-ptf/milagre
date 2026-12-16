@@ -131,7 +131,8 @@ function passMessage(route, routine, run, worktree, now) {
   const onBranch = headBranch !== null && headBranch === event.branch;
   const level = effectiveLevel(passSettings, onBranch);
   const pr = { url, number };
-  const text = babysitPrompt({ settings: passSettings, event, pr, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
+  const runner = route.to !== routine.target.chatId;
+  const text = babysitPrompt({ runner, settings: passSettings, event, pr, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
   const body = `PR #${number} changed:\n${event.summary}`;
   const context = {
     kind: "routine-run",
@@ -143,7 +144,7 @@ function passMessage(route, routine, run, worktree, now) {
     babysit: {
       level,
       resolveThreads: effectiveResolve(passSettings, level),
-      ...(route.to !== routine.target.chatId ? { runner: true } : {}),
+      ...(runner ? { runner } : {}),
       ...(onBranch ? {} : { offBranch: true }),
     },
   };

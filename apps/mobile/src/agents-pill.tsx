@@ -292,7 +292,7 @@ function SubchatRow({
           )}
         </View>
       </Pressable>
-      {needsYou && request && (
+      {needsYou && request && !(request.kind === "approval" && request.request.kind === "merge") && (
         <View style={{ paddingLeft: 56, paddingRight: 12, paddingBottom: 12, gap: 8 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {request.kind === "approval" ? (

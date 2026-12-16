@@ -223,6 +223,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   height: 32px;
   padding: 0 12px;
   border-radius: 8px;
@@ -556,6 +557,46 @@ dialog p {
   margin: 0 0 20px;
   color: var(--ink-2);
   line-height: 20px;
+}
+.remove {
+  width: 32px;
+  padding: 0;
+  color: var(--ink-3);
+}
+.remove:hover {
+  background: var(--red-tint);
+  color: var(--red-ink);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.button .icon {
+  width: 16px;
+  height: 16px;
+}
+.steps {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--ink-2);
+  line-height: 20px;
+}
+.steps li + li {
+  margin-top: 6px;
+}
+.code {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--ink);
+  resize: none;
+  word-break: break-all;
+}
+dialog .small.failed {
+  color: var(--red-ink);
 }
 .actions {
   display: flex;

@@ -24,7 +24,14 @@ test("the prompt names the PR, what changed, the level and the skills", () => {
   for (const skill of ["milagre-fix-ci", "milagre-address-review", "milagre-resolve-conflicts", "milagre-update-branch"])
     assert.ok(text.includes(skill), skill);
   assert.ok(text.includes("End every GitHub comment you post with <!-- milagre-babysit -->"));
-  assert.match(text, /Don't merge the PR on your own. If it's ready to merge, ask the user/);
+  assert.match(text, /Don't merge the PR on your own. If it's ready to merge, ask the user with milagre request_merge_approval/);
+});
+
+test("Angelo runners leave merging to the owner", () => {
+  const text = babysitPrompt({ settings: normalizeBabysitSettings({}), event, pr, onBranch: true, runner: true });
+  assert.doesNotMatch(text, /request_merge_approval/);
+  assert.doesNotMatch(prompt({}, false), /request_merge_approval/);
+  assert.match(text, /Leave merging to the owner/);
 });
 
 test("text from GitHub is fenced as data", () => {
