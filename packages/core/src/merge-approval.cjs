@@ -49,7 +49,7 @@ function createMergeApproval({
     } catch (error) {
       throw new Error(`Merge unconfirmed. Check GitHub before requesting a new approval. Do not retry the merge directly. ${error.message}`, { cause: error });
     }
-    return `The owner approved and GitHub merged ${url} into ${snapshot.baseRef}. Report the result. Do not merge again.`;
+    return `The owner approved and GitHub merged ${url}. Report the merge. Only name the destination branch if you verify it on GitHub. Do not merge again.`;
   }
 
   const tool = (chatId) => ({

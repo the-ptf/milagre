@@ -425,7 +425,9 @@ test("a Chat waits even in Full and merges only the approved PR and commit, once
   const chat = mergeChat();
   const result = chat.run();
   await assert.rejects(chat.run(), /already/);
-  assert.match(await result, /GitHub merged/);
+  const reply = await result;
+  assert.ok(reply.includes("GitHub merged https://github.com/o/r/pull/12"));
+  assert.doesNotMatch(reply, /\bmain\b/);
   assert.equal(chat.events[0].kind, "merge");
   assert.equal(chat.events[0].allowForChat, false);
   assert.match(chat.events[0].title, /o\/r#12 into main/);
