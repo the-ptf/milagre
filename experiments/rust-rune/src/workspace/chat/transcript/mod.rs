@@ -11,6 +11,7 @@
 //! | `approval.rs` | Approvals: inline on their tool row, or as the standalone card |
 //! | `question.rs` | The agent's question over the composer |
 //! | `question_memory.rs` | Choices on a pending question, kept while another Chat is open |
+//! | `signoff.rs` | The answer a short sign-off follows, and the live thought line |
 //! | `live.rs` | The running turn and the run indicator |
 //! | `dividers.rs` | The words and pieces of each divider |
 //! | `cards.rs` | Dividers and cards |
@@ -31,6 +32,7 @@ mod output;
 pub mod question;
 pub mod question_memory;
 pub mod scenes;
+pub mod signoff;
 pub mod state;
 pub mod summary;
 pub mod tick;
