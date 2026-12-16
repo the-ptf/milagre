@@ -129,6 +129,18 @@ pub fn board(s: &mut State) {
     s.angelo_show_view(View::Board);
 }
 
+pub fn today(s: &mut State) {
+    s.angelo.clock = Some(NOW);
+    s.angelo.today.zone = super::today::Clock(Some(0));
+    s.show_angelo();
+    s.angelo_show_view(View::Today);
+}
+
+pub fn pill_menu(s: &mut State) {
+    today(s);
+    s.surfaces.open("angelo/pill");
+}
+
 pub fn board_menu(s: &mut State) {
     board(s);
     s.surfaces.open("angelo/card-menu/t-71");

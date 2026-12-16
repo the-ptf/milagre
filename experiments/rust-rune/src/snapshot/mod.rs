@@ -366,6 +366,8 @@ pub const SCENES: &[Scene] = &[
     ("angelo-tour-consent", crate::angelo::scenes::tour_consent),
     ("angelo-tour-summary", crate::angelo::scenes::tour_summary),
     ("angelo-started", crate::angelo::scenes::started),
+    ("angelo-today", crate::angelo::scenes::today),
+    ("angelo-pill-menu", crate::angelo::scenes::pill_menu),
     ("angelo-board", crate::angelo::scenes::board),
     ("angelo-board-menu", crate::angelo::scenes::board_menu),
     ("angelo-routines", crate::angelo::scenes::routines),

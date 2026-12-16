@@ -21,7 +21,15 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
 }
 
 fn press(rt: &mut Runtime<State>, key: &str, at: f64) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    let key = match key {
+        "angelo/assistant" => "angelo/pill/assistant".to_string(),
+        other => other.replacen("angelo/view/", "angelo/pill/view/", 1),
+    };
+    if key.starts_with("angelo/pill/") {
+        rt.update(|s, _| s.surfaces.open("angelo/pill"));
+        rt.frame(at - 0.5);
+    }
+    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None), "{key} takes a click");
     rt.frame(at);
 }
 
@@ -106,8 +114,11 @@ fn the_fixture_tasks_fill_every_column_with_main_kinds_marks_and_details() {
 fn the_board_tab_shows_only_once_the_board_is_turned_on() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    assert!(rt.find("angelo/view/chat").is_some() && rt.find("angelo/view/routines").is_some());
-    assert!(rt.find("angelo/view/board").is_none(), "main hides the Board tab by default");
+    rt.update(|s, _| s.surfaces.open("angelo/pill"));
+    rt.frame(1.5);
+    assert!(rt.find("angelo/pill/view/chat").is_some() && rt.find("angelo/pill/view/routines").is_some());
+    assert!(rt.find("angelo/pill/view/board").is_none(), "main hides the Board row by default");
+    rt.update(|s, _| s.surfaces.close());
     rt.update(|s, _| s.angelo.view = View::Board);
     rt.frame(2.0);
     assert!(rt.find("angelo/board").is_none() && rt.find("angelo/body").is_some(), "a hidden board falls back to the Chat");

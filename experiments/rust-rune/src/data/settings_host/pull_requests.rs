@@ -231,6 +231,8 @@ impl Host {
             "deletions": spec.size.1,
             "createdAt": iso(updated - 2 * 86_400_000),
             "updatedAt": iso(updated),
+            "mergedAt": if spec.state != "MERGED" { Value::Null } else if spec.number == 201 { json!(iso(NOW - 2 * 3_600_000)) } else { json!(iso(updated)) },
+            "headRefOid": format!("{:040x}", spec.number),
             "mergeable": if spec.review == Some("CHANGES_REQUESTED") { "CONFLICTING" } else { "MERGEABLE" },
             "reviewDecision": spec.review,
             "reviewRequested": spec.requested,

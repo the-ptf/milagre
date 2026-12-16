@@ -22,7 +22,15 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
 }
 
 fn press(rt: &mut Runtime<State>, key: &str, at: f64) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    let key = match key {
+        "angelo/assistant" => "angelo/pill/assistant".to_string(),
+        other => other.replacen("angelo/view/", "angelo/pill/view/", 1),
+    };
+    if key.starts_with("angelo/pill/") {
+        rt.update(|s, _| s.surfaces.open("angelo/pill"));
+        rt.frame(at - 0.5);
+    }
+    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None), "{key} takes a click");
     rt.frame(at);
 }
 
