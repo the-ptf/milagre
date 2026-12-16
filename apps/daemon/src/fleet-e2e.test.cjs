@@ -231,6 +231,11 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
     return true;
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
+  const permission = { chatId: project + "#1", requestId: "merge:1" };
+  for (const decision of ["approve-merge", "allow", "deny"])
+    await assert.rejects(call("agent:respond-permission", { ...permission, decision }), { status: 403 });
+  assert.ok(!calls.includes("agent:respond-permission"));
+  assert.equal(await call("agent:respond-permission", { ...permission, requestId: "edit:1", decision: "allow" }), true);
   assert.equal(await call("attachment:read", file), "shared");
   await assert.rejects(call("attachment:read", other), /Outside/);
   await assert.rejects(call("attachment:read", path.join(project, "shortcut.txt")), /Outside/);

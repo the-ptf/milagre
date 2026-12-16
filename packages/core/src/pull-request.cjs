@@ -1,6 +1,7 @@
 const { createGit, callbackExec } = require("./git/client.cjs");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { originId } = require("@milagre/shared/project-origin");
 const { scheduled } = require("./process-lanes.cjs");
 
 // createGit owns Git scheduling. Keep its executor raw; schedule only gh at the call sites below.
@@ -33,14 +34,25 @@ const execOptions = (cwd) => ({
 
 /**
  * Whether the checked-out branch has any PR, in any state (OPEN, CLOSED or MERGED): `known: false` when git or gh
- * failed, so a caller can tell "no PR" (`known: true, pr: null`) from "couldn't ask". Never throws.
+ * failed, so a caller can tell "no PR" (`known: true, pr: null`) from "couldn't ask". With mergeUrl, checks that
+ * exact PR against the branch and its push origin, even if GitHub has renamed the repository. Never throws.
  */
-async function readPullRequestState(cwd, exec = execFileAsync) {
+async function readPullRequestState(cwd, exec = execFileAsync, { mergeUrl } = {}) {
   try {
     const git = createGit({ execFile: callbackExec(exec) }).read;
     const { stdout: branchOutput } = await git.checked(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     const branch = branchOutput.trim();
     if (!branch) return { known: false, pr: null };
+    if (mergeUrl) {
+      const origin = originId((await git.checked(cwd, ["remote", "get-url", "--push", "origin"])).stdout);
+      if (!origin || new URL(mergeUrl).host !== origin.split("/")[0]) return { known: false, pr: null };
+      const gh = async (args) => JSON.parse((await scheduled(exec)("gh", args, execOptions(cwd))).stdout);
+      const pr = await gh(["pr", "view", mergeUrl, "--json", "url,title,state,isDraft,headRefName,headRepository,headRepositoryOwner"]);
+      if (pr.url !== mergeUrl || pr.headRefName !== branch) return { known: true, pr: null };
+      const head = `${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`.toLowerCase();
+      const { nameWithOwner } = await gh(["repo", "view", origin, "--json", "nameWithOwner"]);
+      return { known: true, pr: head === nameWithOwner.toLowerCase() ? pr : null };
+    }
     const { stdout } = await scheduled(exec)("gh", ["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", FIELDS], execOptions(cwd));
     return { known: true, pr: JSON.parse(stdout)[0] ?? null };
   } catch {
@@ -174,13 +186,35 @@ function fromGraphql(node) {
 }
 const PULL_REQUEST_FIELDS = "number url state title isDraft reviewDecision mergeStateStatus commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
 
+function actionsJob(check) {
+  if (!check?.workflowName || !check.name || check.status !== "COMPLETED") return null;
+  const match = /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/actions\/runs\/(\d+)\/job\/\d+$/.exec(check.detailsUrl);
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
+  return { key: JSON.stringify([match[1], check.workflowName, check.name]), run: Number(match[2]) };
+}
+
+function currentChecks(rollup) {
+  if (!Array.isArray(rollup)) return [];
+  const passed = new Map();
+  for (const check of rollup) {
+    if (check?.conclusion !== "SUCCESS") continue;
+    const job = actionsJob(check);
+    if (job) passed.set(job.key, Math.max(job.run, passed.get(job.key) ?? 0));
+  }
+  return rollup.filter((check) => {
+    if (check?.conclusion !== "CANCELLED") return true;
+    const job = actionsJob(check);
+    return !job || (passed.get(job.key) ?? 0) <= job.run;
+  });
+}
+
 function checksState(rollup) {
   if (typeof rollup === "string")
     return ROLLUP_FAILED.has(rollup) ? "failed" : RUNNING_STATES.has(rollup) ? "running" : rollup === "SUCCESS" ? "passed" : undefined;
   if (!Array.isArray(rollup)) return undefined;
   let running = false;
   let seen = false;
-  for (const check of rollup) {
+  for (const check of currentChecks(rollup)) {
     if (!check || typeof check !== "object") continue;
     const outcome = typeof check.conclusion === "string" ? check.conclusion : typeof check.state === "string" ? check.state : "";
     if (!outcome && typeof check.status !== "string") continue;
@@ -212,6 +246,7 @@ async function listOpenPullRequests(cwd, exec = execFileAsync) {
 }
 
 module.exports = {
+  currentChecks,
   listOpenPullRequests,
   readPullRequest,
   readPullRequestState,

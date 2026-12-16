@@ -196,11 +196,7 @@ function createRuntime(options) {
     terminals,
   } = toolServices;
   const searchFiles = createFileSearch();
-  const worktreePaths = (chatId) =>
-    chatWorktrees(chatId).then(
-      (worktrees) => worktrees.map((worktree) => worktree.path),
-      () => [],
-    );
+  const worktreePaths = async (chatId) => (await chatWorktrees(chatId).catch(() => [])).map(({ path }) => path);
   const environmentReady =
     options.environmentReady ??
     loadLoginEnvironment().then(
@@ -433,6 +429,7 @@ function createRuntime(options) {
   let subchatEscalation = null;
   function publishAgentEvent(chatId, event, state, seq) {
     if (state) limitResume?.trackState(projectOfKey(chatId), state);
+    mergeApproval.observe(chatId, event);
     if (event.limitResumeAborted) {
       void track(() => checkpoints.discard(chatId, event.messageId), background).catch((error) =>
         console.warn("Milagre couldn't discard a cancelled continuation's checkpoint:", error.message),
@@ -446,8 +443,7 @@ function createRuntime(options) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
       );
-      secrets?.chatSecrets.cancel(chatId);
-      bugReports?.cancel(chatId);
+      for (const service of [secrets?.chatSecrets, bugReports]) service?.cancel(chatId);
     }
     options.observeAgentEvent?.(chatId, event);
     subchatEscalation?.observe(chatId, event);
@@ -960,6 +956,7 @@ function createRuntime(options) {
     changing: (folder) => canvasChatModes.changing(folder),
   });
 
+  const mergeApproval = require("./merge-approval.cjs").createMergeApproval({ chatWorktrees, chats, agents });
   const {
     stopChat,
     respondPermission,
@@ -1019,6 +1016,7 @@ function createRuntime(options) {
     bugReports: () => bugReports,
     canvasChatModes: () => canvasChatModes,
     chatSecrets: () => secrets?.chatSecrets,
+    mergeApproval,
     chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
@@ -1082,10 +1080,7 @@ function createRuntime(options) {
     await linkedState(projectPath);
     return chatIds ? scopeStates.chatMessages(projectPath, chatIds) : scopeStates.allMessages(projectPath);
   };
-  const planTools = require("./chat-plan-tools.cjs").createChatPlanTools({
-    read: (chatId) => chats.plan(chatId),
-    update: (chatId, change) => chats.updatePlan(chatId, change),
-  });
+  const planTools = require("./chat-plan-tools.cjs").chatPlans(chats);
   secrets = createSecretsWiring({ dataDir, commands, chats, scopeStates, options, mcp: () => localMcp });
   bugReports = require("./runtime/bug-reports-wiring.cjs").createBugReportsForRuntime({
     chats,
@@ -1148,6 +1143,7 @@ function createRuntime(options) {
       (await advisorStore.read(chatId)).some((record) => record.completions?.some((result) => ["pending", "sending"].includes(result.delivery))),
     extraTools: (chatId, context) => [
       ...planTools.definitions(chatId),
+      mergeApproval.tool(chatId),
       ...validation.tools(chatId),
       ...(autopilot?.tools(chatId) ?? []),
       ...secrets.tools(chatId),

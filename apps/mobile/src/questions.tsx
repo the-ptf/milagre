@@ -7,7 +7,7 @@ import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnsw
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
-import { advisorLabel } from "@milagre/shared/approval-copy";
+import { advisorLabel, approvalActions } from "@milagre/shared/approval-copy";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -501,6 +501,7 @@ export function Approval({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const actions = approvalActions(approval);
   const inline = variant === "inline";
   const [detailsOpen, setDetailsOpen] = useState(!collapseDetails);
   const parameters = [
@@ -576,18 +577,12 @@ export function Approval({
           </View>
         ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
+        <PillButton title={actions.deny} secondary disabled={busy} onPress={() => respond("deny")} style={{ flex: 1 }} />
         <PillButton
-          title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.deny : "Deny"}
-          secondary
+          title={actions.allow}
           disabled={busy}
-          onPress={() => respond("deny")}
-          style={{ flex: 1 }}
-        />
-        <PillButton
-          title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.allow : "Allow once"}
-          disabled={busy}
-          onPress={() => respond("allow")}
-          style={{ flex: 1 }}
+          onPress={() => respond(approval.kind === "merge" ? "approve-merge" : "allow")}
+          style={{ flex: approval.kind === "merge" ? 2 : 1 }}
         />
       </View>
       {approval.allowForChat && (
