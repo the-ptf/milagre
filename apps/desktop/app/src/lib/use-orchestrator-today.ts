@@ -4,6 +4,8 @@ import type { PullRequestListItem } from "@milagre/shared/pull-request-list";
 import {
   readTodayLinear,
   todayGithub,
+  todayActivity,
+  todayPrRequest,
   todayLoading,
   todaySections,
   type TodayGithubIssue,
@@ -27,7 +29,7 @@ type Sources = { pullRequests: PullRequestListItem[]; linear: TodayLinearIssue[]
 async function readPullRequests(): Promise<PullRequestListItem[] | null> {
   const read = (state: "open" | "merged") =>
     local()
-      .listPullRequests({ state })
+      .listPullRequests(todayPrRequest(state, Date.now()))
       .then(
         (list) => list?.items ?? [],
         () => null,
@@ -116,5 +118,9 @@ export function useOrchestratorToday({
     () => todaySections({ tasks: todayTasks(cards), routines: mine, requests: taskRequests(tasks), project, now, ...sources }),
     [cards, mine, tasks, project, now, sources],
   );
-  return { today, loading: todayLoading({ ...loading, routines: !byComputer[LOCAL_COMPUTER] }) };
+  return {
+    today,
+    activity: todayActivity(today.done, project ? null : sources.linear.length),
+    loading: todayLoading({ ...loading, routines: !byComputer[LOCAL_COMPUTER] }),
+  };
 }

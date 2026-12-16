@@ -193,7 +193,7 @@ export function OrchestratorToday({
   onAnswer: (taskId: string) => void;
 }) {
   const [selected, setSelected] = useState<PullRequestRow | "browser" | null>(null);
-  const { today, loading } = useOrchestratorToday({ cards, tasks, projects: env.projects, project, now: env.now });
+  const { today, activity, loading } = useOrchestratorToday({ cards, tasks, projects: env.projects, project, now: env.now });
   const paths = new Set([...today.needs, ...today.queue, ...today.working, ...today.done].flatMap((item) => (item.projectPath ? [item.projectPath] : [])));
   const projects = env.projects.filter((entry) => entry.path === project || paths.has(entry.path));
   const filter = project && projects.some((entry) => entry.path === project) ? project : ALL;
@@ -249,6 +249,25 @@ export function OrchestratorToday({
           />
         </div>
         <ScrollArea className="min-h-0 flex-1 px-6 pt-2 pb-4">
+          <div data-today-activity className="mb-4 flex flex-col gap-3 px-2 @min-[520px]:flex-row @min-[520px]:gap-9">
+            {activity.map(({ label, count, percent }, index) => {
+              const pending = (index === 0 ? loading.done : loading.queue) && !count;
+              return (
+                <div key={label} className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-baseline justify-between gap-2 text-12 text-ink-2">
+                    {label}
+                    <span className="text-13 font-semibold text-ink tabular-nums">{pending ? "…" : count.toLocaleString()}</span>
+                  </div>
+                  <div aria-hidden className="h-1 overflow-hidden rounded-full bg-hover-2">
+                    <div
+                      className={`h-full rounded-full ${index === 0 ? "bg-green" : "bg-accent"}`}
+                      style={{ width: `${percent}%`, minWidth: count ? 2 : 0 }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
           <div className="grid grid-cols-1 gap-x-5 @min-[720px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <div className="min-w-0">
               <Section title="Needs you" empty="Nothing needs you right now" loading={loading.needs} count={today.needs.length} dot={today.needs.length > 0}>

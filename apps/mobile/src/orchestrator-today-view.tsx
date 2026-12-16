@@ -100,7 +100,8 @@ function todayHeader(date: string) {
 export function OrchestratorTodayScreen() {
   const styles = useStyles();
   const headerHeight = useHeaderHeight();
-  const { today, now, items, home, store, refresh, loading, openOnGithub } = useOrchestratorToday();
+  const { colors } = useTheme();
+  const { today, activity, now, items, home, store, refresh, loading, openOnGithub } = useOrchestratorToday();
   const listed = useOrchestratorProjects(home.client);
   const names = new Map(routableProjects(listed, home.recent).flatMap((project) => (project.name ? [[project.path, project.name] as const] : [])));
   const { perform, openRow } = useTodayActions({ items, home, store, refresh, openOnGithub });
@@ -108,6 +109,29 @@ export function OrchestratorTodayScreen() {
     <View style={styles.screen}>
       <Stack.Screen options={todayHeader(todayDate(now))} />
       <PageScroll>
+        <View style={{ paddingHorizontal: space.lg, gap: space.md, marginBottom: space.md }}>
+          {activity.map(({ label, count, percent }, index) => (
+            <View key={label} style={{ gap: space.xs }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                <Text style={{ fontSize: type.footnote, color: colors.ink2 }}>{label}</Text>
+                <Text style={{ fontSize: type.footnote, fontVariant: ["tabular-nums"], fontWeight: "600", color: colors.ink }}>
+                  {!count && (index === 0 ? loading.done : loading.queue) ? "…" : count.toLocaleString()}
+                </Text>
+              </View>
+              <View style={{ height: 4, borderRadius: radius.full, backgroundColor: colors.hover }}>
+                <View
+                  style={{
+                    height: 4,
+                    borderRadius: radius.full,
+                    width: `${percent}%`,
+                    minWidth: count ? 2 : 0,
+                    backgroundColor: index === 0 ? colors.green : colors.accent,
+                  }}
+                />
+              </View>
+            </View>
+          ))}
+        </View>
         {(
           [
             ["Needs you", "needs", today.needs, "Nothing needs you right now"],

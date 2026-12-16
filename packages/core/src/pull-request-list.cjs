@@ -92,6 +92,22 @@ function githubRepo(origin) {
   return match && NAME.test(match[1]) && NAME.test(match[2]) ? { owner: match[1], name: match[2] } : null;
 }
 
+function nextRecentCursor(entry, since) {
+  for (const query of entry?.queries.values() ?? []) {
+    const oldest = new Map();
+    for (const row of query.rows.values()) {
+      const repo = row.repository?.nameWithOwner?.toLowerCase();
+      const at = Date.parse(row.updatedAt);
+      oldest.set(repo, Math.min(oldest.get(repo) ?? Infinity, at));
+    }
+    for (const source of query.sources) {
+      const at = source.owner ? oldest.get(`${source.owner}/${source.name}`.toLowerCase()) : Math.min(...oldest.values());
+      if (source.hasNext && at >= since) return source.cursor;
+    }
+  }
+  return null;
+}
+
 /** Search queries for `repos` that each stay under GitHub's limit. */
 function searchQueries(repos, state) {
   const tail = ` is:pr ${STATE_QUALIFIER[state] ?? STATE_QUALIFIER.open} sort:updated-desc`.replace(/\s+/g, " ");
@@ -380,13 +396,22 @@ function createPullRequestList({
    * The list for `state`, at once from the last read when there is one (read again behind it when stale or missing a
    * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all.
    */
-  async function list({ projects, state = "open", force = false, more = false, chatsFor = () => [] }) {
+  async function list({ projects, state = "open", force = false, more = false, updatedSince, chatsFor = () => [] }) {
     const key = state in STATE_QUALIFIER ? state : "open";
     watched.set(key, { at: now(), projects });
     await sameAccount();
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
     else if (force || !entry) entry = await refresh(key, projects);
+    if (key === "merged" && Number.isFinite(updatedSince)) {
+      const seen = new Set();
+      for (;;) {
+        const cursor = nextRecentCursor(lists.get(key), updatedSince);
+        if (!cursor || seen.has(cursor)) break;
+        seen.add(cursor);
+        await loadMore(key);
+      }
+    }
     const byRepo = await repositories(projects, !force);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));

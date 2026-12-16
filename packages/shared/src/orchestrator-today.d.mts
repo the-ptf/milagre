@@ -101,3 +101,6 @@ export function todayDestination(
   openOnGithub: boolean,
 ): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
 export function todayLoading(feeds: { pullRequests: boolean; github: boolean; linear: boolean; routines: boolean }): Record<keyof TodaySections, boolean>;
+
+export function todayActivity(done: TodayDone[], linearCount: number | null): { label: string; count: number; percent: number }[];
+export function todayPrRequest(state: "open" | "merged", now: number): { state: "open" | "merged"; updatedSince?: number };

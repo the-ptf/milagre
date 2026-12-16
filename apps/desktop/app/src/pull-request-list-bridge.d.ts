@@ -3,7 +3,7 @@ import type { PullRequestList, PullRequestListCheck, PullRequestListState } from
 /** The Pull requests page's reads on one computer. */
 export type PullRequestListBridge = {
   /** Every PR in the repositories of this computer's Projects, from the host's last read at once; `force` waits for GitHub, `more` adds the next page of merged, closed or all. */
-  listPullRequests: (request?: { state?: PullRequestListState; force?: boolean; more?: boolean }) => Promise<PullRequestList>;
+  listPullRequests: (request?: { state?: PullRequestListState; force?: boolean; more?: boolean; updatedSince?: number }) => Promise<PullRequestList>;
   /** Every check on a PR's head commit, failures first; cached 30 s. */
   readPullRequestChecks: (request: { repo: string; number: number }) => Promise<PullRequestListCheck[]>;
   /** A PR list or the sizes and checks read after it changed on the host; read `listPullRequests` again. */

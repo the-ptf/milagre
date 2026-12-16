@@ -286,3 +286,16 @@ export function todayDestination(item, openOnGithub) {
 export function todayLoading({ pullRequests, github, linear, routines }) {
   return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests };
 }
+
+export function todayActivity(done, linearCount) {
+  const merged = done.filter((item) => item.pr).length;
+  const max = Math.max(1, merged, linearCount ?? 0);
+  const bar = (label, count) => ({ label, count, percent: (100 * count) / max });
+  const bars = [bar("My PRs merged today", merged)];
+  if (linearCount !== null) bars.push(bar("Open Linear issues", linearCount));
+  return bars;
+}
+
+export function todayPrRequest(state, now) {
+  return state === "merged" ? { state, updatedSince: startOfDay(now) } : { state };
+}

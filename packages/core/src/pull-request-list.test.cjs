@@ -369,6 +369,11 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
   assert.equal(more.items.length, 198);
   assert.equal(calls.findLast((call) => call.q).args.includes("after=1"), true);
 
+  const todayList = createPullRequestList({ exec, now: () => at });
+  const today = await todayList.list({ projects: only, state: "merged", updatedSince: Date.parse(minutes(4800)) });
+  assert.equal(today.items.length, 297, "Today reads past the second page and stops once updates predate midnight");
+  todayList.close();
+
   newest = 1000;
   at = 31_000;
   await list.list({ projects: only, state: "merged", force: true });

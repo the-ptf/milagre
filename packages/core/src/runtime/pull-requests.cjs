@@ -114,6 +114,7 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
       more: request?.more === true,
+      updatedSince: request?.updatedSince,
       chatsFor: (url) => byUrl.get(url) ?? [],
     });
   });

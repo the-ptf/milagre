@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  todayActivity,
   todayDestination,
   todayLoading,
   nextRunText,
@@ -353,4 +354,27 @@ test("Today keeps Project names and routes links in every section, including mer
     working: false,
     done: false,
   });
+});
+
+test("Today compares all open Linear assignments with only the owner's merges today", () => {
+  const linear = Array.from({ length: 1200 }, (_, i) => ({ url: `https://linear.app/a/issue/A-${i}`, key: `A-${i}`, title: "Task" }));
+  const today = todaySections({
+    now: NOW,
+    linear,
+    requests: [linear[0].url],
+    tasks: [task("done", { column: "done", doneAt: NOW })],
+    pullRequests: [pr(1, { state: "MERGED", mergedAt: new Date(NOW).toISOString() })],
+  });
+  assert.equal(today.queue.length, 1199);
+  const bars = todayActivity(today.done, linear.length);
+  assert.deepEqual(
+    bars.map((bar) => bar.count),
+    [1, 1200],
+  );
+  assert.equal(bars[1].percent, 100);
+  assert.equal(todayActivity(today.done, null).length, 1);
+  assert.deepEqual(
+    todayActivity([], 0).map((bar) => bar.percent),
+    [0, 0],
+  );
 });

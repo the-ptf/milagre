@@ -27614,7 +27614,9 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
     "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
     "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
-    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, loading: {}, openOnGithub: false, refresh() {} }) },
+    "./use-orchestrator-today": {
+      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, openOnGithub: false, refresh() {} }),
+    },
     "./use-today-actions": actions,
     "./theme": themeHooks,
     "./ui": { ...uiHooks, PageScroll: "PageScroll" },

@@ -7553,6 +7553,9 @@
         },
         "more": {
           "enum": [false, true]
+        },
+        "updatedSince": {
+          "type": "number"
         }
       },
       "additionalProperties": false

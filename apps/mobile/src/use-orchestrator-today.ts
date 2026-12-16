@@ -5,6 +5,8 @@ import type { LinearIssuesResult } from "@milagre/shared/linear";
 import {
   readTodayLinear,
   todayGithub,
+  todayActivity,
+  todayPrRequest,
   todayLoading,
   todaySections,
   type TodayGithubIssue,
@@ -38,7 +40,9 @@ function quiet<T>(read: Promise<T>): Promise<T | null> {
 
 /** Open and merged PRs, or null when a read failed, so the last ones stay until a retry reads them. */
 async function readPullRequests(client: Client): Promise<PullRequestListItem[] | null> {
-  const lists = await Promise.all((["open", "merged"] as const).map((state) => quiet(client.call<PullRequestList>("pull-requests:list", [{ state }]))));
+  const lists = await Promise.all(
+    (["open", "merged"] as const).map((state) => quiet(client.call<PullRequestList>("pull-requests:list", [todayPrRequest(state, Date.now())]))),
+  );
   if (lists.some((list) => !list)) return null;
   return lists.flatMap((list) => (list && Array.isArray(list.items) ? list.items : []));
 }
@@ -144,5 +148,15 @@ export function useOrchestratorToday() {
       }),
     [items, feeds, snapshot, now],
   );
-  return { today, now, items, home, store, refresh, openOnGithub: snapshot?.settings.todayOpenOnGithub === true, loading };
+  return {
+    today,
+    activity: todayActivity(today.done, feeds.linear.length),
+    now,
+    items,
+    home,
+    store,
+    refresh,
+    openOnGithub: snapshot?.settings.todayOpenOnGithub === true,
+    loading,
+  };
 }
