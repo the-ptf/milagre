@@ -232,7 +232,7 @@ export function OrchestratorToday({
         data-orchestrator-today
         aria-label="Today"
         className="@container flex min-h-0 min-w-0 flex-1 flex-col"
-        style={{ marginRight: selected === "browser" ? "var(--browser-dock, 0px)" : undefined, animation: "fade-in var(--duration-base) var(--ease-enter)" }}
+        style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}
       >
         <div className="flex h-10 shrink-0 items-center gap-2 px-6">
           <div className="flex min-w-0 flex-1 items-baseline gap-2">

@@ -102,7 +102,7 @@ export function TodayRow({
           >
             {item.title}
           </Text>
-          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+          <Text numberOfLines={2} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
             <Text style={{ color: colors.ink2 }}>{projectName(item, names)}</Text> · {item.meta}
             {item.tag ? <Text style={{ color: colors.redInk }}>{` · ${item.tag}`}</Text> : null}
           </Text>
