@@ -3,7 +3,8 @@
 #   beta    the newest main commit whose CI and macOS + Linux installer checks (package-candidates.yml) passed, as a
 #           vX.Y.Z-beta.N prerelease, never marked latest, with the changes since the previous beta. Weekdays at 09:00 UTC (skipped when nothing user-facing landed) and on dispatch.
 #   stable  the newest beta's commit rebuilt as vX.Y.Z, marked latest, with the changes since the previous stable;
-#           then packages.milagre.cloud is redeployed from it. Dispatch only.
+#           then packages.milagre.cloud is redeployed from it and publish-cli.yml puts the CLI on npm as the same
+#           version. Dispatch only.
 # macOS and Linux always build. Windows builds for every beta, unsigned until the RELEASE_WINDOWS repository variable is
 # "true", which needs Windows certificate credentials or Azure Artifact Signing first and also adds Windows to stable
 # releases. A stable release needs every platform it builds;
@@ -421,6 +422,19 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit --quiet -m "Update Milagre to $RELEASE_TAG" Casks/milagre.rb
           git push --quiet
+  cli:
+    needs: [prepare, publish]
+    if: always() && needs.publish.result == 'success' && needs.prepare.outputs.channel == 'stable'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+    steps:
+      - name: Publish the CLI to npm
+        run: gh workflow run publish-cli.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$RELEASE_TAG"
   deploy-linux-repository:
     needs: [prepare, publish]
     # always(): publish follows the skipped windows job, and a job downstream of a skipped one is skipped without it.
