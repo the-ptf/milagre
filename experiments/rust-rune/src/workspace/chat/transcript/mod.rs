@@ -10,6 +10,7 @@
 //! | `output.rs` | A tool row's details: code blocks and the diff |
 //! | `approval.rs` | Approvals: inline on their tool row, or as the standalone card |
 //! | `question.rs` | The agent's question over the composer |
+//! | `question_memory.rs` | Choices on a pending question, kept while another Chat is open |
 //! | `live.rs` | The running turn and the run indicator |
 //! | `dividers.rs` | The words and pieces of each divider |
 //! | `cards.rs` | Dividers and cards |
@@ -28,6 +29,7 @@ pub mod live;
 pub mod load;
 mod output;
 pub mod question;
+pub mod question_memory;
 pub mod scenes;
 pub mod state;
 pub mod summary;

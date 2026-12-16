@@ -675,3 +675,67 @@ fn a_document_change_is_a_divider_in_the_transcript() {
     let Some(Card::Divider { text, .. }) = super::dividers::divider(&note("detached", "")) else { panic!() };
     assert_eq!(text, "Document detached: https://notion.so/a");
 }
+
+fn two_questions() -> Vec<AgentQuestion> {
+    vec![question("q1", &["Silent", "Say so"], false), question("q2", &["Yes", "No"], false)]
+}
+
+fn asking_everywhere(s: &mut State) {
+    asking(two_questions())(s);
+    let (key, run) = (s.model.chat.key.clone(), s.model.chat.thread.run.clone().expect("a run"));
+    s.sidebar.data.runs.runs.insert(key, run);
+}
+
+#[test]
+fn a_pending_questions_choices_come_back_when_its_chat_opens_again() {
+    let (mut rt, source) = runtime_with(asking_everywhere);
+    press(&mut rt, "chat/question/question-9/q1/Say so");
+    assert_eq!(rt.state.chat_column.question_tab, 1);
+    let open = rt.state.model.chat.key.clone();
+    let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
+    rt.update(|s, _| s.open_chat(&other));
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.question_tab, 0, "the other Chat starts on its first tab");
+    rt.update(|s, _| {
+        s.open_chat(&open);
+        asking(two_questions())(s);
+    });
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.question_tab, 1);
+    assert!(rt.presented("chat/question/question-9/q2/Yes").is_some());
+    press(&mut rt, "chat/question/question-9/q2/No");
+    press(&mut rt, "chat/question/question-9/send");
+    let answers = answers_sent(&source).expect("answers");
+    assert_eq!(answers[0].1, vec![Arc::<str>::from("Say so")], "the pick made before leaving is kept");
+}
+
+#[test]
+fn a_resolved_question_leaves_no_choices_behind() {
+    use crate::workspace::chat::transcript::question_memory::Selection;
+    let (mut rt, _) = runtime_with(asking_everywhere);
+    press(&mut rt, "chat/question/question-9/q1/Say so");
+    let open = rt.state.model.chat.key.clone();
+    assert!(rt.state.chat_column.remembered.get(&open, "question-9").is_some());
+    rt.update(|s, _| {
+        s.model.edit_chat(|chat| chat.thread.run.as_mut().expect("a run").questions.clear());
+        s.sidebar.data.runs.runs.clear();
+    });
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.remembered.get(&open, "question-9"), None::<&Selection>);
+}
+
+#[test]
+fn only_the_thirty_two_newest_selections_are_kept() {
+    use crate::workspace::chat::transcript::question_memory::{Remembered, Selection};
+    let mut kept = Remembered::default();
+    let selection = Selection { page: 1, ..Selection::default() };
+    for n in 0..33 {
+        kept.save("chat", &format!("q{n}"), Some(selection.clone()));
+    }
+    assert!(kept.get("chat", "q0").is_none());
+    assert!(kept.get("chat", "q32").is_some());
+    kept.save("chat", "q1", Some(Selection::default()));
+    assert!(kept.get("chat", "q1").is_none(), "page 0 with nothing picked is not kept");
+}
