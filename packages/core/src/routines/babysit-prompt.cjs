@@ -59,7 +59,7 @@ function babysitPrompt({ settings, event, pr, onBranch, runner = false, headBran
     "Use the skill for each kind of change: a review comment, milagre-address-review; a failing check, milagre-fix-ci; merge conflicts, milagre-resolve-conflicts; a branch behind its base, milagre-update-branch. The level above limits what you do with them.",
     `End every GitHub comment you post with ${BABYSIT_MARKER}`,
     effectiveResolve(settings, level) ? "Resolve a review thread only after you replied on it and pushed the fix." : "Do not resolve review threads.",
-    runner
+    runner || !onBranch
       ? "Leave merging to the owner. Do not request merge approval."
       : "Don't merge the PR on your own. If it's ready to merge, ask the user with milagre request_merge_approval using the PR URL in the url field. It merges only on approval.",
   ];

@@ -243,6 +243,8 @@ function createFleetPolicy(access) {
     if (owned.has(method)) {
       requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
       if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) refused();
+      if (method === "agent:respond-permission" && String(args[0]?.requestId).startsWith("merge:"))
+        throw Object.assign(new Error("Answer merge requests on the host or a directly paired device."), { status: 403 });
       const result = await invoke(method, args);
       const owner = projectOfKey(args[0].chatId);
       if (method === "browser:open") viewers.set(result.viewerId, owner);

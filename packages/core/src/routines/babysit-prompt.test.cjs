@@ -30,6 +30,7 @@ test("the prompt names the PR, what changed, the level and the skills", () => {
 test("Angelo runners leave merging to the owner", () => {
   const text = babysitPrompt({ settings: normalizeBabysitSettings({}), event, pr, onBranch: true, runner: true });
   assert.doesNotMatch(text, /request_merge_approval/);
+  assert.doesNotMatch(prompt({}, false), /request_merge_approval/);
   assert.match(text, /Leave merging to the owner/);
 });
 
