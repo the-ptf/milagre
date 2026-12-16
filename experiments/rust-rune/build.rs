@@ -12,7 +12,7 @@ fn ident(prefix: &str, stem: &str) -> String {
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR")).join("assets");
     let mut table = String::new();
     let mut all = String::from("pub static ALL: &[(&str, &Icon)] = &[\n");
     for (dir, prefix) in SETS {
