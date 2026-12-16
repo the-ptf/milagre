@@ -35,6 +35,7 @@ export const ANGELO_SETTINGS_INDEX: readonly (DesktopSettingsEntry & { place?: A
     { title: "At most", keywords: "ideas per day limit noise" },
     { title: "Quiet hours", keywords: "ideas night wait notify" },
     { title: "Notify me about ideas", keywords: "ideas notification push" },
+    { title: "Bring them up on calls and in Glasses mode", keywords: "ideas voice call speak" },
   ]),
   ...under("routing", [
     { title: "Routing", keywords: "route project" },

@@ -185,11 +185,12 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
       answers.secret[0].length > 10_000
     )
       throw new Error("Enter a secret of at most 10,000 characters.");
+    if (/\p{Cs}/u.test(answers.secret[0])) throw new Error("This secret has a broken character. Paste it again.");
     const value = answers.secret[0];
     claim(id);
     saving.set(id, entry);
-    onValue?.(value);
     try {
+      onValue?.(value);
       if (save === "none") return finish(entry, id, "answered", oneOffFile(value));
       const name = entry.offer.name;
       const expect = entry.offer.replaces ? { version: entry.offer.version, changedOn: entry.offer.changedOn } : null;

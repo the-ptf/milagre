@@ -73,6 +73,10 @@ export function IdeasSection({ settings, save }: { settings: OrchestratorSetting
         <Toggle title="Notify me about ideas" selected={settings.ideasNotify} onPress={() => save({ ideasNotify: !settings.ideasNotify })} />
         <Text style={styles.caption}>On your computer and this phone, like a task that needs you</Text>
       </View>
+      <View style={{ gap: space.xs, paddingVertical: space.md }}>
+        <Toggle title="Bring them up on calls and in Glasses mode" selected={settings.ideasVoice} onPress={() => save({ ideasVoice: !settings.ideasVoice })} />
+        <Text style={styles.caption}>Once nothing else is waiting on you, Angelo asks “Want me to…?” and a yes does it.</Text>
+      </View>
     </Group>
   );
 }

@@ -1,4 +1,5 @@
 import { callAcks } from "./call-acks.ts";
+import { claimIdea, releaseIdea, type SpokenIdea } from "./idea-mentions.ts";
 import { speechSentences, spokenAnswer, unsaid } from "./orchestrator-voice.mjs";
 
 export { speechSentences, unsaid };
@@ -426,6 +427,9 @@ export type CallMessage = {
  */
 export type CallWaiting = { after: Set<string>; spoken: string; gated?: boolean };
 
+/** Sends what the caller said: held back while they may go on, and the idea the call had just asked about. */
+export type CallSend = (text: string, call: string, options: { holdMs?: number; idea?: string }) => Promise<unknown>;
+
 /** The parts of a live call the reply and thinking helpers read and move on. */
 export type CallRefs = {
   live: Ref<string>;
@@ -438,6 +442,8 @@ export type CallRefs = {
   cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
   /** Messages the caller moved on from while they had only a temporary id, so the host couldn't stop them yet. */
   unstopped?: Ref<string[]>;
+  /** The idea whose question just played to its end, until the caller says something. */
+  askedIdea?: Ref<string | null>;
 };
 
 /** A message still on its way to the host shows under a temporary id the host doesn't know. */
@@ -690,6 +696,8 @@ export type SpeakerOptions<T> = {
   onSkipped: () => void;
   onDone: () => void;
   onIdle: () => void;
+  /** It was stopped before or after its last sentence; nothing more plays. */
+  onStopped?: () => void;
 };
 type CallIssue = "timeout" | "send" | "audio";
 const callIssues = {
@@ -740,9 +748,14 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     fallback.finish();
   }
 
-  function make(fallback?: T, timed = !fallback) {
+  function make(fallback?: T, timed = !fallback, over?: (played: boolean) => void) {
     const turn = timed ? timing.current : null;
     let skipped = false;
+    let end = over;
+    const ended = (played: boolean) => {
+      end?.(played);
+      end = undefined;
+    };
     const made = create({
       async synthesize(line) {
         if (fallback) return fallback;
@@ -765,8 +778,10 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
       onIdle: () => {
         if (playback.current === made && refs.live.current === "speaking" && refs.waiting.current) move("thinking");
       },
+      onStopped: () => ended(false),
       onDone: () => {
         if (playback.current !== made) return;
+        ended(!skipped);
         if (skipped && !fallback) return report("audio");
         stop(false);
         if (refs.live.current === "speaking" || refs.live.current === "thinking") listen();
@@ -805,17 +820,38 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     if (!next) return null;
     if (!quiet()) return "busy";
     heard.add(next.id);
+    if (refs.askedIdea) refs.askedIdea.current = null;
+    sayNow(next.text, spokenAnswer(next.text));
+    return "said";
+  }
+
+  function sayNow(text: string, line: string, over?: (played: boolean) => void) {
     move("speaking");
-    refs.spokenText.current = next.text;
-    const current = make(undefined, false);
-    current.add(spokenAnswer(next.text));
+    refs.spokenText.current = text;
+    const current = make(undefined, false, over);
+    current.add(line);
     current.finish();
+  }
+
+  /** Asks about an idea once the caller got an answer in this call and says nothing more; once it played, what they say next may decide it. */
+  function mention(messages: readonly CallMessage[], idea: SpokenIdea, quiet: () => boolean): "said" | "busy" | null {
+    const asked = refs.askedIdea;
+    if (!asked || refs.live.current !== "listening" || refs.waiting.current || refs.held.current) return null;
+    if (playback.current && !playback.current.stopped) return null;
+    if (!messages.some((message) => message.role === "user" && message.call === refs.callRef.current && answered(messages, message.id))) return null;
+    if (!quiet()) return "busy";
+    if (!claimIdea(idea.id)) return null;
+    sayNow(idea.line, idea.line, (played) => {
+      if (played) asked.current = idea.id;
+      else releaseIdea(idea.id);
+    });
     return "said";
   }
 
   return {
     acknowledge,
     announce,
+    mention,
     prepare(language: "en" | "pt") {
       said.acks = callAcks(language);
       for (const word of said.acks.words)
@@ -834,13 +870,9 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
         () => {},
       );
     },
-    send(
-      heard: string,
-      turn: VoiceTiming,
-      messages: readonly CallMessage[],
-      send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
-      holdMs?: number,
-    ) {
+    send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: CallSend, holdMs?: number) {
+      const idea = refs.askedIdea?.current ?? undefined;
+      if (refs.askedIdea) refs.askedIdea.current = null;
       const gated = holdMs !== undefined;
       stop(true);
       abandon(messages);
@@ -850,7 +882,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
       timing.current = turn;
       turn.sent();
       if (!gated) acknowledge();
-      void send(heard, refs.callRef.current, holdMs).catch(() => {
+      void send(heard, refs.callRef.current, { holdMs, idea }).catch(() => {
         if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
       });
     },

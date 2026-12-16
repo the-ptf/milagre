@@ -91,6 +91,20 @@ test("a call to a computer goes out without its id and comes back naming it, and
   assert.equal(invoked.length, 2, "a local-only call never reaches the computer");
 });
 
+test("an answer, a secret included, reaches the computer exactly as typed, even when it contains that computer's mark", async () => {
+  const invoked = [];
+  const { call } = setup({ invoke: async (_id, method, args) => invoked.push([method, args]) });
+  const typed = `${studio.id}|value`;
+  await call("computers:invoke", studio.id, "agent:answer-question", [
+    { chatId: `${studio.id}|/p#1`, requestId: "milagre-secret-1", answers: { secret: [typed], save: ["none"] } },
+  ]);
+  await call("computers:invoke", studio.id, "agent:answer-question", [{ chatId: `${studio.id}|/p#1`, requestId: "q-1", answers: { a: [typed] } }]);
+  assert.deepEqual(invoked, [
+    ["agent:answer-question", [{ chatId: "/p#1", requestId: "milagre-secret-1", answers: { secret: [typed], save: ["none"] } }]],
+    ["agent:answer-question", [{ chatId: "/p#1", requestId: "q-1", answers: { a: [typed] } }]],
+  ]);
+});
+
 test("while a computer isn't online, the window's reads come from its cache; anything else says it is offline", async (t) => {
   const fs = require("node:fs/promises");
   const os = require("node:os");

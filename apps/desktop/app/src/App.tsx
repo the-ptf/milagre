@@ -553,7 +553,7 @@ function App() {
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
   const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
-  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
+  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, chatShown);
   const terminalChatRef = useRef(newTerminalChatId);
   terminalChatRef.current = newTerminalChatId;
   useTerminalSync(terminalChatId);

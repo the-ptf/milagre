@@ -125,3 +125,14 @@ test("filler is never sent early and carries the call on once the hold passes", 
   assert.deepEqual(turn.sent, []);
   assert.deepEqual(turn.events, ["carry on"]);
 });
+
+test("an answer to an idea goes out only after its continuation hold, since a yes can't be taken back", async () => {
+  const refs = { ...call(), askedIdea: { current: "i1" } };
+  const gate = hold();
+  const turn = turnFor(refs, spokenRequest({ holdMs: 900, wait: gate.wait }), "yes");
+  await settle();
+  assert.deepEqual(turn.sent, []);
+  gate.release();
+  await turn.done;
+  assert.deepEqual(turn.sent, [{ heard: "yes" }]);
+});

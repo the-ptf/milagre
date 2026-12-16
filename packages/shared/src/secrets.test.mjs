@@ -68,6 +68,7 @@ test("redaction replaces values, file lines and base64 forms, longest first", ()
   assert.equal(redact("line MIGTAgEAMBMGByqGSM49 leaked"), "line [secret KEY] leaked");
   assert.equal(redact(`b64 ${Buffer.from("supersecret-123").toString("base64").replace(/=+$/, "")}`), "b64 [secret TOKEN]");
   assert.equal(secretRedactor([])("anything at all"), "anything at all");
+  assert.equal(secretRedactor([{ name: "BROKEN", value: "stored-\ud800-123456" }])("x stored-\ud800-123456"), "x [secret BROKEN]");
 });
 
 test("pending counts the trailing characters that could begin a secret", () => {

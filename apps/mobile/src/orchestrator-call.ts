@@ -19,6 +19,7 @@ import {
   type CallMessage,
   replyTimeout,
   callPlayback,
+  type CallSend,
   voiceTiming,
   CONTINUATION_MS,
   spokenRequest,
@@ -28,6 +29,7 @@ import {
   waveLevel,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
+import { ideaToBringUp, mentionWhenQuiet, type SpokenIdea } from "@milagre/shared/idea-mentions";
 import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
@@ -193,30 +195,37 @@ function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => v
 }
 
 /**
+ * What Angelo says first in a call: each report it posts, once the call only listens and the caller isn't mid-request,
+ * and an idea when `mention` is asked to bring one up.
+ */
+function useSpeakingUp(
+  phase: CallPhase,
+  messages: readonly CallMessage[],
+  call: {
+    response: () => Pick<ReturnType<typeof callPlayback>, "announce" | "mention">;
+    heard: { current: Set<string> };
+    tracker: { current: { speaking: boolean } };
+    request: { current: { busy: boolean } };
+  },
+) {
+  const { response, heard, tracker, request } = call;
+  const quiet = useCallback(() => !tracker.current.speaking && !request.current.busy, [tracker, request]);
+  useEffect(() => {
+    if (phase === "off" || phase === "setup") return;
+    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
+  }, [messages, phase, response, heard, quiet]);
+  return useCallback((idea: SpokenIdea) => response().mention(messages, idea, quiet), [response, messages, quiet]);
+}
+
+/**
  * A spoken conversation with the Orchestrator from the phone: the microphone, speech detection and speech-to-text run
  * on the phone; Bochecha's voice is made by the computer (Kokoro in the host) and played here sentence by sentence.
  * Talking over a reply pauses it, and a noise lets it carry on.
  */
-/** Says each report Angelo posts during the call once the call only listens and the caller isn't mid-request. */
-function useReportAnnouncements(
-  phase: CallPhase,
-  messages: readonly CallMessage[],
-  response: () => { announce: (messages: readonly CallMessage[], heard: Set<string>, quiet: () => boolean) => "said" | "busy" | null },
-  heard: { current: Set<string> },
-  tracker: { current: { speaking: boolean } },
-  request: { current: { busy: boolean } },
-) {
-  useEffect(() => {
-    if (phase === "off" || phase === "setup") return;
-    const quiet = () => !tracker.current.speaking && !request.current.busy;
-    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
-  }, [messages, phase, response, heard, tracker, request]);
-}
-
 export function useOrchestratorCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
-  send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
+  send: CallSend,
   voices: Voices,
   terms: readonly string[] = [],
   stopMessage: (messageId: string) => Promise<unknown> = () => Promise.resolve(),
@@ -249,7 +258,8 @@ export function useOrchestratorCall(
     config.current = { voices, client, send, terms, stopMessage };
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue, unstopped }), []);
+  const askedIdea = useRef<string | null>(null);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue, unstopped, askedIdea }), []);
 
   const move = useCallback((next: CallPhase) => {
     if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
@@ -391,7 +401,7 @@ export function useOrchestratorCall(
   }, [onFrame]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
-  useReportAnnouncements(phase, messages, response, heardReports, tracker, request);
+  const mention = useSpeakingUp(phase, messages, { response, heard: heardReports, tracker, request });
   useEffect(() => {
     for (const id of dueStops(messages, refs)) void config.current.stopMessage(id).catch(() => {});
   }, [messages, refs]);
@@ -411,6 +421,7 @@ export function useOrchestratorCall(
     waiting.current = null;
     held.current = null;
     unstopped.current = [];
+    askedIdea.current = null;
     mute.reset();
     request.current.clear();
     stopSpeaking();
@@ -481,7 +492,22 @@ export function useOrchestratorCall(
 
   const setup = useCallUpkeep(phase, client, microphone, fail, end);
 
-  return { phase, muted: mute.muted, callId, error, level, setup, start, end, toggleMute, interrupt };
+  return { phase, muted: mute.muted, callId, error, level, setup, start, end, toggleMute, interrupt, mention };
+}
+
+/** Brings `idea` up once the call is quiet, and no more than one idea in a call. */
+function useIdeaMention({ phase, callId, mention }: Pick<ReturnType<typeof useOrchestratorCall>, "phase" | "callId" | "mention">, idea: SpokenIdea | null) {
+  const mentionedIn = useRef<string | null>(null);
+  const ideaId = idea?.id;
+  const line = idea?.line;
+  useEffect(() => {
+    if (phase !== "listening" || !callId || !line || !ideaId || mentionedIn.current === callId) return;
+    return mentionWhenQuiet(() => {
+      const outcome = mention({ id: ideaId, line });
+      if (outcome === "said") mentionedIn.current = callId;
+      return outcome;
+    });
+  }, [phase, callId, ideaId, line, mention]);
 }
 
 /**
@@ -491,16 +517,27 @@ export function useOrchestratorCall(
 export function useConversationCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
-  store: { send: (text: string, options: { call: string }) => Promise<unknown>; act: (method: string, args: unknown[]) => Promise<unknown> },
+  store: {
+    send: (text: string, options: { call: string; holdMs?: number; idea?: string }) => Promise<unknown>;
+    act: (method: string, args: unknown[]) => Promise<unknown>;
+  },
   settings: OrchestratorSettings,
   hints: { projects: readonly string[]; tasks: readonly string[] },
+  waiting: number,
 ) {
   const { callVoices, callSpeed, callLanguage, name } = settings;
   const voices = useMemo(() => ({ ...callVoices, speed: callSpeed, language: callLanguage }), [callVoices, callSpeed, callLanguage]);
   const { projects, tasks } = hints;
   const terms = useMemo(() => callTerms({ name, projects, tasks }), [name, projects, tasks]);
   const stop = useCallback((messageId: string) => store.act("orchestrator:message:stop", [messageId]), [store]);
-  const local = useOrchestratorCall(client, messages, (text, id, holdMs) => store.send(text, { call: id, ...(holdMs ? { holdMs } : {}) }), voices, terms, stop);
+  const local = useOrchestratorCall(
+    client,
+    messages,
+    (text, id, { holdMs, idea }) => store.send(text, { call: id, ...(holdMs && { holdMs }), ...(idea && { idea }) }),
+    voices,
+    terms,
+    stop,
+  );
   const remote = useRealtimeCall(client, messages);
   const realtime = settings.realtimeVoice;
   const request = useRef(0);
@@ -515,6 +552,7 @@ export function useConversationCall(
   }, [idle, realtime, startLocal, startRemote]);
   const error = [local.error, remote.error].filter((entry) => entry !== null).sort((a, b) => b.at - a.at)[0] ?? null;
   const current = remotePhase !== "off" ? remote : local;
+  useIdeaMention(current, ideaToBringUp(messages, settings, waiting));
   const { end: endCurrent } = current;
   const end = useCallback(() => {
     request.current += 1;

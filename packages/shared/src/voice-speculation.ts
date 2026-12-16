@@ -32,7 +32,7 @@ export async function sendTurn(options: {
   const active = () => refs.live.current !== "off" && refs.live.current !== "muted";
   const heard = await ended.words;
   const real = !onlyFiller(heard) && !(options.interrupted && heardOwnVoice(heard, refs.spokenText.current));
-  const early = real && request.pending(ended.id) && active();
+  const early = real && !refs.askedIdea?.current && request.pending(ended.id) && active();
   if (early) options.send(heard, ended.hold);
   const wait = early ? refs.waiting.current : null;
   await ended.text;

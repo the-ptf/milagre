@@ -6556,6 +6556,10 @@
         },
         "ideasNotify": {
           "enum": [false, true]
+        },
+        "ideasVoice": {
+          "enum": [false, true],
+          "description": "Calls and Glasses mode bring up an open idea once nothing else waits on the owner."
         }
       },
       "additionalProperties": false
@@ -6750,6 +6754,10 @@
         },
         "call": {
           "type": "string"
+        },
+        "idea": {
+          "type": "string",
+          "description": "The idea a call or Glasses mode just asked about: a clear yes or no in this message decides it."
         },
         "sentAs": {
           "type": "string",

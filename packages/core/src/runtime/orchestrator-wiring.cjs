@@ -553,11 +553,13 @@ module.exports = {
 
 /** A realtime call's three commands: start it (a client secret, or the answer to a desktop's WebRTC offer), run its tools, and keep its turns. */
 function registerRealtimeCommands(commands, orchestrator, store, secrets) {
+  const askedFor = (taskId) => store.read().messages.findLast((message) => message.role === "user" && message.taskId === taskId)?.id ?? null;
   const tools = createRealtimeTools({
     context: () => orchestrator.callBoard(),
-    send: async (text, options) => {
-      const task = await orchestrator.send(text, options);
-      return { messageId: store.read().messages.findLast((message) => message.role === "user" && message.taskId === task?.id)?.id ?? null };
+    send: async (text, options) => ({ messageId: askedFor((await orchestrator.send(text, options))?.id) }),
+    answerIdea: (messageId, action) => {
+      const idea = orchestrator.resolveIdea(messageId, action);
+      return { status: idea?.status ?? null, messageId: idea?.taskId ? askedFor(idea.taskId) : null };
     },
   });
   commands.handle("orchestrator:realtime:start", async (_event, options) => {

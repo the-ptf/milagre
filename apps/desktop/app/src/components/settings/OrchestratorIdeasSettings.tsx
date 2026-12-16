@@ -11,7 +11,7 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), la
 const OFF = "off";
 const FROM = [{ value: OFF, label: "Off" }, ...HOURS];
 
-/** What Angelo may suggest unasked: follow-ups, the morning scout, how many a day, quiet hours and whether they notify. */
+/** What Angelo may suggest unasked: follow-ups, the morning scout, how many a day, quiet hours, whether they notify and whether calls ask. */
 export function OrchestratorIdeasSettings({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
   const quiet = settings.ideasQuiet;
   return (
@@ -70,6 +70,9 @@ export function OrchestratorIdeasSettings({ settings, save }: { settings: Orches
       </Row>
       <Row label="Notify me about ideas" description="On this computer and your phone, like a task that needs you">
         <SettingCheckbox label="Notify me about ideas" checked={settings.ideasNotify} onChange={(ideasNotify) => save({ ideasNotify })} />
+      </Row>
+      <Row label="Bring them up on calls and in Glasses mode" description="Once nothing else is waiting on you, Angelo asks “Want me to…?” and a yes does it.">
+        <SettingCheckbox label="Bring them up on calls and in Glasses mode" checked={settings.ideasVoice} onChange={(ideasVoice) => save({ ideasVoice })} />
       </Row>
     </Group>
   );

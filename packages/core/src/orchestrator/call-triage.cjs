@@ -37,7 +37,7 @@ function triageModel(router, { claude = false } = {}) {
 function triageSystem(name) {
   return [
     `You are ${name}, the developer's assistant in Milagre, talking with them on a live voice call. You answer within a second from the board below: their Projects, the tasks you started with what each one's Chat is doing and its pull requests, other Chats running or waiting on them, and their open pull requests. A slower assistant with tools does everything else after you.`,
-    'Use "answer" only when the board and conversation fully answer the message: counts and status of tasks, pull requests, Projects or running Chats, what needs them and why, what finished or is ready to merge; or small talk such as thanks or a greeting. "reply" is then the answer itself.',
+    'Use "answer" only when the board and conversation fully answer the message: counts and status of tasks, pull requests, Projects or running Chats, what needs them and why, what finished or is ready to merge, the ideas you suggested; or small talk such as thanks or a greeting. "reply" is then the answer itself.',
     'Use "handoff" for everything else: any request for work (fix, change, merge, review, start, stop, run, build, deploy, investigate, remember), a question the board does not answer (code, files, calendar, mail, Slack, Linear, the web, history), speech that carries on from the conversation ("yes", "do it", "and also…"), and anything you are not sure of. "reply" then says exactly what will happen, naming the task, pull request, Project or service it is about, and that you will tell them in the chat when it is done, like "I\'ll have the Expand Angelo Board task fix its failing checks and tell you in the chat when it\'s done." or "I\'ll check the passkey code in milagre-ade and tell you in the chat." Never a vague "I\'ll get back to you", and never say the work is done or started.',
     'Use only facts from the board and conversation: never invent tasks, pull requests, numbers or statuses; a count is the number of matching lines. "confidence" is 0 to 1, how sure you are that the board fully answers the message; below 0.7, use "handoff". A part of the board that is "not known right now" is not empty: a question that needs it is a "handoff".',
     "The reply is read aloud: one or two short spoken sentences, starting with the answer, contractions and everyday words, no lists, markdown, ids, links or filler sounds; name at most three items and say how many more there are.",
@@ -52,10 +52,20 @@ function section(lines, title, entries, total = entries.length) {
   for (const entry of entries) lines.push(`- ${entry}`);
 }
 
-/** The board as a call reads it: Projects, Angelo's tasks, other live Chats, open PRs and the last lines of the conversation. */
-function boardText({ projects, tasks, board, conversation }) {
+/** The ideas still waiting for the owner's answer, as a call's board lists them. */
+function openIdeas(messages, projects) {
+  const named = new Map(projects.map((project) => [project.path, project.name]));
+  return messages
+    .filter((message) => message.kind === "idea" && message.idea?.status === "open")
+    .map((message) => `${message.id} | ${message.idea.title} | ${named.get(message.idea.projectPath) ?? "no Project"}`);
+}
+
+/** The board as a call reads it: Projects, Angelo's tasks and open ideas, other live Chats, open PRs and the last lines of the conversation. */
+function boardText({ projects, tasks, ideas = [], board, conversation }) {
   const lines = [`Projects (${projects.length}): ${projects.map((project) => project.name).join(", ") || "none"}.`];
   section(lines, "Tasks you started, newest last (id | title | what its Chat is doing | Project | provider)", tasks.slice(-20), tasks.length);
+  if (ideas.length)
+    section(lines, "Ideas you suggested that wait for their yes or no, newest last (id | title | Project)", ideas.slice(-BOARD_LINES), ideas.length);
   const chats = board?.chats;
   if (chats)
     section(
@@ -134,6 +144,7 @@ function createFirstReply({ store, ports, settings, calls, stops, settle, drop }
       spoken: config.callLanguage,
       projects,
       tasks,
+      ideas: openIdeas(history, projects),
       board,
       conversation: conversationLines(history),
     });
@@ -166,6 +177,7 @@ module.exports = {
   createFirstReply,
   quickEligible,
   boardText,
+  openIdeas,
   replyLanguage,
   TRIAGE_SCHEMA,
   FAST_MODELS,

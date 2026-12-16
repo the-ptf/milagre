@@ -370,6 +370,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   { page: "orchestrator-settings/ideas", title: "At most", keywords: "ideas per day limit noise" },
   { page: "orchestrator-settings/ideas", title: "Quiet hours", keywords: "ideas night wait notify" },
   { page: "orchestrator-settings/ideas", title: "Notify me about ideas", keywords: "ideas notification push" },
+  { page: "orchestrator-settings/ideas", title: "Bring them up on calls and in Glasses mode", keywords: "ideas voice call speak" },
   {
     page: "orchestrator-settings/routing",
     title: "Router model",

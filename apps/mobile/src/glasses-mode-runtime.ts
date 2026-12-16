@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { callTerms } from "@milagre/shared/dictation";
+import { ideaToBringUp } from "@milagre/shared/idea-mentions";
 import type { GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { columnItems } from "./orchestrator-board";
 import { sentAnswers, waitingKeys, withAnswers } from "./orchestrator-answers";
@@ -78,7 +79,7 @@ export function useGlassesModeRuntime() {
     }),
   );
 
-  const { heard, announcePrompt } = useGlassesDialogVoice({
+  const { heard, announcePrompt, announceIdea } = useGlassesDialogVoice({
     client: home.client,
     home,
     session,
@@ -135,6 +136,11 @@ export function useGlassesModeRuntime() {
     if (!ready || ptt !== "idle" || !engine.canAnnounce()) return;
     for (const row of promptRows) void announcePrompt(row);
   }, [announcePrompt, engine, promptRows, ptt, ready]);
+  useEffect(() => {
+    if (!ready || ptt !== "idle" || !settings || !messages || !engine.canAnnounce()) return;
+    const idea = ideaToBringUp(messages, settings, needs.length);
+    if (idea) void announceIdea(idea);
+  }, [announceIdea, engine, messages, needs.length, ptt, ready, settings]);
 
   return {
     error: enabled ? sessionState.error || pttError : "",

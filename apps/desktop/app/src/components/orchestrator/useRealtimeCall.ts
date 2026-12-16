@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { createRealtimeCall, lateAnswers, type RealtimeCall, type RealtimePhase } from "@milagre/shared/realtime-voice";
+import type { SpokenIdea } from "@milagre/shared/idea-mentions";
 import { waveLevel } from "@milagre/shared/voice-turns";
 import { callChime } from "./call-chime";
 import type { CallPhase } from "./useVoiceCall";
@@ -168,6 +169,7 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
 
   /** Cuts Angelo short and listens: Space or a click on the mascot. */
   const interrupt = useCallback(() => line.current?.call.interrupt(), []);
+  const mention = useCallback((idea: SpokenIdea) => line.current?.call.mention(idea) ?? null, []);
 
   useEffect(() => {
     const current = line.current;
@@ -186,7 +188,7 @@ export function useRealtimeCall(messages: readonly OrchestratorMessage[]) {
 
   const phase: CallPhase = muted && corePhase === "listening" ? "muted" : corePhase;
   return useMemo(
-    () => ({ phase, muted, callId, setup: null, error, level, start, end, toggleMute, interrupt }),
-    [phase, muted, callId, error, start, end, toggleMute, interrupt],
+    () => ({ phase, muted, callId, setup: null, error, level, start, end, toggleMute, interrupt, mention }),
+    [phase, muted, callId, error, start, end, toggleMute, interrupt, mention],
   );
 }

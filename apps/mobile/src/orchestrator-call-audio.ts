@@ -67,6 +67,7 @@ export function createPhoneSpeaker({
   onSkipped,
   onDone,
   onIdle,
+  onStopped,
   level,
 }: {
   synthesize: (line: string) => Promise<Line>;
@@ -75,6 +76,7 @@ export function createPhoneSpeaker({
   onSkipped?: () => void;
   onDone: () => void;
   onIdle?: () => void;
+  onStopped?: () => void;
   level: { current: number };
 }) {
   let chain = Promise.resolve();
@@ -213,6 +215,7 @@ export function createPhoneSpeaker({
 
   function stop() {
     speaker.stopped = true;
+    onStopped?.();
     player?.pause();
     if (ended) ended();
     else player?.remove();
