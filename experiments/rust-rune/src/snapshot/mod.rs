@@ -152,6 +152,7 @@ pub const SCENES: &[Scene] = &[
     ("composer-picker-pi", composer::picker_pi),
     ("composer-context-card", composer::context_card),
     ("composer-new-chat", composer::new_chat),
+    ("composer-new-chat-menu", composer::new_chat_menu),
     ("composer-pr-pill", composer::pr_pill),
     ("composer-archived", composer::archived),
     ("dictation-idle", dictation::idle),

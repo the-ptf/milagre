@@ -14,17 +14,24 @@ const BORDER: f32 = 1.0;
 /// `pt-1 pb-4.5`, inside the border.
 const TOP: f32 = 4.0;
 const FOOT: f32 = 18.0;
+/// `pt-2`: the New Chat ledge's top, so its chips have as much room above as below (#1452).
+pub const TOP_NEW_CHAT: f32 = 8.0;
 /// How far the composer climbs over the ledge's foot (`-mt-3.5`).
 pub const OVERLAP: f32 = 14.0;
 
 /// The ledge holding `children`, keyed `key`. The composer after it takes `.mt(-OVERLAP)` and draws over its foot.
 pub fn view(look: Look, key: &str, children: impl IntoIterator<Item = El>) -> El {
+    with_top(look, key, TOP, children)
+}
+
+/// [`view`] with `top` inside the border instead of `pt-1`.
+pub fn with_top(look: Look, key: &str, top: f32, children: impl IntoIterator<Item = El>) -> El {
     let t = look.t;
     col()
         .key(key.to_owned())
         .self_stretch()
         .mx(INSET)
-        .pt(TOP + BORDER)
+        .pt(top + BORDER)
         .pb(FOOT)
         .px(BORDER)
         .corners([RADIUS_WINDOW, RADIUS_WINDOW, 0.0, 0.0])
