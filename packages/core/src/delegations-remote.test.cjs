@@ -107,6 +107,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
         return decision;
       },
       changed: () => {},
+      remoteLinkIds: async (_fromChat, computerId, worktree) => (computerId === STUDIO && worktree === "/web" ? ["fleet-link"] : []),
       remote: {
         enabled: () => net.enabled,
         list: () => [{ id: STUDIO, name: "studio", online: net.online }],
@@ -269,6 +270,18 @@ test("the first Delegation from a Chat to another computer asks the user, in any
   assert.equal(always.delivered.length, 2);
   await always.desk.delegate("/api#2", { computer: "studio", worktree: "/web", chat: "new", message: "Another Chat asks again" });
   assert.equal(always.approvals.length, 2, "another Chat still asks");
+});
+
+test("a Chat Linked to a Worktree on another computer delegates there without asking once its Link is allowed always", async () => {
+  const fake = pair({ mode: "ask", studioMode: "ask", decision: "deny", deskData: { delegations: [], negotiations: [], grants: ["/api#1\0fleet-link"] } });
+  await send(fake);
+  await fake.desk.delegate("/api#1", { worktree: `${STUDIO}|/web`, chat: "new", message: "Through the qualified key" });
+  assert.equal(fake.approvals.length, 0);
+  assert.equal(fake.delivered.length, 2);
+  await assert.rejects(fake.desk.delegate("/api#2", { worktree: `${STUDIO}|/web`, chat: "new", message: "Another Chat" }), /denied/);
+  assert.equal(fake.approvals.length, 1, "the grant belongs to the Chat that holds it");
+  fake.net.enabled = false;
+  await assert.rejects(send(fake), /Delegating to another computer is off/);
 });
 
 test("in Ask mode a Delegation to a Chat in a higher mode on the other computer asks with that mode", async () => {
@@ -450,7 +463,7 @@ test("a restart keeps this Mac's open Delegations to other computers, and studio
 
 // Two whole runtimes, one per computer, wired as the daemon wires them (server.cjs): this Mac's runtime calls the other's
 // commands, and the other's events reach this Mac's `remoteComputers` listeners.
-test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation there reports back", async (t) => {
+test("two runtimes: a Link reaches studio's Worktree, linked_overview lists it, and a Delegation there reports back", async (t) => {
   const fs = require("node:fs/promises");
   const os = require("node:os");
   const path = require("node:path");
@@ -491,7 +504,8 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
           if (options.cwd === folders.api) {
             const tool = (name) => options.linked.tools.find((item) => item.name === name);
             results.push(await runTool(tool("linked_overview"), {}));
-            results.push(await runTool(tool("delegate"), { computer: "studio", worktree: folders.web, chat: "new", message: "Add the /health endpoint" }));
+            results.push(await runTool(tool("delegate"), { worktree: `${STUDIO}|${folders.web}`, chat: "new", message: "Add the /health endpoint" }));
+            results.push(await runTool(tool("read_linked_file"), { worktree: `${STUDIO}|${folders.web}`, path: "README.md" }));
           }
           emit({ type: "text-delta", messageId: "m", text: options.cwd === folders.web ? "Added GET /health." : "Asked studio." });
           this.turnActive = false;
@@ -510,6 +524,7 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
     return session;
   };
   const listeners = new Set();
+  const removedListeners = new Set();
   const base = (name, extra) => ({
     dataDir: path.join(dir, `${name}-profile`),
     chatsHome: path.join(dir, "chats"),
@@ -535,11 +550,12 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
   const desk = createRuntime(
     base("desk", {
       remoteComputers: {
-        list: () => [{ id: STUDIO, name: "studio", online: true }],
+        list: () => [{ id: STUDIO, name: "studio", online: true, hostId: "studio-host" }],
         invoke: (_id, method, args) => studio.invoke(method, args),
         thisMac: () => "desk",
         onEvent: (listener) => listeners.add(listener),
         onOnline: () => () => {},
+        onRemoved: (listener) => removedListeners.add(listener),
       },
     }),
   );
@@ -547,6 +563,16 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
   await studio.openProject(folders.web);
   const opened = await desk.openProject(folders.api);
   await desk.invoke("linked:remote-enabled:save", [true]);
+  const apiEnd = { project_id: (await desk.invoke("project:registry", [])).find((item) => item.path === folders.api).id, worktree_path: folders.api };
+  const studioEnd = {
+    host: "studio-host",
+    project_id: (await studio.invoke("project:registry", [])).find((item) => item.path === folders.web).id,
+    worktree_path: folders.web,
+  };
+  await assert.rejects(desk.invoke("canvas:link-add", [apiEnd, { ...studioEnd, host: "elsewhere" }]), /That computer isn't in your Fleet\./);
+  const [fleetLink] = await desk.invoke("canvas:link-add", [apiEnd, studioEnd]);
+  assert.deepEqual(fleetLink.b, studioEnd);
+  assert.deepEqual((await desk.invoke("canvas:snapshot", [])).links, [], "the canvas leaves a Link to another computer out");
   const session = Object.values(opened.state.sessions)[0];
   await desk.invoke("chat:send", [
     {
@@ -566,8 +592,11 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
     (await desk.invoke("project:snapshot", [folders.api])).state.messages.find((message) => message.context?.kind === "delegation-report"),
   );
   assert.equal(results[0].isError, false, results[0].text);
+  assert.ok(results[0].text.includes(`## web on studio · worktree ${STUDIO}|${folders.web}\n`), results[0].text);
   assert.match(results[0].text, /Other computers[^\n]*\n- studio:\n {2}- web \/ main: worktree .*\/web$/m);
   assert.equal(results[1].isError, false, results[1].text);
+  assert.equal(results[2].isError, true);
+  assert.equal(results[2].text, `That Worktree is on studio. Ask its agent with delegate (worktree: "${STUDIO}|${folders.web}").`);
   assert.equal(report.body, "Added GET /health.");
   assert.equal(report.context.status, "done");
   assert.match(report.context.from, new RegExp(`^${STUDIO}\\|${folders.web}#\\d+$`));
@@ -576,6 +605,15 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
   assert.equal(received.context.from, null);
   assert.match(received.context.fromLabel, /^api \/ main \/ .* on desk$/);
   assert.equal((await desk.invoke("linked:snapshot")).delegations.length, 0);
+
+  await desk.invoke("canvas:link-remove", [fleetLink.id]);
+  await desk.invoke("canvas:link-add", [apiEnd, studioEnd]);
+  const note = await waitFor(async () =>
+    (await desk.invoke("project:snapshot", [folders.api])).state.messages.find((message) => message.context?.kind === "worktree-linked"),
+  );
+  assert.equal(note.body, "Linked to web main on studio");
+  for (const listener of removedListeners) listener(STUDIO, "studio-host");
+  await waitFor(async () => (await desk.invoke("canvas:links", [])).length === 0);
 });
 
 test("a hosted Delegation that finishes offers its Chat for Done; a failed one doesn't", async () => {

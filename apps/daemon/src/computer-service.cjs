@@ -137,9 +137,10 @@ function createComputerService({ dataDir, emit = () => {}, onRemoteEvent = () =>
   const remove = handlers.get("computers:remove");
   handlers.set("computers:remove", async (context, id) => {
     void proxies.drop(id);
+    const hostId = computers.list().find((computer) => computer.id === String(id))?.hostId;
     const result = await remove(context, id);
     states.delete(String(id));
-    hear(() => onRemoved(String(id)));
+    hear(() => onRemoved(String(id), hostId));
     return result;
   });
   const setEnabled = handlers.get("computers:set-enabled");
@@ -166,11 +167,11 @@ function createComputerService({ dataDir, emit = () => {}, onRemoteEvent = () =>
     syncFleet: (members) =>
       control(async () => {
         await ready;
-        for (const id of await computers.syncFleet(members)) {
+        for (const { id, hostId } of await computers.syncFleet(members)) {
           await proxies.drop(id);
           await cache.remove(id);
           emit("computers:forgotten", { computerId: id });
-          hear(() => onRemoved(id));
+          hear(() => onRemoved(id, hostId));
         }
       }),
     pauseFleet: () =>
@@ -181,7 +182,10 @@ function createComputerService({ dataDir, emit = () => {}, onRemoteEvent = () =>
     masterKey: () => vault.masterKey(),
     setFocused: (value) => computers.setFocused(value),
     remote: {
-      list: () => (enabled ? computers.list().map((computer) => ({ id: computer.id, name: computer.name, online: computer.state === "online" })) : []),
+      list: () =>
+        enabled
+          ? computers.list().map((computer) => ({ id: computer.id, name: computer.name, online: computer.state === "online", hostId: computer.hostId }))
+          : [],
       invoke: (id, method, args) => computers.invoke(id, method, args),
     },
     async close() {

@@ -1,5 +1,3 @@
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { computerOfKey, qualifyKey, unqualifyKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
@@ -36,38 +34,6 @@ function reportBody(outcome, reply) {
   if (outcome === "done") return reply || "The receiving agent finished without a reply.";
   const ended = outcome === "cancelled" ? "was stopped" : "failed";
   return reply ? `${reply}\n\nThe turn that handled this Delegation ${ended}.` : `The turn that handled this Delegation ${ended}.`;
-}
-
-function jsonFileStore(file) {
-  let queue = Promise.resolve();
-  let counter = 0;
-  return {
-    async load() {
-      try {
-        const data = JSON.parse(await fs.readFile(file, "utf8"));
-        const list = (key) => (Array.isArray(data?.[key]) ? data[key] : []);
-        return { delegations: list("delegations"), negotiations: list("negotiations"), grants: list("grants") };
-      } catch (error) {
-        if (error.code === "ENOENT" || error instanceof SyntaxError) return { delegations: [], negotiations: [], grants: [] };
-        throw error;
-      }
-    },
-    save(data) {
-      const text = JSON.stringify(data, null, 2);
-      queue = queue
-        .catch(() => {})
-        .then(async () => {
-          await fs.mkdir(path.dirname(file), { recursive: true });
-          const temporary = `${file}.${process.pid}.${++counter}.tmp`;
-          await fs.writeFile(temporary, text);
-          await fs.rename(temporary, file);
-        });
-      return queue;
-    },
-    idle() {
-      return queue.catch(() => {});
-    },
-  };
 }
 
 class Delegations {
@@ -248,7 +214,7 @@ class Delegations {
     }
     const toLabel = `${prepared.label} on ${target.name}`;
     const card = { target: toLabel, message, negotiation: false, computer: target.name };
-    const decision = prepared.raisedMode ? await this.raiseApproval(fromChat, prepared.raisedMode, card) : await this.remoteApproval(fromChat, target, card);
+    const decision = await (prepared.raisedMode ? this.raiseApproval(fromChat, prepared.raisedMode, card) : this.remoteApproval(fromChat, target, card, place));
     if (decision === "deny") throw new Error("The user denied this Delegation. Don't send it again unless they ask.");
     if (decision === "cancelled") throw new Error("The approval card closed before the user answered, so nothing was sent.");
     const delegation = this.record({
@@ -498,7 +464,9 @@ class Delegations {
     return this.askOnce(fromChat, `${fromChat}\0${linkIds[0]}`, card);
   }
 
-  remoteApproval(fromChat, computer, delegation) {
+  async remoteApproval(fromChat, computer, delegation, { worktree }) {
+    const linkIds = (await this.ports.remoteLinkIds?.(fromChat, computer.id, worktree)) ?? [];
+    if (linkIds.some((id) => this.data.grants.includes(`${fromChat}\0${id}`))) return "allow";
     return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation }, true);
   }
 
@@ -1030,4 +998,4 @@ class Delegations {
   }
 }
 
-module.exports = { Delegations, jsonFileStore };
+module.exports = { Delegations };

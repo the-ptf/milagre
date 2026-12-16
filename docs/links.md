@@ -16,6 +16,15 @@ Rejected: giving X's agent write access to Y (two agents in one Worktree, and Y'
 
 The shared Chats below are the only exception, and each owns its Worktrees outright.
 
+## Links to another computer
+
+A canvas Link may join a Worktree here with a Worktree, or a whole Project, on a paired computer in the Fleet. The other end carries `host`, that computer's global hostId (the one every peer and the phone see), with its registry id and absolute path there; never a `<computerId>|` qualified key, which differs per viewer.
+
+- At least one end is on the computer that stores the Link, and only that computer has it: the other computer doesn't learn about it. `canvas:link-add` and `canvas:link-restore` refuse a `host` that isn't a paired computer. Removing the computer drops its Links.
+- The remote end can't be checked here, so pruning and the registry keep it while the local end stays valid. The same `project_id` on two computers is two Projects.
+- The agent sees the remote side in `linked_overview` and `<linked_worktrees>` as `<folder> on <computer>` with its qualified Worktree key. Reads of it (`read_linked_file`, `linked_git`, `search_linked_files`, `read_linked_chat`) are refused with that key: work there goes through `delegate`, which routes it to the other computer. Always allow on the Link lets the Chat holding it delegate there without the per-computer approval card; Delegating to other computers must still be on.
+- The canvas and Shared Chat leave these Links out: a shared Chat adopts Worktrees on one computer.
+
 ## Named Links
 
 A Named Link is an ordered set of two or more Projects. Its Chats have one transcript and one provider session, saved in the runtime profile. Each Chat works in one folder that holds a link per member Project, named after the Project (with its position added only when two members share a name). A member starts as its main checkout, read-only; the agent's first change there goes through `link_worktree_create`, which makes the Chat's Worktree in that Project and points the link at it. Every member Worktree of one Chat gets the same branch name, so one change across repositories reads as one branch. Sending again, restarting or handing over reuses that set.

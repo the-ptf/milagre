@@ -303,7 +303,7 @@ export type RuntimeSnapshot = {
   ports: AgentPorts;
   eventSeq: number;
 };
-export type LinkEndpoint = { project_id: string; worktree_path?: string };
+export type LinkEndpoint = import("@milagre/shared/chat-links").LinkEnd;
 export type ProjectLink = import("@milagre/shared/chat-links").CanvasLink;
 export type CanvasSnapshot = {
   projects: { id: string; path: string; name: string; position: { x: number; y: number } | null; openedAt: string }[];

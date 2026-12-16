@@ -277,8 +277,8 @@ function daemonComputers(dataDir, computerOptions, broadcast, remoteListeners) {
     onOnline: (id) => {
       for (const listener of remoteListeners.online) listener(id);
     },
-    onRemoved: (id) => {
-      for (const listener of remoteListeners.removed) listener(id);
+    onRemoved: (id, hostId) => {
+      for (const listener of remoteListeners.removed) listener(id, hostId);
     },
   });
 }

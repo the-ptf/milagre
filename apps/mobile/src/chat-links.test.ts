@@ -5,8 +5,10 @@ import {
   createChatLink,
   createLinkTitle,
   endNamer,
+  fleetLinkHosts,
   linkMenuSection,
   linkNoticeIsProblem,
+  linkPickerChat,
   linkPickerItems,
   linkSummary,
   linkedAccessibilityLabel,
@@ -29,6 +31,8 @@ const login: LinkChat = {
 const sameTree: LinkChat = { ...login, chatId: 2, title: "Login copy" };
 const api: LinkChat = { projectPath: "/api", projectName: "api", projectId: "a", chatId: 7, title: "Auth endpoint", branch: "auth", worktreePath: "/wt/auth" };
 const docs: LinkChat = { projectPath: "/docs", projectName: "docs", projectId: "d", chatId: 3, title: "Docs", worktreePath: "/wt/docs" };
+const studio = { host: "host-studio", name: "Studio", computerId: "c-studio" };
+const remoteApi: LinkChat = { ...api, remote: studio };
 const link = (id: string, a: CanvasLink["a"], b: CanvasLink["b"]): CanvasLink => ({ id, a, b, created_at: "2026-10-10" });
 const projects = [
   { id: "w", path: "/web", name: "web" },
@@ -66,6 +70,54 @@ test("a Chat's linked ends are named from the registry and the other Project's b
   assert.deepEqual(linkedLabels(links, undefined, names), []);
 });
 
+test("a Linked end on another computer is named from that computer's registry and ends with its name", () => {
+  const links = [
+    link("1", { project_id: "w", worktree_path: "/wt/login" }, { host: "host-studio", project_id: "a", worktree_path: "/wt/auth" }),
+    link("2", { host: "host-gone", project_id: "x", worktree_path: "/wt/old/" }, { project_id: "w" }),
+    link("3", { project_id: "w", worktree_path: "/wt/login" }, { project_id: "a", worktree_path: "/wt/auth" }),
+  ];
+  const names = endNamer(
+    [projects[0]!],
+    () => undefined,
+    (host) =>
+      host === "host-studio"
+        ? {
+            computer: "Studio",
+            projects: [{ id: "a", path: "/api", name: "api" }],
+            branchOf: (path, worktree) => (path === "/api" && worktree === "/wt/auth" ? "auth" : undefined),
+          }
+        : undefined,
+  );
+  assert.deepEqual(
+    linkedLabels(links, { project_id: "w", worktree_path: "/wt/login" }, names).map((item) => [item.link.id, item.label]),
+    [
+      ["1", "api / auth on Studio"],
+      ["2", "Unavailable Project / old on another computer"],
+      ["3", "Unavailable Project / auth"],
+    ],
+  );
+});
+
+test("Link with… reaches the phone's other computers that the current one has paired, matched by hostId", () => {
+  const hosts = [
+    { id: "mini", name: "Mini", relay: { hostId: "host-mini" } },
+    { id: "studio", name: "Studio", relay: { hostId: "host-studio" } },
+    { id: "laptop", name: "Laptop" },
+    { id: "loose", name: "Loose", relay: { hostId: "host-loose" } },
+  ];
+  const computers = [
+    { id: "c-studio", name: "Victor's Studio", hostId: "host-studio" },
+    { id: "c-laptop", name: "Laptop", hostId: "host-laptop" },
+    { id: "c-old", name: "Old" },
+  ];
+  assert.deepEqual(
+    fleetLinkHosts(computers, hosts, "mini"),
+    [{ hostId: "studio", remote: { host: "host-studio", name: "Studio", computerId: "c-studio" } }],
+    "not the current computer, not a LAN-only pairing, not a computer the current one hasn't paired",
+  );
+  assert.deepEqual(fleetLinkHosts([], hosts, "mini"), []);
+});
+
 test("the ⋯ menu offers Link with… for a Project Chat, and Remove Link with… only when it has a Link", () => {
   assert.equal(linkMenuSection({ available: false, worktreePath: "/wt", linked: 1 }), null, "an older Mac shows no Link items");
   assert.equal(linkMenuSection({ available: true, linked: 0 }), null, "a Chat without a Worktree (or a shared Link Chat) has none");
@@ -86,6 +138,24 @@ test("the picker lists every other Chat and disables the ones that can't be link
     { id: "/api#7", title: "Auth endpoint", subtitle: "api / auth", keywords: "api / auth" },
     { id: "/docs#3", title: "Docs", subtitle: "docs · Already linked", keywords: "docs", disabled: true },
   ]);
+});
+
+test("a Chat on another computer is a separate candidate, named with that computer", () => {
+  const items = linkPickerItems([], login, [api, remoteApi]);
+  assert.deepEqual(items, [
+    { id: "/api#7", title: "Auth endpoint", subtitle: "api / auth", keywords: "api / auth" },
+    { id: "host-studio|/api#7", title: "Auth endpoint", subtitle: "api / auth on Studio", keywords: "api / auth on Studio" },
+  ]);
+  assert.equal(linkPickerChat([api, remoteApi], "host-studio|/api#7"), remoteApi);
+  assert.equal(linkPickerChat([api, remoteApi], "/api#7"), api);
+  const linked = [link("1", { project_id: "w", worktree_path: "/wt/login" }, { host: "host-studio", project_id: "a", worktree_path: "/wt/auth" })];
+  assert.deepEqual(
+    linkPickerItems(linked, login, [api, remoteApi]).map((item) => item.disabled ?? false),
+    [false, true],
+    "the Link to Studio's Worktree doesn't cover this computer's copy of it",
+  );
+  assert.equal(linkSummary(login, remoteApi), "login-form ⇄ auth on Studio");
+  assert.equal(projectsScopeSubtitle(login, remoteApi), "Every Worktree of web and api on Studio, new ones too");
 });
 
 test("the confirmation's copy names both Chats and reads Create Link and ask once there is text", () => {
@@ -119,6 +189,29 @@ test("Create Link adds the Link, grants Delegations ahead and asks the source Ch
   assert.match(sent[0].prompt, /That Chat is \/api#7 in the linked Worktree \/wt\/auth\./);
   assert.equal(result.notice, "Link created. Asked “Login form”.");
   assert.equal(result.links?.length, 2);
+});
+
+test("Create Link to another computer's Chat sends its host and asks with the key an agent delegates to", async () => {
+  const calls: unknown[][] = [];
+  const sent: { body: string; prompt: string }[] = [];
+  const result = await createChatLink({
+    call: async <T>(method: string, args: unknown[]) => {
+      calls.push([method, ...args]);
+      return (method === "canvas:link-add" ? [link("6", args[0] as CanvasLink["a"], args[1] as CanvasLink["b"])] : undefined) as T;
+    },
+    source: login,
+    target: remoteApi,
+    choice: { scope: "worktrees", grant: true, text: "Add the endpoint" },
+    send: async (message) => {
+      sent.push(message);
+    },
+  });
+  assert.deepEqual(calls, [
+    ["canvas:link-add", { project_id: "w", worktree_path: "/wt/login" }, { host: "host-studio", project_id: "a", worktree_path: "/wt/auth" }],
+    ["linked:grant", "/web#1", "6"],
+  ]);
+  assert.match(sent[0]?.prompt ?? "", /That Chat is c-studio\|\/api#7 in the linked Worktree c-studio\|\/wt\/auth\./);
+  assert.equal(result.notice, "Link created. Asked “Login form”.");
 });
 
 test("Create Link between Worktrees of one Project links the Worktrees, and skips the grant and the ask when not chosen", async () => {

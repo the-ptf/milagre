@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { resolveProject } = require("./project-identity.cjs");
-const { createLink, pruneLinks, restoreLink } = require("./project-links.cjs");
+const { createLink, endKept, pruneLinks, restoreLink } = require("./project-links.cjs");
 const { createProjectGroup, deleteProjectGroup, updateProjectGroup, validProjectGroup } = require("./project-groups.cjs");
 
 const registryRoots = (home) => [path.join(home, "Developer"), path.join(home, ".milagre", "worktrees")];
@@ -142,10 +142,7 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
         const previous = await read();
         const projects = (await Promise.all(previous.projects.map(async (entry) => ((await present(entry)) ? { ...entry } : null)))).filter(Boolean);
         const current = { ...previous, projects, worktreePositions: structuredClone(previous.worktreePositions) };
-        current.links = current.links.filter(
-          (link) =>
-            link.sharedChat || (projects.some((project) => project.id === link.a?.project_id) && projects.some((project) => project.id === link.b?.project_id)),
-        );
+        current.links = current.links.filter((link) => link.sharedChat || (endKept(link.a, projects) && endKept(link.b, projects)));
         const result = await change(current);
         if (JSON.stringify(result) !== JSON.stringify(previous)) await write(result);
         return result.projects;
@@ -247,8 +244,7 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
             { ...identity, position: previous?.position ?? null, openedAt: now().toISOString() },
             ...data.projects.filter((entry, index) => !missing[index] && entry.id !== identity.id && entry.path !== identity.path),
           ];
-          const kept = (id) => projects.some((project) => project.id === id);
-          await write({ ...data, projects, links: data.links.filter((link) => link.sharedChat || (kept(link.a?.project_id) && kept(link.b?.project_id))) });
+          await write({ ...data, projects, links: data.links.filter((link) => link.sharedChat || (endKept(link.a, projects) && endKept(link.b, projects))) });
           return projects;
         });
       queue = next;
@@ -299,6 +295,15 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
         data.links = data.links.filter((link) => link.id !== id);
         return data;
       }),
+    removeHostLinks: async (host) => {
+      let removed = [];
+      await update(async (data) => {
+        removed = data.links.filter((link) => link.a.host === host || link.b.host === host);
+        data.links = data.links.filter((link) => !removed.includes(link));
+        return data;
+      });
+      return removed;
+    },
     pruneLinks: async (active) => {
       let removed = [];
       await update(async (data) => {

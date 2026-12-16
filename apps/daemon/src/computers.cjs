@@ -108,7 +108,7 @@ async function syncFleet(members, { ready, store, keys, entries, removeComputer,
   for (const saved of store.list())
     if (saved.fleet && !hosts.has(saved.hostId)) {
       await removeComputer(saved.id);
-      removed.push(saved.id);
+      removed.push({ id: saved.id, hostId: saved.hostId });
     }
   for (const member of members) {
     const { hostId, key: hostKey, url: relay, direct: lanRoutes = [] } = member.host;

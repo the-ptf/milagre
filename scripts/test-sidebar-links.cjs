@@ -24,7 +24,26 @@ const web = {
   ],
 };
 const emit = () => changed.forEach((callback) => callback([...links]));
+const remoteState = (id, title, worktree, path) => ({
+  sessions: { [id]: { id, worktree_id: 1, agent_name: "Claude", status: "Idle", summary: { count: 1, firstId: id, lastId: id, titleLine: title, lastAt: Date.now() } } },
+  worktrees: { 1: { id: 1, name: worktree, path } },
+  messages: [{ id, session_id: id, role: "user", body: title }],
+});
+const atlasStates = {
+  "c-atlas|/work/shop": remoteState(11, "Shop cart totals", "cart", "/work/shop/.w/cart"),
+  "c-atlas|/work/docs": remoteState(12, "Docs guide", "guide", "/work/docs/.w/guide"),
+};
+const atlas = new Proxy({
+  listRecentProjects: async () => [{ path: "c-atlas|/work/shop", name: "shop" }, { path: "c-atlas|/work/docs", name: "docs" }],
+  listProjects: async () => [{ id: "s-shop", path: "c-atlas|/work/shop", name: "shop" }, { id: "s-docs", path: "c-atlas|/work/docs", name: "docs" }],
+  listNamedLinks: async () => [],
+  readProject: async (path) => ({ path, name: path.split("/").pop(), state: atlasStates[path] }),
+}, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
+const atlasView = { id: "c-atlas", name: "atlas", hostId: "atlas-host", relayHost: "relay.milagre.cloud", state: "online", route: "lan", lastSeen: Date.now(), addedAt: 1, message: null, lan: true, lanRoutes: [] };
 window.milagre = {
+  on: (id) => (id === "c-atlas" ? atlas : undefined),
+  computers: { list: async () => ({ thisMac: "victor-mbp", computers: [atlasView] }) },
+  onComputersChanged: () => () => {},
   listRecentProjects: async () => [{ path: "/work/api", name: "api" }, { path: "/work/web", name: "web" }],
   listProjects: async () => [{ id: "p-api", path: "/work/api", name: "api" }, { id: "p-web", path: "/work/web", name: "web" }],
   listNamedLinks: async () => [],
@@ -58,7 +77,7 @@ window.milagre = {
   },
 };
 localStorage.removeItem("milagre.sidebarClosedScopes");
-updateSettings({ chatRowShow: DESKTOP_CHAT_ROW_SHOW, chatList: "grouped" });
+updateSettings({ chatRowShow: DESKTOP_CHAT_ROW_SHOW, chatList: "grouped", otherComputers: true });
 const recents = [
   { id: "1", label: "Alpha login fix", details: { path: "/work/api/.w/alpha", branch: "alpha" } },
   { id: "2", label: "Bravo endpoint", details: { path: "/work/api/.w/bravo", branch: "bravo" } },
@@ -261,8 +280,74 @@ async function browserChecks() {
     await waitFor('!document.querySelector("[data-link-popover]")');
     assert.equal((await calls()).added.length, 2, "Escape creates nothing");
 
+    for (let i = 0; i < 40 && (await evaluate('!!document.querySelector("[data-chat-toast]")')); i++) await delay(250);
+    await drag(await box(rowSelector("/work/api", "3")), rowSelector("c-atlas|/work/shop", "11"), { release: false });
+    await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "link"');
+    mouse("mouseUp", 0, 0);
+    await waitFor('!!document.querySelector("[data-link-popover] [data-link-always-allow]")');
+    assert.match(await text("[data-link-popover]"), /shop on atlas/, "the whole-Projects choice names the other computer");
+    await clickSelector("[data-link-confirm]");
+    await waitFor("window.calls.added.length === 3");
+    assert.deepEqual((await calls()).added[2], [
+      { project_id: "p-api", worktree_path: "/work/api/.w/charlie" },
+      { host: "atlas-host", project_id: "s-shop", worktree_path: "/work/shop/.w/cart" },
+    ]);
+    await waitFor(`!!document.querySelector('${rowSelector("c-atlas|/work/shop", "11")} [data-chat-linked]')`);
+    assert.match(
+      await evaluate(`document.querySelector('${rowSelector("/work/api", "3")} [data-chat-linked]').getAttribute("aria-label")`),
+      /Linked to shop \/ cart on atlas/,
+    );
+    assert.match(
+      await evaluate(`document.querySelector('${rowSelector("c-atlas|/work/shop", "11")} [data-chat-linked]').getAttribute("aria-label")`),
+      /Linked to api \/ charlie/,
+    );
+    await screenshot("remote-linked");
+
+    for (let i = 0; i < 40 && (await evaluate('!!document.querySelector("[data-chat-toast]")')); i++) await delay(250);
+    await drag(await box(rowSelector("c-atlas|/work/shop", "11")), rowSelector("c-atlas|/work/docs", "12"), { release: false });
+    await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "invalid"');
+    assert.match(await text("[data-drop-target][data-drop-scope]"), /Link a Chat on this computer/);
+    await screenshot("remote-to-remote");
+    mouse("mouseUp", 0, 0);
+    await delay(250);
+    assert.equal(await evaluate('!!document.querySelector("[data-link-popover]")'), false, "two remote Chats can't be Linked");
+    assert.equal((await calls()).added.length, 3);
+
+    await drag(await box(rowSelector("c-atlas|/work/shop", "11")), rowSelector("/work/web", "8"), { release: false });
+    await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "link"');
+    mouse("mouseUp", 0, 0);
+    await waitFor('!!document.querySelector("[data-link-popover]")');
+    assert.equal(await evaluate('!!document.querySelector("[data-link-always-allow]")'), false, "Always allow is only for a Chat on this computer");
+    await clickSelector("[data-link-confirm]");
+    await waitFor("window.calls.added.length === 4");
+    assert.deepEqual((await calls()).added[3], [
+      { host: "atlas-host", project_id: "s-shop", worktree_path: "/work/shop/.w/cart" },
+      { project_id: "p-web", worktree_path: "/work/web/.w/header" },
+    ]);
+    assert.equal((await calls()).grants.length, 1, "no grant for a Chat on another computer");
+
+    for (let i = 0; i < 40 && (await evaluate('!!document.querySelector("[data-chat-toast]")')); i++) await delay(250);
+    await openMenu("c-atlas|/work/shop", "11");
+    await evaluate(`${menuItem("Link with…")}.click()`);
+    await waitFor('!!document.querySelector("[data-link-picker=link]")');
+    assert.deepEqual(
+      await evaluate('[...document.querySelectorAll("[data-link-entry]")].filter((node) => node.dataset.linkEntry.startsWith("c-atlas|")).length'),
+      0,
+      "a Chat on another computer is offered only Chats on this computer",
+    );
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await waitFor('!document.querySelector("[data-link-picker]")');
+    await openMenu("/work/api", "1");
+    await evaluate(`${menuItem("Link with…")}.click()`);
+    await waitFor('!!document.querySelector("[data-link-picker=link]")');
+    assert.match(await text('[data-link-entry="c-atlas|/work/docs#12"]'), /docs \/ guide on atlas/);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await waitFor('!document.querySelector("[data-link-picker]")');
+
     assert.deepEqual(errors, []);
-    console.log("PASS: sidebar Links: scope choice, Always allow, Link and ask, row icons, hover card, Link with… and Remove Link with…");
+    console.log(
+      "PASS: sidebar Links: scope choice, Always allow, Link and ask, row icons, hover card, Link with…, Remove Link with… and Links with another computer",
+    );
     await reset();
     app.exit(0);
   } catch (error) {

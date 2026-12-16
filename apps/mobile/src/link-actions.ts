@@ -1,7 +1,7 @@
 import { BubbleChatIcon } from "./icon-data.ts";
 import type { CanvasLink } from "@milagre/shared/chat-links";
 import type { Client } from "./client";
-import { REMOVE_LINK, createChatLink, linkChatKey, linkNoticeIsProblem, linkPickerItems, removeChatLink, type LinkChat } from "./chat-links";
+import { REMOVE_LINK, createChatLink, linkNoticeIsProblem, linkPickerChat, linkPickerItems, removeChatLink, type LinkChat } from "./chat-links";
 import { showChoiceSheet } from "./choice-store";
 import { confirm, confirmSheet } from "./confirm-store";
 import { askLinkChoice } from "./link-chat-store";
@@ -31,7 +31,7 @@ export function linkWithChat({
     icon: BubbleChatIcon,
     items: linkPickerItems(links, source, chats),
     onSelect: (id) => {
-      const target = chats.find((chat) => linkChatKey(chat) === id);
+      const target = linkPickerChat(chats, id);
       if (target) void confirmLink({ client, source, target, send, notify, onAsked });
     },
   });

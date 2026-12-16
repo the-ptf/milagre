@@ -11,8 +11,11 @@ import {
   linkedEnds,
   linkEndpoints,
   linkProblem,
+  type LinkProblem,
   type LinkScope,
+  type LinkWorktree,
 } from "@milagre/shared/chat-links";
+import { computerOfKey, qualifyKey, unqualifyKey } from "@milagre/shared/chat-scopes";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { ProjectLink } from "@/electron";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -26,12 +29,14 @@ const PICKER_WIDTH = 300;
 export type LinkedEnd = { linkId: string; label: string };
 export type LinkChat = { scopeKey: string; item: SidebarRecent };
 type Anchor = { top: number; left: number };
-export type LinkScopeChats = { scopeKey: string; projectId: string; projectName: string; rows: SidebarRecent[] };
+export type LinkScopeChats = { scopeKey: string; projectId: string; projectName: string; rows: SidebarRecent[]; host?: string; computer?: string };
+export type LinkDropProblem = LinkProblem | "both-remote";
 export type LinkListHandle = { scopeKey: string; containers: () => HTMLElement[]; byId: (id: string) => SidebarRecent | undefined };
 
 type SidebarLinksValue = {
   links: ProjectLink[];
-  projectIdOf: (scopeKey: string) => string | null;
+  endOf: (scopeKey: string, item: SidebarRecent) => LinkWorktree | null;
+  problem: (a: LinkWorktree, b: LinkWorktree) => LinkDropProblem | null;
   endsFor: (scopeKey: string, item: SidebarRecent) => LinkedEnd[];
   refresh: () => void;
   ask: (source: LinkChat, target: LinkChat, anchor: Anchor) => void;
@@ -42,11 +47,13 @@ type SidebarLinksValue = {
 };
 
 const NO_ENDS: LinkedEnd[] = [];
+const NO_COMPUTERS: ReadonlyArray<{ hostId: string; name: string }> = [];
 type ToastOptions = Partial<Omit<UndoAction, "text">>;
 
 const SidebarLinksContext = createContext<SidebarLinksValue>({
   links: [],
-  projectIdOf: () => null,
+  endOf: () => null,
+  problem: () => null,
   endsFor: () => NO_ENDS,
   refresh: () => {},
   ask: () => {},
@@ -58,7 +65,12 @@ const SidebarLinksContext = createContext<SidebarLinksValue>({
 
 export const useSidebarLinks = () => useContext(SidebarLinksContext);
 
-const worktreeOf = (projectId: string, item: SidebarRecent) => (item.details?.path ? { project_id: projectId, worktree_path: item.details.path } : null);
+const worktreeOf = (scope: LinkScopeChats | undefined, item: SidebarRecent): LinkWorktree | null =>
+  scope && item.details?.path
+    ? { project_id: scope.projectId, worktree_path: unqualifyKey(item.details.path), ...(scope.host ? { host: scope.host } : {}) }
+    : null;
+const dropProblem = (links: ProjectLink[], a: LinkWorktree, b: LinkWorktree): LinkDropProblem | null =>
+  a.host && b.host ? "both-remote" : linkProblem(links, a, b);
 const sideName = (item: SidebarRecent) => item.details?.branch ?? item.label;
 
 function HugeIcon({ icon, size = 16 }: { icon: Parameters<typeof HugeiconsIcon>[0]["icon"]; size?: number }) {
@@ -68,11 +80,13 @@ function HugeIcon({ icon, size = 16 }: { icon: Parameters<typeof HugeiconsIcon>[
 export function SidebarLinksProvider({
   scopes,
   projects,
+  computers = NO_COMPUTERS,
   onAskChat,
   children,
 }: {
   scopes: LinkScopeChats[];
-  projects: ReadonlyArray<{ id: string; name: string }>;
+  projects: ReadonlyArray<{ id: string; name: string; host?: string }>;
+  computers?: ReadonlyArray<{ hostId: string; name: string }>;
   onAskChat?: (scopeKey: string, id: string, message: { body: string; prompt: string }) => Promise<unknown>;
   children: ReactNode;
 }) {
@@ -112,32 +126,38 @@ export function SidebarLinksProvider({
 
   const scopeOf = useCallback((key: string) => scopes.find((scope) => scope.scopeKey === key), [scopes]);
   const projectName = useCallback(
-    (id: string) => scopes.find((scope) => scope.projectId === id)?.projectName ?? projects.find((project) => project.id === id)?.name,
+    (id: string, host?: string) =>
+      scopes.find((scope) => scope.projectId === id && scope.host === host)?.projectName ??
+      projects.find((project) => project.id === id && project.host === host)?.name,
     [scopes, projects],
   );
   const branchAt = useCallback(
-    (projectId: string, path: string) => {
+    (projectId: string, path: string, host?: string) => {
       for (const scope of scopes) {
-        if (scope.projectId !== projectId) continue;
-        const row = scope.rows.find((item) => item.details?.path === path && item.details.branch);
+        if (scope.projectId !== projectId || scope.host !== host) continue;
+        const row = scope.rows.find((item) => item.details?.path && unqualifyKey(item.details.path) === path && item.details.branch);
         if (row) return row.details?.branch;
       }
       return undefined;
     },
     [scopes],
   );
+  const computerName = useCallback(
+    (host?: string) => (host ? (computers.find((computer) => computer.hostId === host)?.name ?? "another computer") : undefined),
+    [computers],
+  );
 
   const endsCache = useRef(new Map<string, { key: string; ends: LinkedEnd[] }>());
   const endsFor = useCallback(
     (scopeKey: string, item: SidebarRecent) => {
-      const projectId = scopeOf(scopeKey)?.projectId;
-      const worktree = projectId ? worktreeOf(projectId, item) : null;
+      const worktree = worktreeOf(scopeOf(scopeKey), item);
       if (!worktree) return NO_ENDS;
       const ends = linkedEnds(links, worktree).map(({ link, other }) => ({
         linkId: link.id,
         label: linkedEndLabel(other, {
-          project: projectName(other.project_id),
-          branch: other.worktree_path === undefined ? undefined : branchAt(other.project_id, other.worktree_path),
+          project: projectName(other.project_id, other.host),
+          branch: other.worktree_path === undefined ? undefined : branchAt(other.project_id, other.worktree_path, other.host),
+          computer: computerName(other.host),
         }),
       }));
       if (!ends.length) return NO_ENDS;
@@ -148,16 +168,15 @@ export function SidebarLinksProvider({
       endsCache.current.set(id, { key, ends });
       return ends;
     },
-    [links, scopeOf, projectName, branchAt],
+    [links, scopeOf, projectName, branchAt, computerName],
   );
 
   async function create(ask: { source: LinkChat; target: LinkChat }, choice: { scope: LinkScope; allow: boolean; text: string }) {
     const bridge = window.milagre;
-    const sourceProject = scopeOf(ask.source.scopeKey)?.projectId;
-    const targetProject = scopeOf(ask.target.scopeKey)?.projectId;
-    const a = sourceProject ? worktreeOf(sourceProject, ask.source.item) : null;
-    const b = targetProject ? worktreeOf(targetProject, ask.target.item) : null;
-    if (!bridge || !a || !b) return;
+    const targetScope = scopeOf(ask.target.scopeKey);
+    const a = worktreeOf(scopeOf(ask.source.scopeKey), ask.source.item);
+    const b = worktreeOf(targetScope, ask.target.item);
+    if (!bridge || !a || !b || (a.host && b.host)) return;
     const [first, second] = linkEndpoints(a, b, choice.scope);
     let created: ProjectLink | undefined;
     try {
@@ -170,7 +189,7 @@ export function SidebarLinksProvider({
     }
     const undo = created && (() => void remove(created!, false));
     const undone = { undoneText: "Link removed" };
-    if (choice.allow && created) {
+    if (choice.allow && created && !a.host) {
       try {
         await bridge.grantDelegations?.(`${ask.source.scopeKey}#${ask.source.item.id}`, created.id);
       } catch (error) {
@@ -179,18 +198,13 @@ export function SidebarLinksProvider({
       }
     }
     const text = choice.text.trim();
-    if (!text || !latest.current.onAskChat || !ask.target.item.details?.path) return showToast("Link created", { undo, ...undone });
-    const current = latest.current;
-    const targetName = targetProject
-      ? (current.scopes.find((scope) => scope.projectId === targetProject)?.projectName ??
-        current.projects.find((project) => project.id === targetProject)?.name)
-      : undefined;
+    if (!text || !latest.current.onAskChat || a.host || !b.worktree_path) return showToast("Link created", { undo, ...undone });
     const message = linkAskMessage(text, {
       label: ask.target.item.label,
       chatRef: `${ask.target.scopeKey}#${ask.target.item.id}`,
-      worktreePath: ask.target.item.details.path,
-      projectName: targetName,
-      branch: ask.target.item.details.branch,
+      worktreePath: b.host ? qualifyKey(computerOfKey(ask.target.scopeKey), b.worktree_path) : b.worktree_path,
+      projectName: targetScope?.projectName,
+      branch: ask.target.item.details?.branch,
     });
     try {
       await latest.current.onAskChat(ask.source.scopeKey, ask.source.item.id, message);
@@ -222,7 +236,8 @@ export function SidebarLinksProvider({
   const value = useMemo<SidebarLinksValue>(
     () => ({
       links,
-      projectIdOf: (key) => scopeOf(key)?.projectId ?? null,
+      endOf: (key, item) => worktreeOf(scopeOf(key), item),
+      problem: (a, b) => dropProblem(links, a, b),
       endsFor,
       refresh: () => void read(),
       ask: (source, target, anchor) => {
@@ -243,6 +258,13 @@ export function SidebarLinksProvider({
     [links, scopeOf, endsFor, read, showToast],
   );
 
+  const sideProject = (chat: LinkChat) => {
+    const scope = scopeOf(chat.scopeKey);
+    return scope ? [scope.projectName, scope.computer].filter(Boolean).join(" on ") : "";
+  };
+  const askingFrom = asking && worktreeOf(scopeOf(asking.source.scopeKey), asking.source.item);
+  const askingTo = asking && worktreeOf(scopeOf(asking.target.scopeKey), asking.target.item);
+
   const focusRow = (chat: LinkChat) =>
     document.querySelector<HTMLElement>(`[data-chat-scope="${CSS.escape(chat.scopeKey)}"] [data-chat-id="${CSS.escape(chat.item.id)}"] [data-row]`)?.focus();
 
@@ -254,13 +276,11 @@ export function SidebarLinksProvider({
           source={asking.source}
           target={asking.target}
           anchor={asking.anchor}
-          sourceProject={projectName(scopeOf(asking.source.scopeKey)?.projectId ?? "") ?? ""}
-          targetProject={projectName(scopeOf(asking.target.scopeKey)?.projectId ?? "") ?? ""}
-          projects={canLinkProjects(
-            { project_id: scopeOf(asking.source.scopeKey)?.projectId ?? "" },
-            { project_id: scopeOf(asking.target.scopeKey)?.projectId ?? "" },
-          )}
-          canAsk={Boolean(onAskChat)}
+          sourceProject={sideProject(asking.source)}
+          targetProject={sideProject(asking.target)}
+          projects={Boolean(askingFrom && askingTo && canLinkProjects(askingFrom, askingTo))}
+          local={!askingFrom?.host}
+          canAsk={Boolean(onAskChat) && !askingFrom?.host}
           onConfirm={(choice) => {
             const ask = asking;
             setAsking(null);
@@ -314,20 +334,23 @@ const splitKey = (key: string): [string, string] => {
 type PickerEntry = { key: string; title: string; detail?: string; problem: string | null };
 
 function linkCandidates(scopes: LinkScopeChats[], links: ProjectLink[], source: LinkChat): PickerEntry[] {
-  const from = scopes.find((scope) => scope.scopeKey === source.scopeKey);
-  const a = from ? worktreeOf(from.projectId, source.item) : null;
+  const a = worktreeOf(
+    scopes.find((scope) => scope.scopeKey === source.scopeKey),
+    source.item,
+  );
   if (!a) return [];
   return scopes.flatMap((scope) =>
     scope.rows.flatMap((item) => {
       if (item.pending || (scope.scopeKey === source.scopeKey && item.id === source.item.id)) return [];
-      const b = worktreeOf(scope.projectId, item);
-      if (!b) return [];
+      const b = worktreeOf(scope, item);
+      if (!b || (a.host && b.host)) return [];
       const problem = linkProblem(links, a, b);
+      const where = [scope.projectName, item.details?.branch].filter(Boolean).join(" / ");
       return [
         {
           key: `${scope.scopeKey}#${item.id}`,
           title: item.label,
-          detail: [scope.projectName, item.details?.branch].filter(Boolean).join(" / "),
+          detail: scope.computer ? `${where} on ${scope.computer}` : where,
           problem: problem && LINK_PROBLEM_LABEL[problem],
         },
       ];
@@ -342,6 +365,7 @@ function LinkPopover({
   sourceProject,
   targetProject,
   projects,
+  local,
   canAsk,
   onConfirm,
   onCancel,
@@ -352,6 +376,7 @@ function LinkPopover({
   sourceProject: string;
   targetProject: string;
   projects: boolean;
+  local: boolean;
   canAsk: boolean;
   onConfirm: (choice: { scope: LinkScope; allow: boolean; text: string }) => void;
   onCancel: () => void;
@@ -375,7 +400,7 @@ function LinkPopover({
     return () => observer.disconnect();
   }, [anchor.top]);
   useDismiss(true, onCancel, (element) => !!ref.current?.contains(element));
-  const confirm = () => onConfirm({ scope, allow, text: canAsk ? text : "" });
+  const confirm = () => onConfirm({ scope, allow: local && allow, text: canAsk ? text : "" });
   const wholeProjects = scope === "projects";
   const choices: Array<{ key: LinkScope; label: string; detail: string }> = [
     { key: "worktrees", label: "Only these Worktrees", detail: `${sideName(source.item)} and ${sideName(target.item)}` },
@@ -439,13 +464,15 @@ function LinkPopover({
       <p className="mt-2 text-12 leading-snug text-ink-3">
         Every Chat on either side can read the other side and make Delegations to it, so “{source.item.label}” can ask “{target.item.label}” for changes.
       </p>
-      <label data-link-always-allow className="mt-2.5 flex cursor-pointer items-start gap-2 text-13 text-ink">
-        <input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} className="mt-0.5 accent-ink" />
-        <span className="min-w-0">
-          <span className="block">Always allow Delegations from “{source.item.label}”</span>
-          <span className="block text-11 leading-snug text-ink-3">Same as “Always allow for this Link in this chat” on the approval card.</span>
-        </span>
-      </label>
+      {local && (
+        <label data-link-always-allow className="mt-2.5 flex cursor-pointer items-start gap-2 text-13 text-ink">
+          <input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} className="mt-0.5 accent-ink" />
+          <span className="min-w-0">
+            <span className="block">Always allow Delegations from “{source.item.label}”</span>
+            <span className="block text-11 leading-snug text-ink-3">Same as “Always allow for this Link in this chat” on the approval card.</span>
+          </span>
+        </label>
+      )}
       {canAsk && (
         <label className="mt-2.5 block">
           <span className="block text-12 font-medium text-ink-2">Ask “{source.item.label}” (optional)</span>

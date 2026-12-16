@@ -157,7 +157,7 @@ test("the first registry list scans existing coordination files once", async (t)
   assert.equal((await registry.list()).length, 2);
 });
 
-test("Links and Worktree positions survive restart and removed Worktrees lose their Links", async (t) => {
+test("Links and Worktree positions survive restart and removed Worktrees lose their Links; Links to another computer stay until it goes", async (t) => {
   const root = await fixture(t);
   const first = await repository(root, "first");
   const second = await repository(root, "second");
@@ -173,9 +173,22 @@ test("Links and Worktree positions survive restart and removed Worktrees lose th
   const reopened = createProjectRegistry(file, { roots: [] });
   assert.equal((await reopened.snapshot()).links.length, 1);
   assert.deepEqual((await reopened.snapshot()).worktreePositions[a.id][first.linked], { x: 24, y: 80 });
+  const studio = { host: "studio-host", project_id: "/Users/studio/web/.git", worktree_path: "/Users/studio/web" };
+  await reopened.addLink({ project_id: b.id, worktree_path: second.main }, studio, active);
+  await reopened.add(await resolveProject(second.main));
   await reopened.pruneLinks({ ...active, [a.id]: [first.main] });
-  assert.deepEqual((await reopened.snapshot()).links, []);
+  assert.deepEqual(
+    (await reopened.snapshot()).links.map((link) => link.b),
+    [studio],
+    "the other computer's end can't be checked here, so its Link stays",
+  );
   assert.equal((await reopened.snapshot()).worktreePositions[a.id][first.linked], undefined);
+  assert.deepEqual((await reopened.removeHostLinks("other-host")).length, 0);
+  assert.deepEqual(
+    (await reopened.removeHostLinks("studio-host")).map((link) => link.b.host),
+    ["studio-host"],
+  );
+  assert.deepEqual((await reopened.snapshot()).links, []);
 });
 
 test("resolveProject opens a folder outside Git as its own Project, but never a disk's root", async () => {

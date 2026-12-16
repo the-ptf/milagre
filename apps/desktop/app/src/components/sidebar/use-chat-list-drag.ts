@@ -13,7 +13,6 @@ import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { dropIntent, freeDrop, freeRank, pinOrderAt, type DropIntent, type DropZone } from "@/lib/chat-list";
 import { getFreeOrder, placeChats } from "@/lib/chat-pins";
 import { useSettings } from "@/lib/settings";
-import { linkBetween } from "@milagre/shared/chat-links";
 import type { useSidebarLinks, LinkListHandle } from "./SidebarLinks";
 import type { ChatRowActions, SidebarRecent } from "./ChatRow";
 import { DRAG_THRESHOLD, DROP_HINTS, type DropTarget, type ChatDrag, sameTarget } from "./scope-drag";
@@ -26,40 +25,41 @@ type DropModelContext = {
   scopeKey: string;
   free: boolean;
   linkProjectId: string | null;
-  links: ReturnType<typeof useSidebarLinks>["links"];
   sidebarLinks: ReturnType<typeof useSidebarLinks>;
   byId: (id: string | null) => SidebarRecent | undefined;
   otherList: (scope: string | undefined) => LinkListHandle | undefined;
 };
 
-function dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList }: DropModelContext) {
+function dropModel({ recents, scopeKey, free, linkProjectId, sidebarLinks, byId, otherList }: DropModelContext) {
   const endpoint = (item: SidebarRecent) => ({ pinned: item.pinned, worktree: item.details?.path });
-  const linkedTo = (a: SidebarRecent, b: SidebarRecent, bProject: string | null) =>
-    !!linkProjectId &&
-    !!bProject &&
-    !!a.details?.path &&
-    !!b.details?.path &&
-    !!linkBetween(links, { project_id: linkProjectId, worktree_path: a.details.path }, { project_id: bProject, worktree_path: b.details.path });
 
   function targetChat(target: DropTarget) {
-    if (target.scope === undefined) return { onto: target.id === null ? null : byId(target.id), projectId: linkProjectId };
+    if (target.scope === undefined) return { onto: target.id === null ? null : byId(target.id), ontoScope: scopeKey };
     const handle = otherList(target.scope);
-    return { onto: handle && target.id !== null ? handle.byId(target.id) : undefined, projectId: handle ? sidebarLinks.projectIdOf(handle.scopeKey) : null };
+    return { onto: handle && target.id !== null ? handle.byId(target.id) : undefined, ontoScope: target.scope };
+  }
+
+  function linkState(source: SidebarRecent, onto: SidebarRecent, ontoScope: string) {
+    const a = linkProjectId ? sidebarLinks.endOf(scopeKey, source) : null;
+    const b = a && sidebarLinks.endOf(ontoScope, onto);
+    return a && b ? sidebarLinks.problem(a, b) : null;
   }
 
   function intentOf(current: ChatDrag): DropIntent {
     const source = byId(current.id);
     const target = current.target;
     if (!source || !target || (target.id === current.id && target.scope === undefined)) return "none";
-    const { onto, projectId } = targetChat(target);
+    const { onto, ontoScope } = targetChat(target);
     if (onto === undefined || onto?.pending) return "none";
     if (target.zone === "on" && !(source.details?.path && onto?.details?.path)) return "none";
+    const problem = onto && target.zone === "on" ? linkState(source, onto, ontoScope) : null;
+    if (problem === "both-remote") return { invalid: problem };
     const sameProject = target.scope === undefined;
     return dropIntent(
       endpoint(source),
       onto && (sameProject ? endpoint(onto) : { pinned: onto.pinned }),
       target.zone,
-      Boolean(onto && linkedTo(source, onto, projectId)),
+      problem === "linked",
       free && sameProject,
     );
   }
@@ -268,7 +268,6 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     return null;
   };
   const rowElement = (id: string) => rowIn(containers(), id);
-  const links = sidebarLinks.links;
   const [drag, setDrag] = useState<ChatDrag | null>(null);
   const dragRef = useRef<ChatDrag | null>(null);
   const [mark, setMark] = useState<{ top: number; height: number; inPins: boolean } | null>(null);
@@ -284,7 +283,7 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
 
   const live = useRef({ recents, actions, sidebarLinks });
   live.current = { recents, actions, sidebarLinks };
-  const { targetChat, intentOf, pinSlot, freeSlot, describe } = dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList });
+  const { targetChat, intentOf, pinSlot, freeSlot, describe } = dropModel({ recents, scopeKey, free, linkProjectId, sidebarLinks, byId, otherList });
   const hit = hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef, motionRef });
   const slots = keyboardSlots(recents, linkProjectId, byId, free);
 

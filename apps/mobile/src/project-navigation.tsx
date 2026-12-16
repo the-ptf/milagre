@@ -33,7 +33,8 @@ import { ALL_CHATS_LABEL } from "@milagre/shared/chats-home";
 import { useComposer, useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
 import { savedChatPins } from "./hosts-native";
 import { useLinks } from "./use-links";
-import { endNamer, linkedLabels } from "./chat-links";
+import { linkedLabels } from "./chat-links";
+import { useLinkNames } from "./use-link-names";
 import { LoadingLogo } from "./loading-logo";
 import { CircleButton, ErrorNotice, SheetHeader, useStyles } from "./ui";
 import { subscribeNavigation, takeNavigation, type NavigationCommand } from "./navigation-commands";
@@ -373,15 +374,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     [listRows, currentHostId],
   );
   const linearIssues = useWorktreeLinearIssues(session.client, linearActive ? linearPaths : []);
-  const endNames = useMemo(
-    () =>
-      endNamer(
-        links.projects,
-        (projectPath, worktreePath) =>
-          Object.values(copyOf(currentHostId ?? "", projectPath)?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name,
-      ),
-    [links.projects, copyOf, currentHostId],
-  );
+  const endNames = useLinkNames({ client: session.client, currentHostId, hosts: session.hosts, links, clientOf, copyOf });
   const worktreeForLinks = useCallback(
     (projectPath: string, worktreePath?: string) => {
       const projectId = links.available && worktreePath ? links.projectIdOf(projectPath) : undefined;

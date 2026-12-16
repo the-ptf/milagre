@@ -349,6 +349,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         return {
           id: computer.id,
           name: computer.name,
+          ...(computer.hostId ? { hostId: computer.hostId } : {}),
           online: Boolean(capacity) || computer.online === true,
           cpu: capacity?.cpu ?? null,
           memoryFree: capacity?.memoryFree ?? (memory?.total ? memory.available / memory.total : null),

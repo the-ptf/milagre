@@ -9,7 +9,6 @@ import { useSettings } from "../../lib/settings";
 import { ChatRow, type ChatRowActions, type RowComputer, type SidebarRecent } from "./ChatRow";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { hiddenAsks, withoutSubchats } from "@milagre/shared/subchats";
-import { linkProblem } from "@milagre/shared/chat-links";
 import { useSidebarLinks } from "./SidebarLinks";
 import { type FlatChat } from "../../lib/sidebar-scopes";
 import {
@@ -144,14 +143,12 @@ export function FlatChatList({
   const chatAt = (key: string) => readShown().find((chat) => `${chat.scopeKey}#${chat.row.id}` === key);
   const worktreeAt = (key: string) => {
     const chat = chatAt(key);
-    const projectId = chat && sidebarLinks.projectIdOf(chat.scopeKey);
-    const path = chat?.row.details?.path;
-    return chat && projectId && path && !chat.row.pending ? { chat, end: { project_id: projectId, worktree_path: path } } : null;
+    return chat && !chat.row.pending ? sidebarLinks.endOf(chat.scopeKey, chat.row) : null;
   };
   const linkDrop = (source: string, target: string): FlatLinkDrop | null => {
     const from = worktreeAt(source);
     const onto = worktreeAt(target);
-    return from && onto ? (linkProblem(sidebarLinks.links, from.end, onto.end) ?? "link") : null;
+    return from && onto ? (sidebarLinks.problem(from, onto) ?? "link") : null;
   };
   const onLink = (source: string, target: string, row: HTMLElement) => {
     const from = chatAt(source);

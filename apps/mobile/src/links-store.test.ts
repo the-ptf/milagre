@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CanvasLink } from "@milagre/shared/chat-links";
-import { linksOf, refreshLinks, setLinks } from "./links-store.ts";
+import { fleetComputersOf, linksOf, readFleetComputers, refreshLinks, setLinks } from "./links-store.ts";
 
 const link = (id: string): CanvasLink => ({ id, a: { project_id: "a" }, b: { project_id: "b" }, created_at: "" });
 
@@ -85,4 +85,23 @@ test("a late answer or failure from the computer the phone left never touches th
     ["there"],
     "a failure keeps what was read before",
   );
+});
+
+test("a computer's paired computers are kept only with a hostId, and a failed read keeps the last answer", async () => {
+  let answer: () => Promise<unknown> = async () => [
+    { id: "c-studio", name: "Studio", hostId: "host-studio", online: true },
+    { id: "c-old", name: "Old", online: false },
+  ];
+  const client = { call: <T>() => answer() as Promise<T> };
+  assert.equal(fleetComputersOf(client), null);
+  const read = await readFleetComputers(client);
+  assert.deepEqual(
+    read.map((computer) => computer.id),
+    ["c-studio"],
+  );
+  answer = async () => {
+    throw new Error("not available from mobile");
+  };
+  assert.deepEqual(await readFleetComputers(client), read);
+  assert.equal(fleetComputersOf(client), read);
 });

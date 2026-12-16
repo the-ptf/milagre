@@ -30,7 +30,18 @@ const states = {
     ...(new URLSearchParams(location.search).has("long") ? Array.from({ length: 300 }, (_, index) => session(100 + index, \`Long list chat \${index}\`, 1000 + index)) : []),
   ]),
 };
+const remoteState = (id, body, path) => ({ ...state([session(id, body, id - 19)]), worktrees: { 1: { id: 1, name: path.split("/").pop(), path } } });
+const atlasStates = { "c-atlas|/work/cart": remoteState(21, "Cart totals", "/work/cart/.w/totals"), "c-atlas|/work/docs": remoteState(22, "Docs guide", "/work/docs/.w/guide") };
+const atlas = new Proxy({
+  listRecentProjects: async () => [{ path: "c-atlas|/work/cart", name: "cart" }, { path: "c-atlas|/work/docs", name: "docs" }],
+  listProjects: async () => [{ id: "s-cart", path: "c-atlas|/work/cart", name: "cart" }, { id: "s-docs", path: "c-atlas|/work/docs", name: "docs" }],
+  listNamedLinks: async () => [],
+  readProject: async (path) => ({ path, name: path.split("/").pop(), state: atlasStates[path] }),
+}, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
+const remote = new URLSearchParams(location.search).has("remote");
+const atlasView = { id: "c-atlas", name: "atlas", hostId: "atlas-host", relayHost: "relay.milagre.cloud", state: "online", route: "lan", lastSeen: Date.now(), addedAt: 1, message: null, lan: true, lanRoutes: [] };
 window.milagre = {
+  ...(remote ? { on: () => atlas, computers: { list: async () => ({ thisMac: "victor-mbp", computers: [atlasView] }) }, onComputersChanged: () => () => {} } : {}),
   fleetSetting: async () => false,
   onFleetSetting: () => () => {},
   listRecentProjects: async () => [
@@ -61,7 +72,7 @@ window.milagre = {
 localStorage.removeItem("milagre.sidebarClosedScopes");
 localStorage.removeItem("milagre-settings");
 // Branch on: the One list's rows still never show it.
-updateSettings({ chatRowShow: { ...DESKTOP_CHAT_ROW_SHOW, branch: true, lastActivity: true } });
+updateSettings({ chatRowShow: { ...DESKTOP_CHAT_ROW_SHOW, branch: true, lastActivity: true }, otherComputers: remote });
 updateSettings({ snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] });
 window.updateSettings = updateSettings;
 function Fixture() {
@@ -437,9 +448,46 @@ async function browserChecks() {
     await evaluate(`${row(first)}.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(`${row(first)}.hasAttribute("data-row-placeholder")`);
 
+    await window.loadURL(`${process.argv[2]}?remote`);
+    await waitFor(`!!${row(21)} && !!${row(22)} && !!${row(8)}`);
+    const dragOnto = async (sourceId, targetId) => {
+      const start = await middle(sourceId);
+      const end = await middle(targetId);
+      mouse("mouseMove", start, false);
+      mouse("mouseDown", start);
+      for (let step = 1; step <= 8; step++) {
+        mouse("mouseMove", { x: start.x, y: Math.round(start.y + ((end.y - start.y) * step) / 8) });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      return end;
+    };
+    const flatTarget = `document.querySelector("[data-chat-list-flat] [data-drop-target]")`;
+    mouse("mouseUp", await dragOnto(8, 21));
+    await waitFor(`!!document.querySelector("[data-link-popover]")`);
+    await evaluate(`document.querySelector("[data-link-confirm]").click()`);
+    await waitFor(`window.links?.length === 1`);
+    assert.deepEqual(
+      await evaluate(`window.links[0]`),
+      {
+        id: "l1",
+        a: { project_id: "p-shop", worktree_path: "/work/x" },
+        b: { host: "atlas-host", project_id: "s-cart", worktree_path: "/work/cart/.w/totals" },
+        created_at: "",
+      },
+      "A Chat on this computer dropped on one on another computer Links its Worktree there",
+    );
+    const remoteDrop = await dragOnto(21, 22);
+    await waitFor(`${flatTarget}?.dataset.dropTarget === "invalid"`);
+    assert.match(await evaluate(`${flatTarget}.textContent`), /Link a Chat on this computer/);
+    await screenshot("remote-to-remote");
+    mouse("mouseUp", remoteDrop);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(await evaluate(`!!document.querySelector("[data-link-popover]")`), false, "Two Chats on another computer can't be Linked");
+    assert.equal(await evaluate(`window.links.length`), 1);
+
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle asking to Link them), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle asking to Link them), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed; a Chat on this computer Links with one on another computer, and two on another computer can't",
     );
     app.exit(0);
   } catch (error) {

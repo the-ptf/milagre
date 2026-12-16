@@ -44,7 +44,8 @@ import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { groupByOrigin } from "@milagre/shared/project-origin";
 import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { UndoToasts } from "./UndoToasts";
-import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
+import { SidebarLinksProvider } from "./sidebar/SidebarLinks";
+import { useLinkProjects } from "./sidebar/link-projects";
 import { updateSettings, useSettings } from "../lib/settings";
 import { useChatPlacement } from "../lib/chat-pins";
 import { SettingsButton } from "./sidebar/SettingsButton";
@@ -318,6 +319,7 @@ export default memo(function SidebarNav({
   const [resizing, setResizing] = useState(false);
   const [namedLinks, setNamedLinks] = useState(() => lastLists.links);
   const [registeredProjects, setRegisteredProjects] = useState(() => lastLists.registered);
+  const linkProjects = useLinkProjects(registeredProjects, computers, remote.scopes);
   const [recentProjects, setRecentProjects] = useState(() => lastLists.recent);
   const [recentLoaded, setRecentLoaded] = useState(() => lastLists.recentLoaded);
   const scopeOrder = useRef<string[]>(lastLists.order ?? readScopeOrder());
@@ -480,8 +482,7 @@ export default memo(function SidebarNav({
     scopeRowCache.current.set(cacheKey, rows);
     return rows;
   };
-  const linkProjectIdOf = (key: string | undefined) =>
-    key && !key.startsWith("milagre-link:") && !isRemoteKey(key) ? (registeredProjects.find((project) => project.path === key)?.id ?? null) : null;
+  const linkProjectIdOf = (key: string | undefined) => linkProjects.of(key)?.projectId ?? null;
   const groups = buildGroups
     ? scopes.map((scope) => {
         const current = scope.key === currentKey;
@@ -622,14 +623,11 @@ export default memo(function SidebarNav({
     if (key.startsWith("milagre-link:")) onSwitchLink?.(key.slice("milagre-link:".length));
     else onSwitchProject?.(key);
   };
-  const currentLinkId = selectedLink ? null : linkProjectIdOf(projectPath);
-  const linkScopes: LinkScopeChats[] = showAll
-    ? groups.flatMap(({ scope, list, pinned, rest }) =>
-        list.linkProjectId ? [{ scopeKey: scope.key, projectId: list.linkProjectId, projectName: scope.name, rows: [...pinned, ...rest] }] : [],
-      )
-    : currentLinkId && projectPath
-      ? [{ scopeKey: projectPath, projectId: currentLinkId, projectName: workspaceName, rows: recents }]
-      : [];
+  const linkScopes = showAll
+    ? groups.flatMap(({ scope, list, pinned, rest }) => (list.linkProjectId ? linkProjects.scope(scope.key, scope.name, [...pinned, ...rest]) : []))
+    : selectedLink
+      ? []
+      : linkProjects.scope(projectPath, workspaceName, recents);
   const anyPinned = groups.some((group) => group.pinned.length > 0) || homeGroups.some((group) => group.pinned.length > 0);
   const doneEntries: DoneEntry[] = (
     showAll
@@ -1162,7 +1160,7 @@ export default memo(function SidebarNav({
             }}
             className="sidebar-scroll scroll-fade-painted flex-1 overflow-x-hidden"
           >
-            <SidebarLinksProvider scopes={linkScopes} projects={registeredProjects} onAskChat={onAskChat}>
+            <SidebarLinksProvider scopes={linkScopes} projects={linkProjects.projects} computers={linkProjects.computers} onAskChat={onAskChat}>
               {showAll ? (
                 <>
                   <PinnedArea anyPinned={anyPinned} label={!oneList}>

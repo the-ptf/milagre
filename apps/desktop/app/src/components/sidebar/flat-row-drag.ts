@@ -1,16 +1,16 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { type LinkProblem } from "@milagre/shared/chat-links";
 import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { freeDrop, freeRank } from "../../lib/chat-list";
 import { getFreeOrder, placeChats } from "../../lib/chat-pins";
 import type { SidebarRecent } from "./ChatRow";
+import type { LinkDropProblem } from "./SidebarLinks";
 import { DRAG_THRESHOLD } from "./scope-drag";
 import { reorderMotion, settleRows, type ReorderMotion } from "./reorder-motion";
 
 type FlatTarget = { key: string; top: number; zone: "before" | "after" | "on" };
 
 /** What dropping one row on another would do: "link" asks to create a Link; a problem says why it can't. */
-export type FlatLinkDrop = "link" | LinkProblem;
+export type FlatLinkDrop = "link" | LinkDropProblem;
 
 export type FlatLinkMark = { top: number; height: number; drop: FlatLinkDrop };
 

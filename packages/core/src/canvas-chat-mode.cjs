@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { scopeKey } = require("@milagre/shared/chat-scopes");
 const { processWork } = require("@milagre/shared/chat-activity");
 
-const { sharedChatEligibility } = require("@milagre/shared/chat-links");
+const { hasRemoteEnd, sharedChatEligibility } = require("@milagre/shared/chat-links");
 
 const HISTORY = "This Chat is read-only. Choose a current Chat from the canvas.";
 const SEPARATED = "This shared Chat is read-only. Continue in a new Chat in either Worktree.";
@@ -212,6 +212,7 @@ function createCanvasChatModes({
     const snapshot = await registry.snapshot();
     const link = snapshot.links.find((item) => item.id === id);
     if (!link?.a.worktree_path || !link.b.worktree_path) throw new Error("Choose a Link between two Worktrees. Project Links keep separate Chats.");
+    if (mode === "shared" && hasRemoteEnd(link)) throw new Error(sharedChatEligibility(link, snapshot.projects));
     if (mode === "shared" && link.a.project_id === link.b.project_id)
       throw new Error("A shared Chat supports one Worktree per Project. Choose Worktrees from different Projects.");
     const paths = [link.a.worktree_path, link.b.worktree_path];

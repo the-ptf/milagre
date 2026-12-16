@@ -24,7 +24,7 @@ Settings › This Mac and the phone's Computers screen show a Map beside the Lis
 
 - **Routes are the real ones.** A driven computer's line names the route in use (`ComputerView.route`): LAN, Tailscale when the LAN address is in 100.64.0.0/10, else the relay's host. A paired device's line uses `PairedDevice.route`; on the phone, the current `lanRoutes` route. Not connected is gray, offline dashed, refused red.
 - **Two-way is joined by name.** A paired computer and a driven computer share no id (a device is keyed by its pairing key, a driven computer by this Mac's own id), so the map folds them into one two-way machine only when the name the device gave matches the driven computer's name. Renaming one side on this Mac splits them again. Phones never join.
-- Worktree Links aren't drawn: they never span computers.
+- Worktree Links aren't drawn, not even a Link to another computer's Worktree: the computer that stores it is the only one that knows it ([links](links.md#links-to-another-computer)).
 
 ## Browser pages on another computer
 
