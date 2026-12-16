@@ -139,16 +139,7 @@ impl ChatRef {
     }
 }
 
-/// The model picker's own state: the provider tab it shows, its search, the row the arrow keys reached, the effort
-/// slider's drag and the permissions menu.
-#[derive(Clone, Debug, Default)]
-pub struct PickerState {
-    pub provider: Option<&'static str>,
-    pub search: TextEdit,
-    pub active: Option<usize>,
-    pub dragging: bool,
-    pub permissions: bool,
-}
+pub use picker::PickerState;
 
 /// Everything the composer draws from.
 #[derive(Clone, Debug)]

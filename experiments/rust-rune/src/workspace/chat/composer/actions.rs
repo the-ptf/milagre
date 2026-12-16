@@ -8,7 +8,7 @@ use rune::{ClipboardContent, Key, KeyEvent, Tx};
 
 use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
 use super::sent::Unsent;
-use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
+use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, prompt, ready_now};
 use crate::app::State;
 use crate::data::{Delivery, NewChatRequest, OutgoingMessage, Provider, QueuedMessage, ScopeKey, then};
 use crate::logic::identity::providers::provider_from_id;
@@ -370,56 +370,6 @@ impl State {
         }
         let entry = self.composer.queued.remove(i);
         let _ = ready_now(self.source.remove_queued(chat.scope, chat.id, entry.id));
-    }
-
-    /// The model chip: opens the picker on the Chat's provider with an empty search, or closes it.
-    pub fn composer_toggle_picker(&mut self, tx: &mut Tx) {
-        let open = self.surfaces.is_open(super::bar::MODEL_CHIP);
-        self.surfaces.toggle(super::bar::MODEL_CHIP);
-        if !open {
-            self.composer.picker = Default::default();
-            tx.focus(picker::SEARCH, true);
-        }
-    }
-
-    /// Takes model `id` of `provider`; the effort stays when the model takes it. Closes the picker.
-    pub fn composer_choose_model(&mut self, provider: &str, id: &str) {
-        let models = self.composer.models.clone();
-        let Some(model) = models.iter().find(|model| model.provider == provider && model.id == id) else { return };
-        let c = &mut self.composer;
-        c.provider = model.provider;
-        c.model = model.id;
-        c.effort = catalog::effort_for(model, c.effort);
-        c.fast &= model.fast_mode;
-        c.ultracode &= model.ultracode;
-        self.surfaces.close();
-    }
-
-    /// A key in the picker's search: Up and Down move through the rows, Enter takes the row they reached, else the
-    /// first.
-    pub fn composer_picker_key(&mut self, key: &KeyEvent, _tx: &mut Tx) -> bool {
-        let models = picker::shown_models(&self.composer);
-        let picker = &mut self.composer.picker;
-        let n = models.len();
-        match key.key {
-            Key::Down | Key::Up if n > 0 => {
-                let down = key.key == Key::Down;
-                picker.active = Some(match picker.active {
-                    None if down => 0,
-                    None => n - 1,
-                    Some(at) if down => (at.min(n - 1) + 1) % n,
-                    Some(at) => (at.min(n - 1) + n - 1) % n,
-                });
-                true
-            }
-            Key::Enter => {
-                if let Some(model) = models.get(picker.active.unwrap_or(0).min(n.saturating_sub(1))) {
-                    self.composer_choose_model(model.provider, model.id);
-                }
-                true
-            }
-            _ => false,
-        }
     }
 
     /// New Chat (⌘N, the top bar's button): the tray, on the open Chat's Project, with the prompt focused.
