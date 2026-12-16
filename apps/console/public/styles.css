@@ -558,6 +558,15 @@ dialog p {
   color: var(--ink-2);
   line-height: 20px;
 }
+.remove {
+  width: 32px;
+  padding: 0;
+  color: var(--ink-3);
+}
+.remove:hover {
+  background: var(--red-tint);
+  color: var(--red-ink);
+}
 .tools {
   display: flex;
   align-items: center;

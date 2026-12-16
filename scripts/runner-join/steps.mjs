@@ -98,3 +98,20 @@ export function loadAgentPlist({ nodePath, script, log }) {
 </plist>
 `;
 }
+
+export function leavePaths(home) {
+  return {
+    runner: `${home}/actions-runner-milagre`,
+    loadAgent: `${home}/Library/LaunchAgents/${LOAD_AGENT}.plist`,
+    loadScript: `${home}/.milagre-console-agent/report-load.mjs`,
+    consoleEnv: `${home}/.private_keys/milagre-console.env`,
+  };
+}
+
+export function registeredName(runnerFile) {
+  try {
+    return JSON.parse(runnerFile.replace(/^﻿/, "")).agentName ?? null;
+  } catch {
+    return null;
+  }
+}

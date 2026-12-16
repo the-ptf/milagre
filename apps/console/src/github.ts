@@ -23,6 +23,7 @@ export interface Run {
 }
 
 export interface Runner {
+  id: number;
   name: string;
   online: boolean;
   busy: boolean;
@@ -117,15 +118,18 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
       },
     });
     if (!answer.ok) throw new GitHubError(`GitHub answered ${answer.status}`);
-    return (await answer.json()) as T;
+    return (answer.status === 204 ? undefined : await answer.json()) as T;
   }
   const jobsOf = async (run: ApiRun) =>
     (await get<{ jobs: ApiJob[] }>(`runs/${run.id}/jobs?per_page=100`)).jobs.filter((job) => job.conclusion !== "skipped").map(toJob);
   const withJobs = (runs: ApiRun[]) => Promise.all(runs.map(async (run) => toRun(run, await jobsOf(run))));
   return {
     async runners(): Promise<Runner[]> {
-      const { runners } = await get<{ runners: { name: string; status: string; busy: boolean }[] }>("runners?per_page=100");
-      return runners.map(({ name, status, busy }) => ({ name, online: status === "online", busy }));
+      const { runners } = await get<{ runners: { id: number; name: string; status: string; busy: boolean }[] }>("runners?per_page=100");
+      return runners.map(({ id, name, status, busy }) => ({ id, name, online: status === "online", busy }));
+    },
+    async removeRunner(id: number): Promise<void> {
+      await get<void>(`runners/${id}`, "DELETE");
     },
     async activeRuns(): Promise<{ runs: Run[]; more: number }> {
       const runsIn = async (status: string) => (await get<{ workflow_runs: ApiRun[] }>(`runs?per_page=50&status=${status}`)).workflow_runs;

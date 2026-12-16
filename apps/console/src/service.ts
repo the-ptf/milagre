@@ -38,16 +38,19 @@ const refuse = (status: number, error: string) => json({ error }, status);
 
 function kept<T>(fresh: number, now: () => number, read: () => Promise<T>) {
   let last: { at: number; value: Promise<T> } | null = null;
-  return () => {
-    if (last && now() - last.at < fresh) return last.value;
-    const value = read();
-    const entry = { at: now(), value };
-    last = entry;
-    value.catch(() => {
-      if (last === entry) last = null;
-    });
-    return value;
-  };
+  return Object.assign(
+    () => {
+      if (last && now() - last.at < fresh) return last.value;
+      const value = read();
+      const entry = { at: now(), value };
+      last = entry;
+      value.catch(() => {
+        if (last === entry) last = null;
+      });
+      return value;
+    },
+    { forget: () => (last = null) },
+  );
 }
 
 const jobsOn = (runs: Run[], computer: string): (Job & { run: Pick<Run, "title" | "branch" | "url"> })[] =>
@@ -124,6 +127,15 @@ export function consoleService({ origin, repository, loadToken, identify, github
     return json({ code: JOIN_PREFIX + btoa(JSON.stringify(code)), expiresAt });
   }
 
+  async function removeComputer(name: string) {
+    const runner = (await github.runners()).find((candidate) => candidate.name === name);
+    if (runner?.busy) return refuse(409, `${name} is running a build. Remove it when the build ends.`);
+    if (runner) await github.removeRunner(runner.id);
+    load.forget(name);
+    active.forget();
+    return new Response(null, { status: 204 });
+  }
+
   async function saveLoad(request: Request) {
     const report = parseLoadReport(await bodyOf(request));
     if (!report) return refuse(400, "This load report isn't valid.");
@@ -141,6 +153,8 @@ export function consoleService({ origin, repository, loadToken, identify, github
     if (path === "GET /api/updates") return json({ updates: await updates().list() });
     if (path === "GET /api/builds") return json(await buildsPage());
     if (path === "POST /api/join") return request.headers.get("origin") === origin ? joinCode() : refuse(403, "Open the console to add a computer.");
+    const computer = /^DELETE \/api\/computers\/([\w.-]{1,64})$/.exec(path);
+    if (computer) return request.headers.get("origin") === origin ? removeComputer(computer[1]!) : refuse(403, "Open the console to remove a computer.");
     const update = /^POST \/api\/updates\/([0-9a-f-]{36})$/.exec(path);
     if (update) return request.headers.get("origin") === origin ? turnUpdate(request, update[1]!) : refuse(403, "Open the console to change an update.");
     if (pathname.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return refuse(404, "Not found.");

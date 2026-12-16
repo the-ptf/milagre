@@ -77,7 +77,7 @@ function setup(
   const turned: unknown[] = [];
   let time = NOW;
   const answers: Record<string, unknown> = {
-    "runners?per_page=100": { runners: [{ name: "mbp", status: "online", busy: true }] },
+    "runners?per_page=100": { runners: [{ id: 7, name: "mbp", status: "online", busy: true }] },
     "runs?per_page=50&status=in_progress": { workflow_runs: [run(1)] },
     "runs?per_page=50&status=queued": { workflow_runs: [] },
     "runs?per_page=50&status=pending": { workflow_runs: [] },
@@ -124,6 +124,7 @@ function setup(
       const path = String(url).split("/actions/")[1]!;
       asked.push(path);
       methods.push(`${init?.method} ${path}`);
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
       return path in answers ? Response.json(answers[path]) : new Response("", { status: 404 });
     }),
     load,
@@ -261,6 +262,26 @@ test("Add computer hands out a join code only from the console itself, with a fr
     clientSecret: "secret",
   });
   assert.deepEqual(methods, ["POST runners/registration-token"]);
+});
+
+test("Remove takes a computer off GitHub and forgets its load, but never mid-build and only from the console", async () => {
+  const { call, load, methods, answers } = setup();
+  load.save(report, NOW);
+  load.save({ ...report, computer: "old-mini" }, NOW);
+  assert.equal((await call("DELETE", "/api/computers/mbp", undefined, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await setup({ kind: "computer" }).call("DELETE", "/api/computers/mbp")).status, 403);
+  const busy = await call("DELETE", "/api/computers/mbp");
+  assert.equal(busy.status, 409);
+  assert.match(((await busy.json()) as { error: string }).error, /running a build/);
+  answers["runners?per_page=100"] = { runners: [{ id: 7, name: "mbp", status: "offline", busy: false }] };
+  assert.equal((await call("DELETE", "/api/computers/mbp")).status, 204);
+  assert.equal((await call("DELETE", "/api/computers/old-mini")).status, 204);
+  assert.deepEqual(
+    methods.filter((method) => method.startsWith("DELETE")),
+    ["DELETE runners/7"],
+    "a computer that only reports its load has no runner to remove",
+  );
+  assert.deepEqual([...load.read("hour", NOW).keys()], []);
 });
 
 test("the live update is the newest one that is on, per native version", () => {

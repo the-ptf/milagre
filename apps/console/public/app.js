@@ -147,6 +147,18 @@ function computerCard({ name, online, load, job }, now) {
       h("span", { class: "tile" }, icon("laptop")),
       h("div", { class: "grow" }, h("h2", {}, name), h("div", { class: "small" }, detail)),
       online !== null && h("span", { class: `pill ${online ? "good" : "bad"}` }, online ? "Online" : "Offline"),
+      h(
+        "button",
+        {
+          class: "button remove",
+          "data-key": `remove-${name}`,
+          "aria-label": `Remove ${name}`,
+          title: `Remove ${name}`,
+          disabled: state.saving,
+          onclick: () => confirmRemove(name),
+        },
+        icon("trash-2"),
+      ),
     ),
     job && jobCard(job, now),
     load && meters(load, now),
@@ -537,6 +549,40 @@ async function addComputer() {
   }
 }
 
+function confirmRemove(name) {
+  const dialog = h("dialog", { "aria-label": `Remove ${name}?`, onclose: () => dialog.remove() });
+  const remove = async () => {
+    dialog.close();
+    change({ saving: true });
+    try {
+      await ask(`computers/${encodeURIComponent(name)}`, { method: "DELETE" });
+      state.error = "";
+    } catch (error) {
+      state.error = error.message;
+    }
+    change({ saving: false });
+    void refresh();
+  };
+  dialog.append(
+    h("h2", {}, `Remove ${name}?`),
+    h(
+      "p",
+      {},
+      "GitHub forgets its runner, so it takes no more builds, and the console forgets its load. On the Mac, run ",
+      h("span", { class: "mono" }, "npm run runner:leave"),
+      " to uninstall the runner, or it keeps reporting its load. Add it back any time with Add computer.",
+    ),
+    h(
+      "div",
+      { class: "actions" },
+      h("button", { class: "button secondary", onclick: () => dialog.close() }, "Cancel"),
+      h("button", { class: "button danger", onclick: remove }, "Remove"),
+    ),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function confirmOff(update) {
   const dialog = h("dialog", { "aria-label": "Turn this update off?", onclose: () => dialog.remove() });
   const off = () => {
@@ -563,6 +609,7 @@ async function ask(path, options) {
     location.reload();
     throw new Error("Signing in again…");
   }
+  if (answer.status === 204) return null;
   const body = await answer.json();
   if (!answer.ok) throw new Error(answer.status === 502 ? `${body.error} ${GITHUB_TOKEN_HELP}` : body.error);
   return body;

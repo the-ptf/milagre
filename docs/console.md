@@ -6,7 +6,7 @@
 
 Cloudflare Access sits in front of the whole hostname, and the Worker checks Access's signature again on every request, so a route that reaches the Worker around Access still answers 403. A signature with an email is a person, who can use everything. A signature from the one service token named in `LOAD_CLIENT_ID` is a computer, which can only `POST /api/load`. Any other service token is refused.
 
-The console changes two things: whether a phone update is on, and which computers may run builds (Add computer). It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Approving or rerunning a build opens GitHub: the console's GitHub token can read Actions and manage runners, nothing else.
+The console changes two things: whether a phone update is on, and which computers may run builds (Add computer and Remove). It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Approving or rerunning a build opens GitHub: the console's GitHub token can read Actions and manage runners, nothing else.
 
 Run titles come from anyone who opens a pull request. The page builds its elements from text (`public/dom.js`), never from HTML strings, and the content policy allows only its own files.
 
@@ -42,7 +42,7 @@ To add one:
 3. It installs the runner in `~/actions-runner-milagre`, named after the Mac (`--name` overrides it, `--replace` sets up an existing one anew), writes the runner's `.env` and `.path` from what it found instead of copying the shell's, installs it with `svc.sh` and drops `SessionCreate` from its LaunchAgent, which breaks code signing.
 4. It copies `agent/report-load.mjs` to `~/.milagre-console-agent`, writes `~/.private_keys/milagre-console.env` (mode 600) with `CONSOLE_COMPUTER` set to the runner's name, and loads the LaunchAgent `com.milagre.console-load` (every 30 seconds, Node 24.2 or newer). launchd doesn't run it while the Mac sleeps, so the page says how old the last report is.
 
-What stays by hand: keeping the Mac awake on power, and, unless the App Store Connect key is an Admin key (then Xcode signs with a cloud-managed certificate), importing the Apple Distribution certificate into the user's login keychain. Release secrets come from the `mobile-release` environment on every run, so nothing else is copied. To remove a computer, run `./svc.sh uninstall` and `./config.sh remove` in `~/actions-runner-milagre`, and `launchctl bootout gui/$(id -u)/com.milagre.console-load`.
+What stays by hand: keeping the Mac awake on power, and, unless the App Store Connect key is an Admin key (then Xcode signs with a cloud-managed certificate), importing the Apple Distribution certificate into the user's login keychain. Release secrets come from the `mobile-release` environment on every run, so nothing else is copied. To remove a computer, use the trash button on its card in the console: the Worker deletes its runner on GitHub, so it takes no more builds, and forgets its load. It refuses while that computer runs a build. Then run `npm run runner:leave` on the Mac, which uninstalls the runner, deletes `~/actions-runner-milagre` and stops the load reporter and deletes its key; without it the Mac keeps reporting its load and shows up again, without a runner. Either step can come first.
 
 ## Running it locally
 

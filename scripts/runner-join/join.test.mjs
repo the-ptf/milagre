@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import {
   JOIN_PREFIX,
   LOAD_AGENT,
+  leavePaths,
+  registeredName,
   checkDownload,
   consoleEnv,
   decodeJoinCode,
@@ -80,4 +82,15 @@ test("the load reporter is a LaunchAgent every 30 seconds with the console's ser
   assert.match(plist, /<key>StartInterval<\/key>\n {2}<integer>30<\/integer>/);
   assert.match(plist, /\/a &amp; b\/report-load\.mjs/);
   assert.doesNotMatch(plist, /secret/i);
+});
+
+test("leaving removes the runner folder, the load reporter and its key, and names the runner to remove in the console", () => {
+  assert.deepEqual(leavePaths("/Users/mini"), {
+    runner: "/Users/mini/actions-runner-milagre",
+    loadAgent: `/Users/mini/Library/LaunchAgents/${LOAD_AGENT}.plist`,
+    loadScript: "/Users/mini/.milagre-console-agent/report-load.mjs",
+    consoleEnv: "/Users/mini/.private_keys/milagre-console.env",
+  });
+  assert.equal(registeredName('\uFEFF{"agentId":3,"agentName":"mac-mini"}'), "mac-mini");
+  assert.equal(registeredName("not json"), null);
 });
