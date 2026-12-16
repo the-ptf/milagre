@@ -136,6 +136,10 @@ function useBrowserSession(hostId?: string, chatId?: string) {
   return { ...session, client: allComputers.clientFor(hostId), snapshot: null };
 }
 
+function canComment(chatId: string | undefined, loaded: boolean) {
+  return loaded && chatId !== "angelo:today";
+}
+
 export function BrowserSheet({
   hostId,
   chatId,
@@ -341,7 +345,7 @@ export function BrowserSheet({
     else if (id === "pages") openPages();
   };
 
-  const commentButton = selected && loaded && (
+  const commentButton = selected && canComment(chatId, loaded) && (
     <CircleButton
       key="comment"
       label={commenting ? "Stop commenting" : "Comment on the page"}

@@ -57,7 +57,9 @@ async function readGithub(client: Client, projects: readonly { path: string; nam
     if (result && ("issues" in result || result.code === "issues-off" || result.code === "no-github")) read += 1;
     github.push(...todayGithub(result, project));
   }
-  return projects.length && !read ? null : { items: github, complete: read === projects.length };
+  if (projects.length && !read) return null;
+  const complete = read === projects.length;
+  return { items: github, complete, failure: complete ? undefined : "read" };
 }
 
 const readLinear = (client: Client) =>
@@ -114,7 +116,7 @@ export function useOrchestratorToday() {
         const previous = last.client === client ? last.feeds : NO_FEEDS;
         return { client, feeds: { ...previous, [feed]: todayFeed<Items[K]>(previous[feed], value) } };
       });
-      return value?.complete;
+      return value !== null && !value.failure;
     }
     void publish(
       "pullRequests",

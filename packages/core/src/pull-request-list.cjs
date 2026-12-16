@@ -221,6 +221,15 @@ function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
 
 const fingerprint = (entry) => JSON.stringify([entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
 
+function needsFreshWindow(entry, at) {
+  return (
+    entry.refreshFailed !== false ||
+    entry.errors.length > 0 ||
+    at - entry.at >= LIST_TTL_MS ||
+    [...entry.queries.values()].some((query) => query.sources.some((source) => !("oldest" in source)))
+  );
+}
+
 function createPullRequestList({
   exec = defaultExec,
   env = process.env,
@@ -302,6 +311,7 @@ function createPullRequestList({
       const errors = [];
       let viewer = null;
       let incomplete = false;
+      let refreshFailed = false;
       await Promise.all(
         searchQueries(repos, state).map(async (q) => {
           const previous = before?.queries.get(q);
@@ -310,6 +320,7 @@ function createPullRequestList({
             viewer ??= read.viewer;
             queries.set(q, { at: read.at, rows: read.rows, sources: read.sources });
           } catch (error) {
+            refreshFailed = true;
             if (!previous) {
               if (error.partial) {
                 const { viewer: seen, ...query } = error.partial;
@@ -328,7 +339,7 @@ function createPullRequestList({
       );
       if (life.closed) throw new Error("The pull request list closed.");
       if (!live(generation)) return refresh(state, projects);
-      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, ...(incomplete ? { incomplete } : {}) };
+      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, refreshFailed, ...(incomplete ? { incomplete } : {}) };
       lists.set(state, entry);
       persist();
       if (fingerprint(before) !== fingerprint(entry)) onChange(state);
@@ -376,35 +387,38 @@ function createPullRequestList({
     return work;
   }
 
+  async function coverMerged(entry, updatedSince) {
+    if (entry.refreshFailed || entry.errors.length || entry.incomplete) return false;
+    const before = fingerprint(entry);
+    const results = await Promise.all(
+      [...entry.queries].flatMap(([q, query]) => query.sources.map((source) => pages.readSince(q, query.rows, source, updatedSince).catch(() => false))),
+    );
+    if (entry !== lists.get("merged")) return false;
+    persist();
+    if (before !== fingerprint(entry)) onChange("merged");
+    return results.every(Boolean);
+  }
+
   /**
    * The list for `state`, at once from the last read when there is one (read again behind it when stale or missing a
-   * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all.
+   * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all. A merged date window
+   * waits for a fresh first page and every continuation needed to cover it.
    */
   async function list({ projects, state = "open", force = false, more = false, updatedSince, chatsFor = () => [] }) {
     const key = state in STATE_QUALIFIER ? state : "open";
     watched.set(key, { at: now(), projects });
     await sameAccount();
+    const recent = key === "merged" && Number.isFinite(updatedSince);
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
-    else if (force || !entry) entry = await refresh(key, projects);
-    const recent = key === "merged" && Number.isFinite(updatedSince);
-    let covered = null;
-    if (recent) {
-      if (entry.errors.length || [...entry.queries.values()].some((query) => query.sources.some((source) => !("oldest" in source)))) {
-        entry = await refresh(key, projects);
-      }
-      const results = await Promise.all(
-        [...entry.queries].flatMap(([q, query]) => query.sources.map((source) => pages.readSince(q, query.rows, source, updatedSince).catch(() => false))),
-      );
-      if (results.every(Boolean) && !entry.incomplete && !entry.errors.length) covered = entry;
-      persist();
-    }
+    if (!entry || (force && !more) || (recent && needsFreshWindow(entry, now()))) entry = await refresh(key, projects);
+    const covered = recent && (await coverMerged(entry, updatedSince)) ? entry : null;
     const byRepo = await repositories(projects, !force);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
     if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
     const result = answer(key, entry, byRepo, stats, chatsFor);
-    if (covered === entry && !missing) result.coveredSince = updatedSince;
+    if (recent) result.coveredSince = covered === entry && !missing ? updatedSince : null;
     return result;
   }
 

@@ -38,7 +38,7 @@ async function readGithub(projects: readonly { path: string; name: string }[]): 
     ),
   );
   const complete = reads.every((result) => result && ("issues" in result || result.code === "issues-off" || result.code === "no-github"));
-  return { items: projects.flatMap((project, i) => todayGithub(reads[i], project)), complete };
+  return { items: projects.flatMap((project, i) => todayGithub(reads[i], project)), complete, failure: complete ? undefined : "read" };
 }
 
 function useSources(projects: readonly { path: string; name: string }[]) {
@@ -60,7 +60,7 @@ function useSources(projects: readonly { path: string; name: string }[]) {
         .then((pullRequests) => {
           if (!alive || read !== reads) return;
           setSources((last) => ({ ...last, pullRequests: todayFeed(last.pullRequests, pullRequests) }));
-          if (!pullRequests.complete && retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
+          if (pullRequests.failure && retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
         })
         .finally(() => finish("pullRequests"));
       void readLinear()
@@ -105,7 +105,7 @@ export function useOrchestratorToday({
     pullRequests: sources.pullRequests?.complete === false,
     linear: !project && sources.linear?.complete === false,
     github: sources.github?.complete === false,
-    routines: false,
+    routines: Boolean(byComputer[LOCAL_COMPUTER]?.error),
   };
   const today = useMemo(
     () =>

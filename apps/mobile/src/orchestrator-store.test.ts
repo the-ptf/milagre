@@ -358,5 +358,9 @@ test("a host that ignores the Today opener setting cannot confirm a successful c
   );
   await store.refresh();
   await assert.rejects(store.saveSettings({ todayOpenOnGithub: true }), /Update Milagre/);
+  await store.refresh();
   assert.equal(store.get().snapshot?.settings.todayOpenOnGithub, false);
+  assert.match(store.get().todaySaveError, /Update Milagre/);
+  await store.saveSettings({ todayOpenOnGithub: false });
+  assert.equal(store.get().todaySaveError, "");
 });

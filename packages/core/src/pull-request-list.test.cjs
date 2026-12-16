@@ -385,6 +385,56 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
 
 const minutes = (count) => new Date(Date.UTC(2026, 10, 1) + count * 60_000).toISOString();
 
+test("Today waits for stale merged rows and never certifies a quiet failure", async () => {
+  let at = 0;
+  let newest = 1;
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    if (!newest) return badGateway();
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(newest, { state: "MERGED", updatedAt: minutes(newest) })] } } };
+  });
+  const list = createPullRequestList({ exec, now: () => at, retry: noWait });
+  const options = { projects: [projects[0]], state: "merged" };
+  const updatedSince = Date.parse(minutes(0));
+  const today = () => list.list({ ...options, updatedSince });
+  await list.list(options);
+  at = 31_000;
+  newest = 2;
+  assert.ok((await today()).items.some(({ number }) => number === 2));
+  newest = 0;
+  const quiet = await list.list({ ...options, force: true });
+  assert.deepEqual(quiet.errors, []);
+  assert.ok(quiet.items.length);
+  assert.equal((await today()).coveredSince, null);
+  newest = 3;
+  const recovered = await today();
+  assert.equal(recovered.coveredSince, updatedSince);
+  assert.ok(recovered.items.some(({ number }) => number === 3));
+  list.close();
+});
+
+test("a Today read notifies other merged lists only when pagination changes rows", async () => {
+  const { exec } = fakeGh((query, q, args) => {
+    if (isStats(query)) return { data: {} };
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const first = !args.includes("after=next");
+    const nodes = [slim(first ? 1 : 2, { state: "MERGED", updatedAt: minutes(first ? 10 : -1) })];
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: first, endCursor: "next" } } } };
+  });
+  const changes = [];
+  const list = createPullRequestList({ exec, onChange: (state) => changes.push(state) });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  changes.length = 0;
+  const today = () => list.list({ ...options, updatedSince: Date.parse(minutes(0)) });
+  assert.equal((await today()).items.length, 2);
+  assert.deepEqual(changes, ["merged"]);
+  await today();
+  assert.deepEqual(changes, ["merged"]);
+  list.close();
+});
+
 test("Today pages from the refreshed first page even with retained history and a failed continuation", async () => {
   let today = false;
   let fail = false;
@@ -409,7 +459,7 @@ test("Today pages from the refreshed first page even with retained history and a
     fail = true;
     const updatedSince = Date.parse(minutes(1));
     const partial = await list.list({ ...options, updatedSince, force: true });
-    assert.equal(partial.coveredSince, undefined);
+    assert.equal(partial.coveredSince, null);
     fail = false;
     const result = await list.list({ ...options, updatedSince });
     assert.equal(result.coveredSince, updatedSince);

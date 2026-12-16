@@ -102,7 +102,7 @@ export function todayDestination(
 ): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
 export function todayLoading(feeds: { pullRequests: boolean; github: boolean; linear: boolean; routines: boolean }): Record<keyof TodaySections, boolean>;
 
-export type TodayFeed<T> = { items: T[]; complete: boolean };
+export type TodayFeed<T> = { items: T[]; complete: boolean; failure?: "read" | "workspace" };
 export function todayFeed<T>(previous: TodayFeed<T> | undefined, result: TodayFeed<T> | null): TodayFeed<T>;
 export function todayActivity(
   done: TodayDone[],

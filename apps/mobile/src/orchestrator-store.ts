@@ -19,6 +19,7 @@ export type OrchestratorState = {
   /** Settings read by this connection, including successful saves but excluding optimistic edits. */
   savedSettings: OrchestratorSettings | null;
   error: string;
+  todaySaveError: string;
   unavailable: boolean;
   /** The computer's Milagre predates the conversation: its snapshot has no messages, so sends would never get a reply. */
   noConversation: boolean;
@@ -37,6 +38,7 @@ export const EMPTY_ORCHESTRATOR: OrchestratorState = {
   snapshot: null,
   savedSettings: null,
   error: "",
+  todaySaveError: "",
   unavailable: false,
   noConversation: false,
   loading: true,
@@ -76,6 +78,7 @@ const sameState = (a: OrchestratorState, b: OrchestratorState) =>
   a.snapshot === b.snapshot &&
   a.savedSettings === b.savedSettings &&
   a.error === b.error &&
+  a.todaySaveError === b.todaySaveError &&
   a.unavailable === b.unavailable &&
   a.noConversation === b.noConversation &&
   a.loading === b.loading &&
@@ -288,7 +291,7 @@ export function createOrchestratorStore(
     async saveSettings(patch: SettingsPatch) {
       const entry = { patch };
       patches = [...patches, entry];
-      emit({ error: "" });
+      emit({ error: "", todaySaveError: "" });
       try {
         const saved = await run<OrchestratorSettings>("orchestrator:settings:save", [patch]);
         if (patch.todayOpenOnGithub !== undefined && saved?.todayOpenOnGithub !== patch.todayOpenOnGithub) {
@@ -300,7 +303,8 @@ export function createOrchestratorStore(
         if (confirmed?.settings.enabled) openLive();
       } catch (failure) {
         patches = patches.filter((item) => item !== entry);
-        emit({ error: message(failure, "Could not change this setting.") });
+        const error = message(failure, "Could not change this setting.");
+        emit(patch.todayOpenOnGithub === undefined ? { error } : { todaySaveError: error });
         throw failure;
       }
     },

@@ -11132,8 +11132,11 @@ test("Today opens the browser on Angelo's computer without changing the current 
   const home = { url: "home", call: async () => [] };
   const h = browserHost({ url: "current" }, home);
   t.after(() => h.cleanup());
-  const tree = h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
-  assert.equal(find(tree, (node) => node.type?.name === "BrowserWebView").props.client, home);
+  const render = () => h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
+  const page = find(render(), (node) => node.type?.name === "BrowserWebView");
+  assert.equal(page.props.client, home);
+  page.props.onLoaded(true);
+  assert.ok(!find(render(), (node) => node.props?.label === "Comment on the page"));
 });
 
 test("mobile browser link loads on the device without opening a desktop page", async (t) => {

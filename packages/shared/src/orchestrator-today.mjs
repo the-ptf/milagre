@@ -268,15 +268,22 @@ export async function readTodayLinear(read) {
   const first = await quiet();
   if (!first) return null;
   const others = (first.workspaces ?? []).filter(({ id }) => id !== first.workspace);
-  const lists = [first, ...(await Promise.all(others.map(({ id }) => quiet(id))))];
+  const secondary = await Promise.all(
+    others.map(async ({ id }) => {
+      const list = await quiet(id);
+      return list?.workspace === id ? list : null;
+    }),
+  );
+  const lists = [first, ...secondary];
   const items = lists
     .flatMap((list) => list?.issues ?? [])
     .filter(({ state }) => !CLOSED_LINEAR.has(state?.type))
     .map(({ key, title, url, priority, projectName }) => ({ key, title, url, ...(projectName ? { projectName } : {}), ...(priority ? { priority } : {}) }));
   const complete = lists.every((list, i) => {
     if (list?.notConnected) return i === 0 && !list.workspace;
-    return list?.today && (i === 0 || list.workspace === others[i - 1].id);
+    return list?.today;
   });
+  if (lists.some((list) => !list || (list.notConnected && list.workspace))) return { items, complete: false, failure: "workspace" };
   return { items, complete };
 }
 
@@ -321,12 +328,18 @@ export async function readTodayPullRequests(read, now) {
   };
   const [open, merged] = await Promise.all([quiet({ state: "open" }), quiet({ state: "merged", updatedSince })]);
   const valid = (list) => Array.isArray(list?.items) && !list.errors?.length;
-  const complete = valid(open) && valid(merged) && merged.coveredSince === updatedSince;
-  return { items: [...(open?.items ?? []), ...(merged?.items ?? [])], complete };
+  const failed = !valid(open) || !valid(merged) || merged.coveredSince === null;
+  const complete = !failed && merged.coveredSince === updatedSince;
+  const items = [...(open?.items ?? []), ...(merged?.items ?? [])];
+  return failed ? { items, complete: false, failure: "read" } : { items, complete };
 }
 
 export function todayFeed(previous, result) {
-  const complete = result?.complete ?? false;
-  const items = complete || !previous?.items.length ? (result?.items ?? []) : previous.items;
-  return { items, complete };
+  if (result && !result.failure) return result;
+  if (!previous || previous.failure) return result ?? previous ?? { items: [], complete: false, failure: "read" };
+  if (result?.failure === "workspace") {
+    const previousUrls = new Set(previous.items.map((item) => item.url));
+    return { items: result.items.filter((item) => previousUrls.has(item.url)), complete: false };
+  }
+  return { items: previous.items, complete: false };
 }
