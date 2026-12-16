@@ -89,7 +89,7 @@ function composerKeys(
 
 function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
   if (placement === "hidden") return "hidden";
-  return ledge || queued > 0 ? "composer-over-ledge relative -mt-3.5" : undefined;
+  return ledge || queued > 0 ? "relative -mt-3.5" : undefined;
 }
 
 function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
@@ -98,7 +98,13 @@ function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
 }
 
 function ComposerLedge({ children, top = "pt-1" }: { children: ReactNode; top?: "pt-1" | "pt-2" }) {
-  return <div className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 ${top}`}>{children}</div>;
+  return (
+    <div
+      className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 [mask-image:linear-gradient(to_bottom,black_calc(100%-0.875rem),transparent_calc(100%-0.875rem))] ${top}`}
+    >
+      {children}
+    </div>
+  );
 }
 
 function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {

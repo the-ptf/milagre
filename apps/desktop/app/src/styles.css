@@ -777,8 +777,7 @@ a {
   position: relative;
 }
 [data-tray-slot="docked"]:not(:empty) + div .promptbar-surface:not([data-ultracode]),
-[data-tray-slot="docked"]:not(:empty) + .promptbar-surface,
-.composer-over-ledge .promptbar-surface:not([data-ultracode]) {
+[data-tray-slot="docked"]:not(:empty) + .promptbar-surface {
   background-color: var(--surface);
 }
 [data-tray-slot] [role="listbox"] {
