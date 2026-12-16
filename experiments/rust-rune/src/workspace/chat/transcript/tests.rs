@@ -352,6 +352,14 @@ fn a_clock_that_takes_another_shape_builds_the_transcript_for_its_wider_box() {
 }
 
 #[test]
+fn a_fold_header_hugs_its_content_instead_of_filling_the_column() {
+    let (rt, _) = runtime_with(|_| {});
+    let header = rt.presented("chat/fold/live.f/header").expect("the folded calls").0;
+    let column = rt.presented("chat/scroll").expect("the transcript").0;
+    assert!(header[2] < column[2] / 2.0, "the header {header:?} ends with its content, not at the column's edge {column:?}");
+}
+
+#[test]
 fn a_fold_header_is_named_by_what_it_shows() {
     let (mut rt, _) = runtime_with(|_| {});
     press(&mut rt, "chat/fold/live.f/header");

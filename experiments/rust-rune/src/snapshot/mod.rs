@@ -244,6 +244,7 @@ pub const SCENES: &[Scene] = &[
     ("canvas-needs-you", crate::canvas::scenes::needs_you),
     ("canvas-zoomed", crate::canvas::scenes::zoomed),
     ("link", crate::canvas::scenes::link),
+    ("link-new-chat", crate::canvas::scenes::link_new_chat),
     ("link-changes", crate::canvas::scenes::link_changes),
     ("link-canvas", crate::canvas::scenes::link_canvas),
     ("routine-heartbeat", crate::routines::scenes::heartbeat),

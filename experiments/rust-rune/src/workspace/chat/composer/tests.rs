@@ -474,6 +474,16 @@ fn typed_mentions_become_chips_as_they_are_typed() {
     assert_eq!(rt.state.composer.prompt(), "see @src/app.rs and /tldr now");
 }
 
+#[test]
+fn a_computer_mention_this_window_does_not_list_becomes_a_chip_once_something_follows() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "Send to @computer:Elsewhere");
+    assert_eq!(rt.state.composer.edit.pills().count(), 0, "the name being typed at the end stays text");
+    type_text(&mut rt, " now");
+    assert_eq!(rt.state.composer.edit.pills().count(), 1, "{:?}", rt.state.composer.edit.text);
+    assert_eq!(rt.state.composer.prompt(), "Send to @computer:Elsewhere now");
+}
+
 fn blocked_pr() -> crate::data::PullRequest {
     crate::data::PullRequest {
         number: Some(42),

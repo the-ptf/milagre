@@ -124,7 +124,7 @@ pub fn long_lines(s: &mut State) {
     for (n, entry) in std::rc::Rc::make_mut(&mut s.sidebar.lists).entries.iter_mut().enumerate() {
         let Entry::Chat { row, .. } = entry else { continue };
         row.project = "northwind-harbour-logistics-monorepo".into();
-        row.computer = "Santo's long-named studio computer".into();
+        row.computer = "Harbor office long-named studio computer".into();
         row.diff = Some((1204, 87));
         row.linear = Some("NWH-1042".into());
         row.prs = vec![PrBadge { number: Some(1471), icon: PrIcon::Ready, tone: PrTone::Green, description: "Ready to merge".into() }; 1 + n % 2];
