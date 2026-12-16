@@ -54,6 +54,7 @@ export type PullRequestList = {
   fetchedAt: number;
   /** The requested start of a verified merged window, null on a failed read, absent on older hosts or ordinary lists. */
   coveredSince?: number | null;
+  refreshFailed?: boolean;
   repos: string[];
   items: PullRequestListItem[];
   errors: string[];

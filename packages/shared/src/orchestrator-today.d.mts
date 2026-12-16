@@ -100,14 +100,20 @@ export function todayDestination(
   item: TodayItem | TodayDone,
   openOnGithub: boolean,
 ): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
-export function todayLoading(feeds: { pullRequests: boolean; github: boolean; linear: boolean; routines: boolean }): Record<keyof TodaySections, boolean>;
+export function todayLoading(feeds: {
+  pullRequests: boolean;
+  github: boolean;
+  linear: boolean;
+  routines: boolean;
+  openOnly?: boolean;
+}): Record<keyof TodaySections, boolean>;
 
-export type TodayFeed<T> = { items: T[]; complete: boolean; failure?: "read" | "workspace" };
+export type TodayFeed<T> = { items: T[]; complete: boolean; failure?: "read" | "workspace" | "open" };
 export function todayFeed<T>(previous: TodayFeed<T> | undefined, result: TodayFeed<T> | null): TodayFeed<T>;
 export function todayActivity(
   done: TodayDone[],
   linearCount: number | null,
-  unavailable?: { pullRequests?: boolean; linear?: boolean },
+  unavailable?: { pullRequests?: boolean; linear?: boolean; openOnly?: boolean },
 ): { label: string; count: number | null; percent: number }[];
 export function readTodayPullRequests(
   read: (request: { state: "open" | "merged"; updatedSince?: number }) => Promise<PullRequestList>,

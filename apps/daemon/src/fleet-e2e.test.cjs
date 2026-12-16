@@ -231,6 +231,9 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
     return true;
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
+  await assert.rejects(call("linear:issues", { today: true, workspace: "other" }), { status: 403 });
+  assert.ok(!calls.includes("linear:issues"));
+  assert.equal(await call("linear:issues", { query: "ENG" }), true);
   const permission = { chatId: project + "#1", requestId: "merge:1" };
   for (const decision of ["approve-merge", "allow", "deny"])
     await assert.rejects(call("agent:respond-permission", { ...permission, decision }), { status: 403 });

@@ -414,6 +414,32 @@ test("Today waits for stale merged rows and never certifies a quiet failure", as
   list.close();
 });
 
+test("quiet open PR failures notify subscribers once and recover with identical rows", async () => {
+  let down = false;
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return { data: {} };
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    if (down) return badGateway();
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(1)] } } };
+  });
+  const changes = [];
+  const list = createPullRequestList({ exec, retry: noWait, onChange: (state) => changes.push(state) });
+  const read = () => list.list({ projects: [projects[0]], force: true });
+  const first = await read();
+  changes.length = 0;
+  down = true;
+  const quiet = await read();
+  assert.deepEqual(quiet.errors, []);
+  assert.deepEqual(quiet.items, first.items);
+  assert.equal(quiet.refreshFailed, true);
+  await read();
+  assert.deepEqual(changes, ["open"]);
+  down = false;
+  assert.ok(!(await read()).refreshFailed);
+  assert.deepEqual(changes, ["open", "open"]);
+  list.close();
+});
+
 test("a Today read notifies other merged lists only when pagination changes rows", async () => {
   const { exec } = fakeGh((query, q, args) => {
     if (isStats(query)) return { data: {} };

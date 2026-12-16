@@ -226,6 +226,14 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
       ["A-1"],
     );
   }
+  const firstFailed = await readTodayLinear((workspace) =>
+    workspace ? lists[workspace] : { error: "continuation failed", workspace: "one", workspaces: workspaces.slice(0, 2) },
+  );
+  assert.equal(firstFailed.complete, false);
+  assert.deepEqual(
+    todayFeed(complete, firstFailed).items.map(({ key }) => key),
+    ["B-1"],
+  );
   lists.one = { error: "Linear access was revoked", notConnected: true, workspace: "one", workspaces };
   assert.deepEqual(
     (await readTodayLinear(read)).items.map(({ key }) => key),
@@ -433,6 +441,26 @@ test("a failed refresh keeps a successful empty Today feed empty", async () => {
   const partial = await readTodayPullRequests(({ state }) => (state === "open" ? { items: [pr(1)] } : { items: [], coveredSince: null }), NOW);
   assert.deepEqual(todayFeed(empty, partial), { items: [], complete: false });
   assert.deepEqual(todayFeed(undefined, partial).items, [pr(1)]);
+});
+
+test("a quiet open PR failure retains open rows and still updates the covered merge count", async () => {
+  const previous = { items: [pr(1), pr(2)], complete: true };
+  const merged = pr(2, { state: "MERGED", mergedAt: new Date(NOW).toISOString() });
+  const read = (refreshFailed) =>
+    readTodayPullRequests(
+      ({ state, updatedSince }) => (state === "open" ? { items: [], errors: [], refreshFailed } : { items: [merged], coveredSince: updatedSince }),
+      NOW,
+    );
+  const quiet = await read(true);
+  const feed = todayFeed(previous, quiet);
+  assert.deepEqual(todayFeed(undefined, { ...quiet, items: [pr(2), merged] }).items, [merged]);
+  assert.equal(feed.complete, false);
+  assert.equal(feed.failure, "open");
+  assert.deepEqual(feed.items, [pr(1), merged]);
+  const failed = { pullRequests: true, openOnly: true, github: false, linear: false, routines: false };
+  assert.deepEqual(todayLoading(failed), { needs: true, queue: true, working: true, done: false });
+  assert.equal(todayActivity([{ pr: merged }], null, failed)[0].count, 1);
+  assert.deepEqual(todayFeed(feed, await read(false)), { items: [merged], complete: true });
 });
 
 test("Today never treats failed, incomplete or unsupported PR reads as an exact total", async () => {

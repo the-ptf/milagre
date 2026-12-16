@@ -489,7 +489,7 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
       </div>
       <SaveLoginCard chatKey={chatKey} tabId={tab.id} anchor={anchor} />
       <PasswordWarningCard tabId={tab.id} anchor={anchor} />
-      <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />
+      {chatKey !== "angelo:today" && <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />}
     </form>
   );
 }

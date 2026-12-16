@@ -149,6 +149,7 @@ function answer(state, entry, byRepo, stats, chatsFor = () => []) {
     repos,
     items: [...items.values()],
     errors: entry.errors,
+    ...(entry.refreshFailed ? { refreshFailed: true } : {}),
     ...(state !== "open" ? { pages, ...(hasMore ? { hasMore } : {}) } : {}),
   };
 }
@@ -219,7 +220,8 @@ function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
   };
 }
 
-const fingerprint = (entry) => JSON.stringify([entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
+const fingerprint = (entry) =>
+  JSON.stringify([Boolean(entry?.refreshFailed), entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
 
 function needsFreshWindow(entry, at) {
   return (

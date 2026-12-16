@@ -108,13 +108,17 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
   }
   commands.handle("pull-requests:list", async (_event, request = {}) => {
     await environmentReady;
+    const updatedSince = request?.updatedSince;
+    if (request?.state === "merged" && Number.isFinite(updatedSince) && updatedSince < Date.now() - 26 * 60 * 60_000) {
+      throw new Error("The merged pull request window is limited to the last 26 hours.");
+    }
     const byUrl = chatsByUrl();
     return pullRequestList.list({
       projects: await pullRequestProjects(commands),
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
       more: request?.more === true,
-      updatedSince: request?.updatedSince,
+      updatedSince,
       chatsFor: (url) => byUrl.get(url) ?? [],
     });
   });

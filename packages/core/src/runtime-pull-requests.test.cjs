@@ -150,7 +150,10 @@ test("pull-requests:list reads every recent Project's repository with its origin
   await runtime.openProject(project);
   assert.equal((await runtime.invoke("project:recent"))[0].origin, undefined);
   execFileSync("git", ["-C", project, "remote", "add", "origin", "git@github.com:Acme/Web.git"], { stdio: "ignore" });
-  const answer = await runtime.invoke("pull-requests:list", [{ state: "merged", force: true }]);
+  await assert.rejects(runtime.invoke("pull-requests:list", [{ state: "merged", updatedSince: 0 }]), /26 hours/);
+  const updatedSince = Date.now() - 25 * 60 * 60_000;
+  const answer = await runtime.invoke("pull-requests:list", [{ state: "merged", force: true, updatedSince }]);
+  assert.equal(calls[0].updatedSince, updatedSince);
   assert.deepEqual(answer.chats, []);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].state, "merged");

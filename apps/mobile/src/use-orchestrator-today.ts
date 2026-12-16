@@ -138,6 +138,7 @@ export function useOrchestratorToday() {
   );
   const refresh = useCallback(() => setTick((count) => count + 1), []);
   const failed = {
+    openOnly: feeds.pullRequests?.failure === "open",
     pullRequests: !client || feeds.pullRequests?.complete === false,
     linear: !client || feeds.linear?.complete === false,
     github: !client || feeds.github?.complete === false,

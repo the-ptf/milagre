@@ -102,6 +102,7 @@ export function useOrchestratorToday({
   const { routines, byComputer } = useRoutines();
   const mine = useMemo(() => routines.filter((routine) => computerOfRoutine(routine) === LOCAL_COMPUTER) as unknown as TodayRoutine[], [routines]);
   const failed = {
+    openOnly: sources.pullRequests?.failure === "open",
     pullRequests: sources.pullRequests?.complete === false,
     linear: !project && sources.linear?.complete === false,
     github: sources.github?.complete === false,

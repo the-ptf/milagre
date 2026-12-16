@@ -262,7 +262,7 @@ export async function readTodayLinear(read) {
     const result = await Promise.resolve()
       .then(() => read(workspace))
       .catch(() => null);
-    if (result?.notConnected) return { ...result, issues: [] };
+    if (result?.notConnected || (result?.error && result.workspace)) return { ...result, issues: [] };
     return Array.isArray(result?.issues) ? result : null;
   };
   const first = await quiet();
@@ -283,7 +283,7 @@ export async function readTodayLinear(read) {
     if (list?.notConnected) return i === 0 && !list.workspace;
     return list?.today;
   });
-  if (lists.some((list) => !list || (list.notConnected && list.workspace))) return { items, complete: false, failure: "workspace" };
+  if (lists.some((list) => !list || ((list.error || list.notConnected) && list.workspace))) return { items, complete: false, failure: "workspace" };
   return { items, complete };
 }
 
@@ -303,12 +303,12 @@ export function todayDestination(item, openOnGithub) {
   return { kind: "browser", url: item.url };
 }
 
-export function todayLoading({ pullRequests, github, linear, routines }) {
-  return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests };
+export function todayLoading({ pullRequests, github, linear, routines, openOnly }) {
+  return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests && !openOnly };
 }
 
 export function todayActivity(done, linearCount, unavailable = {}) {
-  const merged = unavailable.pullRequests ? null : done.filter((item) => item.pr).length;
+  const merged = unavailable.pullRequests && !unavailable.openOnly ? null : done.filter((item) => item.pr).length;
   const linear = unavailable.linear ? null : linearCount;
   const max = Math.max(1, merged ?? 0, linear ?? 0);
   const bar = (label, count) => ({ label, count, percent: (100 * (count ?? 0)) / max });
@@ -327,16 +327,24 @@ export async function readTodayPullRequests(read, now) {
     }
   };
   const [open, merged] = await Promise.all([quiet({ state: "open" }), quiet({ state: "merged", updatedSince })]);
-  const valid = (list) => Array.isArray(list?.items) && !list.errors?.length;
-  const failed = !valid(open) || !valid(merged) || merged.coveredSince === null;
-  const complete = !failed && merged.coveredSince === updatedSince;
+  const valid = (list) => Array.isArray(list?.items) && !list.errors?.length && !list.refreshFailed;
   const items = [...(open?.items ?? []), ...(merged?.items ?? [])];
-  return failed ? { items, complete: false, failure: "read" } : { items, complete };
+  if (!valid(merged) || merged.coveredSince === null) return { items, complete: false, failure: "read" };
+  const complete = merged.coveredSince === updatedSince;
+  if (!valid(open)) return { items, complete: false, failure: complete ? "open" : "read" };
+  return { items, complete };
 }
 
 export function todayFeed(previous, result) {
   if (result && !result.failure) return result;
-  if (!previous || previous.failure) return result ?? previous ?? { items: [], complete: false, failure: "read" };
+  if (result?.failure === "open") {
+    const open = (previous ?? result).items.filter((item) => item.state === "OPEN");
+    const merged = result.items.filter((item) => item.state === "MERGED");
+    const mergedUrls = new Set(merged.map((item) => item.url));
+    return { ...result, items: [...open.filter((item) => !mergedUrls.has(item.url)), ...merged] };
+  }
+  if (!previous || previous.failure === "read" || previous.failure === "workspace")
+    return result ?? previous ?? { items: [], complete: false, failure: "read" };
   if (result?.failure === "workspace") {
     const previousUrls = new Set(previous.items.map((item) => item.url));
     return { items: result.items.filter((item) => previousUrls.has(item.url)), complete: false };

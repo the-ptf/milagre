@@ -95,7 +95,10 @@ test("Today discards a Linear read if an assignment page belongs to another acco
     }),
   });
   const service = createLinearIssues({ linear });
-  assert.match((await service.list("", { today: true })).error, /account changed/);
+  const failed = await service.list("", { today: true });
+  assert.match(failed.error, /account changed/);
+  assert.equal(failed.workspace, "acme");
+  assert.deepEqual(failed.workspaces, [{ id: "acme", name: "Acme" }]);
   changed = false;
   const result = await service.list("", { today: true });
   assert.equal(result.today, true);
