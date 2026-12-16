@@ -3,8 +3,15 @@ import { GitHubError, type GitHub, type Job, type Run } from "./github.ts";
 import { parseLoadReport, type ComputerLoad, type LoadRange, type LoadStore } from "./load.ts";
 import type { Updates } from "./updates.ts";
 
+export interface LoadToken {
+  clientId: string;
+  clientSecret: string;
+}
+
 export interface ServiceParts {
   origin: string;
+  repository: string;
+  loadToken: LoadToken | null;
   identify: (request: Request) => Promise<Caller | null>;
   github: GitHub;
   load: LoadStore;
@@ -65,7 +72,9 @@ function failure(error: unknown): Response {
   return refuse(500, "The console ran into a problem.");
 }
 
-export function consoleService({ origin, identify, github, load, updates, page, now = Date.now }: ServiceParts) {
+const JOIN_PREFIX = "milagre-join-";
+
+export function consoleService({ origin, repository, loadToken, identify, github, load, updates, page, now = Date.now }: ServiceParts) {
   const active = kept(RUNS_FRESH, now, async () => {
     const [runners, { runs, more }] = await Promise.all([github.runners(), github.activeRuns()]);
     return { runners, runs, more };
@@ -108,6 +117,13 @@ export function consoleService({ origin, identify, github, load, updates, page, 
     return json({ updates: await updates().list() });
   }
 
+  async function joinCode() {
+    if (!loadToken) return refuse(503, "Set LOAD_CLIENT_SECRET in the console's secrets to add a computer.");
+    const { token, expiresAt } = await github.registrationToken();
+    const code = { repository, console: origin, runnerToken: token, expiresAt, ...loadToken };
+    return json({ code: JOIN_PREFIX + btoa(JSON.stringify(code)), expiresAt });
+  }
+
   async function saveLoad(request: Request) {
     const report = parseLoadReport(await bodyOf(request));
     if (!report) return refuse(400, "This load report isn't valid.");
@@ -124,6 +140,7 @@ export function consoleService({ origin, identify, github, load, updates, page, 
     if (path === "GET /api/runners") return json(await runnersPage(searchParams.get("range") === "day" ? "day" : "hour"));
     if (path === "GET /api/updates") return json({ updates: await updates().list() });
     if (path === "GET /api/builds") return json(await buildsPage());
+    if (path === "POST /api/join") return request.headers.get("origin") === origin ? joinCode() : refuse(403, "Open the console to add a computer.");
     const update = /^POST \/api\/updates\/([0-9a-f-]{36})$/.exec(path);
     if (update) return request.headers.get("origin") === origin ? turnUpdate(request, update[1]!) : refuse(403, "Open the console to change an update.");
     if (pathname.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return refuse(404, "Not found.");

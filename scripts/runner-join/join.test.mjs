@@ -1,0 +1,83 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  JOIN_PREFIX,
+  LOAD_AGENT,
+  checkDownload,
+  consoleEnv,
+  decodeJoinCode,
+  loadAgentPlist,
+  missingTools,
+  runnerAsset,
+  runnerEnvironment,
+  runnerName,
+} from "./steps.mjs";
+
+const NOW = Date.UTC(2026, 11, 15, 12);
+const fields = {
+  repository: "the-ptf/milagre",
+  console: "https://console.milagre.cloud",
+  runnerToken: "AREG",
+  expiresAt: "2026-12-15T13:00:00Z",
+  clientId: "id.access",
+  clientSecret: "secret",
+};
+const encode = (value) => JOIN_PREFIX + Buffer.from(JSON.stringify(value)).toString("base64");
+
+test("a join code carries the repository, the runner token and the load token until it expires", () => {
+  assert.deepEqual(decodeJoinCode(`  ${encode(fields)}\n`, NOW), fields);
+  assert.throws(() => decodeJoinCode("hello", NOW), /isn't a join code/);
+  assert.throws(() => decodeJoinCode(`${JOIN_PREFIX}e30`, NOW), /no repository/);
+  assert.throws(() => decodeJoinCode(`${JOIN_PREFIX}%%%`, NOW), /cut off/);
+  assert.throws(() => decodeJoinCode(encode({ ...fields, repository: "../x" }), NOW), /names no repository/);
+  assert.throws(() => decodeJoinCode(encode(fields), Date.parse(fields.expiresAt)), /expired/);
+});
+
+test("the runner is named after the Mac", () => {
+  assert.equal(runnerName("Victors-Mac-mini.local"), "victors-mac-mini");
+  assert.equal(runnerName("Mac Studio (2)"), "mac-studio-2");
+  assert.equal(runnerName("…"), "mac");
+});
+
+test("every missing build tool is named with how to get it", () => {
+  const ready = { node: "24.13.0", xcode: "Xcode 26.1", pod: "1.16.2", javaHome: "/jdk", androidHome: "/sdk", hasAapt2: true };
+  assert.deepEqual(missingTools(ready), []);
+  const missing = missingTools({ node: "22.4.0", xcode: "", pod: "", javaHome: "", androidHome: "", hasAapt2: false });
+  assert.equal(missing.length, 5);
+  assert.match(missingTools({ ...ready, hasAapt2: false })[0], /build-tools/);
+  assert.deepEqual(missingTools({ ...ready, node: "24.2.0" }), []);
+});
+
+test("the runner's environment is written out, never copied from the shell that joined", () => {
+  const { env, path } = runnerEnvironment({ nodePath: "/n/bin/node", podPath: "/opt/homebrew/bin/pod", javaHome: "/jdk", androidHome: "/sdk" });
+  assert.match(env, /^JAVA_HOME=\/jdk$/m);
+  assert.match(env, /^ANDROID_HOME=\/sdk$/m);
+  assert.equal(path, "/n/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\n");
+});
+
+test("the runner download is GitHub's macOS arm64 build and must match its checksum", () => {
+  const bytes = Buffer.from("runner");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const release = {
+    tag_name: "v2.330.0",
+    assets: [
+      { name: "actions-runner-osx-x64-2.330.0.tar.gz", digest: `sha256:${"0".repeat(64)}`, browser_download_url: "x64" },
+      { name: "actions-runner-osx-arm64-2.330.0.tar.gz", digest: `sha256:${sha256}`, browser_download_url: "arm64" },
+    ],
+  };
+  assert.deepEqual(runnerAsset(release), { url: "arm64", name: "actions-runner-osx-arm64-2.330.0.tar.gz", sha256 });
+  assert.throws(() => runnerAsset({ assets: [{ ...release.assets[1], digest: null }] }), /no checksum/);
+  assert.throws(() => runnerAsset({ assets: [] }), /no macOS arm64/);
+  checkDownload(bytes, sha256);
+  assert.throws(() => checkDownload(Buffer.from("other"), sha256), /doesn't match/);
+});
+
+test("the load reporter is a LaunchAgent every 30 seconds with the console's service token in a private file", () => {
+  assert.equal(consoleEnv({ computer: "mini", clientId: "id", clientSecret: "s" }), "CONSOLE_COMPUTER=mini\nCONSOLE_CLIENT_ID=id\nCONSOLE_CLIENT_SECRET=s\n");
+  const plist = loadAgentPlist({ nodePath: "/n/node", script: "/a & b/report-load.mjs", log: "/log" });
+  assert.match(plist, new RegExp(`<string>${LOAD_AGENT}</string>`));
+  assert.match(plist, /<key>StartInterval<\/key>\n {2}<integer>30<\/integer>/);
+  assert.match(plist, /\/a &amp; b\/report-load\.mjs/);
+  assert.doesNotMatch(plist, /secret/i);
+});

@@ -361,12 +361,12 @@ test("phone builds and OTA updates run only from main or a native release branch
   }
 });
 
-test("the MBP builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
+test("a build computer builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
   const workflow = read("mobile-release.yml");
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "it only runs by hand");
-  assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, "it never overlaps another MBP run");
+  assert.deepEqual(workflow.concurrency, { group: "mobile-release", "cancel-in-progress": false }, "two releases never pick the same build number");
   const job = workflow.jobs.release;
-  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "mbp"]);
+  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "milagre-build"], "any Mac that ran npm run runner:join takes it");
   assert.equal(job.environment, "mobile-release");
   const [first] = job.steps;
   assert.equal(first.if, "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')");

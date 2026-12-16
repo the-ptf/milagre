@@ -45,6 +45,7 @@
     "review:demo": "node scripts/review-demo.cjs",
     "mobile:host": "node scripts/mobile-host.cjs",
     "mobile:cloudflare": "node scripts/mobile-cloudflare.cjs",
+    "runner:join": "node scripts/runner-join/join.mjs",
     "typecheck:console": "npm run typecheck --workspace @milagre/console",
     "typecheck:relay": "npm run typecheck --workspace @milagre/relay",
     "typecheck:mobile": "npm run typecheck --workspace @milagre/mobile",

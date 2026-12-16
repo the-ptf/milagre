@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { generateKeyPair, SignJWT } from "jose";
 import { memoryUsed, power } from "../agent/report-load.mjs";
+import { decodeJoinCode } from "../../../scripts/runner-join/steps.mjs";
 import { accessCheck, type Caller } from "./access.ts";
 import { github } from "./github.ts";
 import { loadStore, parseLoadReport, type LoadReport } from "./load.ts";
@@ -68,7 +69,10 @@ const run = (id: number, extra: object = {}) => ({
   ...extra,
 });
 
-function setup(caller: Caller | null = { kind: "person" }) {
+function setup(
+  caller: Caller | null = { kind: "person" },
+  loadToken: { clientId: string; clientSecret: string } | null = { clientId: "id.access", clientSecret: "secret" },
+) {
   const asked: string[] = [];
   const turned: unknown[] = [];
   let time = NOW;
@@ -100,6 +104,7 @@ function setup(caller: Caller | null = { kind: "person" }) {
     },
     "runs/3/jobs?per_page=100": { jobs: [job({})] },
     "runs/4/jobs?per_page=100": { jobs: [] },
+    "runners/registration-token": { token: "AREG123", expires_at: "2026-12-15T13:00:00Z" },
   };
   const core: UpdateCore = {
     listReleases: async () => [row(1)] as never,
@@ -109,12 +114,16 @@ function setup(caller: Caller | null = { kind: "person" }) {
     },
   };
   const load = sqlite();
+  const methods: string[] = [];
   const handle = consoleService({
     origin: ORIGIN,
+    repository: "owner/repo",
+    loadToken,
     identify: async () => caller,
-    github: github("owner/repo", "token", async (url) => {
+    github: github("owner/repo", "token", async (url, init) => {
       const path = String(url).split("/actions/")[1]!;
       asked.push(path);
+      methods.push(`${init?.method} ${path}`);
       return path in answers ? Response.json(answers[path]) : new Response("", { status: 404 });
     }),
     load,
@@ -124,7 +133,7 @@ function setup(caller: Caller | null = { kind: "person" }) {
   });
   const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { origin: ORIGIN }) =>
     handle(new Request(`${ORIGIN}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-  return { call, load, asked, turned, pass: (ms: number) => (time += ms), answers };
+  return { call, load, asked, methods, turned, pass: (ms: number) => (time += ms), answers };
 }
 
 test("the Runners page joins each computer's runner, job, load and finished builds, and shows what waits for approval", async () => {
@@ -231,6 +240,27 @@ test("an update turns off only from the console itself, at the revision that was
   assert.deepEqual(turned, []);
   assert.equal((await call("POST", path, { enabled: false, revision: 1 })).status, 200);
   assert.deepEqual(turned, [{ releaseId: row(1).id, expectedRevision: 1, patch: { enabled: false } }]);
+});
+
+test("Add computer hands out a join code only from the console itself, with a fresh runner token and the load token", async () => {
+  const { call, methods } = setup();
+  assert.equal((await call("POST", "/api/join", undefined, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await setup({ kind: "computer" }).call("POST", "/api/join")).status, 403);
+  assert.equal((await setup(undefined, null).call("POST", "/api/join")).status, 503);
+  assert.deepEqual(methods, []);
+  const answer = await call("POST", "/api/join");
+  assert.equal(answer.status, 200);
+  const { code, expiresAt } = (await answer.json()) as { code: string; expiresAt: string };
+  assert.equal(expiresAt, "2026-12-15T13:00:00Z");
+  assert.deepEqual(decodeJoinCode(code, NOW), {
+    repository: "owner/repo",
+    console: ORIGIN,
+    runnerToken: "AREG123",
+    expiresAt,
+    clientId: "id.access",
+    clientSecret: "secret",
+  });
+  assert.deepEqual(methods, ["POST runners/registration-token"]);
 });
 
 test("the live update is the newest one that is on, per native version", () => {

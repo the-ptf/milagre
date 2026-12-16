@@ -6,7 +6,7 @@
 
 Cloudflare Access sits in front of the whole hostname, and the Worker checks Access's signature again on every request, so a route that reaches the Worker around Access still answers 403. A signature with an email is a person, who can use everything. A signature from the one service token named in `LOAD_CLIENT_ID` is a computer, which can only `POST /api/load`. Any other service token is refused.
 
-The only thing the console changes is whether a phone update is on. It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Approving or rerunning a build opens GitHub, because the console's GitHub token is read-only.
+The console changes two things: whether a phone update is on, and which computers may run builds (Add computer). It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Approving or rerunning a build opens GitHub: the console's GitHub token can read Actions and manage runners, nothing else.
 
 Run titles come from anyone who opens a pull request. The page builds its elements from text (`public/dom.js`), never from HTML strings, and the content policy allows only its own files.
 
@@ -21,24 +21,28 @@ Run titles come from anyone who opens a pull request. The page builds its elemen
 
 Secrets, each set with `npx wrangler@4.147.0 secret put <name>` in `apps/console`:
 
-| Secret            | What it is                                                                     |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `ACCESS_ISSUER`   | The Access team's address, `https://<team>.cloudflareaccess.com`               |
-| `ACCESS_AUDIENCE` | The audience tag of the Access application for `console.milagre.cloud`         |
-| `LOAD_CLIENT_ID`  | The client id of the Access service token the computers report with            |
-| `GITHUB_TOKEN`    | A fine-grained token for this repository: Actions read and Administration read |
+| Secret               | What it is                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| `ACCESS_ISSUER`      | The Access team's address, `https://<team>.cloudflareaccess.com`                      |
+| `ACCESS_AUDIENCE`    | The audience tag of the Access application for `console.milagre.cloud`                |
+| `LOAD_CLIENT_ID`     | The client id of the Access service token the computers report with                   |
+| `LOAD_CLIENT_SECRET` | That service token's secret, which Add computer hands to a new computer               |
+| `GITHUB_TOKEN`       | A fine-grained token for this repository: Actions read, Administration read and write |
 
 The Access application needs two policies: Allow for the maintainer's email, and Service Auth for that service token. `npm run deploy` publishes it.
 
-On each computer that reports, copy `agent/report-load.mjs` out of the checkout, so switching branches doesn't stop it, and write `~/.private_keys/milagre-console.env` (mode 600):
+## Build computers
 
-```
-CONSOLE_COMPUTER=<the runner's name on GitHub>
-CONSOLE_CLIENT_ID=<service token id>
-CONSOLE_CLIENT_SECRET=<service token secret>
-```
+A build computer is a Mac with Apple silicon that runs GitHub's runner with the label `milagre-build`, which is the only label Mobile release asks for, so any free one takes the next release. The runner runs straight on the Mac, as a LaunchAgent of the logged-in user so the login keychain is unlocked for signing. Tools that give every job a fresh macOS VM (Tart, Tartelet, Cilicon) fit runners that take strangers' pull requests; ours only takes releases a maintainer dispatches and approves, so a VM would only add an image to keep current, and macOS allows two VMs per Mac. The repository is public, so no workflow that runs on a pull request may ask for `milagre-build`.
 
-`CONSOLE_COMPUTER` must equal the runner's name, or its load shows as a second computer. A LaunchAgent with `StartInterval` 30 runs it with Node 24.2 or newer. launchd doesn't run it while the computer sleeps, so the page says how old the last report is.
+To add one:
+
+1. In the console, Runners › **Add computer**. The Worker asks GitHub for a runner registration token, which works once within an hour, and returns a join code carrying it, the repository, and the load service token.
+2. On the new Mac, signed in as the user who will run builds: clone the repository and run `npm run runner:join` (`scripts/runner-join`). It lists any missing tool (Node 24.2, Xcode, CocoaPods, Java 17, the Android SDK with `aapt2`) with how to install it, then asks for the code without echoing it.
+3. It installs the runner in `~/actions-runner-milagre`, named after the Mac (`--name` overrides it, `--replace` sets up an existing one anew), writes the runner's `.env` and `.path` from what it found instead of copying the shell's, installs it with `svc.sh` and drops `SessionCreate` from its LaunchAgent, which breaks code signing.
+4. It copies `agent/report-load.mjs` to `~/.milagre-console-agent`, writes `~/.private_keys/milagre-console.env` (mode 600) with `CONSOLE_COMPUTER` set to the runner's name, and loads the LaunchAgent `com.milagre.console-load` (every 30 seconds, Node 24.2 or newer). launchd doesn't run it while the Mac sleeps, so the page says how old the last report is.
+
+What stays by hand: keeping the Mac awake on power, and, unless the App Store Connect key is an Admin key (then Xcode signs with a cloud-managed certificate), importing the Apple Distribution certificate into the user's login keychain. Release secrets come from the `mobile-release` environment on every run, so nothing else is copied. To remove a computer, run `./svc.sh uninstall` and `./config.sh remove` in `~/actions-runner-milagre`, and `launchctl bootout gui/$(id -u)/com.milagre.console-load`.
 
 ## Running it locally
 

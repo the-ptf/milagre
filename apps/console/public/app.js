@@ -223,7 +223,12 @@ function runnersPage({ computers, runs, more, at }) {
       "div",
       { class: "top" },
       h("h1", {}, "Runners"),
-      hasLoad && segments("Time range", { hour: RANGES.hour.name, day: RANGES.day.name }, state.range, chooseRange),
+      h(
+        "div",
+        { class: "tools" },
+        hasLoad && segments("Time range", { hour: RANGES.hour.name, day: RANGES.day.name }, state.range, chooseRange),
+        h("button", { class: "button primary", "data-key": "add-computer", onclick: addComputer }, icon("plus"), "Add computer"),
+      ),
     ),
     ...runs.filter((run) => run.state === "approval").map(approvalNotice),
     label("Your computers"),
@@ -493,6 +498,43 @@ function overviewPage({ runners, builds, updates }) {
     h("h2", { class: "heading" }, "Your computers vs EAS ", h("span", {}, "median of passed builds")),
     h("div", { class: "grid" }, speeds(builds.builds).map(speedCard)),
   ];
+}
+
+async function addComputer() {
+  const code = h("textarea", { class: "code mono", readonly: true, rows: 3, "aria-label": "Join code" }, "Making a code…");
+  const copy = h(
+    "button",
+    { class: "button secondary", disabled: true, onclick: () => navigator.clipboard.writeText(code.value).then(() => (copy.lastChild.textContent = "Copied")) },
+    icon("copy"),
+    h("span", {}, "Copy code"),
+  );
+  const until = h("p", { class: "small" });
+  const dialog = h("dialog", { "aria-label": "Add a computer", onclose: () => dialog.remove() });
+  dialog.append(
+    h("h2", {}, "Add a computer"),
+    h(
+      "ol",
+      { class: "steps" },
+      h("li", {}, "On the new Mac, sign in as the user who will run the builds and keep it awake."),
+      h("li", {}, "Clone ", h("span", { class: "mono" }, REPOSITORY), ", then run ", h("span", { class: "mono" }, "npm run runner:join"), " in it."),
+      h("li", {}, "Paste this code when it asks. It works once."),
+    ),
+    code,
+    until,
+    h("div", { class: "actions" }, h("button", { class: "button secondary", onclick: () => dialog.close() }, "Done"), copy),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const answer = await ask("join", { method: "POST" });
+    code.value = answer.code;
+    until.textContent = `Use it before ${new Date(answer.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+    copy.disabled = false;
+  } catch (error) {
+    code.value = "";
+    until.textContent = error.message;
+    until.classList.add("failed");
+  }
 }
 
 function confirmOff(update) {

@@ -106,8 +106,9 @@ const toRun = (run: ApiRun, jobs: Job[]): Run => ({
 export class GitHubError extends Error {}
 
 export function github(repository: string, token: string, fetcher: typeof fetch = (...args) => fetch(...args)) {
-  async function get<T>(path: string): Promise<T> {
+  async function get<T>(path: string, method = "GET"): Promise<T> {
     const answer = await fetcher(`https://api.github.com/repos/${repository}/actions/${path}`, {
+      method,
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,
@@ -135,6 +136,10 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
         runs: [...waiting.map((run) => toRun(run, [])), ...(await withJobs(runs.slice(0, RUNS_WITH_JOBS)))],
         more: Math.max(0, runs.length - RUNS_WITH_JOBS),
       };
+    },
+    async registrationToken(): Promise<{ token: string; expiresAt: string }> {
+      const registration = await get<{ token: string; expires_at: string }>("runners/registration-token", "POST");
+      return { token: registration.token, expiresAt: registration.expires_at };
     },
     async latestRuns(workflow: string, count: number): Promise<Run[]> {
       const { workflow_runs } = await get<{ workflow_runs: ApiRun[] }>(`workflows/${workflow}/runs?per_page=${count}`);
