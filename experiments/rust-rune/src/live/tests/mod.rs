@@ -7,6 +7,7 @@ mod browser;
 mod choice;
 mod device;
 mod fake;
+mod fleet;
 mod held;
 mod map;
 mod patch;

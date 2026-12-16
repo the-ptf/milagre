@@ -20,6 +20,7 @@ pub mod computers;
 pub mod connectors;
 pub mod devices;
 pub mod editors;
+pub mod fleet;
 pub mod follow;
 pub mod general;
 pub mod keybindings;
@@ -138,6 +139,7 @@ pub struct Pages {
     pub browser: browser::Model,
     pub worktrees: worktrees::Model,
     pub devices: devices::Model,
+    pub fleet: fleet::Model,
     pub computers: computers::Model,
     pub projects: projects::Model,
     pub angelo: angelo::Model,
