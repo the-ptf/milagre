@@ -14,14 +14,13 @@ import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   CircleIcon,
-  DashedLineCircleIcon,
   GitCommitIcon,
   GitPullRequestIcon,
   Message01Icon,
   SparklesIcon,
 } from "./icon-data";
 import type { Client } from "./client";
-import { Icon, type IconData, type Tone } from "./icons";
+import { Icon, SpinnerRing, type IconData, type Tone } from "./icons";
 import { Avatar, CommentCard, ThreadCard, VERDICT } from "./pr-lists";
 import { agoLabel } from "./pr-review";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -37,14 +36,14 @@ const VERB = {
   DISMISSED: "had a review dismissed",
   REQUESTED: "was asked to review",
 } as const;
-const CHECKS: Record<string, { icon: IconData; tone: Tone }> = {
+const CHECKS: Record<string, { icon: IconData | null; tone: Tone }> = {
   pass: { icon: CheckmarkCircle02Icon, tone: "green" },
   fail: { icon: CancelCircleIcon, tone: "red" },
-  running: { icon: DashedLineCircleIcon, tone: "orange" },
+  running: { icon: null, tone: "orange" },
   none: { icon: CircleIcon, tone: "ink3" },
 };
 
-function Node({ icon, tone }: { icon: IconData; tone: Tone }) {
+function Node({ icon, tone }: { icon: IconData | null; tone: Tone }) {
   const { colors } = useTheme();
   return (
     <View
@@ -59,7 +58,7 @@ function Node({ icon, tone }: { icon: IconData; tone: Tone }) {
         borderColor: colors.lineStrong,
       }}
     >
-      <Icon icon={icon} tone={tone} size={16} />
+      {icon ? <Icon icon={icon} tone={tone} size={16} /> : <SpinnerRing size={16} tone={tone} />}
     </View>
   );
 }
