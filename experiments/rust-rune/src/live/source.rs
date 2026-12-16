@@ -55,7 +55,7 @@ pub struct LiveSource {
 
 /// The pushes that change a setting the daemon keeps (main's `onContextSettings`, `onDoneSettings`,
 /// `onDeviceNotesChanged`, `onAutoUpdateChanged`): the window reads its host settings again after one.
-const HOST_PUSHES: [&str; 4] = ["context:settings", "done:settings", "device-notes:changed", "app-update:auto"];
+const HOST_PUSHES: [&str; 3] = ["context:settings", "done:settings", "app-update:auto"];
 
 impl LiveSource {
     /// The live source, keeping the window's own settings in [`SETTINGS_FILE`] under this app's folder.
@@ -554,7 +554,7 @@ impl DataSource for LiveSource {
 type HostRead = fn(&Value, &mut SettingsMap);
 
 /// The settings the daemon keeps rather than the renderer, and how each answer folds into the settings object.
-const HOST_SETTINGS: [(&str, HostRead); 4] = [
+const HOST_SETTINGS: [(&str, HostRead); 3] = [
     ("context:settings:read", |answer, settings| {
         if let Some(follow_ups) = answer.get("followUps") {
             settings.insert("followUps".into(), follow_ups.clone());
@@ -563,11 +563,6 @@ const HOST_SETTINGS: [(&str, HostRead); 4] = [
     ("done:settings:read", |answer, settings| {
         if let Some(hours) = answer.get("retentionHours") {
             settings.insert("doneRetentionHours".into(), hours.clone());
-        }
-    }),
-    ("device-notes:read", |answer, settings| {
-        if let Some(on) = answer.get("enabled").and_then(Value::as_bool) {
-            settings.insert("deviceNotes".into(), Value::Bool(on));
         }
     }),
     ("app-update:auto:read", |answer, settings| {
@@ -596,7 +591,6 @@ fn host_write(key: &str, value: &Value) -> Option<(&'static str, Value)> {
         "followUps" => Some(("context:settings:save", json!([{ "followUps": value }]))),
         "doneRetentionHours" => Some(("done:settings:save", json!([{ "retentionHours": value }]))),
         "autoUpdate" => Some(("app-update:auto:save", json!([value.as_bool() == Some(true)]))),
-        "deviceNotes" => Some(("device-notes:save", json!([value.as_bool() == Some(true)]))),
         _ => None,
     }
 }

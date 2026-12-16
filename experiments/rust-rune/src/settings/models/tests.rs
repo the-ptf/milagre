@@ -34,7 +34,6 @@ fn the_page_reads_the_hosts_context_settings_and_draws_every_row() {
         "Thresholds on this computer",
         "Reset to defaults",
         "Show Compact below threshold",
-        "TLDR writing",
         "Claude replies",
     ] {
         assert!(rt.find(&row_key(title)).is_some(), "{title} is keyed for search");
@@ -54,8 +53,6 @@ fn defaults_save_to_the_settings_store() {
     press(&mut rt, "settings/claude-replies-value");
     press(&mut rt, "settings/claude-replies/1");
     assert_eq!(rt.state.settings.store.claude_replies, "normal");
-    press(&mut rt, &row_key("TLDR writing"));
-    assert!(!rt.state.settings.store.tldr_enabled);
     let opus = rt.state.settings.pages.models.models.iter().position(|m| m.id == "claude-opus-5-5");
     assert!(opus.is_some(), "the fixture's Claude models are listed");
     press(&mut rt, "settings/default-model-value");

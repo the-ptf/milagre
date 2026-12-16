@@ -58,8 +58,7 @@ impl Context for LiveContext<'_> {
 
     fn style(&self) -> Style {
         let concise = self.setting("claudeReplies").and_then(|value| value.as_str().map(|replies| replies != "normal"));
-        let tldr = self.setting("tldrEnabled").and_then(|value| value.as_bool());
-        Style { concise: concise.unwrap_or(true), tldr: tldr.unwrap_or(true) }
+        Style { concise: concise.unwrap_or(true) }
     }
 
     fn running(&self, chat_key: &str) -> bool {

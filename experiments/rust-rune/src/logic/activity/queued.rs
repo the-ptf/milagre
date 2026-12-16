@@ -30,7 +30,7 @@ pub const FOLLOW_UP_OPTIONS: [FollowUpOption; 2] = [
     FollowUpOption {
         value: "queue",
         label: "Queue",
-        description: "Waits for the turn to end. Send now on a queued message sends it right away.",
+        description: "Waits for the turn to end. Send now on a queued message sends it right away. Angelo's own Chats always steer.",
     },
 ];
 

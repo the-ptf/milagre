@@ -73,7 +73,7 @@ arguments each sends.
 | `pull-requests:changed` | That Project's `pull-requests:snapshot` again. |
 | `routines:changed` | The Routines page reloads while open. |
 | `design-library:changed` | The Designs page reloads while open. |
-| `context:settings`, `done:settings`, `device-notes:changed`, `app-update:auto` | Host settings read again, Settings applies them. |
+| `context:settings`, `done:settings`, `app-update:auto` | Host settings read again, Settings applies them. |
 | `accounts:changed` | Settings › Accounts reads again while open. |
 | `keybindings:changed` | Rules and the window's keymap read again (not mid-recording). |
 | `runtime:connection` | Rune's own connection: a "Reconnecting to your computer" card while the driver is away. Main's `hostOutdated` (Restart host) has no Rune equivalent. |

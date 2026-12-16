@@ -9,7 +9,7 @@ mod tests;
 use rune::{El, TextEdit, col};
 
 use super::nav::Section;
-use super::rows::{Opt, choice_group, flag, group, page_title, select_opts, select_w, setting, store_flag};
+use super::rows::{Opt, choice_group, group, page_title, select_opts, select_w, setting};
 use crate::app::State;
 use crate::data::{Polled, ScopeKey, poll_once};
 use crate::icons::{self, IconSize};
@@ -130,8 +130,6 @@ fn default_permission(s: &State, look: Look, layer: &mut Layer) -> El {
 /// `ClaudeReplies`.
 pub const CLAUDE_REPLIES: [(&str, &str); 2] = [("concise", "Concise"), ("normal", "Normal")];
 
-pub const TLDR_HINT: &str =
-    "Shape Claude, Codex and Antigravity updates and replies with /tldr. Applies on the next turn after the current reply finishes.";
 pub const NEW_CHAT_HINT: &str = "Used for new chats; remembers your last selection";
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
@@ -158,13 +156,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             ],
         ))
         .child(choice_group(look, s, "Context", card))
-        .child(group(
-            look,
-            s,
-            Some("Replies"),
-            None,
-            vec![flag(look, s, &store_flag!("TLDR writing", TLDR_HINT, tldr_enabled)), setting(look, s, "Claude replies", None, claude)],
-        ))
+        .child(group(look, s, Some("Replies"), None, vec![setting(look, s, "Claude replies", None, claude)]))
 }
 
 /// The page as its snapshot scene shows it.

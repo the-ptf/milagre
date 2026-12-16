@@ -4,7 +4,7 @@
 use rune::{El, col};
 
 use super::previews::Preview;
-use super::rows::{Card, cards, choice_group, flag, group, page_title, select, setting, store_flag};
+use super::rows::{Card, cards, choice_group, group, page_title, select, setting};
 use crate::app::State;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
@@ -12,12 +12,8 @@ use crate::ui::overlay::Layer;
 /// `FOLLOW_UP_OPTIONS`: id, label, description.
 pub const FOLLOW_UPS: [(&str, &str, &str); 2] = [
     ("now", "Send now", "Steers the running turn. Agents that can't steer get it when the turn ends."),
-    ("queue", "Queue", "Waits for the turn to end. Send now on a queued message sends it right away."),
+    ("queue", "Queue", "Waits for the turn to end. Send now on a queued message sends it right away. Angelo's own Chats always steer."),
 ];
-
-pub const DEVICE_NOTES: &str = "Device notes";
-pub const DEVICE_NOTES_HINT: &str =
-    "Tells the agent when you write from your phone, iPad or another computer. Adds about 100 tokens to each of those messages.";
 
 pub const REASONING: [Card<'static>; 2] = [
     Card { id: "folded", label: "Folded", description: "Thinking stays in its row until you open it.", preview: Preview::Folded },
@@ -46,7 +42,6 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             None,
             vec![setting(look, s, "While the agent works", Some(FOLLOW_UPS[current].2), follow_ups)],
         ))
-        .child(group(look, s, None, None, vec![flag(look, s, &store_flag!(DEVICE_NOTES, DEVICE_NOTES_HINT, device_notes))]))
         .child(choice_group(
             look,
             s,

@@ -36,12 +36,11 @@ pub const DELETE_UNDO: Duration = Duration::from_millis(6000);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
     pub concise: bool,
-    pub tldr: bool,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { concise: true, tldr: true }
+        Style { concise: true }
     }
 }
 
@@ -144,7 +143,6 @@ pub fn send_request(project: &str, chat: Option<ChatId>, worktree: WorktreeId, m
         "ultracode": message.ultracode,
         "fastMode": message.fast_mode,
         "replies": if style.concise { "concise" } else { "normal" },
-        "tldrEnabled": style.tldr,
     });
     if let Some(effort) = &message.effort {
         request["effort"] = json!(effort.as_ref());

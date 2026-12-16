@@ -30,7 +30,7 @@ impl Context for At {
     }
 
     fn style(&self) -> Style {
-        Style { concise: false, tldr: true }
+        Style { concise: false }
     }
 
     fn running(&self, _chat_key: &str) -> bool {
@@ -92,7 +92,8 @@ fn a_message_goes_out_as_mains_chat_send_request() {
     assert_eq!(body["prompt"], "Fix the test\n\nAttached files:\n/work/app/notes.md");
     assert_eq!(body["images"], json!([{ "id": "image-1", "name": "shot.png", "path": "/tmp/shot.png" }]));
     assert_eq!((body["delivery"].as_str(), body["effort"].as_str()), (Some("queue"), Some("high")));
-    assert_eq!((body["replies"].as_str(), body["tldrEnabled"].as_bool()), (Some("normal"), Some(true)));
+    assert_eq!(body["replies"].as_str(), Some("normal"));
+    assert!(body.get("tldrEnabled").is_none(), "main's chat:send no longer takes it");
     assert_eq!((body["permissionMode"].as_str(), body["provider"].as_str()), (Some("ask"), Some("claude")));
     assert_eq!(body["clientMessageId"].as_str().map(str::len), Some(36));
 }
