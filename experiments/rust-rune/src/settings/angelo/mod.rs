@@ -6,6 +6,7 @@
 pub mod look;
 pub mod memory;
 pub mod model;
+pub mod pages;
 pub mod projects;
 pub mod roles;
 #[cfg(test)]
@@ -161,7 +162,7 @@ fn options<T>(list: &[T], label: impl Fn(&T) -> String) -> Vec<Opt> {
     list.iter().map(|item| Opt::new(label(item))).collect()
 }
 
-fn starting(look: Look, s: &State, layer: &mut Layer) -> El {
+pub(super) fn starting(look: Look, s: &State, layer: &mut Layer) -> El {
     let angelo = &s.settings.pages.angelo;
     let outcome = TASK_OUTCOMES.iter().position(|(value, _, _)| *value == angelo.str("outcome")).unwrap_or(0);
     let permission = TASK_PERMISSION_MODES.iter().position(|(value, _, _)| *value == angelo.str("permissionMode")).unwrap_or(0);
@@ -206,7 +207,7 @@ fn starting(look: Look, s: &State, layer: &mut Layer) -> El {
         |s, i, _| save(s, json!({ "permissionMode": TASK_PERMISSION_MODES[i].0 })),
     );
     rows.push(setting(look, s, "Permission mode", Some(TASK_PERMISSION_MODES[permission].2), permission_select));
-    group(look, s, Some("Starting tasks"), Some("Outcome and permission mode apply to new tasks."), rows)
+    group(look, s, None, Some("Outcome and permission mode apply to new tasks."), rows)
 }
 
 /// `modelOptions`: every model grouped by provider, with the saved one kept when no list has it.
@@ -239,7 +240,7 @@ fn model_select(look: Look, s: &State, key: &'static str, label: &'static str, s
     })
 }
 
-fn routing(look: Look, s: &State, layer: &mut Layer) -> El {
+pub(super) fn routing(look: Look, s: &State, layer: &mut Layer) -> El {
     let angelo = &s.settings.pages.angelo;
     let unsure = [("ask", "Ask me"), ("guess", "Best guess")];
     let accounts = [("least-used", "Least used today"), ("project", "The Project's account")];
@@ -270,7 +271,7 @@ fn routing(look: Look, s: &State, layer: &mut Layer) -> El {
     group(
         look,
         s,
-        Some("Routing"),
+        None,
         None,
         vec![
             setting(
@@ -313,7 +314,7 @@ fn routing(look: Look, s: &State, layer: &mut Layer) -> El {
     )
 }
 
-fn autopilot(look: Look, s: &State, layer: &mut Layer) -> El {
+pub(super) fn autopilot(look: Look, s: &State, layer: &mut Layer) -> El {
     let t = look.t;
     let angelo = &s.settings.pages.angelo;
     let mode = angelo.str("autopilot");
@@ -362,15 +363,15 @@ fn autopilot(look: Look, s: &State, layer: &mut Layer) -> El {
             .child(icons::glyph(&icons::SHIELD_ALERT, IconSize::S14, t.orange).mt(1.0))
             .child(text(VETO_WARNING).hint12(look).grow(1.0).min_w(0.0).wrap())
     });
-    group(look, s, Some("Autopilot"), None, rows).children(warning)
+    group(look, s, None, None, rows).children(warning)
 }
 
-fn sidebar(look: Look, s: &State) -> El {
+pub(super) fn sidebar(look: Look, s: &State) -> El {
     let angelo = &s.settings.pages.angelo;
     group(
         look,
         s,
-        Some("Sidebar and notifications"),
+        None,
         None,
         vec![
             check(
@@ -401,7 +402,7 @@ fn sidebar(look: Look, s: &State) -> El {
     )
 }
 
-fn computers(look: Look, s: &State, layer: &mut Layer) -> Option<El> {
+pub(super) fn computers(look: Look, s: &State, layer: &mut Layer) -> Option<El> {
     let t = look.t;
     let angelo = &s.settings.pages.angelo;
     let list = angelo.computers.as_deref().unwrap_or_default();
@@ -468,41 +469,56 @@ fn computers(look: Look, s: &State, layer: &mut Layer) -> Option<El> {
                 .child(control),
         );
     }
-    Some(group(look, s, Some("Computers"), None, rows))
+    Some(group(look, s, None, None, rows))
 }
 
 fn back_to_church(s: &mut State) {
     s.settings.angelo = false;
-    s.settings.pages.angelo.memory_page = false;
+    s.settings.pages.angelo.page = None;
 }
 
 fn back_to_angelo(s: &mut State) {
-    s.settings.pages.angelo.memory_page = false;
+    s.settings.pages.angelo.page = None;
+}
+
+fn error_line(look: Look, angelo: &Model) -> Option<El> {
+    angelo.error.as_ref().map(|error| {
+        text(error.clone())
+            .key("settings/angelo-error")
+            .font(look.ui(weight(TEXT_12, REGULAR)))
+            .color(look.t.red_ink)
+            .mt(12.0)
+            .px(4.0)
+            .w_full()
+            .wrap()
+    })
 }
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
-    let t = look.t;
     let angelo = &s.settings.pages.angelo;
-    if angelo.memory_page {
-        return col()
+    if let Some(sub) = angelo.page {
+        let on = angelo.enabled() || sub.while_off();
+        let mut page = col()
             .w_full()
-            .key("settings/angelo-memory-page")
-            .child(title(look, &["Angelo", "Memory"], "Back to Angelo", back_to_angelo))
-            .child(memory::page(look, s));
+            .key(if sub == pages::Page::Memory {
+                "settings/angelo-memory-page".into()
+            } else {
+                format!("settings/angelo-page-{}", sub.key())
+            })
+            .child(title(look, &["Angelo", sub.title()], "Back to Angelo", back_to_angelo))
+            .children(error_line(look, angelo));
+        if !angelo.loaded {
+            return page;
+        }
+        if !on {
+            page = page.child(text(OFF_NOTE).hint12(look).px(4.0).pt(12.0));
+        }
+        let body = pages::body(look, s, sub, layer).opacity(if on { 1.0 } else { DISABLED_OPACITY });
+        projects::hint_dialog(look, s, layer);
+        return page.child(body);
     }
     let mut page = col().w_full().key("settings/angelo-page").child(title(look, &["Church", "Angelo"], "Back to Church", back_to_church));
-    if let Some(error) = &angelo.error {
-        page = page.child(
-            text(error.clone())
-                .key("settings/angelo-error")
-                .font(look.ui(weight(TEXT_12, REGULAR)))
-                .color(t.red_ink)
-                .mt(12.0)
-                .px(4.0)
-                .w_full()
-                .wrap(),
-        );
-    }
+    page = page.children(error_line(look, angelo));
     if !angelo.loaded {
         return page;
     }
@@ -511,21 +527,13 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     if !on {
         page = page.child(text(OFF_NOTE).hint12(look).px(4.0).pt(12.0));
     }
-    let options = col()
-        .key("settings/angelo-options")
-        .w_full()
-        .opacity(if on { 1.0 } else { DISABLED_OPACITY })
-        .child(starting(look, s, layer))
-        .child(routing(look, s, layer))
-        .child(autopilot(look, s, layer))
-        .child(sidebar(look, s))
-        .child(look::look_group(look, s))
-        .child(look::voice_group(look, s, layer))
-        .child(projects::group_el(look, s))
-        .child(roles::group_el(look, s, layer))
-        .children(computers(look, s, layer));
-    projects::hint_dialog(look, s, layer);
-    page.child(options)
+    page.child(
+        col()
+            .key("settings/angelo-options")
+            .w_full()
+            .opacity(if on { 1.0 } else { DISABLED_OPACITY })
+            .children(pages::main_groups(look, s)),
+    )
 }
 
 /// The page as its snapshot scene shows it.
@@ -534,8 +542,23 @@ pub fn scene(s: &mut State) {
     s.settings_open_angelo();
 }
 
+/// A page under it.
+pub fn scene_page(s: &mut State, page: pages::Page) {
+    scene(s);
+    s.settings.pages.angelo.page = Some(page);
+}
+
 /// The Memory page under it.
 pub fn scene_memory(s: &mut State) {
-    scene(s);
-    s.settings.pages.angelo.memory_page = true;
+    scene_page(s, pages::Page::Memory);
+}
+
+/// Ideas under it.
+pub fn scene_ideas(s: &mut State) {
+    scene_page(s, pages::Page::Ideas);
+}
+
+/// Starting tasks under it.
+pub fn scene_starting(s: &mut State) {
+    scene_page(s, pages::Page::Starting);
 }

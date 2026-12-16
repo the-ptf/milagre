@@ -29,6 +29,12 @@ pub fn thread_prompt(s: &mut State) {
     s.angelo.expanded.insert("angelo/message/trail-brief/prompt".into());
 }
 
+pub fn idea_done(s: &mut State) {
+    thread(s);
+    s.angelo_resolve_idea("trail-idea", "accept");
+    s.angelo.expanded.insert("angelo/message/trail-idea/prompt".into());
+}
+
 pub(super) fn ready_pull_requests(s: &mut State) {
     use crate::data::{Checks, PrState};
     for scope in &mut s.sidebar.data.scopes {
@@ -177,7 +183,6 @@ pub fn queue(s: &mut State) {
 
 pub fn queue_project(s: &mut State) {
     queue_on(s, Some("t-project"));
-    s.angelo.queue.context = true;
 }
 
 pub fn queue_approval(s: &mut State) {

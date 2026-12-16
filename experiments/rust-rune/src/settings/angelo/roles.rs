@@ -244,5 +244,5 @@ fn role_row(look: Look, s: &State, role: &Value, layer: &mut Layer) -> El {
 
 pub fn group_el(look: Look, s: &State, layer: &mut Layer) -> El {
     let rows = s.settings.pages.angelo.roles().iter().map(|role| role_row(look, s, role, layer)).collect();
-    group(look, s, Some("Roles and models"), Some(FOOTER), rows)
+    group(look, s, None, Some(FOOTER), rows)
 }

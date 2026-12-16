@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use rune::{El, Tx, col, el, row, text};
 
-use super::snapshot::{Brief, Message, ReplyCard, Source};
+use super::disclosure::disclosure;
+use super::snapshot::{Brief, Message, ReplyCard, Source, Task};
 use super::tasks::{Card, Kind, start_label};
 use super::{INPUT, thread_tasks, view::COLUMN};
 use crate::app::State;
@@ -10,9 +11,9 @@ use crate::icons::{self, IconSize};
 use crate::logic::usage::time::{days_from_civil, local_time};
 use crate::routines::list::section_label;
 use crate::theme::Look;
-use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
+use crate::ui::overlay::Layer;
 
 pub(super) const BUBBLE: f32 = 22.0;
 
@@ -28,13 +29,13 @@ pub(super) fn safe_url(url: &str) -> Option<String> {
     ["https://", "http://"].iter().any(|scheme| url.starts_with(scheme)).then(|| url.to_owned())
 }
 
-fn toggled(s: &mut State, key: &str) {
+pub(super) fn toggled(s: &mut State, key: &str) {
     if !s.angelo.expanded.remove(key) {
         s.angelo.expanded.insert(key.into());
     }
 }
 
-fn replyable(look: Look, key: &str, message: &Message, body: El, end: bool) -> El {
+pub(super) fn replyable(look: Look, key: &str, message: &Message, body: El, end: bool) -> El {
     let message = message.clone();
     let reply = IconButton::new(format!("{key}/reply"), &icons::ARROW_TURN_BACKWARD, "Reply")
         .size(IconSide::S24)
@@ -139,8 +140,6 @@ fn brief_card(s: &State, look: Look, key: &str, brief: &Brief, card: Option<&Car
     let model = card.filter(|card| card.task.model.is_some()).map(|card| super::route_label(s, &card.task));
     let meta =
         [card.and_then(|card| card.project.as_deref()), role, model.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let toggle = format!("{key}/prompt");
-    let expanded = s.angelo.expanded.contains(&toggle);
     panel(look, 560.0)
         .key(format!("{key}/brief"))
         .px(16.0)
@@ -157,28 +156,15 @@ fn brief_card(s: &State, look: Look, key: &str, brief: &Brief, card: Option<&Car
         }))
         .child(text(brief.summary.clone()).font(look.ui(TEXT_13)).color(look.t.ink).wrap())
         .children(assumptions(look, brief, card))
-        .child(
-            row().child(
-                Button::new(toggle.clone(), if expanded { "Hide the full prompt" } else { "See the full prompt" })
-                    .variant(Variant::Quiet)
-                    .size(Size::Xs)
-                    .icon(&icons::FILE_01)
-                    .on_press(move |s: &mut State, _| toggled(s, &toggle))
-                    .build(look),
-            ),
-        )
-        .children(expanded.then(|| {
-            let key = format!("{key}/full-prompt");
-            let viewport = col()
-                .w_full()
-                .max_h(288.0)
-                .scroll(rune::ScrollSpec::default())
-                .child(text(brief.prompt.clone()).font(look.ap.code()).color(look.t.ink2).wrap().w_full().padding(12.0));
-            rune_kit::scroll_bar(&crate::theme::kit(look), &format!("{key}-area"), &key, viewport)
-                .w_full()
-                .radius(RADIUS_CONTROL)
-                .fill(look.t.inset)
-        }))
+        .children(super::checks::done_when(
+            s,
+            look,
+            key,
+            &brief.checks,
+            card.map(|card| card.task.id.as_str()),
+            card.is_some_and(|card| super::checks::editable(&card.task.state)),
+        ))
+        .child(disclosure(s, look, &format!("{key}/prompt"), "full prompt", &brief.prompt))
         .children(card.and_then(|card| brief_actions(s, look, key, card)))
 }
 
@@ -272,11 +258,15 @@ fn event(look: Look, message: &Message, card: Option<&Card>, inline: bool) -> El
     if inline { outer.pl(6.0) } else { outer.justify_center() }.child(line_)
 }
 
-fn message(s: &State, look: Look, message: &Message, by_task: &HashMap<&str, &Card>) -> El {
+fn message(s: &State, look: Look, message: &Message, by_task: &HashMap<&str, &Card>, layer: &mut Layer) -> El {
     let key = format!("angelo/message/{}", message.id);
     let card = message.task_id.as_deref().and_then(|id| by_task.get(id).copied());
     if message.role == "event" {
         return event(look, message, card, false);
+    }
+    if let Some(idea) = message.idea.as_ref().filter(|_| message.kind == "idea") {
+        let quote = message.reply_to.as_ref().map(|(id, words)| quote(s, look, &key, id, words));
+        return super::ideas::idea_message(s, look, &key, message, idea, quote, layer);
     }
     let user = message.role == "user";
     let mut children = col().key(key.clone()).w_full().gap(6.0);
@@ -349,7 +339,7 @@ fn time_label(s: &State, at: i64) -> String {
     }
 }
 
-pub(super) fn thread(s: &State, look: Look) -> El {
+pub(super) fn thread(s: &State, look: Look, layer: &mut Layer) -> El {
     let cards = s.angelo_all_cards();
     let by_task: HashMap<_, _> = cards.iter().map(|card| (card.id.as_str(), card)).collect();
     let messages = &s.angelo.snapshot.messages;
@@ -361,6 +351,15 @@ pub(super) fn thread(s: &State, look: Look) -> El {
         .peekable();
     let mut column = col().key("angelo/thread").role("log").label("Conversation").w_full().max_w(COLUMN).pt(12.0).pb(24.0).gap(6.0);
     let mut last: Option<&Message> = None;
+    let asking: Vec<_> = s.angelo.snapshot.tasks.iter().filter(|task| task.state == "needs-answer" && task.question.is_some()).collect();
+    let anchor = |task: &Task| {
+        messages
+            .iter()
+            .rev()
+            .find(|message| message.task_id.as_deref() == Some(task.id.as_str()))
+            .or(messages.last())
+            .map(|m| m.id.as_str())
+    };
     while let Some(item) = visible.next() {
         let long_gap = last.is_none_or(|last| item.at.saturating_sub(last.at) >= 15 * 60_000);
         if long_gap {
@@ -394,21 +393,48 @@ pub(super) fn thread(s: &State, look: Look) -> El {
                         .map(|message| event(look, message, message.task_id.as_deref().and_then(|id| by_task.get(id).copied()), true)),
                 )
         } else {
-            message(s, look, item, &by_task)
+            message(s, look, item, &by_task, layer)
         };
         column = column.child(body.mt(if !long_gap && last.is_some_and(|last| last.role != item.role) { 12.0 } else { 0.0 }));
+        for task in asking.iter().filter(|task| group.iter().any(|message| anchor(task) == Some(message.id.as_str()))) {
+            column = column.children(super::asked::asked_question(s, look, task));
+        }
         last = group.last().copied();
     }
     let pending = messages.iter().rev().find(|message| message.role == "user" && message.pending);
-    let placing = cards.iter().any(|card| card.task.state == "routing");
-    if pending.is_some() || placing {
-        let status = pending.and_then(|message| message.status.as_deref()).unwrap_or(if placing && pending.is_none() {
-            "Starting the task…"
+    let placing = cards.iter().find(|card| card.task.state == "routing");
+    if pending.is_some() || placing.is_some() {
+        let status = pending.and_then(|message| message.status.as_deref()).unwrap_or(if placing.is_some() && pending.is_none() {
+            "Starting the task\u{2026}"
         } else {
-            "Reading your message…"
+            "Reading your message\u{2026}"
+        });
+        let since = pending.map(|message| message.at).or(placing.map(|card| card.task.created_at)).unwrap_or(0);
+        let seconds = (s.angelo.now() - since).max(0) / 1000;
+        let stop = pending.map(|message| {
+            let id = message.id.clone();
+            Button::new("angelo/working/stop", "Stop")
+                .variant(Variant::Quiet)
+                .size(Size::Xs)
+                .on_press(move |s: &mut State, _| s.angelo_stop_message(&id))
+                .build(look)
+                .group_opacity(0.0, 1.0)
         });
         column = column.child(
-            row().key("angelo/working").center_y().gap(6.0).mt(12.0).child(crate::ui::spinner(look.t, 12.0)).child(line(look, status)),
+            row()
+                .key("angelo/working")
+                .role("status")
+                .label("Working")
+                .center_y()
+                .gap(10.0)
+                .mt(12.0)
+                .px(4.0)
+                .pt(4.0)
+                .hover_group()
+                .child(crate::settings::angelo::look::mascot(look, 28.0, &s.angelo.snapshot.color))
+                .child(line(look, status).truncate().shrink())
+                .child(text(format!("\u{b7} {seconds}s")).font(look.ui(TEXT_12).features("'tnum' 1")).color(look.t.ink3).nowrap())
+                .children(stop),
         );
     }
     crate::ui::scroll::scroll_area_with(

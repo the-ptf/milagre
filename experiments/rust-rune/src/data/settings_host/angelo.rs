@@ -237,6 +237,7 @@ impl Host {
                 })
             }
             "orchestrator:task:sidebar" => self.task_mut(args).map(|task| task.clone()),
+            "orchestrator:task:checks" => self.change_checks(args),
             "orchestrator:task:delete" | "orchestrator:task:dismiss" | "orchestrator:task:undo" | "orchestrator:task:cancel" => {
                 Ok(self.drop_task(args))
             }
@@ -255,6 +256,61 @@ impl Host {
             }),
             _ => return None,
         })
+    }
+
+    /// `orchestrator:idea:resolve [messageId, action]`: the owner's answer to an idea, or Undo.
+    fn resolve_idea(&mut self, args: &Value) -> anyhow::Result<Value> {
+        let id = args.get(0).and_then(Value::as_str).unwrap_or_default();
+        let status = match args.get(1).and_then(Value::as_str).unwrap_or_default() {
+            "accept" => "accepted",
+            "dismiss" => "dismissed",
+            "later" => "later",
+            "never" => "never",
+            "undo" => "open",
+            other => anyhow::bail!("There is no {other} for an idea."),
+        };
+        let message = self
+            .messages
+            .iter_mut()
+            .find(|message| message["id"] == id && message["idea"].is_object())
+            .ok_or_else(|| anyhow::anyhow!("This idea is no longer here."))?;
+        message["idea"]["status"] = json!(status);
+        Ok(Value::Null)
+    }
+
+    /// `orchestrator:task:checks [taskId, { add } | { remove }]`: the brief's checks while the task hasn't started.
+    fn change_checks(&mut self, args: &Value) -> anyhow::Result<Value> {
+        let task = self.task_mut(args)?.clone();
+        if !["waiting", "needs-answer", "needs-project"].contains(&task["state"].as_str().unwrap_or_default()) {
+            anyhow::bail!("The checks can't change once the task has started.");
+        }
+        let change = args.get(1).cloned().unwrap_or(Value::Null);
+        let id = task["id"].clone();
+        let message = self
+            .messages
+            .iter_mut()
+            .find(|message| message["taskId"] == id && message["brief"].is_object())
+            .ok_or_else(|| anyhow::anyhow!("This task has no brief."))?;
+        let mut checks = message["brief"]["checks"].as_array().cloned().unwrap_or_default();
+        if let Some(add) = change.get("add") {
+            checks.push(add.clone());
+        }
+        if let Some(text) = change.get("remove").and_then(Value::as_str) {
+            checks.retain(|check| check["text"] != text);
+        }
+        message["brief"]["checks"] = Value::Array(checks);
+        Ok(task)
+    }
+
+    /// `orchestrator:message:stop [messageId]`: the work on a message the owner sent stops, and its task with it.
+    fn stop_message(&mut self, args: &Value) -> Value {
+        let id = args.get(0).and_then(Value::as_str).unwrap_or_default();
+        let task = self.messages.iter_mut().find(|message| message["id"] == id).map(|message| {
+            message["pending"] = json!(false);
+            message["taskId"].clone()
+        });
+        self.tasks.retain(|candidate| Some(&candidate["id"]) != task.as_ref());
+        Value::Null
     }
 
     fn images(&self, args: &Value) -> Value {
@@ -303,6 +359,8 @@ impl Handler for Host {
                 None => return Some(Err(anyhow::anyhow!("Angelo has no Chat yet."))),
             },
             "orchestrator:message:images" => self.images(args),
+            "orchestrator:message:stop" => self.stop_message(args),
+            "orchestrator:idea:resolve" => return Some(self.resolve_idea(args)),
             "orchestrator:settings:save" => self.save(args),
             "orchestrator:projects" => Value::Array(self.projects.clone()),
             "orchestrator:computers" => computers(),
@@ -336,7 +394,20 @@ fn sample_messages(review: &str) -> Vec<Value> {
                 "title": "Tidy the docs index",
                 "summary": "Give the docs index clearer sections and check that the links still work.",
                 "assumptions": ["Keep the existing URLs.", "Check the links in the preview build."],
+                "checks": [
+                    { "kind": "look", "text": "Every section has a heading and a short intro", "expect": "A screenshot of the built index" },
+                    { "kind": "rule", "text": "npm run docs:links", "expect": "Exits 0" }
+                ],
                 "prompt": "Group the documentation by topic, preserve existing routes, and run the preview link check."
+            }
+        }),
+        json!({
+            "id": "trail-idea", "role": "bot", "kind": "idea", "at": NOW - MINUTE * 2,
+            "text": "The same flaky wait shows up in the sync tests.",
+            "idea": {
+                "id": "idea-1", "title": "Replace the fixed sleep in the sync tests", "status": "open", "source": "follow-up",
+                "brief": "Find the fixed sleeps in the sync tests and wait for the condition they stand for instead.",
+                "detail": "tests/sync", "after": "#1702", "projectPath": "/fixture/fieldnotes"
             }
         }),
         json!({

@@ -65,7 +65,12 @@ fn a_direct_run_skips_the_typed_answer() {
 fn every_waiting_task_shows_above_the_box_one_at_a_time() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    let needs = rt.state.angelo_cards().into_iter().filter(|card| card.column == super::tasks::Column::Needs).count();
+    let needs = rt
+        .state
+        .angelo_cards()
+        .into_iter()
+        .filter(|card| card.column == super::tasks::Column::Needs && card.kind != super::tasks::Kind::Answer)
+        .count();
     assert!(needs > 1);
     assert!(rt.find(super::queue::KEY).is_some(), "the card sits in the box");
     let text = tree(&rt);
@@ -93,35 +98,10 @@ fn hide_keeps_the_card_away_until_a_side_panel_row_asks_for_it() {
 }
 
 #[test]
-fn an_option_answers_and_the_next_task_shows() {
-    let fixture = FixtureSource::new();
-    let mut rt = runtime(&fixture);
-    focus(&mut rt, "t-ask", 2.0);
-    let before = rt.state.angelo_queue().cards.len();
-    assert!(tree(&rt).contains("CSV or JSON for the workout export?"));
-    let option = rt.state.angelo_queue().card().and_then(|card| card.task.question.clone()).expect("its question").options[0].label.clone();
-    press(&mut rt, "angelo/queue/option/0", 3.0);
-    assert_eq!(calls(&fixture, "orchestrator:task:answer").last(), Some(&json!(["t-ask", option])));
-    let after = rt.state.angelo_queue();
-    assert_eq!(after.cards.len(), before - 1);
-    assert!(after.cards.iter().all(|card| card.id != "t-ask"));
-    assert!(shown_id(&rt).is_some(), "the next one shows");
-}
-
-#[test]
 fn the_box_sends_a_typed_answer_or_the_projects_name() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    focus(&mut rt, "t-ask", 2.0);
-    assert!(tree(&rt).contains("Or type your own answer"));
-    rt.update(|s, _| {
-        s.angelo.draft.text = "Both, zipped".into();
-        s.angelo_submit();
-    });
-    rt.frame(3.0);
-    assert_eq!(calls(&fixture, "orchestrator:task:answer").last(), Some(&json!(["t-ask", "Both, zipped"])));
-    assert!(calls(&fixture, "orchestrator:send").is_empty(), "not a new message");
-    assert!(rt.state.angelo.draft.text.is_empty());
+    assert!(rt.state.angelo_queue().cards.iter().all(|card| card.id != "t-ask"), "Angelo's own question sits in the conversation");
 
     focus(&mut rt, "t-project", 4.0);
     assert!(tree(&rt).contains("Or type the Project's name"));
@@ -194,13 +174,15 @@ fn open_chat_opens_the_task_beside_the_page() {
 }
 
 #[test]
-fn more_context_says_what_was_asked_and_where() {
+fn a_hidden_card_leaves_a_line_that_shows_it_again() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    focus(&mut rt, "t-project", 2.0);
-    press(&mut rt, "angelo/queue/context", 3.0);
-    let text = tree(&rt);
-    assert!(text.contains("Less context") && text.contains("You asked: Rename the onboarding screens"), "{text}");
+    let waiting = rt.state.angelo_queue().cards.len();
+    press(&mut rt, "angelo/queue/hide", 2.0);
+    assert!(rt.find(super::queue::KEY).is_none());
+    assert!(tree(&rt).contains(&format!("{waiting} questions waiting")));
+    press(&mut rt, "angelo/queue/show", 3.0);
+    assert!(rt.find(super::queue::KEY).is_some() && rt.find("angelo/queue/hidden").is_none());
 }
 
 #[test]

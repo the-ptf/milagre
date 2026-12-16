@@ -199,7 +199,7 @@ pub fn look_group(look: Look, s: &State) -> El {
     group(
         look,
         s,
-        Some("Look and shortcut"),
+        None,
         None,
         vec![
             setting(look, s, "Name", Some("Up to 40 characters"), name_field(look, s)),
@@ -243,7 +243,7 @@ pub fn voice_group(look: Look, s: &State, layer: &mut Layer) -> El {
     group(
         look,
         s,
-        Some("Voice calls"),
+        None,
         None,
         vec![
             setting(look, s, "Language", Some("What you speak and what it answers"), language_select),

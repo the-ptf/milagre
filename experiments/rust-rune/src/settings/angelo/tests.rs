@@ -2,6 +2,7 @@ use rune::{Env, Runtime};
 use serde_json::json;
 
 use super::model::save;
+use super::pages::Page;
 use super::{commit_delay, look::commit_name};
 use crate::app::{State, WINDOW_SIZE};
 use crate::settings::nav::Section;
@@ -13,6 +14,10 @@ fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
     super::scene(&mut state);
     change(&mut state);
     draw(state, true)
+}
+
+fn on_page(page: Page) -> Runtime<State> {
+    runtime(|s| s.settings.pages.angelo.page = Some(page))
 }
 
 #[test]
@@ -31,26 +36,86 @@ fn church_says_whether_angelo_is_on_and_opens_its_page() {
 }
 
 #[test]
-fn the_page_shows_every_group_from_the_daemon() {
-    let rt = runtime(|_| {});
+fn the_main_page_lists_every_page_with_its_status_and_each_opens() {
+    let mut rt = runtime(|_| {});
+    let shown = tree(&rt);
+    for words in ["Turn on Angelo", "On their own", "Haiku", "4 notes"] {
+        assert!(shown.contains(words), "the page shows {words}");
+    }
+    for page in super::pages::GROUPS.iter().flat_map(|group| group.iter()) {
+        assert!(rt.find(&format!("settings/angelo-page/{}", page.key())).is_some(), "{} has a row", page.title());
+    }
+    press(&mut rt, "settings/angelo-page/starting-tasks");
+    assert!(tree(&rt).contains("Outcome and permission mode apply to new tasks."));
+    press(&mut rt, "settings/church-back");
+    assert!(rt.state.settings.angelo && rt.state.settings.pages.angelo.page.is_none(), "Back goes to Angelo, not Church");
+    assert!(rt.find("settings/angelo-header").is_some());
+}
+
+#[test]
+fn the_pages_show_what_the_daemon_kept() {
+    for (page, words) in [
+        (Page::Routing, "Router model"),
+        (Page::Autopilot, "Answer threads for me"),
+        (Page::Sidebar, "Keep task Chats out of the sidebar"),
+        (Page::Look, "Open from anywhere"),
+        (Page::Voice, "Language"),
+        (Page::Projects, "milagre-ade"),
+        (Page::Roles, "Build"),
+        (Page::Computers, "Studio"),
+    ] {
+        let rt = on_page(page);
+        assert!(tree(&rt).contains(words), "{} shows {words}", page.title());
+    }
+}
+
+#[test]
+fn the_ideas_page_saves_each_setting_at_once() {
+    let mut rt = on_page(Page::Ideas);
     let shown = tree(&rt);
     for words in [
-        "Turn on Angelo",
-        "Starting tasks",
-        "Outcome and permission mode apply to new tasks.",
-        "Routing",
-        "Autopilot",
-        "Sidebar and notifications",
-        "Look and shortcut",
-        "Voice calls",
-        "Projects and memory",
-        "Roles and models",
-        "Computers",
-        "milagre-ade",
-        "Studio",
+        "Suggest follow-ups after my tasks",
+        "Scout my Projects every morning",
+        "At most",
+        "Quiet hours",
+        "Notify me about ideas",
+        "Bring them up on calls and in Glasses mode",
+        super::pages::IDEAS_FOOTER,
     ] {
         assert!(shown.contains(words), "the page shows {words}");
     }
+    let angelo = |rt: &Runtime<State>| rt.state.settings.pages.angelo.clone();
+    assert!(!angelo(&rt).flag("ideasFollowUps") && !angelo(&rt).flag("ideasScout"), "ideas start off");
+    press(&mut rt, &row_key("Suggest follow-ups after my tasks"));
+    press(&mut rt, &row_key("Scout my Projects every morning"));
+    press(&mut rt, &row_key("Notify me about ideas"));
+    press(&mut rt, &row_key("Bring them up on calls and in Glasses mode"));
+    let saved = angelo(&rt);
+    assert!(saved.flag("ideasFollowUps") && saved.flag("ideasScout") && !saved.flag("ideasNotify") && !saved.flag("ideasVoice"));
+    press(&mut rt, "settings/angelo-ideas-per-day-value");
+    press(&mut rt, "settings/angelo-ideas-per-day/4");
+    assert_eq!(angelo(&rt).number("ideasPerDay"), 30.0);
+    press(&mut rt, "settings/angelo-quiet-from-value");
+    press(&mut rt, "settings/angelo-quiet-from/6");
+    assert_eq!(angelo(&rt).settings["ideasQuiet"], json!({ "from": 5, "to": 8 }));
+    press(&mut rt, "settings/angelo-quiet-to-value");
+    press(&mut rt, "settings/angelo-quiet-to/0");
+    assert_eq!(angelo(&rt).settings["ideasQuiet"], json!({ "from": 5, "to": 0 }));
+    press(&mut rt, "settings/angelo-quiet-from-value");
+    press(&mut rt, "settings/angelo-quiet-from/0");
+    assert!(angelo(&rt).settings["ideasQuiet"].is_null());
+    assert!(rt.find("settings/angelo-quiet-to-value").is_none(), "Off has no Until");
+}
+
+#[test]
+fn the_stepping_page_offers_separate_work_in_chats() {
+    let mut rt = on_page(Page::Stepping);
+    assert!(tree(&rt).contains("Which Chats"));
+    press(&mut rt, &row_key("Suggest separate work in Chats"));
+    assert!(rt.state.settings.pages.angelo.flag("suggestSeparateWorkInChats"));
+    press(&mut rt, "settings/angelo-suggestion-scope-value");
+    press(&mut rt, "settings/angelo-suggestion-scope/1");
+    assert_eq!(rt.state.settings.pages.angelo.str("suggestionScope"), "all");
 }
 
 #[test]
@@ -70,10 +135,12 @@ fn turning_angelo_off_keeps_the_options_but_stops_their_saves() {
 
 #[test]
 fn checks_and_selects_save_at_once() {
-    let mut rt = runtime(|_| {});
+    let mut rt = on_page(Page::Sidebar);
     assert!(rt.state.settings.pages.angelo.flag("boardHidden"), "the board starts hidden, as in main");
     press(&mut rt, &row_key("Show the board"));
     assert!(!rt.state.settings.pages.angelo.flag("boardHidden"), "Show the board is the inverse of boardHidden");
+    rt.update(|s, _| s.settings.pages.angelo.page = Some(Page::Autopilot));
+    rt.frame(2.0);
     press(&mut rt, "settings/angelo-autopilot-value");
     press(&mut rt, "settings/angelo-autopilot/2");
     assert_eq!(rt.state.settings.pages.angelo.str("autopilot"), "off");
@@ -100,7 +167,7 @@ fn the_start_delay_clamps_and_the_name_folds_its_spaces() {
 
 #[test]
 fn a_project_routes_and_keeps_its_hints() {
-    let mut rt = runtime(|_| {});
+    let mut rt = on_page(Page::Projects);
     press(&mut rt, "settings/angelo-project//work/notes-app/route");
     let excluded = |rt: &Runtime<State>| {
         rt.state.settings.pages.angelo.projects.iter().flatten().find(|p| p.path == "/work/notes-app").map(|p| p.included)
@@ -118,7 +185,7 @@ fn a_project_routes_and_keeps_its_hints() {
 
 #[test]
 fn the_project_search_filters_by_name() {
-    let mut rt = runtime(|_| {});
+    let mut rt = on_page(Page::Projects);
     rt.update(|s, _| s.settings.pages.angelo.query = rune::TextEdit::new("zzz"));
     rt.frame(2.0);
     assert!(tree(&rt).contains("No Projects match"));
@@ -130,7 +197,7 @@ fn the_project_search_filters_by_name() {
 
 #[test]
 fn a_role_turns_off_and_picks_a_model_with_main_s_effort_rule() {
-    let mut rt = runtime(|_| {});
+    let mut rt = on_page(Page::Roles);
     let role = |rt: &Runtime<State>, id: &str| {
         rt.state.settings.pages.angelo.roles().into_iter().find(|role| role["id"] == id).expect("the role is listed")
     };
@@ -160,11 +227,13 @@ fn the_page_and_read_again_wait_off_the_ui_thread() {
     fixture.settings_host().release("orchestrator:read");
     rt.frame(1.0);
     assert!(rt.find("settings/angelo-header").is_some());
+    press(&mut rt, "settings/angelo-page/projects");
     assert!(tree(&rt).contains("Loading Projects…"));
     fixture.settings_host().release("orchestrator:projects");
     rt.frame(1.0);
     assert!(!tree(&rt).contains("Loading Projects…"));
-    press(&mut rt, "settings/angelo-memory");
+    press(&mut rt, "settings/church-back");
+    press(&mut rt, "settings/angelo-page/memory");
     fixture.settings_host().hold("orchestrator:memory:import");
     press(&mut rt, "settings/angelo-memory-read");
     assert!(!rt.accessibility_action("settings/angelo-memory-read", rune::accesskit::Action::Click, None), "one read at a time");
@@ -177,7 +246,7 @@ fn the_page_and_read_again_wait_off_the_ui_thread() {
 #[test]
 fn the_memory_page_ticks_deletes_and_forgets_notes() {
     let mut rt = runtime(|_| {});
-    press(&mut rt, "settings/angelo-memory");
+    press(&mut rt, "settings/angelo-page/memory");
     assert!(rt.find("settings/angelo-memory-page").is_some());
     let notes = |rt: &Runtime<State>| rt.state.settings.pages.angelo.memory.notes.len();
     let before = notes(&rt);
@@ -191,5 +260,5 @@ fn the_memory_page_ticks_deletes_and_forgets_notes() {
     assert_eq!(notes(&rt), 0);
     assert!(tree(&rt).contains("Nothing read yet."));
     press(&mut rt, "settings/church-back");
-    assert!(rt.state.settings.angelo && !rt.state.settings.pages.angelo.memory_page, "Back goes to Angelo, not Church");
+    assert!(rt.state.settings.angelo && rt.state.settings.pages.angelo.page.is_none(), "Back goes to Angelo, not Church");
 }

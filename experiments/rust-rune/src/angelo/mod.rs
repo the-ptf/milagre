@@ -7,10 +7,14 @@
 //! prompt names the PR (`reviewingUrls`).
 
 pub mod actions;
+mod asked;
 pub mod board;
 pub mod cards;
+pub mod checks;
 mod composer;
+mod disclosure;
 pub mod header;
+mod ideas;
 pub mod pane;
 pub(crate) mod photos;
 pub mod queue;
@@ -28,6 +32,8 @@ pub mod view;
 
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod ideas_tests;
 #[cfg(test)]
 mod pane_tests;
 #[cfg(test)]
@@ -75,6 +81,10 @@ pub struct Angelo {
     expanded: std::collections::HashSet<String>,
     confirmed: Option<String>,
     running_actions: std::collections::HashSet<String>,
+    idea_busy: std::collections::HashSet<String>,
+    check_drafts: std::collections::HashMap<String, checks::Draft>,
+    other: std::collections::HashMap<String, TextEdit>,
+    asked_busy: std::collections::HashSet<String>,
     tour: tour::Tour,
     started: started::Started,
     pub error: Option<String>,
@@ -153,6 +163,7 @@ impl State {
                 s.angelo_check_started(&snapshot);
                 s.angelo.snapshot = snapshot;
                 s.angelo_prune_photos();
+                s.angelo_prune_asked();
                 s.angelo_tour_refresh();
                 s.angelo_follow();
             }
@@ -296,7 +307,9 @@ pub fn poll(s: &mut State) -> bool {
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);
     } else {
-        let counting = s.angelo.snapshot.tasks.iter().any(|task| task.state == "waiting" || !task.answered.is_empty());
+        let counting =
+            s.angelo.snapshot.tasks.iter().any(|task| matches!(task.state.as_str(), "waiting" | "routing") || !task.answered.is_empty())
+                || s.angelo.snapshot.messages.iter().any(|message| message.pending);
         s.timers.every(TICK, if counting { 1.0 } else { 30.0 }, |s| s.angelo.open);
     }
     changed
