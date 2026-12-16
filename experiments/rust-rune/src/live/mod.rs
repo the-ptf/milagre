@@ -10,7 +10,7 @@
 //!
 //! The window picks its source at startup ([`Choice::from_env`]): `MILAGRE_RUNE_SOURCE=fixture` keeps the fixture,
 //! anything else reads the daemon; `MILAGRE_RUNE_PROFILE=<data folder>` adopts a throwaway Milagre's daemon instead of
-//! the installed one.
+//! the installed one. A headless run (`--snap`) keeps the fixture unless one of the two names a daemon.
 
 pub mod browser;
 pub mod calls;
@@ -60,19 +60,22 @@ pub enum Choice {
 }
 
 impl Choice {
-    /// [`SOURCE_VAR`] and [`PROFILE_VAR`] as given.
-    pub fn from_vars(source: Option<&str>, profile: Option<&str>) -> Choice {
-        if source.is_some_and(|source| source.eq_ignore_ascii_case("fixture")) {
+    /// [`SOURCE_VAR`] and [`PROFILE_VAR`] as given, for a window or a `headless` run.
+    pub fn from_vars(source: Option<&str>, profile: Option<&str>, headless: bool) -> Choice {
+        let source = source.filter(|source| !source.is_empty());
+        let profile = profile.filter(|profile| !profile.is_empty());
+        let unnamed = source.is_none() && profile.is_none();
+        if source.is_some_and(|source| source.eq_ignore_ascii_case("fixture")) || (headless && unnamed) {
             return Choice::Fixture;
         }
-        Choice::Daemon(profile.filter(|profile| !profile.is_empty()).map(PathBuf::from))
+        Choice::Daemon(profile.map(PathBuf::from))
     }
 
     /// The choice this process's environment makes.
     pub fn from_env() -> Choice {
         let source = std::env::var(SOURCE_VAR).ok();
         let profile = std::env::var(PROFILE_VAR).ok();
-        Choice::from_vars(source.as_deref(), profile.as_deref())
+        Choice::from_vars(source.as_deref(), profile.as_deref(), rune::is_headless())
     }
 }
 

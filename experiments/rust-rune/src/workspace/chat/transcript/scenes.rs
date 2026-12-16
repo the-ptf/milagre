@@ -33,7 +33,7 @@ pub fn loading(s: &mut State) {
 
 /// A Chat whose messages couldn't be read.
 pub fn load_failed(s: &mut State) {
-    unread(s, super::Load::Failed("The read took too long. Try again.".into()));
+    unread(s, super::Load::Failed("The read took too long.".into()));
 }
 
 fn unread(s: &mut State, load: super::Load) {

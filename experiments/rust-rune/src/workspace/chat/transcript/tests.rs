@@ -545,7 +545,7 @@ fn a_chat_that_is_still_read_says_so_after_a_moment() {
 #[test]
 fn a_chat_that_couldnt_be_read_says_why_and_tries_again() {
     let (mut rt, _) = runtime_with(super::scenes::load_failed);
-    assert!(tree(&rt).contains("Could not load this Chat: The read took too long. Try again."));
+    assert!(tree(&rt).contains("Could not load this Chat: The read took too long."));
     press(&mut rt, "chat/load/retry");
     assert_eq!(rt.state.model.chat.thread.load, super::Load::Loading);
 }
