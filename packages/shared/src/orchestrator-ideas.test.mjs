@@ -23,6 +23,8 @@ test("ideas are off until the owner turns them on, ten a day, quiet from ten to 
   assert.equal(settings.ideasPerDay, 10);
   assert.deepEqual(settings.ideasQuiet, { from: 22, to: 8 });
   assert.equal(settings.ideasNotify, true);
+  assert.equal(settings.ideasVoice, true);
+  assert.equal(normalizeOrchestratorSettings({ ideasVoice: false }).ideasVoice, false);
 });
 
 test("the daily scout is on only when the owner turned it on", () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
+import { ideaToBringUp } from "@milagre/shared/idea-mentions";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import {
   assistantChatKey,
@@ -8,6 +9,7 @@ import {
   followedTask,
   requestTaskOpen,
   selectAngeloView,
+  sendCallTurn,
   sendOrchestratorTask,
   useOrchestratorNav,
   type AngeloView,
@@ -95,7 +97,8 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     () => callTerms({ name: settings.name, projects: names.projects.map((project) => project.name), tasks: orchestrator.tasks.map((task) => task.title) }),
     [settings.name, names.projects, orchestrator.tasks],
   );
-  const call = useAngeloCall(messages, (text, id, holdMs) => sendOrchestratorTask(text, [], undefined, id, [], holdMs), voices, terms, settings.realtimeVoice);
+  const idea = ideaToBringUp(messages, settings, cardsIn(cards, "needs").length);
+  const call = useAngeloCall(messages, sendCallTurn, voices, terms, settings.realtimeVoice, idea);
   useEffect(() => {
     if (call.error) undoHistory.notify(call.error.text);
   }, [call.error]);

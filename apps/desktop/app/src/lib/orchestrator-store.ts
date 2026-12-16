@@ -116,7 +116,7 @@ export async function sendOrchestratorTask(
   replyTo?: string,
   call?: string,
   videos: OrchestratorVideo[] = [],
-  holdMs?: number,
+  turn: { holdMs?: number; idea?: string } = {},
 ) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
@@ -124,7 +124,8 @@ export async function sendOrchestratorTask(
     ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
-    ...(holdMs ? { holdMs } : {}),
+    ...(turn.holdMs ? { holdMs: turn.holdMs } : {}),
+    ...(turn.idea ? { idea: turn.idea } : {}),
   });
   if (!task) return task;
   if (!("id" in task)) {
@@ -135,6 +136,9 @@ export async function sendOrchestratorTask(
   withTask(task);
   return task;
 }
+
+/** Sends what the caller said on a call. */
+export const sendCallTurn = (text: string, call: string, turn: { holdMs?: number; idea?: string }) => sendOrchestratorTask(text, [], undefined, call, [], turn);
 
 /** Stops what Angelo is doing for a message of the owner's: no late reply to it lands. */
 export const stopOrchestratorMessage = (messageId: string) => window.milagre.stopOrchestratorMessage(messageId);

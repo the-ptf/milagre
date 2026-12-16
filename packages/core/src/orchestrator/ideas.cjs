@@ -2,6 +2,7 @@ const { randomUUID } = require("node:crypto");
 const { canRetractSuggestion } = require("@milagre/shared/orchestrator");
 const {
   IDEAS_WAITING_MAX,
+  IDEA_SPOKEN,
   ideaReply,
   ideaShowAt,
   ideaTomorrow,
@@ -159,11 +160,11 @@ function createIdeas({ store, settings, now, startTask, notify }) {
     });
   }
 
-  function accept(message, said = "Do it", extra = "", sentAs = null) {
+  function accept(message, said = "Do it", extra = "", sent = {}) {
     const taskId = randomUUID();
     setIdea(message.id, { status: "accepted", taskId, askAt: null });
     try {
-      startTask(message, { taskId, said, extra, sentAs });
+      startTask(message, { taskId, said, extra, ...sent });
     } catch (error) {
       if (message.idea.status === "later") later(message);
       else setIdea(message.id, { status: "open", taskId: null, askAt: null });
@@ -240,15 +241,23 @@ function createIdeas({ store, settings, now, startTask, notify }) {
 
   /**
    * A typed yes or no to an idea: to the one it quotes, or to the newest message when that is an open idea. Returns
-   * `{ taskId }` (null after a no), or null when it decided nothing and the message goes to Angelo as usual.
+   * `{ taskId }` (null after a no), or null when it decided nothing and the message goes to Angelo as usual. A yes or no
+   * said on a `call` gets a short answer the call speaks.
    */
-  function reply(words, replyTo, sentAs = null) {
+  function reply(words, replyTo, { sentAs = null, call = null } = {}) {
     const target = replyTo ? ideaMessage(replyTo) : unquotedTarget();
     if (!target?.idea || !LIVE.has(target.idea.status)) return null;
-    const decided = ideaReply(words, { quoted: Boolean(replyTo) });
+    const decided = ideaReply(words, { quoted: Boolean(replyTo) && !call });
     if (!decided) return null;
-    if (decided.action === "accept") return { taskId: accept(target, words, decided.rest, sentAs) };
-    store.addMessage({ role: "user", text: words, replyTo: { id: target.id, text: target.idea.title }, ...(sentAs && { sentAs }) });
+    if (decided.action === "accept") return { taskId: accept(target, words, decided.rest, { sentAs, call }) };
+    const said = store.addMessage({
+      role: "user",
+      text: words,
+      replyTo: { id: target.id, text: target.idea.title },
+      ...(sentAs && { sentAs }),
+      ...(call && { call }),
+    });
+    if (call && said) store.addMessage({ role: "bot", text: IDEA_SPOKEN[settings().callLanguage === "pt" ? "pt" : "en"].no, answers: said.id });
     setIdea(target.id, { status: "dismissed", askAt: null });
     return { taskId: null };
   }

@@ -1,7 +1,6 @@
-import { useCallback, useRef, type MutableRefObject } from "react";
+import { useCallback, useRef, useState, type MutableRefObject } from "react";
 import {
   glassesDialogReduce,
-  isGlassesStatusQuery,
   matchGlassesOption,
   spokenGlassesProblem,
   spokenGlassesPromptSummary,
@@ -11,10 +10,12 @@ import {
   type GlassesPrompt,
 } from "@milagre/shared/glasses-mode";
 import type { PermissionDecision } from "@milagre/shared/model";
+import type { SpokenIdea } from "@milagre/shared/idea-mentions";
 import { spokenAnswer } from "@milagre/shared/orchestrator-voice";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { sentAnswers } from "./orchestrator-answers";
 import { glassesPromptItems } from "./glasses-board-prompts";
+import { createGlassesIdeas } from "./glasses-ideas";
 import type { GlassesReplies } from "./glasses-reply";
 import { taskChatKey, taskClient } from "./orchestrator-actions";
 import type { OrchestratorStore } from "./orchestrator-store";
@@ -34,7 +35,7 @@ export function useGlassesDialogVoice(input: {
   storeRef: MutableRefObject<OrchestratorStore | null>;
   needs: BoardItem[];
   shown: BoardItem[];
-  speak: (line: string) => Promise<void>;
+  speak: (line: string) => Promise<boolean>;
   chime: (kind: "start" | "end") => Promise<void>;
   replies: GlassesReplies;
   call: string;
@@ -44,6 +45,7 @@ export function useGlassesDialogVoice(input: {
   const dialog = useRef<GlassesDialogState>({ step: "idle" });
   const active = useRef<ActivePrompt | null>(null);
   const announced = useRef(new Set<string>());
+  const [ideas] = useState(createGlassesIdeas);
 
   const submitAnswer = useCallback(
     async (text: string) => {
@@ -116,10 +118,10 @@ export function useGlassesDialogVoice(input: {
         await applyEffects(result.effects);
         return;
       }
-      if (isGlassesStatusQuery(trimmed)) {
+      const status = () => {
         const running = columnItems(shown, "running");
         const waiting = needs.length;
-        const line = spokenGlassesStatusSummary(
+        return spokenGlassesStatusSummary(
           {
             running: running.length,
             waiting,
@@ -128,16 +130,17 @@ export function useGlassesDialogVoice(input: {
           },
           language,
         );
-        await speak(line);
-        return;
-      }
-      if (!storeRef.current) throw new Error("Connect to a computer to use glasses mode.");
-      const before = replies.known();
-      await storeRef.current.send(trimmed, { call });
-      const answer = await replies.wait(call, before, ANSWER_WAIT_MS);
-      await speak(answer ? spokenAnswer(answer) : spokenGlassesProblem("no-answer", language));
+      };
+      const send = async (idea: string | null) => {
+        if (!storeRef.current) throw new Error("Connect to a computer to use glasses mode.");
+        const before = replies.known();
+        await storeRef.current.send(trimmed, { call, ...(idea && { idea }) });
+        const answer = await replies.wait(call, before, ANSWER_WAIT_MS);
+        return answer ? spokenAnswer(answer) : spokenGlassesProblem("no-answer", language);
+      };
+      await speak(await ideas.heard(trimmed, { status, send }));
     },
-    [applyEffects, call, language, needs, replies, shown, speak, storeRef],
+    [applyEffects, call, ideas, language, needs, replies, shown, speak, storeRef],
   );
 
   const announcePrompt = useCallback(
@@ -145,12 +148,18 @@ export function useGlassesDialogVoice(input: {
       if (announced.current.has(row.prompt.key) || dialog.current.step !== "idle") return;
       announced.current.add(row.prompt.key);
       active.current = row;
+      ideas.forget();
       dialog.current = glassesDialogReduce({ step: "idle" }, { type: "open", prompt: row.prompt }, language).state;
       await chime("start");
       await speak(spokenGlassesPromptSummary(row.prompt, language));
     },
-    [chime, language, speak],
+    [chime, ideas, language, speak],
   );
 
-  return { heard, announcePrompt };
+  const announceIdea = useCallback(
+    (idea: SpokenIdea) => ideas.announce(idea, { idle: () => dialog.current.step === "idle", chime: () => chime("start"), speak }),
+    [chime, ideas, speak],
+  );
+
+  return { heard, announcePrompt, announceIdea };
 }

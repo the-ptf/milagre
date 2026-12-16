@@ -177,3 +177,122 @@ test("resampling keeps the length ratio and the base64 PCM round-trips", () => {
   const bytes = pcmBytes(pcmBase64(Float32Array.of(0, 0.5, -1)));
   assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 16384, -32767]);
 });
+
+test("a realtime call brings an idea up once it answered something and is quiet, naming the id answer_idea takes", () => {
+  const { call, say, sent } = harness();
+  const idea = { id: "realtime-idea", line: "I have an idea. Want me to do it?" };
+  assert.equal(call.mention(idea), null);
+  say(...spoken("u1", "What's open?"), { type: "response.created" }, { type: "response.output_audio.delta", item_id: "a1", delta: "AAAA" });
+  say({ type: "response.output_audio_transcript.done", transcript: "Two PRs." }, { type: "response.done" });
+  assert.equal(call.mention(idea), null);
+  call.played();
+  say({ type: "input_audio_buffer.speech_started" });
+  assert.equal(call.mention(idea), "busy");
+  say(
+    ...spoken("u2", "Thanks"),
+    { type: "response.created" },
+    { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" },
+    { type: "response.done" },
+  );
+  call.played();
+  assert.equal(call.mention(idea), "said");
+  assert.match(JSON.stringify(sent.at(-2)), /id realtime-idea.*answer_idea.*Want me to do it/);
+  assert.equal(sent.at(-1)?.type, "response.create");
+});
+
+const reply = (itemId: string, said: string, ...calls: Record<string, unknown>[]) => [
+  { type: "response.created" },
+  { type: "response.output_audio.delta", item_id: itemId, delta: "AAAA" },
+  { type: "response.output_audio_transcript.done", transcript: said },
+  ...calls.map((item) => ({ type: "response.output_item.done", item: { type: "function_call", call_id: `call-${itemId}`, ...item } })),
+  { type: "response.done", response: { status: "completed" } },
+];
+const says = (idea: string, answer = "yes") => ({ name: "answer_idea", arguments: JSON.stringify({ idea, answer }) });
+
+/** A call that answered something and then asked OpenAI to bring `id` up. */
+function askedAbout(id: string) {
+  const run = harness({ answer_idea: () => ({ output: "Started." }) });
+  run.say(...spoken("u1", "What's open?"), ...reply("a1", "Two PRs."));
+  run.call.played();
+  assert.equal(run.call.mention({ id, line: "I have an idea. Want me to do it?" }), "said");
+  const played = () => {
+    run.say(...reply("a2", "I have an idea. Want me to do it?"));
+    run.call.played();
+  };
+  return { ...run, played };
+}
+
+test("a realtime yes starts an idea only as the caller's first turn after the question they heard", async () => {
+  const heard = askedAbout("rt-heard");
+  heard.played();
+  heard.say(...spoken("u2", "Yes"), ...reply("a3", "", says("rt-heard")));
+  await heard.settle();
+  assert.deepEqual(heard.ran, [["answer_idea", { idea: "rt-heard", answer: "yes" }]]);
+
+  const unrelated = askedAbout("rt-unrelated");
+  unrelated.played();
+  unrelated.say(...spoken("u2", "What time is it?"), ...reply("a3", "Noon."));
+  unrelated.call.played();
+  unrelated.say(...spoken("u3", "Okay, yes"), ...reply("a4", "", says("rt-unrelated")));
+  await unrelated.settle();
+  assert.deepEqual(unrelated.ran, []);
+  assert.match(JSON.stringify(unrelated.sent), /function_call_output.*doesn't answer an idea/);
+
+  const other = askedAbout("rt-other");
+  other.played();
+  other.say(...spoken("u2", "Yes"), ...reply("a3", "", says("an-idea-on-the-board")));
+  await other.settle();
+  assert.deepEqual(other.ran, []);
+
+  const report = askedAbout("rt-report");
+  report.played();
+  report.call.announce("The build passed.");
+  report.say(...reply("a3", "The build passed."));
+  report.call.played();
+  report.say(...spoken("u2", "Okay"), ...reply("a4", "", says("rt-report")));
+  await report.settle();
+  assert.deepEqual(report.ran, []);
+});
+
+test("a realtime question that was talked over, partly lost, cancelled or refused takes no yes, and can be asked on another call", async () => {
+  const cut = {
+    "talked over": ({ say }: ReturnType<typeof askedAbout>) =>
+      say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" }),
+    failed: ({ say, call }: ReturnType<typeof askedAbout>) => {
+      say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" });
+      say({ type: "response.done", response: { status: "failed" } });
+      call.played();
+    },
+    "partly lost": ({ say, call }: ReturnType<typeof askedAbout>) => {
+      say({ type: "response.created" }, { type: "response.output_audio.delta", item_id: "a2", delta: "AAAA" });
+      call.lost();
+      say({ type: "response.done", response: { status: "completed" } });
+      call.played();
+    },
+    refused: ({ say }: ReturnType<typeof askedAbout>) => say({ type: "error", error: { code: "conversation_already_has_active_response" } }),
+  };
+  for (const [name, end] of Object.entries(cut)) {
+    const run = askedAbout("rt-cut");
+    end(run);
+    run.say(...spoken("u2", "Yes"), ...reply("a3", "", says("rt-cut")));
+    await run.settle();
+    assert.deepEqual(run.ran, [], name);
+    run.call.close();
+  }
+  assert.ok(askedAbout("rt-cut"));
+});
+
+test("a realtime call that already asked for a response is busy, and an idea waits for it", () => {
+  const { call, say, sent } = harness();
+  say(...spoken("u1", "What's open?"), ...reply("a1", "Two PRs."));
+  call.played();
+  call.announce("The build passed.");
+  const asks = () => sent.filter((event) => event.type === "response.create").length;
+  assert.equal(asks(), 1);
+  assert.equal(call.mention({ id: "rt-pending", line: "I have an idea. Want me to do it?" }), "busy");
+  call.announce("The tests passed.");
+  assert.equal(asks(), 1);
+  say(...reply("a2", "The build passed."));
+  call.played();
+  assert.equal(asks(), 2);
+});

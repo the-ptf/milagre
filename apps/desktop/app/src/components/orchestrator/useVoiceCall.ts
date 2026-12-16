@@ -16,6 +16,8 @@ import {
   announceWhenQuiet,
   replyTimeout,
   callPlayback,
+  type CallMessage,
+  type CallSend,
   voiceTiming,
   CONTINUATION_MS,
   spokenRequest,
@@ -24,6 +26,7 @@ import {
   type CallWaiting,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
+import type { SpokenIdea } from "@milagre/shared/idea-mentions";
 import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { speakLine } from "../../lib/call-voice";
 import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
@@ -153,13 +156,36 @@ function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void)
 }
 
 /**
+ * What Angelo says first in a call: each report it posts, once the call only listens and the caller isn't mid-request,
+ * and an idea when `mention` is asked to bring one up.
+ */
+function useSpeakingUp(
+  phase: CallPhase,
+  messages: readonly CallMessage[],
+  call: {
+    response: () => Pick<ReturnType<typeof callPlayback>, "announce" | "mention">;
+    heard: { current: Set<string> };
+    tracker: { current: { speaking: boolean } };
+    request: { current: { busy: boolean } };
+  },
+) {
+  const { response, heard, tracker, request } = call;
+  const quiet = useCallback(() => !tracker.current.speaking && !request.current.busy, [tracker, request]);
+  useEffect(() => {
+    if (phase === "off" || phase === "setup") return;
+    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
+  }, [messages, phase, response, heard, quiet]);
+  return useCallback((idea: SpokenIdea) => response().mention(messages, idea, quiet), [response, messages, quiet]);
+}
+
+/**
  * A spoken conversation with the Orchestrator, all on this computer. The microphone stays open for the whole call:
  * Silero VAD hears when you start, Smart Turn decides when you have finished, Whisper writes it down and the reply is
  * read aloud with Kokoro. Talking over the reply pauses it; if that was only a noise, it carries on.
  */
 export function useVoiceCall(
   messages: readonly OrchestratorMessage[],
-  send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
+  send: CallSend,
   voices: { en: string; pt: string; speed: number; language: "en" | "pt" },
   terms: readonly string[] = [],
   stopMessage: (messageId: string) => Promise<unknown> = stopOrchestratorMessage,
@@ -197,7 +223,8 @@ export function useVoiceCall(
     config.current = { voices, whisper, language: spokenLanguage, send, terms, stopMessage };
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue }), []);
+  const askedIdea = useRef<string | null>(null);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue, askedIdea }), []);
   const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), [setError]);
 
   const move = useCallback(
@@ -338,11 +365,7 @@ export function useVoiceCall(
   }, [fail, mute.micOff, onTurn]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
-  useEffect(() => {
-    if (phase === "off" || phase === "setup") return;
-    const quiet = () => !tracker.current.speaking && !request.current.busy;
-    return announceWhenQuiet(() => response().announce(messages, heardReports.current, quiet));
-  }, [messages, phase, response]);
+  const mention = useSpeakingUp(phase, messages, { response, heard: heardReports, tracker, request });
 
   useEffect(() => {
     if (phase === "thinking") return replyTimeout(refs, { onTimeout: () => response().report("timeout"), cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
@@ -354,6 +377,7 @@ export function useVoiceCall(
     setCallId(null);
     waiting.current = null;
     held.current = null;
+    askedIdea.current = null;
     mute.reset();
     request.current.clear();
     stopSpeaking();
@@ -423,5 +447,5 @@ export function useVoiceCall(
     [stopSpeaking],
   );
 
-  return { phase, muted: mute.muted, callId, setup, error, level, start, end, toggleMute, interrupt };
+  return { phase, muted: mute.muted, callId, setup, error, level, start, end, toggleMute, interrupt, mention };
 }

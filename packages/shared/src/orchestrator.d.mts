@@ -107,6 +107,8 @@ export interface OrchestratorSendOptions {
   videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
+  /** The idea a call or Glasses mode just asked about: a clear yes or no in this message decides it. */
+  idea?: string;
   /** The temporary id the app showed the message under while it was on its way, kept on the saved message. */
   sentAs?: string;
   /** A call sent the words before its continuation hold ran out: what they set off waits this long, unless they are stopped. */
