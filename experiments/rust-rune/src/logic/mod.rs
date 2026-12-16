@@ -1,10 +1,12 @@
 pub mod activity;
+pub mod angelo_babysit;
 pub mod canvas;
 pub mod copy;
 pub mod design_layout;
 pub mod design_ops;
 pub mod dictation;
 pub mod diff;
+pub mod documents;
 pub mod files;
 pub mod identity;
 pub mod keybindings;

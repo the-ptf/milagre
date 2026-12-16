@@ -107,6 +107,10 @@ impl State {
                 let draft = with_side_question(&self.composer.prompt());
                 self.palette_type_prompt(&draft, tx);
             }
+            Action::AttachDocument(key) => {
+                self.palette_show_chat(key);
+                self.documents_open(None, tx);
+            }
             Action::Validation(key) => self.palette_validation(key),
             Action::LinkIssue(key) => self.dialogs_link_issue(key, tx),
             Action::UnlinkIssue(key) => self.dialogs_unlink_issue(key),

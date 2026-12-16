@@ -35,6 +35,7 @@ fn divider_icon(kind: DividerKind) -> &'static rune::Icon {
         DividerKind::Linked => &icons::LINK_04,
         DividerKind::Restore => &icons::UNDO_02,
         DividerKind::Fork => &icons::GIT_FORK,
+        DividerKind::Document => &icons::FILE_01,
     }
 }
 

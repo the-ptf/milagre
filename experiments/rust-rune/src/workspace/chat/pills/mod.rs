@@ -6,6 +6,7 @@
 //! `packages/shared/src/agents-pill.ts`.
 
 mod agents;
+pub mod documents;
 mod faces;
 mod panels;
 
@@ -36,6 +37,7 @@ pub enum Panel {
     Tasks,
     Agents,
     Undo,
+    Documents,
 }
 
 /// What the + of the Agents panel starts.
@@ -67,6 +69,7 @@ pub struct PillsState {
     pub folded: std::collections::BTreeSet<String>,
     /// The panel a press outside it just closed, and when: the press's release on its own pill leaves it closed.
     pub dismissed: Option<(Panel, f64)>,
+    pub documents: documents::DocumentsState,
 }
 
 /// How long after a press outside closed a panel its own pill's release still counts as that press.
@@ -281,7 +284,8 @@ fn bottom_pill(look: Look) -> El {
 /// picker is open the row keeps its place but doesn't show, as main's `invisible` does.
 pub fn row_view(s: &State, look: Look, column: f32) -> El {
     let left: Vec<El> = [pr_action_pill(s, look), review_pill(s, look)].into_iter().flatten().collect();
-    let mut right: Vec<El> = [tasks_pill(s, look), simulators_pill(s, look), agents_pill(s, look)].into_iter().flatten().collect();
+    let mut right: Vec<El> = documents::row_parts(s, look);
+    right.extend([tasks_pill(s, look), simulators_pill(s, look), agents_pill(s, look)].into_iter().flatten());
     if s.chat_column.far {
         right.push(bottom_pill(look));
     }
@@ -306,6 +310,10 @@ fn settled<T: Clone + Default>(read: &Read<T>) -> Option<T> {
 /// Reads the open Chat's undo points and review threads, again for each Chat the column shows. Once both have
 /// settled for the Chat it leaves the column alone, so the transcript isn't built again for nothing.
 pub fn poll(s: &mut State) -> bool {
+    documents::poll(s) | poll_reads(s)
+}
+
+fn poll_reads(s: &mut State) -> bool {
     let pills = &s.chat_column.pills;
     let chat = &s.model.chat;
     if pills.read_for == chat.key

@@ -124,6 +124,8 @@ pub enum Action {
     AgentStart(String, crate::workspace::chat::pills::StartMode),
     /// `/btw` typed in the Chat's prompt.
     SideQuestion(String),
+    /// The Chat's Documents list, on its link field.
+    AttachDocument(String),
     Validation(String),
     LinkIssue(String),
     UnlinkIssue(String),
