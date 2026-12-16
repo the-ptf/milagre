@@ -154,6 +154,7 @@ export function dragFlatRow(
       started = true;
       reorder.start(start.y);
       onDragging(key);
+      document.documentElement.setAttribute("data-chat-drag", "");
       document.body.style.cursor = "grabbing";
       document.body.style.userSelect = "none";
       window.getSelection()?.removeAllRanges();
@@ -171,6 +172,7 @@ export function dragFlatRow(
     gridDrop.show(null);
     if (started && !(dropping && placed)) reorder.cancel();
     onDragging(null);
+    document.documentElement.removeAttribute("data-chat-drag");
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
   };
