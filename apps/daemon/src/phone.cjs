@@ -47,6 +47,10 @@ async function closeLive(old) {
   await old?.bridge?.close().catch(() => {});
 }
 
+function pairingQr(link) {
+  return require("qrcode").toString(link, { type: "svg", margin: 2, errorCorrectionLevel: "M" });
+}
+
 /**
  * The Phone setting, run by the daemon: the HTTP bridge and its tunnel, started and stopped on request. State lives in
  * `<dataDir>/mobile.json` ({ enabled, token, lan }, 0600). Transitions run one at a time. `setEnabled`, `reset` and `start`
@@ -99,6 +103,7 @@ function createPhone({
   openPeer,
   hooks,
   fleetAccess,
+  fleetPullRequests,
   fleetMigrated,
 }) {
   const file = path.join(dataDir, "mobile.json");
@@ -381,11 +386,7 @@ function createPhone({
     };
     current.computerLink = relayPairingLink({ ...parts, relay: relayUrl });
     if (current.remote !== "cloudflare") current.link = current.computerLink;
-    current.qrSvg = await require("qrcode").toString(current.link, {
-      type: "svg",
-      margin: 2,
-      errorCorrectionLevel: "M",
-    });
+    current.qrSvg = await pairingQr(current.link);
     current.pairingOptions = [{ id: "automatic", label: "Automatic", link: current.computerLink }];
     if (direct.length) {
       const link = relayPairingLink({ ...parts, relay: direct[0] });
@@ -393,11 +394,7 @@ function createPhone({
         id: "private",
         label: "LAN or Tailscale only",
         link,
-        qrSvg: await require("qrcode").toString(link, {
-          type: "svg",
-          margin: 2,
-          errorCorrectionLevel: "M",
-        }),
+        qrSvg: await pairingQr(link),
       });
     }
   }
@@ -415,6 +412,7 @@ function createPhone({
         port: cloudflare ? cloudflare.port : localPort,
         token: config.token,
         fleetAccess,
+        fleetPullRequests,
         phoneRoutes: routes,
         ...(allowedRoot ? { allowedRoot } : {}),
       });

@@ -178,6 +178,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
           tasks={orchestrator.tasks}
           env={env}
           project={todayProject}
+          openOnGithub={settings.todayOpenOnGithub}
           boardShown={!settings.boardHidden}
           onProject={(path) => selectAngeloView("today", null, path)}
           onOpen={onOpenTask}

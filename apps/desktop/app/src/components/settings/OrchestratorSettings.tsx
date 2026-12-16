@@ -296,6 +296,13 @@ function SidebarSettings({ settings, save }: { settings: Settings; save: Save })
       <Row label="Keep task Chats out of the sidebar" description="Move one there from its card or its Chat">
         <SettingCheckbox label="Keep task Chats out of the sidebar" checked={settings.hideTaskChats} onChange={(hideTaskChats) => save({ hideTaskChats })} />
       </Row>
+      <Row label="Open Today links on GitHub" description="Open pull requests and GitHub issues in your default browser">
+        <SettingCheckbox
+          label="Open Today links on GitHub"
+          checked={settings.todayOpenOnGithub}
+          onChange={(todayOpenOnGithub) => save({ todayOpenOnGithub })}
+        />
+      </Row>
       <Row label="Show the board" description="Adds a Chat and Board switch to Angelo's page">
         <SettingCheckbox label="Show the board" checked={!settings.boardHidden} onChange={(shown) => save({ boardHidden: !shown })} />
       </Row>

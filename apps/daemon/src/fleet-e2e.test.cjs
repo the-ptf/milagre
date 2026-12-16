@@ -208,6 +208,70 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
+test("Fleet checks all-Projects access again before delivering Today assignments", async () => {
+  const permission = { access: "full", projects: ["/shared"], allProjects: true };
+  const policy = require("./fleet-policy.cjs").createFleetPolicy(() => permission);
+  const pages = require("./daemon-connection.cjs").createResultPages(8192);
+  const { pageId } = await pages.capture("x".repeat(12000), policy.pageAccess("linear:issues", [{ today: true }]));
+  assert.ok(pages.page(pageId, 0));
+  await assert.rejects(
+    policy.call("linear:issues", [{ today: true }], () => {
+      permission.allProjects = false;
+      return { issues: [{ title: "Private" }] };
+    }),
+    { status: 403 },
+  );
+  assert.throws(() => pages.page(pageId, 1), { status: 403 });
+  assert.equal(pages.usage().slots, 0);
+});
+
+test("Fleet refreshes and signals only PR readers with a matching live grant", async () => {
+  const { createFleetPolicy, createFleetPullRequests } = require("./fleet-policy.cjs");
+  const readers = createFleetPullRequests();
+  const events = [];
+  const permission = { access: "full", projects: ["/a"] };
+  const a = createFleetPolicy(
+    () => permission,
+    readers,
+    (state) => events.push(["a", state]),
+  );
+  const b = createFleetPolicy(
+    () => ({ access: "full", projects: ["/b"] }),
+    readers,
+    (state) => events.push(["b", state]),
+  );
+  const paths = new Set(["/a"]);
+  for (const policy of [a, b]) {
+    await policy.call("pull-requests:list", [{}], async () => ({ items: [] }));
+    assert.equal(policy.event("pull-requests:list-changed", { state: "merged" }), false);
+  }
+  assert.equal(readers.active(paths), true);
+  readers.changed(paths, "merged");
+  permission.projects = [];
+  assert.equal(readers.active(paths), false);
+  readers.changed(paths, "open");
+  b.close();
+  assert.equal(readers.active(new Set(["/b"])), false);
+  readers.changed(new Set(["/b"]), "open");
+  assert.deepEqual(events, [["a", "merged"]]);
+  a.close();
+});
+
+test("Fleet supplies the PR scope and rechecks it before returning a list", async () => {
+  let projects = ["/shared"];
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects }));
+  const request = { state: "merged", updatedSince: 100, projectPaths: ["/private"] };
+  const read = (invoke) => full.call("pull-requests:list", [request], invoke);
+  assert.deepEqual(await read((_, args) => args[0]), { ...request, projectPaths: ["/shared"] });
+  await assert.rejects(
+    read(() => {
+      projects = [];
+      return { items: [] };
+    }),
+    { status: 403 },
+  );
+});
+
 test("full Fleet access matches a direct pairing outside the Projects a computer keeps; chats-only stays limited", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));
@@ -231,6 +295,11 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
     return true;
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
+  await assert.rejects(call("linear:issues", { today: true, workspace: "other" }), { status: 403 });
+  assert.ok(!calls.includes("linear:issues"));
+  assert.equal(await call("linear:issues", { query: "ENG" }), true);
+  const all = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project], allProjects: true }));
+  assert.equal(await all.call("linear:issues", [{ today: true }], invoke), true);
   const permission = { chatId: project + "#1", requestId: "merge:1" };
   for (const decision of ["approve-merge", "deny"]) assert.equal(await call("agent:respond-permission", { ...permission, decision }), true);
   await assert.rejects(call("agent:respond-permission", { ...permission, chatId: path.join(home, "private") + "#1", decision: "approve-merge" }), {

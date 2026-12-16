@@ -221,7 +221,9 @@ function createFleetHost({ dataDir, phone, computers, projects, chatsHome, onSet
     connect: (id) => requireEnabled(() => connect(id)),
     access(key, kind) {
       const granted = enabled ? client.access(key, kind) : null;
-      return granted?.access === "full" && home ? { ...granted, projects: [...granted.projects, home] } : granted;
+      if (granted?.access !== "full") return granted;
+      const projects = home ? [...granted.projects, home] : granted.projects;
+      return { ...granted, projects, allProjects: client.view().excluded.length === 0 };
     },
     migrated: (key) => client.view().migrated.includes(key),
     close: () => {

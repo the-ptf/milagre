@@ -325,7 +325,7 @@ function pullRequestBridges(invoke, listen) {
  */
 function issueBridges(invoke) {
   return {
-    listLinearIssues: (query, options) => invoke("linear:issues", { query, fresh: options?.fresh === true, workspace: options?.workspace }),
+    listLinearIssues: (query, opts) => invoke("linear:issues", { query, today: opts?.today, fresh: opts?.fresh === true, workspace: opts?.workspace }),
     readWorktreeLinearIssues: (projectPath) => invoke("linear:worktree-issues", projectPath),
     listGithubIssues: (projectPath, query, options) => invoke("github:issues", { projectPath, query, fresh: options?.fresh === true }),
   };

@@ -53,6 +53,7 @@ export interface OrchestratorSettings extends IdeaSettings {
   realtimeModel: string;
   name: string;
   boardHidden: boolean;
+  todayOpenOnGithub: boolean;
   /** Offer independent work above the Chat composer for the owner to accept. */
   suggestSeparateWorkInChats: boolean;
   suggestionScope: "personal" | "all";

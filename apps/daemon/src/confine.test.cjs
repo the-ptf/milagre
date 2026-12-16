@@ -783,6 +783,7 @@ test("a confined phone sees its own Project's design library and changes nothing
 test("a confined phone reads Linear issues, and only its own Project's worktree issues", async () => {
   const confine = createConfinement({ allowedRoot: os.tmpdir() });
   await confine.checkCall("linear:issues", [{ query: "ENG" }]);
+  await assert.rejects(confine.checkCall("linear:issues", [{ today: true, workspace: "other" }]), { status: 403, message: REFUSED });
   await assert.rejects(confine.checkCall("linear:worktree-issues", ["/not/a/project"]), { status: 403, message: REFUSED });
 });
 

@@ -11024,7 +11024,7 @@ test("simulator sheet preserves its native header and bounds chooser/viewer cont
   }
 });
 
-function browserHost(client) {
+function browserHost(client, other) {
   const sheets = [];
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
@@ -11067,6 +11067,7 @@ function browserHost(client) {
   const source = load(
     "browser.tsx",
     {
+      "./all-computers": { allComputers: { clientFor: (host) => (host === other?.url ? other : null) } },
       "./confirm-store": { confirmSheet: (...args) => sheets.push(args) },
       react,
       "./comment-activity": require("../apps/mobile/src/comment-activity.ts"),
@@ -11126,6 +11127,17 @@ function browserHost(client) {
 }
 const WEBVIEW_PROPS = { loopbackOnly: new Set(), onControls() {}, onLoaded() {}, onPin() {}, onPositions() {}, picking: false, pins: [] };
 const BROWSER_PAGE = { id: "browser-1:" + "A".repeat(32), title: "Login", url: "https://example.com/login", browser: "Chrome 141", source: "agent" };
+
+test("Today opens the browser on Angelo's computer without changing the current Chat session", (t) => {
+  const home = { url: "home", call: async () => [] };
+  const h = browserHost({ url: "current" }, home);
+  t.after(() => h.cleanup());
+  const render = () => h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
+  const page = find(render(), (node) => node.type?.name === "BrowserWebView");
+  assert.equal(page.props.client, home);
+  page.props.onLoaded(true);
+  assert.ok(!find(render(), (node) => node.props?.label === "Comment on the page"));
+});
 
 test("mobile browser link loads on the device without opening a desktop page", async (t) => {
   const calls = [];
@@ -27580,12 +27592,18 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
   };
   const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
   const actions = load("use-today-actions.ts", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./browser-link": { openBrowserLink: (...args) => opened.push(args) },
     react,
     "react-native": { Linking: { openURL: async () => {} } },
     "expo-router": { router: { push: (route) => pushed.push(route) } },
     "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
     "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
-    "./pr-nav": { openPullRequest() {} },
+    "./pr-nav": {
+      openPullRequest(route) {
+        opened.push(route);
+      },
+    },
     "./pr-store": {
       writePr: async (...args) => {
         written.push(args);
@@ -27594,7 +27612,14 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     },
     "./session": { useSession: () => ({ client }) },
   });
+  const opened = [];
   const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "react-native-svg": { default: "Svg", Ellipse: "Ellipse", Path: "Path" },
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./icon-data": {},
+    "./running-logo": { ShimmerText: "ShimmerText" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
@@ -27605,7 +27630,9 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
     "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
     "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
-    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-orchestrator-today": {
+      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, unavailable: {}, openOnGithub: false, refresh() {} }),
+    },
     "./use-today-actions": actions,
     "./theme": themeHooks,
     "./ui": { ...uiHooks, PageScroll: "PageScroll" },
@@ -27617,7 +27644,23 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     sections.map((node) => node.props.title),
     ["Needs you", "Your queue", "Angelo is on it", "Done today"],
   );
+  const working = sections[2];
+  const emptyWorking = (state) => working.type({ ...working.props, children: null, count: 0, ...state });
+  assert.match(texts(emptyWorking({})), /No tasks in progress/);
+  assert.match(texts(emptyWorking({ unavailable: true })), /Temporarily unavailable/);
+  assert.doesNotMatch(texts(emptyWorking({ loading: true })), /No tasks in progress/);
+  for (const key of Object.keys(today)) today[key] = [];
+  react.begin();
+  const clear = find(OrchestratorTodayScreen(), (node) => node.type?.name === "ClearDay");
+  const message = clear.type(clear.props);
+  assert.equal(message.props.title, "You’re all caught up");
+  assert.equal(message.props.preview, undefined);
+  assert.ok(find(message.props.illustration, (node) => node.type === "Mascot"));
   const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  queue.props.onOpen({ ...queue.props.item, url: give.url });
+  const pr = { url: "https://github.com/x/y/pull/3", number: 3, projects: [{ cwd: "/p/y" }] };
+  find(tree, (node) => node.type === "DoneRow").props.onOpen({ pr, url: pr.url });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [["mac", "angelo:today", give.url], { host: "mac", cwd: "/p/y", number: "3" }]);
   await queue.props.perform(queue.props.item.action);
   assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
   for (const kind of ["start", "answer"]) {
@@ -27638,12 +27681,12 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
   const forever = new Promise(() => {});
   const clientFor = (answers) => ({
-    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    call: (method, args) => (method in answers ? answers[method](args) : Promise.resolve({ items: [] })),
     live: () => ({ close() {} }),
   });
   const home = { client: null, hostId: "mac", recent: [] };
   let listChanged = () => {};
-  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], today: true, workspace: "w", workspaces: [] });
   const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
   home.client = first;
   const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
@@ -27671,11 +27714,36 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  react.begin();
+  assert.deepEqual(
+    useOrchestratorToday().activity.map((bar) => bar.count),
+    [null, 1],
+  );
   linear = () => Promise.reject(new Error("offline"));
   listChanged();
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
+  const requests = [];
+  home.client = clientFor({
+    "github:issues": () => forever,
+    "linear:issues": async ([request]) => {
+      requests.push(request);
+      if (request.today) throw Object.assign(new Error("Outside Fleet access"), { status: 403 });
+      return { issues: [issue("MAG-2")] };
+    },
+  });
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-2"]);
+  assert.deepEqual(
+    requests.map((request) => request.today),
+    [true, undefined],
+  );
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
   home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
   react.begin();
   assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");

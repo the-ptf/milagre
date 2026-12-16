@@ -63,6 +63,7 @@ const plainTitle = (title) => title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "");
 const sentence = (title) => title.charAt(0).toUpperCase() + title.slice(1);
 const prTitle = (pr) => sentence(plainTitle(pr.title));
 const prProject = (pr) => pr.projects?.[0] ?? null;
+const prFields = (pr) => ({ projectPath: prProject(pr)?.path ?? null, projectName: prProject(pr)?.name || pr.repo, pr, url: pr.url });
 const prAction = (pr, kind, label) => ({ kind, label, url: pr.url, number: pr.number, cwd: prProject(pr)?.cwd ?? null });
 const mergeAction = (pr) => (pr.headRefOid ? { ...prAction(pr, "merge", "Merge"), head: pr.headRefOid } : prAction(pr, "open-pr", "Open"));
 const angeloWatch = (routine) => routine.trigger?.kind === "pull-request" && routine.angelo && !routine.completedAt && routine.enabled !== false;
@@ -104,7 +105,7 @@ function taskNeed(task, now) {
 }
 
 function pullRequestNeed(pr) {
-  const base = { key: `pr:${pr.url}`, projectPath: prProject(pr)?.path ?? null, title: prTitle(pr), at: Date.parse(pr.updatedAt) || 0, url: pr.url };
+  const base = { key: `pr:${pr.url}`, ...prFields(pr), title: prTitle(pr), at: Date.parse(pr.updatedAt) || 0 };
   const number = `#${pr.number}`;
   if (pr.mergeable === "CONFLICTING") return { ...base, meta: `${number} · has conflicts`, action: prAction(pr, "open-pr", "Open") };
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
@@ -130,6 +131,7 @@ function queueItems({ linear, github, reviews, requests }) {
     .map((issue) => ({
       key: `linear:${issue.url}`,
       projectPath: null,
+      projectName: issue.projectName || issue.key.split("-")[0],
       source: "linear",
       title: issue.title,
       meta: `${issue.key} · Linear`,
@@ -142,6 +144,7 @@ function queueItems({ linear, github, reviews, requests }) {
     .map((issue) => ({
       key: `github:${issue.url}`,
       projectPath: issue.projectPath,
+      projectName: issue.projectName,
       source: "github",
       title: issue.title,
       meta: `#${issue.number} · GitHub`,
@@ -155,10 +158,9 @@ function queueItems({ linear, github, reviews, requests }) {
     }));
   const asked = reviews.map((pr) => ({
     key: `review:${pr.url}`,
-    projectPath: prProject(pr)?.path ?? null,
+    ...prFields(pr),
     title: prTitle(pr),
     meta: `#${pr.number}${pr.author?.login ? ` · from ${pr.author.login}` : ""}`,
-    url: pr.url,
     action: prAction(pr, "open-pr", "Review"),
   }));
   return [...issues, ...tickets, ...asked];
@@ -186,7 +188,7 @@ function workingItems({ tasks, routines, pullRequests, now }) {
           : "Waiting for review";
     return {
       key: `watch:${routine.id}`,
-      projectPath: (pr && prProject(pr)?.path) ?? null,
+      ...(pr ? prFields(pr) : { projectPath: null }),
       title: `Watching #${routine.trigger.number} until it merges`,
       meta: left,
       url: routine.trigger.url,
@@ -215,9 +217,8 @@ function doneItems({ tasks, merged, now }) {
     .filter((pr) => sameDay(Date.parse(pr.mergedAt), now))
     .map((pr) => ({
       key: `pr:${pr.url}`,
-      projectPath: prProject(pr)?.path ?? null,
+      ...prFields(pr),
       title: `Merged ${plainTitle(pr.title)}, #${pr.number}`,
-      url: pr.url,
       at: Date.parse(pr.mergedAt),
     }));
   return [...finished, ...prs].sort((a, b) => b.at - a.at);
@@ -229,6 +230,12 @@ function doneItems({ tasks, merged, now }) {
  * issue already given to Angelo leaves Your queue. `project` keeps one Project's rows (rows without one drop out).
  */
 export function todaySections({ tasks = [], pullRequests = [], linear = [], github = [], routines = [], requests = [], project = null, now }) {
+  if (project) {
+    pullRequests = pullRequests.map((pr) => {
+      const selected = pr.projects?.find((entry) => entry.path === project);
+      return selected && selected !== prProject(pr) ? { ...pr, projects: [selected, ...pr.projects.filter((entry) => entry !== selected)] } : pr;
+    });
+  }
   const open = pullRequests.filter((pr) => pr.state === "OPEN" && !pr.isDraft);
   const watched = new Set(routines.filter(angeloWatch).map((routine) => routine.trigger.url));
   const taskNeeds = tasks.filter((task) => task.column === "needs").map((task) => taskNeed(task, now));
@@ -252,18 +259,32 @@ const CLOSED_LINEAR = new Set(["completed", "canceled"]);
 /** The open issues assigned to the owner in every connected Linear workspace, none when Linear is off or disconnected, or null when they couldn't be read. `read` lists one workspace's, the last used without an id. */
 export async function readTodayLinear(read) {
   const quiet = async (workspace) => {
-    const result = await Promise.resolve(read(workspace)).catch(() => null);
-    if (result?.notConnected) return { ...result, issues: [] };
+    const result = await Promise.resolve()
+      .then(() => read(workspace))
+      .catch(() => null);
+    if (result?.notConnected || (result?.error && result.workspace)) return { ...result, issues: [] };
     return Array.isArray(result?.issues) ? result : null;
   };
   const first = await quiet();
   if (!first) return null;
   const others = (first.workspaces ?? []).filter(({ id }) => id !== first.workspace);
-  const lists = [first, ...(await Promise.all(others.map(({ id }) => quiet(id))))];
-  return lists
+  const secondary = await Promise.all(
+    others.map(async ({ id }) => {
+      const list = await quiet(id);
+      return list?.workspace === id ? list : null;
+    }),
+  );
+  const lists = [first, ...secondary];
+  const items = lists
     .flatMap((list) => list?.issues ?? [])
     .filter(({ state }) => !CLOSED_LINEAR.has(state?.type))
-    .map(({ key, title, url, priority }) => ({ key, title, url, ...(priority ? { priority } : {}) }));
+    .map(({ key, title, url, priority, projectName }) => ({ key, title, url, ...(projectName ? { projectName } : {}), ...(priority ? { priority } : {}) }));
+  const complete = lists.every((list, i) => {
+    if (list?.notConnected) return i === 0 && !list.workspace;
+    return list?.today;
+  });
+  if (lists.some((list) => !list || ((list.error || list.notConnected) && list.workspace))) return { items, complete: false, failure: "workspace" };
+  return { items, complete };
 }
 
 /** One Project's open GitHub issues assigned to the owner, from `github:issues`. */
@@ -272,4 +293,82 @@ export function todayGithub(result, { path, name }) {
   return result.issues
     .filter(({ state }) => !state || state === "open")
     .map(({ number, title, url }) => ({ projectPath: path, projectName: name ?? path.split("/").pop() ?? path, number, title, url }));
+}
+
+export function todayDestination(item, openOnGithub) {
+  if (item.taskId) return { kind: "task", id: item.taskId };
+  if (!item.url || !/^https?:\/\//i.test(item.url)) return null;
+  if (openOnGithub && /^https:\/\/github\.com\//i.test(item.url)) return { kind: "external", url: item.url };
+  if (item.pr) return { kind: "pr", pr: item.pr };
+  return { kind: "browser", url: item.url };
+}
+
+export function todayIsClear(sections, loading, unavailable) {
+  return Object.entries(sections).every(([key, rows]) => !rows.length && !loading[key] && !unavailable[key]);
+}
+
+export const todayEmpty = {
+  needs: "You’re all caught up",
+  queue: "No issues or reviews waiting",
+  working: "No tasks in progress",
+  done: "Nothing finished yet",
+  unavailable: "Temporarily unavailable",
+  title: "You’re all caught up",
+  detail: "Tasks, issues and reviews appear here.",
+};
+
+export const todaySky = {
+  clouds: "M12 60h45m-39 0a9 9 0 0 1 10-10 13 13 0 0 1 25 3 7 7 0 0 1 7 7h7M29 67h14M153 42h47m-41 0a7 7 0 0 1 7-7 11 11 0 0 1 21-2 9 9 0 0 1 10 9M178 49h11",
+  stars: "M68 11q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8ZM161 61q0 7 6 7-6 0-6 7 0-7-6-7 6 0 6-7ZM142 5q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5Z",
+  dots: "M44 27h.1M74 76h.1M184 63h.1M155 26h.1M139 81h.1",
+};
+
+export function todayLoading({ pullRequests, github, linear, routines, openOnly }) {
+  return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests && !openOnly };
+}
+
+export function todayActivity(done, linearCount, unavailable = {}) {
+  const merged = unavailable.pullRequests && !unavailable.openOnly ? null : done.filter((item) => item.pr).length;
+  const linear = unavailable.linear ? null : linearCount;
+  const max = Math.max(1, merged ?? 0, linear ?? 0);
+  const bar = (label, count) => ({ label, count, percent: (100 * (count ?? 0)) / max });
+  const bars = [bar("My PRs merged today", merged)];
+  if (linearCount !== null) bars.push(bar("Open Linear issues", linear));
+  return bars;
+}
+
+export async function readTodayPullRequests(read, now) {
+  const updatedSince = startOfDay(now);
+  const quiet = async (request) => {
+    try {
+      return await read(request);
+    } catch {
+      return null;
+    }
+  };
+  const [open, merged] = await Promise.all([quiet({ state: "open" }), quiet({ state: "merged", updatedSince })]);
+  const valid = (list) => Array.isArray(list?.items) && !list.errors?.length && !list.refreshFailed;
+  const items = [...(open?.items ?? []), ...(merged?.items ?? [])];
+  if (!valid(merged) || merged.coveredSince === null) return { items, complete: false, failure: "read" };
+  const complete = merged.coveredSince === updatedSince;
+  if (!valid(open)) return { items, complete: false, failure: complete ? "open" : "read" };
+  return { items, complete };
+}
+
+export function todayFeed(previous, result) {
+  if (result && !result.failure) return result;
+  if (result?.failure === "open") {
+    const baseline = !previous || previous.failure === "read" ? result : previous;
+    const open = baseline.items.filter((item) => item.state === "OPEN");
+    const merged = result.items.filter((item) => item.state === "MERGED");
+    const mergedUrls = new Set(merged.map((item) => item.url));
+    return { ...result, items: [...open.filter((item) => !mergedUrls.has(item.url)), ...merged] };
+  }
+  if (!previous || previous.failure === "read" || previous.failure === "workspace")
+    return result ?? previous ?? { items: [], complete: false, failure: "read" };
+  if (result?.failure === "workspace") {
+    const previousUrls = new Set(previous.items.map((item) => item.url));
+    return { items: result.items.filter((item) => previousUrls.has(item.url)), complete: false };
+  }
+  return { items: previous.items, complete: false };
 }
