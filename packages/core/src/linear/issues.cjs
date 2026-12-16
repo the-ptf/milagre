@@ -12,12 +12,15 @@ const NOT_CONNECTED_CODES = new Set(["not-connected", "revoked"]);
 const ASSIGNED = `query Assigned {
   viewer { assignedIssues(first: 50, orderBy: updatedAt, filter: { state: { type: { in: ["started", "unstarted"] } } }) { nodes { ${ISSUE_FIELDS} } } }
 }`;
-const TODAY = `query Today($after: String) {
-  viewer { email assignedIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
-    nodes { identifier title url priority state { name type color } project { name } team { name } }
+const TODAY_MEMBERS_PAGE = 250;
+const assignmentsQuery = (name, first, fields) => `query ${name}($after: String) {
+  viewer { email assignedIssues(first: ${first}, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
+    nodes { ${fields} }
     pageInfo { hasNextPage endCursor }
   } }
 }`;
+const TODAY = assignmentsQuery("Today", 50, "identifier title url priority state { name type color } project { name } team { name }");
+const TODAY_MEMBERS = assignmentsQuery("TodayMembers", TODAY_MEMBERS_PAGE, "url");
 const SEARCH = `query Search($q: String!) { searchIssues(term: $q, first: 25) { nodes { ${ISSUE_FIELDS} } } }`;
 const ONE = `query One($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`;
 const TEAMS = "query Teams { teams(first: 100) { nodes { key } } }";
@@ -78,25 +81,54 @@ function isNotFound(error) {
 function createTodayIssues(linear, now) {
   const scans = new Map();
 
+  async function page(workspace, scan, query, after) {
+    const data = await linear.query(workspace, query, { after });
+    const current = linear.workspaces().find((item) => item.id === workspace);
+    if (scans.get(workspace) !== scan || !current || current.viewer?.email !== scan.account || data.viewer.email !== scan.account)
+      throw new Error("The Linear account changed while loading Today.");
+    return data.viewer.assignedIssues;
+  }
+
+  function nextCursor(pageInfo, cursors) {
+    if (!pageInfo.hasNextPage) return null;
+    const cursor = pageInfo.endCursor;
+    if (!cursor || cursors.has(cursor)) throw new Error("Linear didn't return the next page of issues.");
+    cursors.add(cursor);
+    return cursor;
+  }
+
+  async function reconcile(workspace, scan, remaining) {
+    if (remaining < TODAY_PAGES_PER_READ && remaining * TODAY_MEMBERS_PAGE < scan.issues.size) return;
+    const members = new Set();
+    const cursors = new Set();
+    let after = null;
+    while (remaining-- > 0) {
+      const { nodes, pageInfo } = await page(workspace, scan, TODAY_MEMBERS, after);
+      for (const node of nodes) members.add(node.url);
+      after = nextCursor(pageInfo, cursors);
+      if (after) continue;
+      for (const url of scan.issues.keys()) if (!members.has(url)) scan.issues.delete(url);
+      scan.complete = members.size === scan.issues.size;
+      break;
+    }
+    if (!scan.complete) scans.delete(workspace);
+  }
+
   async function advance(workspace, scan) {
-    for (let page = 0; page < TODAY_PAGES_PER_READ; page++) {
-      const data = await linear.query(workspace, TODAY, { after: scan.after });
-      const current = linear.workspaces().find((item) => item.id === workspace);
-      if (scans.get(workspace) !== scan || !current || current.viewer?.email !== scan.account || data.viewer.email !== scan.account)
-        throw new Error("The Linear account changed while loading Today.");
-      const { nodes, pageInfo } = data.viewer.assignedIssues;
+    const resumed = scan.issues.size > 0 || scan.finished;
+    let remaining = TODAY_PAGES_PER_READ;
+    while (!scan.finished && remaining > 0) {
+      const { nodes, pageInfo } = await page(workspace, scan, TODAY, scan.after);
+      remaining--;
       for (const node of nodes) {
         const issue = toIssue(node);
         if (issue) scan.issues.set(issue.url, { ...issue, workspace, projectName: node.project?.name || node.team?.name });
       }
-      if (!pageInfo.hasNextPage) {
-        scan.complete = true;
-        break;
-      }
-      scan.after = pageInfo.endCursor;
-      if (!scan.after || scan.cursors.has(scan.after)) throw new Error("Linear didn't return the next page of issues.");
-      scan.cursors.add(scan.after);
+      scan.after = nextCursor(pageInfo, scan.cursors);
+      scan.finished = !scan.after;
     }
+    if (scan.finished && resumed) await reconcile(workspace, scan, remaining);
+    else scan.complete = scan.finished;
     scan.at = now();
     return { issues: [...scan.issues.values()], today: scan.complete };
   }
@@ -108,7 +140,7 @@ function createTodayIssues(linear, now) {
       if (scan.complete && !fresh && now() - scan.at < ISSUE_TTL_MS) return { issues: [...scan.issues.values()], today: true };
     }
     if (scan?.account !== account || scan.complete || now() - scan.at >= TODAY_RESUME_MS) {
-      scan = { account, issues: new Map(), cursors: new Set(), after: null, complete: false };
+      scan = { account, issues: new Map(), cursors: new Set(), after: null, finished: false, complete: false };
       scans.set(workspace, scan);
     }
     scan.pending = advance(workspace, scan)

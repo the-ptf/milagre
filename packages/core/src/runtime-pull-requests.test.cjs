@@ -162,6 +162,46 @@ test("pull-requests:list reads every recent Project's repository with its origin
   assert.deepEqual(await runtime.invoke("pull-requests:checks", [{ repo: "acme/web", number: 3 }]), [{ repo: "acme/web", number: 3 }]);
 });
 
+test("scoped PR reads search only shared repositories and exclude private Projects and linked Chats", async (t) => {
+  const { registerPullRequests } = require("./runtime/pull-requests.cjs");
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-scoped-list-"));
+  const projects = [
+    { path: "/shared", name: "Shared", origin: "github.com/example/project" },
+    { path: "/other", name: "Other", origin: "github.com/example/project" },
+    { path: "/private", name: "Private", origin: "github.com/example/private" },
+  ];
+  const commands = new Map([["project:recent", () => projects]]);
+  commands.handle = commands.set;
+  const states = {
+    projects: () => projects.map((project) => project.path),
+    loaded: (title) => ({ sessions: { 1: { id: 1, title, summary: { pullRequests: [pr.url] } } } }),
+  };
+  const queries = [];
+  const pullRequestListExec = async (_, args) => {
+    if (args[0] === "auth") return { stdout: "token" };
+    queries.push(args.join(" "));
+    const data = args.some((arg) => arg.startsWith("q="))
+      ? { search: { nodes: [{ ...pr, state: "MERGED", repository: { nameWithOwner: "example/project" } }] } }
+      : { r0: { nameWithOwner: "example/project" } };
+    return { stdout: JSON.stringify({ data }) };
+  };
+  const service = registerPullRequests({ commands, states, emit() {}, options: { dataDir, pullRequestListExec, readPullRequest: async () => null } });
+  t.after(async () => {
+    service.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const result = await commands.get("pull-requests:list")({}, { projectPaths: ["/shared"], state: "merged", updatedSince: Date.now() });
+  assert.deepEqual(result.repos, ["example/project"]);
+  assert.deepEqual(
+    result.items[0].projects.map((project) => project.path),
+    ["/shared"],
+  );
+  assert.deepEqual(result.items[0].chats, [{ projectPath: "/shared", chatId: 1, title: "/shared" }]);
+  assert.ok(queries.every((query) => !query.includes("private")));
+  const empty = await commands.get("pull-requests:list")({}, { projectPaths: [], state: "merged" });
+  assert.deepEqual(empty.items, []);
+});
+
 test("the review agent's reports go through the runtime: off until switched on, then read back and triaged", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-pr-reviews-")));
   const project = path.join(dir, "project");

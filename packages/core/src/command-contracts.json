@@ -7556,6 +7556,12 @@
         },
         "updatedSince": {
           "type": "number"
+        },
+        "projectPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

@@ -208,6 +208,21 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
+test("Fleet supplies the PR scope and rechecks it before returning a list", async () => {
+  let projects = ["/shared"];
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects }));
+  const request = { state: "merged", updatedSince: 100, projectPaths: ["/private"] };
+  const read = (invoke) => full.call("pull-requests:list", [request], invoke);
+  assert.deepEqual(await read((_, args) => args[0]), { ...request, projectPaths: ["/shared"] });
+  await assert.rejects(
+    read(() => {
+      projects = [];
+      return { items: [] };
+    }),
+    { status: 403 },
+  );
+});
+
 test("full Fleet access matches a direct pairing outside the Projects a computer keeps; chats-only stays limited", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));

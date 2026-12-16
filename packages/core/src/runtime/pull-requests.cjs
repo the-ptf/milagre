@@ -90,9 +90,20 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       onChange: (state) => emit("pull-requests:list-changed", { state }),
       sweepEvery: PULL_REQUEST_SWEEP_MS,
     });
-  function chatsByUrl() {
+  let scoped;
+  function listFor(paths) {
+    if (!paths) return pullRequestList;
+    const key = JSON.stringify([...paths].sort());
+    if (scoped?.key !== key) {
+      scoped?.list.close();
+      scoped = { key, list: createPullRequestList({ exec: options.pullRequestListExec, onChange: (state) => emit("pull-requests:list-changed", { state }) }) };
+    }
+    return scoped.list;
+  }
+  function chatsByUrl(paths) {
     const byUrl = new Map();
     for (const projectPath of states.projects()) {
+      if (paths && !paths.has(projectPath)) continue;
       const state = states.loaded(projectPath);
       for (const session of Object.values(state?.sessions ?? {})) {
         if (session.archived) continue;
@@ -112,9 +123,11 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     if (request?.state === "merged" && Number.isFinite(updatedSince) && updatedSince < Date.now() - 26 * 60 * 60_000) {
       throw new Error("The merged pull request window is limited to the last 26 hours.");
     }
-    const byUrl = chatsByUrl();
-    return pullRequestList.list({
-      projects: await pullRequestProjects(commands),
+    const paths = Array.isArray(request?.projectPaths) ? new Set(request.projectPaths) : null;
+    const byUrl = chatsByUrl(paths);
+    const projects = await pullRequestProjects(commands);
+    return listFor(paths).list({
+      projects: paths ? projects.filter((project) => paths.has(project.path)) : projects,
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
       more: request?.more === true,
@@ -181,6 +194,7 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     gitHandlers: { review, pullRequestChanged: (folder) => pullRequestWatch?.poke(folder) },
     close: () => {
       pullRequestWatch?.close();
+      scoped?.list.close();
       pullRequestList.close?.();
       review.close?.();
     },

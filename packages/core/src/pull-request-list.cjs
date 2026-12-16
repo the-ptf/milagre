@@ -517,7 +517,11 @@ function pullRequestTools({ read, act, host, scope, inProjectScope, caller }) {
         const list = await host.pullRequests({ state });
         const active = scope();
         const items = list.items
-          .map((item) => ({ ...item, projects: item.projects.filter((project) => inProjectScope(active, project.path)) }))
+          .map((item) => ({
+            ...item,
+            projects: item.projects.filter((project) => inProjectScope(active, project.path)),
+            chats: (item.chats ?? []).filter((chat) => inProjectScope(active, chat.projectPath)),
+          }))
           .filter((item) => item.projects.length)
           .toSorted((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
         return { ...list, items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };

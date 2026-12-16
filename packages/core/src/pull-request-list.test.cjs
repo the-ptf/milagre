@@ -466,6 +466,29 @@ test("quiet open PR failures notify subscribers once and recover with identical 
   list.close();
 });
 
+test("concurrent merged windows share each continuation and stop at their own cutoffs", async () => {
+  const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    const nodes = [slim(page + 1, { state: "MERGED", updatedAt: minutes(10 - page * 5) })];
+    return { data: { search: { nodes, pageInfo: { hasNextPage: page < 2, endCursor: String(page + 1) } } } };
+  });
+  const list = createPullRequestList({ exec });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const cutoffs = [8, 8, 2].map((n) => Date.parse(minutes(n)));
+  const windows = await Promise.all(cutoffs.map((updatedSince) => list.list({ ...options, updatedSince })));
+  assert.deepEqual(
+    windows.map((result) => result.coveredSince),
+    cutoffs,
+  );
+  assert.equal(calls.filter((call) => call.args.includes("after=1")).length, 1);
+  assert.equal(calls.filter((call) => call.args.includes("after=2")).length, 1);
+  assert.equal(windows[2].pages, 3);
+  list.close();
+});
+
 test("a Today read notifies other merged lists only when pagination changes rows", async () => {
   const { exec } = fakeGh((query, q, args) => {
     if (isStats(query)) return { data: {} };

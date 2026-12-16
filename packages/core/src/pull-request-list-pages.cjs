@@ -106,10 +106,15 @@ function createPullRequestPages({ graphql, now }) {
     return { at: now(), rows, sources, viewer };
   }
 
-  /** The next page of `source`, added to `rows`. */
-  async function nextPage(state, q, rows, source) {
-    const { connection } = await page(state, q, source, source.cursor);
-    await fill(state, q, rows, source, connection);
+  const pending = new WeakMap();
+  function nextPage(state, q, rows, source) {
+    const ongoing = pending.get(source);
+    if (ongoing) return ongoing;
+    const work = page(state, q, source, source.cursor)
+      .then(({ connection }) => fill(state, q, rows, source, connection))
+      .finally(() => pending.delete(source));
+    pending.set(source, work);
+    return work;
   }
 
   async function readSince(q, rows, source, since) {

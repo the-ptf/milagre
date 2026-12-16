@@ -81,30 +81,45 @@ test("Today follows every open assignment page, deduplicates across pages and le
   assert.equal(linear.calls.length, 4);
 });
 
-test("Today shares simultaneous Linear reads and resumes long queues without claiming partial totals", async () => {
-  const linear = fakeLinear({
-    answer: (_, { after }) => {
-      const page = Number(after);
-      const nodes = Array.from({ length: 50 }, (__, i) => node(`ENG-${page * 50 + i}`));
-      const pageInfo = { hasNextPage: page < 33, endCursor: String(page + 1) };
-      return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo } } };
-    },
-  });
-  let at = 0;
-  const service = createLinearIssues({ linear, now: () => at });
-  const read = (fresh = false) => service.list("", { today: true, fresh });
-  const [first, shared] = await Promise.all([read(), read(true)]);
-  assert.equal(linear.calls.length, 32);
-  assert.equal(first.today, false);
-  assert.equal(first.issues.length, 1600);
-  assert.deepEqual(shared, first);
-  at = 120_000;
-  const [complete, other] = await Promise.all([read(), read()]);
-  assert.equal(complete.today, true);
-  assert.equal(complete.issues.length, 1700);
-  assert.deepEqual(complete, other);
-  assert.deepEqual(await read(), complete);
-  assert.equal(linear.calls.length, 34);
+test("Today shares simultaneous reads and reconciles resumed assignments before certifying a total", async () => {
+  for (const change of ["unchanged", "closed", "reassigned"]) {
+    const issues = Array.from({ length: 1700 }, (_, i) => node(`ENG-${i}`));
+    const linear = fakeLinear({
+      answer: (document, { after }) => {
+        const start = Number(after);
+        const members = document.includes("query TodayMembers");
+        const end = start + (members ? 250 : 50);
+        const slice = issues.slice(start, end);
+        const nodes = members ? slice.map(({ url }) => ({ url })) : slice;
+        const pageInfo = { hasNextPage: end < issues.length, endCursor: String(end) };
+        return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo } } };
+      },
+    });
+    let at = 0;
+    const service = createLinearIssues({ linear, now: () => at });
+    const read = (fresh = false) => service.list("", { today: true, fresh });
+    const [first, shared] = await Promise.all([read(), read(true)]);
+    assert.equal(linear.calls.length, 32);
+    assert.equal(first.today, false);
+    assert.equal(first.issues.length, 1600);
+    assert.deepEqual(shared, first);
+    at = 120_000;
+    if (change === "closed") issues.splice(5, 1);
+    if (change === "reassigned") issues.splice(5, 1, node("NEW-1"));
+    const [result, other] = await Promise.all([read(), read()]);
+    assert.deepEqual(result, other);
+    assert.equal(linear.calls.length, 41);
+    assert.equal(
+      result.issues.some((issue) => issue.key === "ENG-5"),
+      change === "unchanged",
+    );
+    assert.equal(result.today, change === "unchanged");
+    if (result.today) {
+      assert.equal(result.issues.length, 1700);
+      assert.deepEqual(await read(), result);
+      assert.equal(linear.calls.length, 41);
+    }
+  }
 });
 
 test("Today isolates overlapping Linear scans when the connected account changes", async () => {

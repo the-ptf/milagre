@@ -210,6 +210,13 @@ function createFleetPolicy(access) {
     return refused();
   }
   async function fullControl(method, args, invoke, permission) {
+    if (method === "pull-requests:list") {
+      const projectPaths = [...permission.projects];
+      const result = await invoke(method, [{ ...args[0], projectPaths }]);
+      const current = grant();
+      if (current.access !== "full" || projectPaths.some((path) => !current.projects.includes(path))) return refused();
+      return result;
+    }
     if (["project:files", "attachment:preview", "attachment:read"].includes(method)) return projectFile(method, args, invoke, permission.projects);
     if (method === "chat:ports") {
       requireProject(projectOfKey(String(args[0])));
