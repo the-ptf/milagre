@@ -232,9 +232,11 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
   const permission = { chatId: project + "#1", requestId: "merge:1" };
-  for (const decision of ["approve-merge", "allow", "deny"])
-    await assert.rejects(call("agent:respond-permission", { ...permission, decision }), { status: 403 });
-  assert.ok(!calls.includes("agent:respond-permission"));
+  for (const decision of ["approve-merge", "deny"]) assert.equal(await call("agent:respond-permission", { ...permission, decision }), true);
+  await assert.rejects(call("agent:respond-permission", { ...permission, chatId: path.join(home, "private") + "#1", decision: "approve-merge" }), {
+    status: 403,
+  });
+  assert.equal(calls.filter((method) => method === "agent:respond-permission").length, 2);
   assert.equal(await call("agent:respond-permission", { ...permission, requestId: "edit:1", decision: "allow" }), true);
   assert.equal(await call("attachment:read", file), "shared");
   await assert.rejects(call("attachment:read", other), /Outside/);
@@ -339,7 +341,7 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
     await assert.rejects(access.call("chat:send", [{ ...reply, expectedTaskId: 1 }], sending), /Outside/);
   }
   await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
-  for (const method of ["orchestrator:read", "accounts:list", "agent:set-permission-mode", "terminal:open"])
+  for (const method of ["orchestrator:read", "accounts:list", "agent:set-permission-mode", "agent:respond-permission", "terminal:open"])
     await assert.rejects(chatsOnly.call(method, [{ chatId: project + "#1" }], invoke), /Outside|Terminals need full/, method);
   assert.equal(await chatsOnly.call("chats:home", [], invoke), null);
   assert.deepEqual(await chatsOnly.call("link:list", [], invoke), []);
