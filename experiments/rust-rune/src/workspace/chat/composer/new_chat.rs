@@ -329,6 +329,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
                 .w_full()
                 .max_w(column)
                 .pb(WRAP_PAD)
+                .children(super::provider_setup::card(s, look))
                 .child(super::ledge::with_top(look, "new-chat/ledge", super::ledge::TOP_NEW_CHAT, [chips(s, new_chat, look, layer)]))
                 .child(col().w_full().h(0.0).mt(-super::ledge::OVERLAP).children(tray(s, look, Tray::Centered)))
                 .child(editor::card(s, look, layer)),
