@@ -1,7 +1,7 @@
 use rune::{Key, PathAction};
 
 use super::menu::{Line, MenuAction, MenuContext, lines};
-use super::tests::{CHILD, PINNED, PLAIN, REMOTE, Run, cmd, plain};
+use super::tests::{CHILD, PARENT, PINNED, PLAIN, REMOTE, Run, cmd, plain};
 use crate::data::{ChatPatch, HostWrite};
 
 fn actions(lines: &[Line]) -> Vec<String> {
@@ -109,6 +109,7 @@ fn reload_sends_its_write() {
 fn detach_takes_a_subchat_out_of_its_family() {
     let mut run = Run::new();
     run.apart(CHILD);
+    run.grouped_around(PARENT);
     run.open_menu(CHILD);
     run.press("menu/detach");
     assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: CHILD.into(), patch: ChatPatch::Detach }));

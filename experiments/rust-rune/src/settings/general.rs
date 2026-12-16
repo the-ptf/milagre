@@ -16,13 +16,12 @@ pub const CHAT_ORDERS: [(&str, &str); 2] = [("created", "Newest Chat first"), ("
 pub const DONE_RETENTION: [(u32, &str); 6] =
     [(1, "1 hour"), (8, "8 hours"), (24, "24 hours"), (72, "3 days"), (168, "1 week"), (0, "Never")];
 
-pub const CHAT_LISTS: [Card<'static>; 4] = [
-    Card { id: "list", label: "One list", description: "Newest first, Project on each row.", preview: Preview::OneList },
+pub const CHAT_LISTS: [Card<'static>; 3] = [
     Card {
-        id: "title-first",
-        label: "Title first",
-        description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
-        preview: Preview::TitleFirst,
+        id: "list",
+        label: "List",
+        description: "Each Chat's state at the row's edge, Project and PR under the title.",
+        preview: Preview::List,
     },
     Card { id: "grouped", label: "By Project", description: "A group per Project that folds.", preview: Preview::Grouped },
     Card {
@@ -98,9 +97,9 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             look,
             s,
             "Chat list",
-            cards(look, s, "settings/chat-list", "Chat list", &CHAT_LISTS, store.chat_list_pick(), |s, pick| {
+            cards(look, s, "settings/chat-list", "Chat list", &CHAT_LISTS, &store.chat_list, |s, pick| {
                 let pick = pick.to_string();
-                s.settings_change(|store| store.set_chat_list(&pick));
+                s.settings_change(|store| store.chat_list = pick);
             }),
         ))
         .child(group(look, s, Some("Done"), None, vec![setting(look, s, "Archive Done Chats after", None, done)]))

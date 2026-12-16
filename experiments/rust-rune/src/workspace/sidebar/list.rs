@@ -85,7 +85,7 @@ impl SidebarData {
     }
 }
 
-/// How the list is laid out (Settings › Chat list): One list, or Grouped by Project.
+/// How the list is laid out (Settings › Chat list): List, or By Project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Grouping {
     #[default]
@@ -104,8 +104,6 @@ pub struct ListPrefs {
     pub grouping: Grouping,
     /// The Subchat families this device opened, by the parent's key (`milagre.subchatsOpen`).
     pub open_families: HashSet<String>,
-    /// Every family folded, as Title first rows draw them (`ALL_FOLDED`).
-    pub all_folded: bool,
     /// The groups folded, by group id.
     pub folded: HashSet<String>,
 }
@@ -118,7 +116,6 @@ impl Default for ListPrefs {
             order: ChatOrder::Recent,
             grouping: Grouping::None,
             open_families: HashSet::new(),
-            all_folded: false,
             folded: HashSet::new(),
         }
     }
@@ -414,9 +411,10 @@ fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, Stri
         merge(scopes, prefs.order, true).into_iter().map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None }).collect();
     let rest = merge(scopes, prefs.order, false);
     for group in nest_subchats(&rest, |row| row.key.clone(), |key| parents.get(key).cloned()) {
-        let open = !prefs.all_folded && prefs.open_families.contains(&group.row.key);
+        let listed = prefs.grouping != Grouping::None;
+        let open = listed && prefs.open_families.contains(&group.row.key);
         let asking = group.children.iter().any(|child| matches!(child.mark, ChatMark::Question | ChatMark::Waiting));
-        let family = (!group.children.is_empty()).then_some(Family { count: group.children.len(), open, asking });
+        let family = (listed && !group.children.is_empty()).then_some(Family { count: group.children.len(), open, asking });
         out.push(Entry::Chat { row: Box::new(group.row), depth: 0, family });
         if open {
             for (child, depth) in group.children.into_iter().zip(group.depths) {

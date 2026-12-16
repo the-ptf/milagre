@@ -6,7 +6,7 @@
 //! | ------------- | ----------------------------------------------------------------------------- |
 //! | `list.rs`     | The data it reads and the lists drawn from it (pins, order, groups, Subchats) |
 //! | `state.rs`    | [`SidebarState`] and the actions, each applied at once and sent as a write    |
-//! | `row.rs`      | A Chat row in both styles, its marks, its rename field, drag and drop         |
+//! | `row.rs`      | A Chat row, its marks, its rename field, drag and drop         |
 //! | `menu.rs`     | A row's context menu                                                          |
 //! | `undo.rs`     | The undo book and its toast                                                   |
 //! | `drag.rs`     | Drag and drop, by pointer and by keyboard                                     |
@@ -50,8 +50,8 @@ use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 
-pub use self::row::{CLASSIC_HEIGHT, ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row, row_height};
-pub use self::state::{RowStyle, SidebarState};
+pub use self::row::{ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row};
+pub use self::state::SidebarState;
 
 use self::list::Entry;
 use crate::app::State;
@@ -137,7 +137,7 @@ fn entry(s: &State, look: Look, entry: &Entry) -> El {
 fn list(s: &State, look: Look) -> El {
     let lists = &s.sidebar.lists;
     let count = lists.entries.len();
-    let version = (s.sidebar.generation, s.sidebar.style as u8, s.sidebar.show.branch, look.ap.sidebar_delta.to_bits());
+    let version = (s.sidebar.generation, s.sidebar.show.branch, look.ap.sidebar_delta.to_bits());
     let scroll = col().key(LIST_SCROLL).grow(1.0).w_full().clip_fade(0.0, 0.0, 0.0, LIST_FADE).scroll(ScrollSpec::default());
     let top = (!s.angelo_enabled()).then(|| el().key("sidebar/top-inset").h(LIST_TOP_INSET));
     scroll.children(top).child(
@@ -150,7 +150,7 @@ fn list(s: &State, look: Look) -> El {
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
-                row::row_pitch(look, s.sidebar.style) + ROW_GAP,
+                row::row_pitch() + ROW_GAP,
                 |s: &State, i| Cow::Owned(item_key(&s.sidebar.lists.entries[i])),
                 move |s: &State, i| entry(s, look, &s.sidebar.lists.entries[i]),
             )

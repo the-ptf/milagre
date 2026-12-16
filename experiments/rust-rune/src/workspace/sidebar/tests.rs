@@ -102,6 +102,26 @@ impl Run {
         self.fixture.writes()
     }
 
+    /// Groups the list by Project with every group folded but `key`'s, so its rows are all drawn.
+    pub fn grouped_around(&mut self, key: &str) {
+        self.act(|s, _| s.sidebar_set_grouping(super::list::Grouping::Project));
+        let (groups, home) = self.read(|s| {
+            let mut groups = Vec::new();
+            let mut home = None;
+            for entry in &s.sidebar.lists.entries {
+                match entry {
+                    super::list::Entry::Group(group) => groups.push(group.id.clone()),
+                    super::list::Entry::Chat { row, .. } if row.key == key => home = groups.last().cloned(),
+                    _ => {}
+                }
+            }
+            (groups, home)
+        });
+        for id in groups.into_iter().filter(|id| Some(id) != home.as_ref()) {
+            self.act(move |s, _| s.sidebar_toggle_group(&id));
+        }
+    }
+
     /// Moves Chat `key` out of its Worktree into its Project's own checkout. A Subchat there nests under its parent
     /// instead of riding in the Worktree's folded row.
     pub fn apart(&mut self, key: &str) {
@@ -154,6 +174,7 @@ fn the_list_holds_every_listed_chat_with_pins_first() {
 fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
     let mut run = Run::new();
     run.apart(CHILD);
+    run.grouped_around(PARENT);
     let depth = |run: &mut Run, key: &str| {
         run.read(|s| {
             s.sidebar.lists.entries.iter().find_map(|entry| match entry {
@@ -171,14 +192,13 @@ fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
 }
 
 #[test]
-fn title_first_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
+fn list_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
     let mut run = Run::new();
     run.apart(CHILD);
     run.act(|s, _| *s.open = Some(CHILD.into()));
-    run.act(|s, _| s.sidebar_set_style(super::RowStyle::TitleFirst));
     assert!(!run.keys().contains(&CHILD.to_string()));
     assert_eq!(run.read(|s| s.sidebar_stand_in()).as_deref(), Some(PARENT));
-    run.act(|s, _| s.sidebar_set_style(super::RowStyle::Classic));
+    run.act(|s, _| s.sidebar_set_grouping(super::list::Grouping::Project));
     assert!(run.keys().contains(&CHILD.to_string()));
     assert_eq!(run.read(|s| s.sidebar_stand_in()), None);
 }

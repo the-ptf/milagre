@@ -20,15 +20,6 @@ use crate::logic::lists::pins::{Pinnable, sessions_with_pins, set_pin};
 use crate::logic::lists::undo_history::ToastButton;
 use crate::platform::openers::{DetectedEditor, SearchPaths, detect_editors};
 
-/// How a row draws (Settings › Appearance › Sidebar rows): Classic (the Project icon at the left, the default) or
-/// Title first (the title on top, every Subchat family folded).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RowStyle {
-    TitleFirst,
-    #[default]
-    Classic,
-}
-
 /// Reload Chat's notice once the host has it.
 pub const RELOADED: &str = "Chat reloaded. Your next message starts a fresh agent.";
 
@@ -49,7 +40,6 @@ pub struct SidebarState {
     /// The list goes back to its top on the next frame: it was regrouped or reordered.
     pub rewind: bool,
     pub show: ChatRowShow,
-    pub style: RowStyle,
     /// The lists' "now" for a row's recency and a Done row's countdown, moved on every [`NOW_EVERY`].
     pub now: Millis,
     /// The wall clock [`now`](Self::now) reads: the live window's; unset, the fixture's `NOW` moved on by Rune's clock.
@@ -126,7 +116,6 @@ impl SidebarState {
             generation: 0,
             rewind: false,
             show: DESKTOP_CHAT_ROW_SHOW,
-            style: RowStyle::default(),
             now: NOW,
             wall: None,
             menu: None,
