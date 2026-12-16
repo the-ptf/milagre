@@ -42,10 +42,10 @@ import { useTheme } from "./theme";
 import { InlineError, PillButton, PullDown, pressStyle, tap, useStyles } from "./ui";
 
 const TONE: Record<StatusRow["tone"], Tone> = { pass: "green", fail: "red", running: "orange", none: "ink3" };
-const CHECK_ICON: Record<StatusRow["tone"], IconData> = {
+const CHECK_ICON: Record<StatusRow["tone"], IconData | null> = {
   pass: CheckmarkCircle02Icon,
   fail: CancelCircleIcon,
-  running: DashedLineCircleIcon,
+  running: null,
   none: CircleIcon,
 };
 const REVIEW_ICON: Record<StatusRow["tone"], IconData> = { pass: UserCheck01Icon, fail: UserRemove01Icon, running: UserIcon, none: UserIcon };
@@ -69,7 +69,7 @@ function CardRow({
   first,
   children,
 }: {
-  icon: IconData;
+  icon: IconData | null;
   tone: Tone;
   title: string;
   trailing?: React.ReactNode;
@@ -82,7 +82,7 @@ function CardRow({
   const foldable = !!children;
   const body = (
     <>
-      <Icon icon={icon} tone={tone} size={20} />
+      {icon ? <Icon icon={icon} tone={tone} size={20} /> : <SpinnerRing size={20} tone={tone} />}
       <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
         {title}
       </Text>

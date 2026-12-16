@@ -46,10 +46,10 @@ import { ReviewFindings } from "./ReviewFindings";
 import type { ReviewForMe } from "./PullRequestPane";
 
 const TONE: Record<StatusRow["tone"], string> = { pass: "text-green", fail: "text-red", running: "text-orange", none: "text-ink-3" };
-const CHECKS_ICON: Record<StatusRow["tone"], IconSvgElement> = {
+const CHECKS_ICON: Record<StatusRow["tone"], IconSvgElement | null> = {
   pass: CheckmarkCircle02Icon,
   fail: CancelCircleIcon,
-  running: DashedLineCircleIcon,
+  running: null,
   none: CircleIcon,
 };
 const REVIEWS_ICON: Record<StatusRow["tone"], IconSvgElement> = { pass: UserCheck01Icon, fail: UserRemove01Icon, running: UserIcon, none: UserIcon };
@@ -110,7 +110,7 @@ function CardRow({
   onOpen,
   ...data
 }: {
-  icon: IconSvgElement;
+  icon: IconSvgElement | null;
   tone: string;
   title: string;
   trailing?: ReactNode;
@@ -120,7 +120,7 @@ function CardRow({
   const [open, setOpen] = useState(false);
   const body = (
     <>
-      <Icon icon={icon} size={18} className={`shrink-0 ${tone}`} />
+      {icon ? <Icon icon={icon} size={18} className={`shrink-0 ${tone}`} /> : <SpinnerRing size={18} color="var(--orange)" />}
       <span className="min-w-0 flex-1 truncate text-13 font-medium text-ink">{title}</span>
       {typeof trailing === "string" ? <span className="shrink-0 text-12 text-ink-3 tabular-nums">{trailing}</span> : trailing}
       {children !== undefined && <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} size={14} className="shrink-0 text-ink-3" />}
@@ -200,7 +200,11 @@ function ChecksRow({ pr, row }: { pr: PullRequestDetail; row?: PullRequestRow })
           onClick={() => check.url && window.open(check.url, "_blank", "noopener,noreferrer")}
           className="-mx-2 flex h-7 items-center gap-2 rounded-chip px-2 text-left text-12 text-ink-2 transition-colors not-disabled:hover:bg-hover not-disabled:hover:text-ink"
         >
-          <Icon icon={CHECK_LOOK[check.state].icon} size={14} className={`shrink-0 ${CHECK_LOOK[check.state].className}`} />
+          {check.state === "running" ? (
+            <SpinnerRing size={14} color="var(--orange)" />
+          ) : (
+            <Icon icon={CHECK_LOOK[check.state].icon} size={14} className={`shrink-0 ${CHECK_LOOK[check.state].className}`} />
+          )}
           <span className="min-w-0 flex-1 truncate">
             {check.workflow && <span className="text-ink-3">{check.workflow} / </span>}
             {check.name}
