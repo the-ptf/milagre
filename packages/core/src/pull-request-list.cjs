@@ -246,6 +246,7 @@ function createPullRequestList({
   onChange = () => {},
   onRead = () => {},
   sweepEvery = 0,
+  canSweep = () => true,
   signature,
 } = {}) {
   const run = scheduled(exec);
@@ -429,6 +430,7 @@ function createPullRequestList({
   }
 
   function sweep() {
+    if (!canSweep()) return;
     for (const [key, { at, projects }] of watched) {
       if (now() - at >= WATCHED_MS) watched.delete(key);
       else void background(() => refresh(key, projects)).catch(() => {});

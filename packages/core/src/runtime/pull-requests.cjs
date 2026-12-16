@@ -98,7 +98,8 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     if (!reader) {
       const list = createPullRequestList({
         exec: options.pullRequestListExec,
-        onChange: (state) => emit("pull-requests:list-changed", { state }),
+        onChange: (state) => options.fleetPullRequests?.changed(paths, state),
+        canSweep: () => options.fleetPullRequests?.active(paths),
         sweepEvery: PULL_REQUEST_SWEEP_MS,
       });
       reader = { list, active: 0, idle: null };

@@ -13,11 +13,17 @@ const ASSIGNED = `query Assigned {
   viewer { assignedIssues(first: 50, orderBy: updatedAt, filter: { state: { type: { in: ["started", "unstarted"] } } }) { nodes { ${ISSUE_FIELDS} } } }
 }`;
 const TODAY_MEMBERS_PAGE = 250;
-const assignmentsQuery = (name, first, fields) => `query ${name}($after: String) {
-  viewer { email assignedIssues(first: ${first}, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
+const TODAY_CONFIRM_BATCH = 4;
+const assignments = (
+  first,
+  fields,
+  after = "$after",
+) => `assignedIssues(first: ${first}, after: ${after}, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
     nodes { ${fields} }
     pageInfo { hasNextPage endCursor }
-  } }
+  }`;
+const assignmentsQuery = (name, first, fields) => `query ${name}($after: String) {
+  viewer { email ${assignments(first, fields)} }
 }`;
 const TODAY = assignmentsQuery("Today", 50, "identifier title url priority state { name type color } project { name } team { name }");
 const TODAY_MEMBERS = assignmentsQuery("TodayMembers", TODAY_MEMBERS_PAGE, "url");
@@ -81,12 +87,12 @@ function isNotFound(error) {
 function createTodayIssues(linear, now) {
   const scans = new Map();
 
-  async function page(workspace, scan, query, after) {
-    const data = await linear.query(workspace, query, { after });
+  async function viewer(workspace, scan, query, variables) {
+    const data = await linear.query(workspace, query, variables);
     const current = linear.workspaces().find((item) => item.id === workspace);
     if (scans.get(workspace) !== scan || !current || current.viewer?.email !== scan.account || data.viewer.email !== scan.account)
       throw new Error("The Linear account changed while loading Today.");
-    return data.viewer.assignedIssues;
+    return data.viewer;
   }
 
   function nextCursor(pageInfo, cursors) {
@@ -97,26 +103,60 @@ function createTodayIssues(linear, now) {
     return cursor;
   }
 
-  async function reconcile(workspace, scan, remaining) {
-    const check = (scan.check ??= { members: new Set(), cursors: new Set(), after: null });
-    while (remaining-- > 0) {
-      const { nodes, pageInfo } = await page(workspace, scan, TODAY_MEMBERS, check.after);
-      for (const node of nodes) check.members.add(node.url);
-      check.after = nextCursor(pageInfo, check.cursors);
-      if (check.after) continue;
-      for (const url of scan.issues.keys()) if (!check.members.has(url)) scan.issues.delete(url);
-      scan.complete = check.members.size === scan.issues.size;
-      scan.check = null;
-      if (!scan.complete) scans.delete(workspace);
-      break;
+  async function confirmPages(workspace, scan, earlier, members) {
+    for (let start = 0; start < earlier.length; start += TODAY_CONFIRM_BATCH) {
+      const batch = earlier.slice(start, start + TODAY_CONFIRM_BATCH);
+      const variables = Object.fromEntries(batch.map(({ after }, i) => [`p${i}`, after]));
+      const params = Object.keys(variables)
+        .map((key) => `$${key}: String`)
+        .join(", ");
+      const fields = Object.keys(variables)
+        .map((key) => `${key}: ${assignments(TODAY_MEMBERS_PAGE, "url", "$" + key)}`)
+        .join("\n");
+      const current = await viewer(workspace, scan, `query TodayConfirm(${params}) { viewer { email ${fields} } }`, variables);
+      for (const [index, { next }] of batch.entries()) {
+        const { nodes, pageInfo } = current[`p${index}`];
+        if ((pageInfo.hasNextPage ? pageInfo.endCursor : null) !== next) return false;
+        for (const node of nodes) members.add(node.url);
+      }
     }
+    return true;
+  }
+
+  async function reconcile(workspace, scan, remaining) {
+    const check = (scan.check ??= { pages: [], cursors: new Set(), after: null, finished: false });
+    const earlier = check.pages.slice();
+    const members = new Set();
+    while (!check.finished && remaining > 0) {
+      const { assignedIssues } = await viewer(workspace, scan, TODAY_MEMBERS, { after: check.after });
+      remaining--;
+      for (const node of assignedIssues.nodes) members.add(node.url);
+      const next = nextCursor(assignedIssues.pageInfo, check.cursors);
+      check.pages.push({ after: check.after, next });
+      check.after = next;
+      check.finished = !next;
+    }
+    if (!check.finished) return;
+    const needed = Math.ceil(earlier.length / TODAY_CONFIRM_BATCH);
+    if (needed > remaining) {
+      if (needed > TODAY_PAGES_PER_READ) scans.delete(workspace);
+      return;
+    }
+    if (!(await confirmPages(workspace, scan, earlier, members))) {
+      scans.delete(workspace);
+      return;
+    }
+    for (const url of scan.issues.keys()) if (!members.has(url)) scan.issues.delete(url);
+    scan.complete = members.size === scan.issues.size;
+    scan.check = null;
+    if (!scan.complete) scans.delete(workspace);
   }
 
   async function advance(workspace, scan) {
     const resumed = scan.issues.size > 0 || scan.finished;
     let remaining = TODAY_PAGES_PER_READ;
     while (!scan.finished && remaining > 0) {
-      const { nodes, pageInfo } = await page(workspace, scan, TODAY, scan.after);
+      const { nodes, pageInfo } = (await viewer(workspace, scan, TODAY, { after: scan.after })).assignedIssues;
       remaining--;
       for (const node of nodes) {
         const issue = toIssue(node);

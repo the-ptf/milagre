@@ -192,7 +192,19 @@ test("scoped PR reads search only shared repositories and exclude private Projec
       : { r0: { nameWithOwner: "example/project" } };
     return { stdout: JSON.stringify({ data }) };
   };
-  const service = registerPullRequests({ commands, states, emit() {}, options: { dataDir, pullRequestListExec, readPullRequest: async () => null } });
+  let granted = true;
+  const broadcasts = [];
+  const changes = [];
+  const fleetPullRequests = {
+    active: (paths) => granted && paths.has("/shared"),
+    changed: (paths, state) => changes.push([[...paths], state]),
+  };
+  const service = registerPullRequests({
+    commands,
+    states,
+    emit: (channel) => broadcasts.push(channel),
+    options: { dataDir, pullRequestListExec, fleetPullRequests, readPullRequest: async () => null },
+  });
   t.after(async () => {
     service.close();
     await fs.rm(dataDir, { recursive: true, force: true });
@@ -214,6 +226,12 @@ test("scoped PR reads search only shared repositories and exclude private Projec
   assert.equal(searches(), 1);
   t.mock.timers.tick(60_000);
   await waitUntil(() => searches() === 2);
+  assert.ok(changes.some(([paths, state]) => paths.includes("/shared") && state === "merged"));
+  assert.ok(!broadcasts.includes("pull-requests:list-changed"));
+  granted = false;
+  t.mock.timers.tick(60_000);
+  await new Promise(setImmediate);
+  assert.equal(searches(), 2);
 });
 
 test("the review agent's reports go through the runtime: off until switched on, then read back and triaged", async (t) => {

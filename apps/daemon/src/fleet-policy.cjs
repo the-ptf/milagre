@@ -91,7 +91,30 @@ async function newProjectSecretOnly({ chatId, requestId, answers }, invoke) {
     status: 403,
   });
 }
-function createFleetPolicy(access) {
+function createFleetPullRequests() {
+  const watchers = new Set();
+  return {
+    watch(watcher) {
+      watchers.add(watcher);
+      return () => watchers.delete(watcher);
+    },
+    active: (paths) => [...watchers].some((watcher) => watcher.matches(paths)),
+    changed(paths, state) {
+      for (const watcher of watchers) if (watcher.matches(paths)) watcher.notify(state);
+    },
+  };
+}
+
+function createFleetPolicy(access, pullRequests, notify) {
+  let unwatch;
+  let closed = false;
+  function canReadToday() {
+    const current = access();
+    return current?.access === "full" && current.allProjects;
+  }
+  function pageAccess(method, args) {
+    return method === "linear:issues" && args[0]?.today === true ? canReadToday : undefined;
+  }
   const viewers = new Map();
   const uploads = new Map();
   const pages = fleetPageLeases(shares, requireProject);
@@ -208,21 +231,32 @@ function createFleetPolicy(access) {
     if (full) return fullControl(method, args, invoke, permission);
     return refused();
   }
+  async function listPullRequests(args, invoke, permission) {
+    const projectPaths = [...permission.projects];
+    const result = await invoke("pull-requests:list", [{ ...args[0], projectPaths }]);
+    const current = grant();
+    if (current.access !== "full" || projectPaths.some((path) => !current.projects.includes(path))) return refused();
+    if (!closed && pullRequests) {
+      unwatch?.();
+      const watched = new Set(projectPaths);
+      unwatch = pullRequests.watch({
+        notify,
+        matches(paths) {
+          const allowed = access();
+          return allowed?.access === "full" && paths.size === watched.size && projectPaths.every((path) => paths.has(path) && allowed.projects.includes(path));
+        },
+      });
+    }
+    return result;
+  }
   async function fullControl(method, args, invoke, permission) {
     if (method === "linear:issues" && args[0]?.today === true) {
       if (!permission.allProjects) return refused();
       const result = await invoke(method, args);
-      const current = grant();
-      if (current.access !== "full" || !current.allProjects) return refused();
+      if (!canReadToday()) return refused();
       return result;
     }
-    if (method === "pull-requests:list") {
-      const projectPaths = [...permission.projects];
-      const result = await invoke(method, [{ ...args[0], projectPaths }]);
-      const current = grant();
-      if (current.access !== "full" || projectPaths.some((path) => !current.projects.includes(path))) return refused();
-      return result;
-    }
+    if (method === "pull-requests:list") return listPullRequests(args, invoke, permission);
     if (["project:files", "attachment:preview", "attachment:read"].includes(method)) return projectFile(method, args, invoke, permission.projects);
     if (method === "chat:ports") {
       requireProject(projectOfKey(String(args[0])));
@@ -295,7 +329,7 @@ function createFleetPolicy(access) {
   }
   function event(channel, payload) {
     const permission = access();
-    if (!permission) return false;
+    if (!permission || channel === "pull-requests:list-changed") return false;
     const chat = typeof payload?.chatId === "string" ? projectOfKey(payload.chatId) : undefined;
     if (permission.access === "full") {
       const scope = chat ?? (channel === "project:state" ? payload?.path : payload?.projectPath);
@@ -305,6 +339,11 @@ function createFleetPolicy(access) {
     return ["agent:event", "chat:btw-event"].includes(channel) && chat !== undefined && permission.projects.includes(chat);
   }
   const streams = () => access()?.access === "full";
-  return { call, upload, media, route, event, snapshot, close: pages.close, denies: peerPolicy.denies, streams };
+  function close() {
+    closed = true;
+    unwatch?.();
+    return pages.close();
+  }
+  return { call, upload, media, route, event, snapshot, pageAccess, close, denies: peerPolicy.denies, streams };
 }
-module.exports = { createFleetPolicy, HEADER };
+module.exports = { createFleetPolicy, createFleetPullRequests, HEADER };

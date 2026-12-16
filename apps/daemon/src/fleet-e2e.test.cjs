@@ -211,6 +211,9 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
 test("Fleet checks all-Projects access again before delivering Today assignments", async () => {
   const permission = { access: "full", projects: ["/shared"], allProjects: true };
   const policy = require("./fleet-policy.cjs").createFleetPolicy(() => permission);
+  const pages = require("./daemon-connection.cjs").createResultPages(8192);
+  const { pageId } = await pages.capture("x".repeat(12000), policy.pageAccess("linear:issues", [{ today: true }]));
+  assert.ok(pages.page(pageId, 0));
   await assert.rejects(
     policy.call("linear:issues", [{ today: true }], () => {
       permission.allProjects = false;
@@ -218,6 +221,40 @@ test("Fleet checks all-Projects access again before delivering Today assignments
     }),
     { status: 403 },
   );
+  assert.throws(() => pages.page(pageId, 1), { status: 403 });
+  assert.equal(pages.usage().slots, 0);
+});
+
+test("Fleet refreshes and signals only PR readers with a matching live grant", async () => {
+  const { createFleetPolicy, createFleetPullRequests } = require("./fleet-policy.cjs");
+  const readers = createFleetPullRequests();
+  const events = [];
+  const permission = { access: "full", projects: ["/a"] };
+  const a = createFleetPolicy(
+    () => permission,
+    readers,
+    (state) => events.push(["a", state]),
+  );
+  const b = createFleetPolicy(
+    () => ({ access: "full", projects: ["/b"] }),
+    readers,
+    (state) => events.push(["b", state]),
+  );
+  const paths = new Set(["/a"]);
+  for (const policy of [a, b]) {
+    await policy.call("pull-requests:list", [{}], async () => ({ items: [] }));
+    assert.equal(policy.event("pull-requests:list-changed", { state: "merged" }), false);
+  }
+  assert.equal(readers.active(paths), true);
+  readers.changed(paths, "merged");
+  permission.projects = [];
+  assert.equal(readers.active(paths), false);
+  readers.changed(paths, "open");
+  b.close();
+  assert.equal(readers.active(new Set(["/b"])), false);
+  readers.changed(new Set(["/b"]), "open");
+  assert.deepEqual(events, [["a", "merged"]]);
+  a.close();
 });
 
 test("Fleet supplies the PR scope and rechecks it before returning a list", async () => {
