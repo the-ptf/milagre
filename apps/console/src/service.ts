@@ -3,7 +3,7 @@ import { GitHubError, type GitHub, type Job, type Run } from "./github.ts";
 import { parseLoadReport, type ComputerLoad, type LoadRange, type LoadStore } from "./load.ts";
 import type { Updates } from "./updates.ts";
 
-export interface LoadToken {
+interface LoadToken {
   clientId: string;
   clientSecret: string;
 }

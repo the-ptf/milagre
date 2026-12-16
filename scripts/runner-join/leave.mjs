@@ -34,8 +34,8 @@ if (!values.yes) {
 }
 
 if (existsSync(join(paths.runner, ".service"))) {
-  spawnSync("./svc.sh", ["stop"], { cwd: paths.runner, stdio: "inherit" });
-  spawnSync("./svc.sh", ["uninstall"], { cwd: paths.runner, stdio: "inherit" });
+  const service = join(paths.runner, "svc.sh");
+  for (const action of ["stop", "uninstall"]) spawnSync(service, [action], { cwd: paths.runner, stdio: "inherit" });
 }
 spawnSync("launchctl", ["bootout", `gui/${process.getuid()}/${LOAD_AGENT}`], { stdio: "ignore" });
 for (const path of found) rmSync(path, { recursive: true, force: true });

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 export const JOIN_PREFIX = "milagre-join-";
 export const RUNNER_LABEL = "milagre-build";
 export const LOAD_AGENT = "com.milagre.console-load";
-export const RUNNER_ASSET = /^actions-runner-osx-arm64-[\d.]+\.tar\.gz$/;
+const RUNNER_ASSET = /^actions-runner-osx-arm64-[\d.]+\.tar\.gz$/;
 
 export function decodeJoinCode(text, now = Date.now()) {
   const trimmed = text.trim();
