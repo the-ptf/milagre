@@ -84,6 +84,7 @@ struct Driver {
     patches: bool,
     reads: BTreeSet<String>,
     windows: BTreeSet<String>,
+    earlier: BTreeSet<String>,
     following: BTreeMap<Follow, bool>,
 }
 
@@ -114,6 +115,7 @@ impl Live {
             patches: false,
             reads: BTreeSet::new(),
             windows: BTreeSet::new(),
+            earlier: BTreeSet::new(),
             following: BTreeMap::new(),
         };
         if !wait {
@@ -221,11 +223,13 @@ impl Driver {
             Command::Earlier(key, before) => self.earlier(key, before),
             Command::Window(key, result) => {
                 self.windows.remove(&key);
-                if let Ok(window) = result {
-                    self.store.update(|reducer| reducer.set_window(&key, window));
-                }
+                self.store.update(|reducer| match result {
+                    Ok(window) => reducer.set_window(&key, window),
+                    Err(why) => reducer.fail_window(&key, why),
+                });
             }
             Command::Prepend(key, before, result) => {
+                self.earlier.remove(&key);
                 if let Ok(earlier) = result {
                     self.store.update(|reducer| {
                         if reducer.windows.prepend(&key, before, earlier) {
@@ -419,11 +423,17 @@ impl Driver {
     }
 
     fn earlier(&mut self, key: String, before: MessageId) {
+        if !self.earlier.insert(key.clone()) {
+            return;
+        }
         let (daemon, tx) = (self.daemon.clone(), self.tx.clone());
-        let _ = rune::task::spawn("milagre-live-earlier", move || {
+        let spawned = rune::task::spawn("milagre-live-earlier", move || {
             let result = read_window(&daemon, &key, PageRequest::before(before)).map_err(|error| format!("{error:#}"));
             let _ = tx.send(Command::Prepend(key, before, result));
         });
+        if spawned.is_err() {
+            self.earlier.clear();
+        }
     }
 
     fn follow(&mut self, follow: Follow) {

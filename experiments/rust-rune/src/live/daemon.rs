@@ -43,6 +43,8 @@ pub const NO_PROJECTS: &str = "No Projects yet: add one in Milagre.";
 
 /// The reads' request timeout (`READ_TIMEOUT_MS` in `state-events.ts`).
 pub const READ_TIMEOUT: Duration = super::held::READ_TIMEOUT;
+/// How long a Chat's messages may take (`readWithTimeout`).
+pub const MESSAGES_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Why a sync found nothing to connect through.
 #[derive(Debug)]
@@ -81,6 +83,8 @@ struct Held {
 
 /// The reads' connection: short timeout, events discarded.
 pub const READS: &str = "reads";
+/// `chat:messages`, so an opening Chat never waits behind another read.
+pub const MESSAGES: &str = "messages";
 /// Paired computers' reads (`computers:invoke`), so a slow computer never holds the window's reads.
 pub const COMPUTERS: &str = "computers";
 /// Settings pages' calls, which can take as long as main lets them.
@@ -232,10 +236,10 @@ impl Daemon {
             return Ok(conn);
         }
         let project = self.any_project()?;
-        let options = if lane == READS {
-            ClientOptions { request_timeout: READ_TIMEOUT, ..ClientOptions::default() }
-        } else {
-            ClientOptions::default()
+        let options = match lane {
+            READS => ClientOptions { request_timeout: READ_TIMEOUT, ..ClientOptions::default() },
+            MESSAGES => ClientOptions { request_timeout: MESSAGES_TIMEOUT, ..ClientOptions::default() },
+            _ => ClientOptions::default(),
         };
         let (client, installed, _, notifications) = self.connect(&project, options).await?;
         notifications.discard();
@@ -299,7 +303,7 @@ impl Daemon {
 
     /// `chat:messages [scope, chat, page]` for this computer's scope.
     pub async fn chat_messages(&self, scope: &str, chat: u64, page: PageRequest) -> Result<Value> {
-        self.call("chat:messages", json!([scope, chat, page_args(page)])).await
+        self.call_on(MESSAGES, "chat:messages", json!([scope, chat, page_args(page)])).await
     }
 
     /// Closes every connection. The daemon keeps running.

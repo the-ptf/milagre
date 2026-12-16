@@ -53,6 +53,8 @@ pub struct FindState {
     pub current: usize,
     /// The transcript's selection, while there is one.
     pub selection: Option<Quote>,
+    /// The message the last earlier page was asked before, while the bar reads the whole history.
+    pub read_before: Option<crate::data::MessageId>,
     /// What had focus when the bar opened, which gets it back when the bar closes (the prompt when nothing had).
     pub return_to: Option<String>,
 }

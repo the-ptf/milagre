@@ -41,15 +41,15 @@ pub fn overlay(boot: Boot, look: Look) -> Option<El> {
             .role("status")
             .label("Loading workspace")
             .on_press(|_: &mut crate::app::State| {})
-            .child(mark(look, boot.still || look.ap.motion == MotionSpeed::Off))
+            .child(mark(look, MARK, boot.still || look.ap.motion == MotionSpeed::Off))
     })
 }
 
-/// `LoadingMark`: the two legs and the star in `ink`, 64 px.
-pub fn mark(look: Look, still: bool) -> El {
-    let glyph = |icon: &'static rune::Icon| rune::icon(icon, MARK).color(look.t.ink).absolute(0.0, 0.0);
+/// `LoadingMark`: the two legs and the star in `ink`.
+pub fn mark(look: Look, size: f32, still: bool) -> El {
+    let glyph = |icon: &'static rune::Icon| rune::icon(icon, size).color(look.t.ink).absolute(0.0, 0.0);
     let (left, right, star) = (glyph(&icons::UI_RUNNING_LEG_LEFT), glyph(&icons::UI_RUNNING_LEG_RIGHT), glyph(&icons::UI_SPLASH_STAR));
     let star = star.key("splash/star").origin(STAR_ORIGIN.0, STAR_ORIGIN.1);
     let star = if still { star } else { star.sequence(Sequence::new(TWINKLE).repeating()) };
-    el().key("splash/mark").size(MARK, MARK).a11y_hidden().child(left).child(right).child(star)
+    el().key("splash/mark").size(size, size).a11y_hidden().child(left).child(right).child(star)
 }

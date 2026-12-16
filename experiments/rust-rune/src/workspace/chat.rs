@@ -87,7 +87,9 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         card.child(composer::new_chat_view(s, look, column, layer))
     } else {
         let to_edge = s.open.is_some() && !*s.terminal_open && !super::dock::PanelKind::ALL.into_iter().any(|panel| s.dock.is_open(panel));
-        card.child(transcript::transcript(s, column, dock_height(s) + COMPOSER_GAP, to_edge)).child(dock(s, look, column, inset, layer))
+        let foot = dock_height(s) + COMPOSER_GAP;
+        let body = transcript::load::view(s, look, foot).unwrap_or_else(|| transcript::transcript(s, column, foot, to_edge));
+        card.child(body).child(dock(s, look, column, inset, layer))
     };
     card.children(find::bar(s, look)).children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open)).children(pills::overlay(
         s,

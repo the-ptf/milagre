@@ -208,17 +208,24 @@ impl DataSource for LiveSource {
 
     fn chat_messages(&self, scope: ScopeKey, chat: ChatId, page: PageRequest) -> DataFuture<MessagePage> {
         let key = scope.chat_key(chat);
-        if page.before.is_some() {
-            return ready(Err(anyhow!("{key}: earlier pages load through Live::earlier")));
+        if let Some(before) = page.before {
+            self.live.earlier(&key, before);
+            return Box::pin(std::future::pending());
         }
-        let (held, reading) = self
-            .live
-            .store
-            .read(|reducer| (reducer.window(&key).map(|window| window.page()), reducer.windows.reader() == Some(key.as_str())));
-        if held.is_none() || !reading {
+        let (held, reading, failed) = self.live.store.read(|reducer| {
+            let held = reducer.window(&key).map(|window| window.page());
+            (held, reducer.windows.reader() == Some(key.as_str()), reducer.window_failure(&key).map(str::to_owned))
+        });
+        if !reading || (held.is_none() && failed.is_none()) {
             self.live.open(Some(&key));
         }
-        ready(held.ok_or_else(|| anyhow!("{key}: its messages are loading")))
+        ready(held.ok_or_else(|| failed.map_or_else(|| anyhow!(crate::data::StillLoading), |why| anyhow!(why))))
+    }
+
+    fn read_messages_again(&self, scope: ScopeKey, chat: ChatId) {
+        let key = scope.chat_key(chat);
+        self.live.store.update(|reducer| reducer.retry_window(&key));
+        self.live.open(Some(&key));
     }
 
     fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot> {

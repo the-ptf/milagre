@@ -338,7 +338,7 @@ pub fn quick_settings(store: &SettingsStore) -> Vec<Item> {
         ));
     }
     let noun = if cfg!(target_os = "macos") { "Mac" } else { "computer" };
-    let switches: [(&str, String, &str, bool, Set); 5] = [
+    let switches: [(&str, String, &str, bool, Set); 4] = [
         ("notifyOnCompletion", "Notify when finished".into(), "notifications completion", store.notify_on_completion, |s, on| {
             s.notify_on_completion = on
         }),
@@ -346,7 +346,6 @@ pub fn quick_settings(store: &SettingsStore) -> Vec<Item> {
             s.notify_when_waiting = on
         }),
         ("showDockBadge", "Dock badge".into(), "unread count", store.show_dock_badge, |s, on| s.show_dock_badge = on),
-        ("floatingInbox", "Floating inbox".into(), "experimental notification bar", store.floating_inbox, |s, on| s.floating_inbox = on),
         ("keepAwake", format!("Keep the {noun} awake"), "sleep reachable lock screen saver", store.keep_awake, |s, on| s.keep_awake = on),
     ];
     for (key, label, words, value, set) in switches {

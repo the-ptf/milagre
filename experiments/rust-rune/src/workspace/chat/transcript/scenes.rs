@@ -25,6 +25,26 @@ pub fn failed(s: &mut State) {
     own(s);
 }
 
+/// A Chat opened a moment ago, its messages still on their way.
+pub fn loading(s: &mut State) {
+    unread(s, super::Load::Loading);
+    s.chat_column.load_shown = true;
+}
+
+/// A Chat whose messages couldn't be read.
+pub fn load_failed(s: &mut State) {
+    unread(s, super::Load::Failed("The read took too long. Try again.".into()));
+}
+
+fn unread(s: &mut State, load: super::Load) {
+    own(s);
+    s.model.edit_chat(|chat| {
+        chat.items.clear();
+        chat.running = false;
+        chat.thread = super::Thread { load, scope: chat.thread.scope.clone(), chat_id: chat.thread.chat_id, ..Default::default() };
+    });
+}
+
 /// The open Chat's live turn past its approval: the onboarding check runs, so the loader names it.
 pub fn running(s: &mut State) {
     own(s);

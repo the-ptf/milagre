@@ -4,8 +4,7 @@ use serde_json::{Value, json};
 
 use super::{PATH, lean_state, message_json, snapshot};
 use crate::data::MessagePage;
-use crate::live::runs::LiveBounds;
-use crate::live::store::{Reducer, Released, SyncError};
+use crate::live::store::{LiveStore, Reducer, SyncError};
 use crate::live::windows::Window;
 
 fn reducer() -> Reducer {
@@ -171,17 +170,6 @@ fn closing_latches_and_keeps_what_is_shown() {
 }
 
 #[test]
-fn the_released_tail_is_bounded() {
-    let mut reducer = Reducer::default().with_bounds(LiveBounds::default(), Released::with_bounds(2, usize::MAX));
-    reducer.apply_snapshot(&snapshot(0, lean_state(&[])), 0).unwrap();
-    for seq in 1..=5 {
-        reducer.apply_event(seq, "x", json!({ "n": seq })).unwrap();
-    }
-    assert_eq!(reducer.released().count(), 5);
-    assert_eq!(reducer.released().tail().map(|event| event.wire_seq).collect::<Vec<_>>(), vec![4, 5]);
-}
-
-#[test]
 fn link_scopes_are_left_out() {
     let mut reducer = reducer();
     let link = "milagre-link:123e4567-e89b-12d3-a456-426614174000";
@@ -215,4 +203,31 @@ fn a_snapshot_moves_the_lists_the_sidebar_reads() {
     let before = reducer.lists;
     reducer.apply_snapshot(&snapshot(10, lean_state(&[])), 10).unwrap();
     assert!(reducer.lists > before);
+}
+
+#[test]
+fn a_failed_window_read_is_kept_until_it_is_read_again() {
+    let mut reducer = reducer();
+    let key = format!("{PATH}#1");
+    reducer.fail_window(&key, "too slow".into());
+    assert_eq!(reducer.window_failure(&key), Some("too slow"));
+    reducer.set_window(&key, Window::default());
+    assert_eq!(reducer.window_failure(&key), None);
+    reducer.fail_window(&key, "too slow".into());
+    assert_eq!(reducer.window_failure(&key), None, "messages already held stay");
+}
+
+#[test]
+fn a_burst_of_changes_wakes_the_window_once_then_once_more() {
+    let store = LiveStore::new(reducer());
+    let (tx, rx) = std::sync::mpsc::channel();
+    store.set_waker(std::sync::Arc::new(move || {
+        let _ = tx.send(());
+    }));
+    for _ in 0..200 {
+        store.update(Reducer::touch);
+    }
+    let wait = std::time::Duration::from_secs(10);
+    assert!(rx.recv_timeout(wait).is_ok() && rx.recv_timeout(wait).is_ok());
+    assert!(rx.try_recv().is_err(), "the burst is two wakes: the first change and everything after it");
 }

@@ -130,9 +130,20 @@ pub struct SubchatEntry {
     pub unread: bool,
 }
 
+/// Where the open Chat's messages are (`ChatWindow`'s `loading` and `error`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Load {
+    #[default]
+    Ready,
+    Loading,
+    Failed(String),
+}
+
 /// Everything the transcript draws besides the rows: the page read, the live turn and the Subchats.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thread {
+    /// Whether the messages are here.
+    pub load: Load,
     pub scope: Option<ScopeKey>,
     pub chat_id: ChatId,
     pub messages: Vec<ChatMessage>,

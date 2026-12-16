@@ -19,6 +19,7 @@ use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
 use crate::logic::marks::{ChatMark, MarkInput, chat_mark};
+use crate::workspace::chat::transcript::{Load, Thread};
 
 /// One row of the sidebar's Chat list.
 #[derive(Clone, Debug, PartialEq)]
@@ -454,7 +455,11 @@ fn open_chat(
         Some((scope, chat))
     });
     let Some((scope, chat)) = found else { return Default::default() };
-    let page = now(source.chat_messages(scope.project.scope(), chat.id, PageRequest::OPEN)).unwrap_or_default();
+    let (page, load) = match now(source.chat_messages(scope.project.scope(), chat.id, PageRequest::OPEN)) {
+        Ok(page) => (page, Load::Ready),
+        Err(error) if error.is::<crate::data::StillLoading>() => (Default::default(), Load::Loading),
+        Err(error) => (Default::default(), Load::Failed(format!("{error:#}"))),
+    };
     let (items, keys) = crate::workspace::chat::transcript::build::rows(&page.messages);
     let worktree = scope.state.worktree_of(chat);
     let (state, offline) = match row {
@@ -493,7 +498,12 @@ fn open_chat(
             .unwrap_or_default(),
         _ => Vec::new(),
     };
-    let open = OpenChat { key: key.to_owned(), items, running: runs.get(key).is_some(), thread: thread(scope, chat, page, keys, runs, at) };
+    let open = OpenChat {
+        key: key.to_owned(),
+        items,
+        running: runs.get(key).is_some(),
+        thread: Thread { load, ..thread(scope, chat, page, keys, runs, at) },
+    };
     (open, info, pull_requests)
 }
 
@@ -504,9 +514,10 @@ fn thread(
     keys: Vec<String>,
     runs: &ChatRuns,
     at: Millis,
-) -> crate::workspace::chat::transcript::Thread {
+) -> Thread {
     let key = scope.project.scope().chat_key(chat.id);
-    crate::workspace::chat::transcript::Thread {
+    Thread {
+        load: Load::Ready,
         scope: Some(scope.project.scope()),
         chat_id: chat.id,
         has_more: page.has_more,

@@ -12,8 +12,9 @@
 //! ([`super::runs`]). What a change asks of the connection (a state to read again, windows to read) comes back in an
 //! [`Effect`] for the driver to do.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -59,71 +60,6 @@ impl From<FoldError> for SyncError {
             FoldError::Bound { what, limit } => SyncError::Bound { what, limit },
             FoldError::Invalid(message) => SyncError::InvalidEvent { channel: "agent:event".into(), message },
         }
-    }
-}
-
-/// An event the client released after the accepted snapshot, as sent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReleasedEvent {
-    pub wire_seq: u64,
-    pub channel: String,
-    pub payload: Value,
-}
-
-/// The newest released events, within the client's own notification bounds (1,024 events, 16 MiB of payload).
-/// Older ones leave the tail, never the count.
-#[derive(Clone, Debug)]
-pub struct Released {
-    count: u64,
-    tail: VecDeque<(ReleasedEvent, usize)>,
-    bytes: usize,
-    max_events: usize,
-    max_bytes: usize,
-}
-
-impl Released {
-    pub fn with_bounds(max_events: usize, max_bytes: usize) -> Self {
-        Self { count: 0, tail: VecDeque::new(), bytes: 0, max_events, max_bytes }
-    }
-
-    fn push(&mut self, event: ReleasedEvent) {
-        self.count += 1;
-        let size = event.payload.to_string().len();
-        if self.max_events == 0 || size > self.max_bytes {
-            return;
-        }
-        while self.tail.len() >= self.max_events || self.bytes + size > self.max_bytes {
-            let Some((_, dropped)) = self.tail.pop_front() else { break };
-            self.bytes -= dropped;
-        }
-        self.bytes += size;
-        self.tail.push_back((event, size));
-    }
-
-    fn clear(&mut self) {
-        self.count = 0;
-        self.tail.clear();
-        self.bytes = 0;
-    }
-
-    /// Every event released since the snapshot, including those no longer in the tail.
-    pub fn count(&self) -> u64 {
-        self.count
-    }
-
-    /// The newest events kept, oldest first.
-    pub fn tail(&self) -> impl ExactSizeIterator<Item = &ReleasedEvent> {
-        self.tail.iter().map(|(event, _)| event)
-    }
-
-    pub fn bytes(&self) -> usize {
-        self.bytes
-    }
-}
-
-impl Default for Released {
-    fn default() -> Self {
-        Self::with_bounds(1024, 16 * 1024 * 1024)
     }
 }
 
@@ -185,7 +121,6 @@ pub struct Reducer {
     event_seq: u64,
     last_seq: u64,
     closed: Option<SyncError>,
-    released: Released,
     bounds: LiveBounds,
     clock: Clock,
     version: u64,
@@ -194,6 +129,8 @@ pub struct Reducer {
     projects: BTreeMap<String, OpenProject>,
     runs: ChatRuns,
     pub windows: Windows,
+    /// Why a Chat's window read failed, by Chat key, until it is read again.
+    failed_windows: BTreeMap<String, String>,
     /// `project:recent` on this computer: the order and the `hidden`, `origin` and `openedAt` the snapshot lacks.
     pub recent: Vec<Project>,
     pub computers: ComputersSnapshot,
@@ -224,7 +161,7 @@ impl Default for Reducer {
             event_seq: 0,
             last_seq: 0,
             closed: None,
-            released: Released::default(),
+            failed_windows: BTreeMap::new(),
             bounds: LiveBounds::default(),
             clock: system_clock(),
             version: 0,
@@ -254,12 +191,6 @@ impl Reducer {
         self
     }
 
-    pub fn with_bounds(mut self, bounds: LiveBounds, released: Released) -> Self {
-        self.bounds = bounds;
-        self.released = released;
-        self
-    }
-
     /// +1 for every change a view would show.
     pub fn version(&self) -> u64 {
         self.version
@@ -286,10 +217,6 @@ impl Reducer {
 
     pub fn last_seq(&self) -> u64 {
         self.last_seq
-    }
-
-    pub fn released(&self) -> &Released {
-        &self.released
     }
 
     pub fn held(&self) -> &HeldStates {
@@ -377,7 +304,6 @@ impl Reducer {
         self.closed = None;
         self.event_seq = event_seq;
         self.last_seq = event_seq;
-        self.released.clear();
         self.version += 1;
         self.lists += 1;
         let mut effect = Effect::default();
@@ -416,7 +342,6 @@ impl Reducer {
                 Ok(Effect { ignored: true, follow, ..Effect::default() })
             }
         };
-        self.released.push(ReleasedEvent { wire_seq, channel: channel.to_owned(), payload });
         match result {
             Ok(effect) => {
                 if effect.changed() {
@@ -474,7 +399,28 @@ impl Reducer {
     /// A window read landed for `key` (the open Chat's, or one a change could not place).
     pub fn set_window(&mut self, key: &str, window: Window) {
         self.windows.set(key, window);
+        self.failed_windows.remove(key);
         self.version += 1;
+    }
+
+    /// `key`'s window read failed. A window already held stays as it is.
+    pub fn fail_window(&mut self, key: &str, why: String) {
+        if self.windows.get(key).is_none() {
+            self.failed_windows.insert(key.to_owned(), why);
+            self.version += 1;
+        }
+    }
+
+    /// Why `key`'s window isn't there, when its read failed.
+    pub fn window_failure(&self, key: &str) -> Option<&str> {
+        self.failed_windows.get(key).map(String::as_str)
+    }
+
+    /// `key`'s window is being read again.
+    pub fn retry_window(&mut self, key: &str) {
+        if self.failed_windows.remove(key).is_some() {
+            self.version += 1;
+        }
     }
 
     /// The Chat on screen: its window is kept whole.
@@ -618,7 +564,18 @@ impl From<anyhow::Error> for SyncError {
 #[derive(Clone, Default)]
 pub struct LiveStore {
     inner: Arc<Mutex<Reducer>>,
-    waker: Arc<Mutex<Option<rune::Waker>>>,
+    waker: Arc<Mutex<Wakes>>,
+}
+
+/// The shortest time between two wakes: a busy daemon pushes hundreds of events a second, and every wake polls the
+/// whole window.
+pub const WAKE_EVERY: Duration = Duration::from_millis(33);
+
+#[derive(Default)]
+struct Wakes {
+    waker: Option<rune::Waker>,
+    last: Option<Instant>,
+    pending: bool,
 }
 
 impl LiveStore {
@@ -654,11 +611,41 @@ impl LiveStore {
     }
 
     pub fn set_waker(&self, waker: rune::Waker) {
-        *self.waker.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(waker);
+        self.wakes().waker = Some(waker);
     }
 
+    fn wakes(&self) -> MutexGuard<'_, Wakes> {
+        self.waker.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Wakes the window now, or once [`WAKE_EVERY`] has passed since the last wake; the wakes asked meanwhile are that
+    /// one.
     pub fn wake(&self) {
-        let waker = self.waker.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let wait = {
+            let mut wakes = self.wakes();
+            if wakes.pending || wakes.waker.is_none() {
+                return;
+            }
+            let wait = wakes.last.map_or(Duration::ZERO, |last| WAKE_EVERY.saturating_sub(last.elapsed()));
+            wakes.pending = !wait.is_zero();
+            wait
+        };
+        if wait.is_zero() {
+            return self.wake_now();
+        }
+        let store = self.clone();
+        if rune::task::spawn_after("milagre-live-wake", wait, move || store.wake_now()).is_err() {
+            self.wake_now();
+        }
+    }
+
+    fn wake_now(&self) {
+        let waker = {
+            let mut wakes = self.wakes();
+            wakes.pending = false;
+            wakes.last = Some(Instant::now());
+            wakes.waker.clone()
+        };
         if let Some(waker) = waker {
             waker();
         }

@@ -25,6 +25,7 @@ mod dividers;
 mod fold;
 pub mod images;
 pub mod live;
+pub mod load;
 mod output;
 pub mod question;
 pub mod scenes;
@@ -36,6 +37,6 @@ mod view;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use build::{Card, DividerKind, DividerPart, Fold, SubchatEntry, SubchatTone, Thread};
+pub use build::{Card, DividerKind, DividerPart, Fold, Load, SubchatEntry, SubchatTone, Thread};
 pub use state::ColumnState;
 pub use view::{consistent, transcript};

@@ -87,7 +87,15 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// `chat:messages [scope, chatId, { before, turns, limit }]` → `{ messages, hasMore, total }`: one page of a
     /// Chat's messages, oldest first.
+    ///
+    /// The open page fails with [`StillLoading`] while it is on its way. An earlier page (`before`) may never answer:
+    /// a source that holds the Chat's window puts it there instead, and the next model has it.
     fn chat_messages(&self, scope: ScopeKey, chat: ChatId, page: PageRequest) -> DataFuture<MessagePage>;
+
+    /// Reads the Chat's messages again after a read that failed.
+    fn read_messages_again(&self, scope: ScopeKey, chat: ChatId) {
+        let _ = (scope, chat);
+    }
 
     /// `pull-requests:snapshot [projectPath]` → `PullRequestSnapshot`: the PRs the host's poll last found for a
     /// Project's Worktrees and the PRs its Chats name.
@@ -417,6 +425,18 @@ pub const MODELS: &str = "agent:models";
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))
 }
+
+/// A read the source has started and that the next model will have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StillLoading;
+
+impl std::fmt::Display for StillLoading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("still loading")
+    }
+}
+
+impl std::error::Error for StillLoading {}
 
 /// `future`'s answer passed through `f`, as a future of its own.
 pub fn then<T: Send + 'static, U: Send + 'static>(

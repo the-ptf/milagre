@@ -60,6 +60,8 @@ pub struct ColumnState {
     /// [`Ticks`]: super::tick::Ticks
     pub opened: Cell<Option<f64>>,
     pub clock: Cell<f64>,
+    /// The messages have been on their way long enough to say so.
+    pub load_shown: bool,
     /// The last action that failed, shown under the transcript.
     pub error: Option<String>,
     pub pending: Vec<Pending>,
@@ -222,7 +224,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     } else {
         column.ticks.clear();
     }
-    changed
+    super::load::poll(s, clock, tx) | changed
 }
 
 /// Whether the open Chat's transcript is on screen: no Settings, page, canvas or new-Chat tray in its place.

@@ -295,6 +295,8 @@ pub const SCENES: &[Scene] = &[
     ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
     ("chat-failed", crate::workspace::chat::transcript::scenes::failed),
     ("chat-running", crate::workspace::chat::transcript::scenes::running),
+    ("chat-loading", crate::workspace::chat::transcript::scenes::loading),
+    ("chat-load-failed", crate::workspace::chat::transcript::scenes::load_failed),
     ("chat-edge-fade", crate::workspace::chat::transcript::scenes::edge_fade),
     ("chat-approval-foot", crate::workspace::chat::transcript::scenes::approval_foot),
     ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
