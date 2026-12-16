@@ -111,3 +111,30 @@ pub fn pin_zone(s: &mut State) {
     }
     s.sidebar_begin_drag(OTHER, false);
 }
+
+/// Title first rows whose second lines hold more than the sidebar is wide: long names, a Linear issue, a diff, a
+/// computer, a PR and a count of Subchats.
+pub fn long_lines(s: &mut State) {
+    use super::list::{Entry, PrBadge};
+    use crate::logic::prs::blockers::{PrIcon, PrTone};
+    s.sidebar_set_style(RowStyle::TitleFirst);
+    s.sidebar.show.computer = true;
+    s.sidebar.show.linear_issue = true;
+    s.sidebar.show.diff = true;
+    for (n, entry) in std::rc::Rc::make_mut(&mut s.sidebar.lists).entries.iter_mut().enumerate() {
+        let Entry::Chat { row, .. } = entry else { continue };
+        row.project = "northwind-harbour-logistics-monorepo".into();
+        row.computer = "Harbor office long-named studio computer".into();
+        row.diff = Some((1204, 87));
+        row.linear = Some("NWH-1042".into());
+        row.prs =
+            vec![PrBadge { number: Some(1471), icon: PrIcon::Ready, tone: PrTone::Green, description: "Ready to merge".into() }; 1 + n % 2];
+        row.offline = n % 3 == 0;
+    }
+}
+
+/// Angelo off: the list's first row starts 8 points under the card's top edge (`.sidebar-scroll:first-child`).
+pub fn no_angelo(s: &mut State) {
+    s.angelo.asked = true;
+    s.angelo.snapshot.enabled = false;
+}

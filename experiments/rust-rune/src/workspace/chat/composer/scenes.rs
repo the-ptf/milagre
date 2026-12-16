@@ -145,3 +145,9 @@ pub fn question(s: &mut State) {
 pub fn new_chat(s: &mut State) {
     s.composer_open_new_chat();
 }
+
+/// `@` open in the New Chat card: the suggestions float over the ledge and its computer selector.
+pub fn new_chat_menu(s: &mut State) {
+    s.composer_open_new_chat();
+    write(s, "Compare @src/");
+}

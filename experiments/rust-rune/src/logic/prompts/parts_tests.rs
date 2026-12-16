@@ -206,7 +206,7 @@ fn computer_mentions_plain_and_quoted_names_trailing_punctuation_never_code_or_a
         tokens,
         vec![("Lisbon".to_string(), "@computer:Lisbon".to_string()), ("MacBook Air".to_string(), "@computer:\"MacBook Air\"".to_string())]
     );
-    let computers = |name: &str| name == "Lisbon";
+    let computers = |name: &str, _: usize| name == "Lisbon";
     let parts = prompt_parts(prompt, &PromptPartsOptions { computers: &computers, ..plain(&[], &|_| true) });
     let others: Vec<&PromptPart> = parts.iter().filter(|part| !matches!(part, PromptPart::Text { .. })).collect();
     assert_eq!(others, vec![&PromptPart::Computer { text: "@computer:Lisbon".into(), name: "Lisbon".into() }]);
@@ -229,7 +229,7 @@ fn project_mentions_read_like_computer_mentions_and_stay_apart_from_them_and_fro
             ("nope".to_string(), "@project:nope")
         ]
     );
-    let computers = |name: &str| name == "Harbor";
+    let computers = |name: &str, _: usize| name == "Harbor";
     let projects = |name: &str| name == "ferry-app" || name == "Quill Notes";
     let parts = prompt_parts(prompt, &PromptPartsOptions { computers: &computers, projects: &projects, ..plain(&[], &|_| true) });
     assert_eq!(

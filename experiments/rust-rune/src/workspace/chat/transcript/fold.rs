@@ -20,6 +20,8 @@ use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, weight};
 
 /// A row's height.
 pub const ROW: f32 = 24.0;
+/// The finished fold's header hugs its content: its hover fill ends `pr-1.5` after it (#1507).
+const HEADER_TAIL: f32 = 6.0;
 /// How far a row's hover fill reaches past the text edge (`--row-bleed`).
 pub const BLEED: f32 = 13.0;
 /// The row text's inset inside an approval card (`--row-inset`).
@@ -366,6 +368,10 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let toggle = key.to_owned();
     let mut header = Inset::ROW
         .row()
+        .mx(0.0)
+        .pl(Inset::ROW.inset)
+        .pr(HEADER_TAIL)
+        .self_start()
         .key(format!("{key}/header"))
         .hover(t.hover)
         .role("button")
