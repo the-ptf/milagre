@@ -65,7 +65,9 @@ fn remote_accounts() -> Value {
         { "provider": "claude", "installed": true, "selectedId": "default", "accounts": [
             account("default", "Claude Code", Some("work@example.com"), Some("max"), "ready"),
         ] },
-        { "provider": "antigravity", "installed": false, "selectedId": "default", "accounts": [] },
+        { "provider": "antigravity", "installed": false, "selectedId": "default", "accounts": [
+            account("default", "Antigravity", None, None, "unknown"),
+        ] },
     ] })
 }
 
@@ -188,6 +190,42 @@ impl Host {
         Ok(snapshot.clone())
     }
 
+    fn scopes(&self) -> Value {
+        let mut all = scopes();
+        for scope in all.as_array_mut().into_iter().flatten() {
+            if let Some(chosen) = scope["key"].as_str().and_then(|key| self.assigned.get(key)).filter(|chosen| !chosen.is_empty()) {
+                scope["accounts"] = json!(chosen);
+            }
+        }
+        all
+    }
+
+    fn rename(&mut self, computer: &str, args: &Value) -> anyhow::Result<Value> {
+        let (provider, id, label) = (arg(args, 0), arg(args, 1), arg(args, 2).trim());
+        let original = if computer == LOCAL { local_accounts() } else { remote_accounts() };
+        let built_in = Self::group(&mut original.clone(), provider)
+            .ok()
+            .and_then(|group| Self::account(group, id).ok().and_then(|account| account["label"].as_str().map(str::to_owned)));
+        let snapshot = self.snapshot(computer)?;
+        let account = Self::account(Self::group(snapshot, provider)?, id)?;
+        match (label.is_empty(), account.as_object_mut()) {
+            (false, Some(account)) => {
+                account.insert("label".into(), json!(label));
+                if id == "default" {
+                    account.insert("renamed".into(), json!(true));
+                }
+            }
+            (true, Some(account)) => {
+                account.remove("renamed");
+                if let Some(built_in) = built_in {
+                    account.insert("label".into(), json!(built_in));
+                }
+            }
+            _ => {}
+        }
+        Ok(snapshot.clone())
+    }
+
     fn scope(&self, key: &str) -> anyhow::Result<Value> {
         if !scopes().as_array().is_some_and(|all| all.iter().any(|scope| scope["key"] == key)) {
             return Err(anyhow!("No Project or Link has the key {key}."));
@@ -241,7 +279,8 @@ impl Host {
         match method {
             "accounts:list" => Ok(self.snapshot(computer)?.clone()),
             "accounts:code" => self.code(computer, args),
-            "accounts:scopes" => Ok(scopes()),
+            "accounts:rename" => self.rename(computer, args),
+            "accounts:scopes" => Ok(self.scopes()),
             "accounts:scope" => self.scope(arg(args, 0)),
             "accounts:assign" => self.assign(args),
             "limits:auto-switch:read" => Ok(json!({ "autoSwitch": self.auto_switch })),

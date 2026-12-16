@@ -1,6 +1,8 @@
 //! What the Accounts methods answer (`packages/shared/src/account-model.ts`): a computer's `AccountsSnapshot`, the
 //! `ProjectAccountScope`s and a scope's `ProjectAccountsSnapshot`, read from their JSON.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
 /// `ProviderAccount.state`.
@@ -47,6 +49,8 @@ pub struct Account {
     pub message: Option<String>,
     pub sign_in_url: Option<String>,
     pub missing: bool,
+    /// The default account carries a name the user gave it.
+    pub renamed: bool,
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -64,6 +68,7 @@ impl Account {
             message: text(value, "message"),
             sign_in_url: text(value, "signInUrl"),
             missing: value.get("missing") == Some(&Value::Bool(true)),
+            renamed: value.get("renamed") == Some(&Value::Bool(true)),
         })
     }
 
@@ -128,6 +133,16 @@ pub struct Scope {
     /// Its Projects' names, for the avatar stack.
     pub projects: Vec<String>,
     pub chats_home: bool,
+    /// The account each provider uses here, where the scope chose one.
+    pub accounts: BTreeMap<String, String>,
+    pub cleanup_warnings: BTreeMap<String, String>,
+}
+
+fn strings(value: &Value) -> BTreeMap<String, String> {
+    value
+        .as_object()
+        .map(|map| map.iter().filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned()))).collect())
+        .unwrap_or_default()
 }
 
 impl Scope {
@@ -146,6 +161,8 @@ impl Scope {
                                 .map(|projects| projects.iter().filter_map(|project| text(project, "name")).collect())
                                 .unwrap_or_default(),
                             chats_home: scope.get("chatsHome") == Some(&Value::Bool(true)),
+                            accounts: strings(&scope["accounts"]),
+                            cleanup_warnings: strings(&scope["cleanupWarnings"]),
                         })
                     })
                     .collect()

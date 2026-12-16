@@ -383,6 +383,7 @@ impl State {
     pub fn window_focused(&mut self) {
         self.onboarding_focused();
         self.browser_focused();
+        self.accounts_focused();
     }
 }
 

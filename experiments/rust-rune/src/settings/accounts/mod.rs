@@ -1,26 +1,50 @@
-//! Settings › Accounts (`AccountsPage.tsx`): the Computer menu, that computer's saved accounts per provider
-//! (`AccountsSettings.tsx`), the usage limit switches (`LimitAutoSwitchSetting.tsx`) and the Project account switch
-//! (`ProjectAccountsSettings.tsx`).
+//! Settings › Accounts (`AccountsPage.tsx`): the Computer menu, a list of that computer's accounts with Add account,
+//! the providers signed in from a terminal and the Usage limits rule, and the detail of what is picked
+//! (`accounts/*`).
 
+mod actions;
+pub mod add;
 pub mod computer;
+pub mod detail;
+pub mod limits;
+pub mod list;
 pub mod model;
-pub mod project;
+pub mod parts;
+pub mod picker;
+pub mod projects;
+pub mod rail;
+pub mod terminal;
+pub mod usage;
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
-use rune::{El, TextEdit, col, row};
-use serde_json::{Value, json};
+use rune::{El, TextEdit, col, row, text};
+use serde_json::json;
 
 use super::nav::Section;
-use super::rows::{choice_group, page_title, row_key, select_w};
+use super::rows::{page_title, row_key, select_w};
+use super::styles::Styled;
+use super::usage::plan::Entry;
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
-use model::{Scope, ScopeSnapshot, Snapshot};
+use list::{account_rows, row_key as account_key};
+use model::{Scope, Snapshot};
+
+/// What the detail shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// An account, by `<provider>:<id>`.
+    Account(String),
+    /// A provider signed in from a terminal.
+    Terminal(String),
+    /// The Usage limits rule.
+    Limits,
+}
 
 /// What the page shows, read when it opens.
 #[derive(Clone, Debug, Default)]
@@ -29,9 +53,17 @@ pub struct Model {
     pub computer: String,
     pub snapshot: Option<Snapshot>,
     pub error: Option<String>,
-    /// The provider whose Add account form is open.
-    pub adding: Option<String>,
-    pub label: TextEdit,
+    pub pick: Option<Pick>,
+    /// The Add account dialog, while it is open.
+    pub dialog: Option<add::Add>,
+    /// The name being typed for the picked account.
+    pub renaming: Option<TextEdit>,
+    /// An account change is on its way.
+    pub busy: bool,
+    /// Check again was pressed and the list is being read.
+    pub checking: bool,
+    /// The terminal command Copy last copied.
+    pub copied: Option<String>,
     /// Sign-in codes being typed, by `<provider>/<account id>`, and why sending one failed.
     pub codes: BTreeMap<String, TextEdit>,
     pub code_errors: BTreeMap<String, String>,
@@ -41,18 +73,40 @@ pub struct Model {
     pub pi_copied: bool,
     /// `None` until read.
     pub auto_switch: Option<bool>,
-    pub switch_error: Option<String>,
     pub resume: Option<bool>,
-    pub resume_error: Option<String>,
+    pub limits_error: Option<String>,
+    pub limits_saving: bool,
+    /// The ban-risk question is open.
+    pub confirming: bool,
     /// The Projects and Links, once read.
     pub scopes: Option<Vec<Scope>>,
     pub scope_error: Option<String>,
-    /// The Project or Link the switch shows.
-    pub scope: String,
-    pub project: Option<ScopeSnapshot>,
-    pub project_error: Option<String>,
+    pub projects_query: TextEdit,
+    /// The key of the Project or Link whose account is being saved.
+    pub assigning: Option<String>,
+    pub assign_error: Option<String>,
+    /// The computer's plan usage (`useAccountUsage`), once read.
+    pub usage: Option<Vec<Entry>>,
     /// The `accounts:changed` pushes the page was read after.
     pub pushes: u64,
+}
+
+impl Model {
+    /// What the detail shows: the pick, else the default account of the first provider, as `AccountsBrowser` does. An
+    /// account that is gone shows nothing.
+    pub fn shown(&self) -> Option<Pick> {
+        let snapshot = self.snapshot.as_ref()?;
+        let rows = account_rows(snapshot);
+        match &self.pick {
+            Some(Pick::Account(key)) => {
+                rows.iter().any(|row| account_key(row.provider, &row.account.id) == *key).then(|| Pick::Account(key.clone()))
+            }
+            Some(pick) => Some(pick.clone()),
+            None => {
+                rows.iter().find(|row| row.is_default).or(rows.first()).map(|row| Pick::Account(account_key(row.provider, &row.account.id)))
+            }
+        }
+    }
 }
 
 /// The host said its accounts changed (`onAccountsChanged`): the open page reads them again.
@@ -63,11 +117,12 @@ pub fn follow(s: &mut State) -> bool {
     }
     s.settings.pages.accounts.pushes = pushes;
     s.accounts_list(false);
-    s.accounts_read_scope();
+    s.accounts_read_scopes();
+    s.accounts_read_usage(false);
     true
 }
 
-/// How often an account signing in is read again until it finishes (`AccountsSettings`' 1500 ms).
+/// How often an account signing in is read again until it finishes (`useAccounts`' 1500 ms).
 pub const SIGN_IN_POLL: f64 = 1.5;
 
 fn poll_computer(s: &mut State) -> bool {
@@ -78,14 +133,6 @@ fn poll_computer(s: &mut State) -> bool {
     s.settings.pages.accounts.snapshot.as_ref().is_some_and(Snapshot::signing_in)
 }
 
-fn poll_project(s: &mut State) -> bool {
-    if !s.settings_showing(Section::Accounts) {
-        return false;
-    }
-    s.accounts_read_scope();
-    s.settings.pages.accounts.project.as_ref().is_some_and(ScopeSnapshot::signing_in)
-}
-
 /// The key a sign-in code is kept under.
 pub fn code_key(provider: &str, account: &str) -> String {
     format!("{provider}/{account}")
@@ -93,10 +140,8 @@ pub fn code_key(provider: &str, account: &str) -> String {
 
 /// Reads the page's data into the window's settings.
 pub fn load(s: &mut State) {
-    let open = s.model.chat.key.split('#').next().unwrap_or_default().to_string();
     s.settings.pages.accounts = Model { computer: LOCAL.into(), pushes: s.source.topic("accounts:changed"), ..Model::default() };
     s.accounts_read_computer();
-    s.accounts_read_scopes(&open);
 }
 
 fn computer_menu(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
@@ -119,22 +164,47 @@ fn computer_menu(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
     Some(row().key(row_key("Computer")).child(menu))
 }
 
+fn detail_view(s: &State, look: Look) -> El {
+    let page = &s.settings.pages.accounts;
+    let shown = match page.shown() {
+        Some(Pick::Limits) => Some(limits::view(s, look)),
+        Some(Pick::Terminal(provider)) => terminal::view(s, look, &provider),
+        Some(Pick::Account(key)) => key.split_once(':').and_then(|(provider, id)| detail::view(s, look, provider, id)),
+        None => None,
+    };
+    let body = match (&page.snapshot, shown) {
+        (None, _) => Some(text("Checking accounts…").quiet13(look).role("status").padding(24.0)),
+        (_, shown) => shown,
+    };
+    col().key("settings/accounts/detail").grow(1.0).min_w(0.0).children(body)
+}
+
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
+    let page = &s.settings.pages.accounts;
+    add::draw(s, look, layer);
+    limits::confirm(s, look, layer);
+    let shown = page.shown();
     col()
         .key("settings/accounts")
         .w_full()
         .child(
             row()
                 .w_full()
+                .min_h(32.0)
+                .pr(48.0)
                 .gap(16.0)
                 .center_y()
                 .justify_between()
                 .child(page_title(look, "Accounts"))
                 .children(computer_menu(s, look, layer)),
         )
-        .child(computer::view(s, look))
-        .children(project::limits(s, look))
-        .child(choice_group(look, s, "Per Project", project::view(s, look, layer)))
+        .children(
+            page.error
+                .as_ref()
+                .filter(|_| page.dialog.is_none())
+                .map(|error| computer::inline_error(look, error, crate::theme::typography::TEXT_13).w_full().mt(16.0)),
+        )
+        .child(row().w_full().mt(20.0).child(rail::view(s, look, shown.as_ref())).child(detail_view(s, look)))
 }
 
 /// The page as its snapshot scene shows it.
@@ -142,11 +212,37 @@ pub fn scene(s: &mut State) {
     crate::settings::scenes::open(s, Section::Accounts);
 }
 
-/// The page with an account being added: its sign-in code form open, and the Add account form for Codex.
+/// A Claude account being added: its sign-in code form open.
 pub fn scene_signing_in(s: &mut State) {
     scene(s);
     s.accounts_act("add", "claude", "Personal");
-    s.settings.pages.accounts.adding = Some("codex".into());
+    s.accounts_pick_added("claude", "added-1");
+}
+
+/// The Add account dialog.
+pub fn scene_add(s: &mut State) {
+    scene(s);
+    s.settings.pages.accounts.dialog = Some(add::Add { provider: "codex".into(), ..add::Add::default() });
+}
+
+/// A provider signed in from a terminal.
+pub fn scene_terminal(s: &mut State) {
+    scene(s);
+    s.settings.pages.accounts.pick = Some(Pick::Terminal("kiro".into()));
+}
+
+/// The Usage limits rule with Switch accounts at usage limits on.
+pub fn scene_limits(s: &mut State) {
+    scene(s);
+    s.accounts_set_auto_switch(true);
+    s.settings.pages.accounts.pick = Some(Pick::Limits);
+}
+
+/// A signed-in account being renamed.
+pub fn scene_rename(s: &mut State) {
+    scene(s);
+    s.settings.pages.accounts.pick = Some(Pick::Account(account_key("codex", "personal")));
+    s.settings.pages.accounts.renaming = Some(TextEdit::new("Personal"));
 }
 
 /// The page on a paired computer.
@@ -155,260 +251,8 @@ pub fn scene_remote(s: &mut State) {
     s.accounts_choose_computer(crate::data::fixture::HARBOR);
 }
 
-/// The page with the Project account switch on a Link whose choice was removed.
-pub fn scene_project(s: &mut State) {
-    scene(s);
-    let _ = s.settings_call(LOCAL, "accounts:assign", json!(["link:web", "claude", "gone"]));
-    s.accounts_set_scope("link:web");
-}
-
 /// The page when the computer's accounts couldn't be read.
 pub fn scene_error(s: &mut State) {
     let _ = s.settings_call(LOCAL, "fixture:fail", json!(["accounts:list"]));
     scene(s);
-}
-
-impl State {
-    /// The shown computer's name when it is a paired one.
-    pub fn accounts_computer_name(&self) -> Option<String> {
-        let id = &self.settings.pages.accounts.computer;
-        self.settings_computers().into_iter().find(|(c, _, _)| c == id).map(|(_, name, _)| name)
-    }
-
-    fn accounts_online(&self) -> bool {
-        let id = &self.settings.pages.accounts.computer;
-        id == LOCAL || self.settings_computers().iter().any(|(c, _, online)| c == id && *online)
-    }
-
-    /// Reads the shown computer's accounts, its Antigravity CLI and its usage limit switches.
-    pub fn accounts_read_computer(&mut self) {
-        if self.accounts_online() {
-            self.accounts_list(false);
-        }
-        self.accounts_request("accounts/cli", "agent:cli-status", json!([]), |page, answer| {
-            page.antigravity = answer.ok().and_then(|all| all["antigravity"]["state"].as_str().map(str::to_owned));
-        });
-        self.accounts_request("accounts/switch", "limits:auto-switch:read", json!([]), |page, answer| {
-            page.auto_switch = Some(answer.is_ok_and(|value| value["autoSwitch"] == true));
-        });
-        self.accounts_request("accounts/resume", "limits:resume-at-reset:read", json!([]), |page, answer| {
-            page.resume = answer.ok().and_then(|value| value["resumeAtReset"].as_bool());
-        });
-    }
-
-    /// A call on the shown computer whose answer lands only while that computer still shows.
-    fn accounts_request(&mut self, slot: &str, method: &str, args: Value, then: impl FnOnce(&mut Model, anyhow::Result<Value>) + 'static) {
-        let computer = self.settings.pages.accounts.computer.clone();
-        let shown = computer.clone();
-        self.settings_request(slot, &computer, method, args, move |s, answer| {
-            if s.settings.pages.accounts.computer == shown {
-                then(&mut s.settings.pages.accounts, answer);
-            }
-        });
-    }
-
-    /// `listAccounts(refresh)`.
-    pub fn accounts_list(&mut self, refresh: bool) {
-        let computer = self.settings.pages.accounts.computer.clone();
-        self.settings_request("accounts/list", &computer.clone(), "accounts:list", json!([refresh]), move |s, answer| {
-            if s.settings.pages.accounts.computer != computer {
-                return;
-            }
-            match answer {
-                Ok(value) => s.accounts_snapshot(Snapshot::read(&value)),
-                Err(_) => {
-                    let name = s.accounts_computer_name();
-                    s.settings.pages.accounts.error = Some(match name {
-                        Some(name) => format!("Could not load accounts on {name}. Check that it is online, then refresh."),
-                        None => "Could not load accounts. Check the computer connection, then refresh.".into(),
-                    })
-                }
-            }
-        });
-    }
-
-    fn accounts_snapshot(&mut self, snapshot: Snapshot) {
-        if snapshot.signing_in() {
-            self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
-        }
-        let page = &mut self.settings.pages.accounts;
-        page.snapshot = Some(snapshot);
-        page.error = None;
-    }
-
-    /// Shows `computer`'s accounts and limits; the Project switch stays on this computer.
-    pub fn accounts_choose_computer(&mut self, computer: &str) {
-        let page = &mut self.settings.pages.accounts;
-        page.computer = computer.into();
-        page.snapshot = None;
-        page.error = None;
-        page.adding = None;
-        page.label = TextEdit::default();
-        page.codes.clear();
-        page.code_errors.clear();
-        page.antigravity = None;
-        page.auto_switch = None;
-        page.switch_error = None;
-        page.resume = None;
-        page.resume_error = None;
-        self.accounts_read_computer();
-    }
-
-    /// `accountAction`: add, select, login, cancel or remove on the shown computer.
-    pub fn accounts_act(&mut self, action: &str, provider: &str, value: &str) {
-        let computer = self.settings.pages.accounts.computer.clone();
-        self.settings.pages.accounts.error = None;
-        let (action, shown) = (action.to_string(), computer.clone());
-        let slot = format!("accounts/act/{provider}/{value}");
-        self.settings_request(slot, &computer, &format!("accounts:{action}"), json!([provider, value]), move |s, answer| {
-            if s.settings.pages.accounts.computer != shown {
-                return;
-            }
-            match answer {
-                Ok(answer) => {
-                    s.accounts_snapshot(Snapshot::read(&answer));
-                    if action == "add" {
-                        let page = &mut s.settings.pages.accounts;
-                        page.adding = None;
-                        page.label = TextEdit::default();
-                    }
-                }
-                Err(error) => s.settings.pages.accounts.error = Some(message(&error, "Could not update this account. Try again.")),
-            }
-            if shown == LOCAL {
-                s.accounts_read_scope();
-            }
-        });
-    }
-
-    /// Sends the sign-in code typed for `account`; `project` when the Project switch's form sent it.
-    pub fn accounts_send_code(&mut self, provider: &str, account: &str, project: bool) {
-        let key = code_key(provider, account);
-        let page = &mut self.settings.pages.accounts;
-        let code = page.codes.get(&key).map(|edit| edit.text.clone()).unwrap_or_default();
-        if code.trim().is_empty() {
-            return;
-        }
-        page.code_errors.remove(&key);
-        let computer = if project { LOCAL.to_string() } else { page.computer.clone() };
-        let shown = page.computer.clone();
-        let slot = format!("accounts/code/{key}");
-        self.settings_request(slot, &computer, "accounts:code", json!([provider, account, code]), move |s, answer| match answer {
-            Ok(answer) => {
-                let page = &mut s.settings.pages.accounts;
-                page.codes.remove(&key);
-                if !project && page.computer == shown {
-                    page.snapshot = Some(Snapshot::read(&answer));
-                }
-                s.accounts_read_scope();
-            }
-            Err(error) => {
-                s.settings.pages.accounts.code_errors.insert(key, message(&error, "Could not send the code. Try again."));
-            }
-        });
-    }
-
-    /// `saveLimitAutoSwitch`: shows the change at once and puts it back when the save fails.
-    pub fn accounts_set_auto_switch(&mut self, on: bool) {
-        let page = &mut self.settings.pages.accounts;
-        page.switch_error = None;
-        page.auto_switch = Some(on);
-        self.accounts_request("accounts/switch", "limits:auto-switch:save", json!([on]), move |page, answer| match answer {
-            Ok(value) => page.auto_switch = Some(value["autoSwitch"] == true),
-            Err(error) => {
-                page.auto_switch = Some(!on);
-                page.switch_error = Some(error.to_string());
-            }
-        });
-    }
-
-    /// `saveLimitResumeAtReset`.
-    pub fn accounts_set_resume(&mut self, on: bool) {
-        self.settings.pages.accounts.resume_error = None;
-        self.accounts_request("accounts/resume", "limits:resume-at-reset:save", json!([on]), |page, answer| match answer {
-            Ok(value) => page.resume = value["resumeAtReset"].as_bool().or(page.resume),
-            Err(error) => page.resume_error = Some(error.to_string()),
-        });
-    }
-
-    /// `listAccountScopes`, then the switch on `open` when it is one of them, else the first.
-    pub fn accounts_read_scopes(&mut self, open: &str) {
-        let open = open.to_string();
-        self.settings_request("accounts/scopes", LOCAL, "accounts:scopes", json!([]), move |s, answer| match answer {
-            Ok(value) => {
-                let scopes = Scope::read_all(&value);
-                let scope =
-                    scopes.iter().find(|scope| scope.key == open).or(scopes.first()).map(|scope| scope.key.clone()).unwrap_or_default();
-                let page = &mut s.settings.pages.accounts;
-                page.scopes = Some(scopes);
-                page.scope_error = None;
-                s.accounts_set_scope(&scope);
-            }
-            Err(error) => s.settings.pages.accounts.scope_error = Some(error.to_string()),
-        });
-    }
-
-    /// Shows the Project or Link `key` in the switch.
-    pub fn accounts_set_scope(&mut self, key: &str) {
-        let page = &mut self.settings.pages.accounts;
-        page.scope = key.into();
-        page.project = None;
-        page.project_error = None;
-        self.accounts_read_scope();
-    }
-
-    /// `getProjectAccounts` for the switch's scope.
-    pub fn accounts_read_scope(&mut self) {
-        let scope = self.settings.pages.accounts.scope.clone();
-        if scope.is_empty() {
-            return;
-        }
-        let shown = scope.clone();
-        self.settings_request("accounts/scope", LOCAL, "accounts:scope", json!([scope, false]), move |s, answer| {
-            let page = &mut s.settings.pages.accounts;
-            if page.scope != shown {
-                return;
-            }
-            match answer {
-                Ok(value) => {
-                    page.project = Some(ScopeSnapshot::read(&value)).filter(|snapshot| snapshot.scope_key == shown);
-                    page.project_error = None;
-                    if page.project.as_ref().is_some_and(ScopeSnapshot::signing_in) {
-                        s.timers.every("settings/accounts/project-signing-in", SIGN_IN_POLL, poll_project);
-                    }
-                }
-                Err(error) => page.project_error = Some(error.to_string()),
-            }
-        });
-    }
-
-    /// `assignProjectAccount`: `None` follows the computer default.
-    pub fn accounts_assign(&mut self, provider: &str, account: Option<String>) {
-        let scope = self.settings.pages.accounts.scope.clone();
-        let account = account.map_or(Value::Null, Value::from);
-        let slot = format!("accounts/assign/{provider}");
-        self.settings_request(slot, LOCAL, "accounts:assign", json!([scope, provider, account]), |s, answer| match answer {
-            Ok(_) => s.accounts_read_scope(),
-            Err(error) => s.settings.pages.accounts.project_error = Some(error.to_string()),
-        });
-    }
-
-    /// Re-authenticate from the Project switch: signs the scope's account in on this computer.
-    pub fn accounts_project_login(&mut self, provider: &str, account: &str) {
-        let slot = format!("accounts/login/{provider}/{account}");
-        self.settings_request(slot, LOCAL, "accounts:login", json!([provider, account]), |s, answer| match answer {
-            Ok(answer) => {
-                if s.settings.pages.accounts.computer == LOCAL {
-                    s.settings.pages.accounts.snapshot = Some(Snapshot::read(&answer));
-                }
-                s.accounts_read_scope();
-            }
-            Err(error) => s.settings.pages.accounts.project_error = Some(error.to_string()),
-        });
-    }
-}
-
-fn message(error: &anyhow::Error, fallback: &str) -> String {
-    let text = error.to_string();
-    if text.trim().is_empty() { fallback.into() } else { text }
 }

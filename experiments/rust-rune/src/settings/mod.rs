@@ -90,6 +90,8 @@ pub fn dialog_size(w: f32, h: f32) -> (f32, f32) {
 }
 /// The page column's widest.
 pub const PAGE_WIDTH: f32 = 680.0;
+/// The Accounts page column's widest (`max-w-[1120px]`).
+pub const ACCOUNTS_WIDTH: f32 = 1120.0;
 /// The search field's key.
 pub const SEARCH: &str = "settings/search";
 /// How long a row a search hit jumped to stays lit (`useFoundRow`'s 2600 ms).
@@ -578,7 +580,7 @@ fn content(s: &State, look: Look, layer: &mut Layer) -> El {
     let page = col()
         .key(format!("settings/page/{}", s.settings.section.id()))
         .w_full()
-        .max_w(PAGE_WIDTH)
+        .max_w(if s.settings.section == Section::Accounts { ACCOUNTS_WIDTH } else { PAGE_WIDTH })
         .px(32.0)
         .pt(32.0)
         .pb(40.0)
