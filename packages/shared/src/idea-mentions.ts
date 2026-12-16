@@ -35,6 +35,11 @@ export function claimIdea(id: string): boolean {
   return true;
 }
 
+/** Gives a claim back when the question never reached the owner, so it can be brought up another time. */
+export function releaseIdea(id: string) {
+  broughtUp.delete(id);
+}
+
 /** Runs `mention` once the call has been quiet for a while, and again later while the caller is busy; returns the cancel. */
 export function mentionWhenQuiet(mention: () => "said" | "busy" | null, quietMs = QUIET_MS): () => void {
   let timer: ReturnType<typeof setTimeout>;
@@ -51,12 +56,19 @@ export function mentionWhenQuiet(mention: () => "said" | "busy" | null, quietMs 
 const ANSWER_MS = 2 * 60_000;
 const APART_MS = 30 * 60_000;
 
-/** The idea Glasses mode asked about last: `take` gives it to the next thing the wearer says, `free` spaces the asking. */
+/**
+ * The idea Glasses mode asked about last. `start` spaces the asking, heard or not, `ask` opens the question once it
+ * played, and `take` gives it to the next thing the wearer says.
+ */
 export function createIdeaAsk(now: () => number = Date.now) {
   let open: string | null = null;
   let at = Number.NEGATIVE_INFINITY;
   return {
     free: () => now() - at >= APART_MS,
+    start() {
+      open = null;
+      at = now();
+    },
     ask(id: string) {
       open = id;
       at = now();

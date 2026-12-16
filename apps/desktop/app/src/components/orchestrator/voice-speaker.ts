@@ -10,7 +10,16 @@ export type Speaker = ReturnType<typeof createSpeaker>;
  * coming; `onStart` runs before each sentence is scheduled and returns how many seconds to hold it; `onDone` fires once the last sentence has played, `onIdle` when it runs out of sentences before that.
  * `level` follows the voice, 0–1, for the waveform.
  */
-export function createSpeaker({ synthesize, onStart, onPlaying, onSkipped, onDone, onIdle, level }: SpeakerOptions<Spoken> & { level: { current: number } }) {
+export function createSpeaker({
+  synthesize,
+  onStart,
+  onPlaying,
+  onSkipped,
+  onDone,
+  onIdle,
+  onStopped,
+  level,
+}: SpeakerOptions<Spoken> & { level: { current: number } }) {
   const audio = new AudioContext();
   const analyser = audio.createAnalyser();
   analyser.fftSize = 1024;
@@ -103,6 +112,7 @@ export function createSpeaker({ synthesize, onStart, onPlaying, onSkipped, onDon
 
   function stop() {
     speaker.stopped = true;
+    onStopped?.();
     void audio.close().catch(() => {});
   }
 

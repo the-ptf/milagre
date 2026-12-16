@@ -85,13 +85,15 @@ agent nor an MCP connection can approve an idea for the owner.
   daemon's phone push and the tap that opens Angelo treat it the same way.
 - **Out loud.** With `ideasVoice` on (the default; it does nothing until an idea exists), a call asks about the newest open idea once
   Angelo has answered something in that call, nothing waits on the owner and four quiet seconds passed (`idea-mentions.ts`): at most one
-  idea a call, and each idea once per run of the app, on whichever voice gets to it first. The app sends that idea's id (`idea`) with
-  the next thing the caller says, and only then does a spoken yes or no decide it, by the same rules as a typed one that quotes the
-  idea; any other speech goes on as a normal call turn. Such a turn is never sent before its continuation hold ran out, since a yes
+  idea a call, and each idea once per run of the app, on whichever voice gets to it first. Only a yes to a question the
+  owner just heard may start a task: the question counts once all of it played, and a question that was skipped, failed or was talked
+  over counts for nothing and can be asked another time. The app then sends that idea's id (`idea`) with the next thing the caller says,
+  and only then does a spoken yes or no decide it; any other speech, "yes, and add tests" included, goes on as a normal call turn. Such a turn is never sent before its continuation hold ran out, since a yes
   can't be taken back. The host answers with a fixed line (`IDEA_SPOKEN`), so the call hears it at once. A realtime call is asked to
-  bring the idea up and answers it with the `answer_idea` tool. Glasses mode chimes and asks while it stands by, at most every half
-  hour and never over a board prompt; what the wearer says on a call within two minutes may answer it. A call's board lists the open ideas
-  too, so "any ideas?" works at any time.
+  bring the idea up and answers it with the `answer_idea` tool, which the app refuses unless the caller's first turn after that question
+  made the model call it. Glasses mode chimes and asks while it stands by, at most every half
+  hour and never over a board prompt; the next thing the wearer says, within two minutes, may answer it. A call's board lists the open ideas
+  too, so "any ideas?" works at any time; those are answered in the chat.
 
 Older apps show an idea as a plain Angelo message without the buttons; a typed yes or no still decides it.
 

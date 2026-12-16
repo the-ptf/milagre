@@ -94,7 +94,7 @@ test("tools: read_board reads the board again, handoff sends the request as a ca
   assert.equal(sent.length, 1);
 });
 
-test("answer_idea takes a clear yes or no to an idea on the board, and a yes hands back the message its results answer", async () => {
+test("answer_idea takes a clear yes or no to an idea, and a yes hands back the message its results answer", async () => {
   const ideas = { i1: { status: "accepted", messageId: "m1" }, i2: { status: "dismissed", messageId: null } };
   const asked = [];
   const run = createRealtimeTools({

@@ -320,7 +320,8 @@ test("on a call only words that answer the idea it just asked about decide it, a
   await type("sure", { call: "call-1" });
   assert.equal(ideaMessages()[0].idea.status, "open", "a yes to nothing in particular");
   await type("yes but not now", { call: "call-1", idea });
-  assert.equal(ideaMessages()[0].idea.status, "open");
+  await type("yes and add tests", { call: "call-1", idea });
+  assert.equal(ideaMessages()[0].idea.status, "open", "a yes that adds something isn't a clear yes out loud");
   const task = await type("yes", { call: "call-1", idea });
   assert.equal(task.id, ideaMessages()[0].idea.taskId);
   await until(() => answer("yes")[1]);

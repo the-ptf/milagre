@@ -247,7 +247,7 @@ function createIdeas({ store, settings, now, startTask, notify }) {
   function reply(words, replyTo, { sentAs = null, call = null } = {}) {
     const target = replyTo ? ideaMessage(replyTo) : unquotedTarget();
     if (!target?.idea || !LIVE.has(target.idea.status)) return null;
-    const decided = ideaReply(words, { quoted: Boolean(replyTo) });
+    const decided = ideaReply(words, { quoted: Boolean(replyTo) && !call });
     if (!decided) return null;
     if (decided.action === "accept") return { taskId: accept(target, words, decided.rest, { sentAs, call }) };
     const said = store.addMessage({

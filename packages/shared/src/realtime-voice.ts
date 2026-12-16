@@ -1,4 +1,4 @@
-import { claimIdea, type SpokenIdea } from "./idea-mentions.ts";
+import { claimIdea, releaseIdea, type SpokenIdea } from "./idea-mentions.ts";
 import type { OrchestratorMessage } from "./orchestrator.mjs";
 
 /** OpenAI Realtime takes and gives 16-bit mono PCM at this rate over a WebSocket. */
@@ -29,10 +29,20 @@ export type RealtimeHandlers = {
   fail: (text: string) => void;
 };
 
+const NOTHING_TO_CANCEL = "response_cancel_not_active";
 /** Errors OpenAI sends for a race the call already handles, such as cancelling a reply that just ended. */
-const HARMLESS = new Set(["response_cancel_not_active", "conversation_already_has_active_response"]);
+const HARMLESS = new Set([NOTHING_TO_CANCEL, "conversation_already_has_active_response"]);
 
-type Response = { userItem: string | null; said: string; calls: Promise<void>[]; handedOff: boolean };
+/** An idea the call is asking about, until the whole question played: `sounded` once any of it did, `done` once the model finished it. */
+type Question = { id: string; sounded: boolean; done: boolean };
+
+/** What a response the call asked for answers: null for an announcement, the turn after a tool; and the idea it asks about. */
+type Request = { userItem: string | null; question: Question | null };
+
+type Response = Request & { said: string; calls: Promise<void>[]; handedOff: boolean };
+
+const NOT_AN_ANSWER =
+  "That doesn't answer an idea: only their first words after you brought it up do. The idea stays open in the chat and nothing started. Don't hand it off; ask what they'd like.";
 
 /**
  * One realtime call's side of the conversation, the same on desktop (WebRTC) and phone (WebSocket): it reads OpenAI's
@@ -43,10 +53,13 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
   const heard = new Map<string, string>();
   const unrecorded = new Map<string, string>();
   const done = new Set<string>();
-  const announcements: string[] = [];
+  const announcements: { text: string; idea?: string }[] = [];
   let lastUserItem: string | null = null;
-  /** Whom the next response answers when the call asked for it itself: null for an announcement, the turn after a tool. */
-  let next: { userItem: string | null } | null = null;
+  /** The response the call asked OpenAI for and that hasn't started yet. */
+  let next: Request | null = null;
+  let question: Question | null = null;
+  /** The idea whose question played to its end, and the caller's first turn after it: the only one that may answer it. */
+  let asked: { id: string; turn: string | null } | null = null;
   let response: Response | null = null;
   let tools = 0;
   let playing = false;
@@ -70,27 +83,42 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     if (words.trim() && said.trim()) handlers.turn(words.trim(), said.trim());
   };
 
-  const respond = (userItem: string | null) => {
-    next = { userItem };
+  /** The question was cut short or never came: no answer counts, and the idea can be brought up another time. */
+  const dropQuestion = () => {
+    if (question) releaseIdea(question.id);
+    question = null;
+  };
+
+  const heardQuestion = () => {
+    if (!question?.done || !question.sounded || playing) return;
+    asked = { id: question.id, turn: null };
+    question = null;
+  };
+
+  const respond = (userItem: string | null, about: Question | null = null) => {
+    next = { userItem, question: about };
     handlers.send({ type: "response.create" });
   };
 
   const announceNext = () => {
-    const text = announcements.shift();
-    if (!text) return;
+    const announcement = announcements.shift();
+    if (!announcement) return;
+    asked = null;
+    dropQuestion();
+    question = announcement.idea ? { id: announcement.idea, sounded: false, done: false } : null;
     handlers.send({
       type: "conversation.item.create",
       item: {
         type: "message",
         role: "system",
-        content: [{ type: "input_text", text }],
+        content: [{ type: "input_text", text: announcement.text }],
       },
     });
-    respond(null);
+    respond(null, question);
   };
 
   const idle = () => {
-    if (response || playing || tools) return;
+    if (response || next || playing || tools) return;
     move("listening");
     announceNext();
   };
@@ -103,8 +131,8 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
       args = JSON.parse(String(item.arguments ?? "{}")) as Record<string, unknown>;
     } catch {}
     if (name === "handoff") owner.handedOff = true;
-    const ran = handlers
-      .tool(name, args)
+    const answers = asked !== null && asked.turn !== null && asked.turn === owner.userItem && asked.id === args.idea;
+    const ran = (name === "answer_idea" && !answers ? Promise.resolve<RealtimeToolResult>({ output: NOT_AN_ANSWER }) : handlers.tool(name, args))
       .catch((cause: unknown) => ({ output: `It failed: ${cause instanceof Error ? cause.message : String(cause)}`, messageId: null }))
       .then((result) => {
         if (closed) return;
@@ -113,18 +141,22 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     owner.calls.push(ran);
   }
 
-  function finish(ended: Response) {
+  function finish(ended: Response, status: unknown) {
     response = null;
+    const about = ended.question === question ? question : null;
+    if (about && status !== undefined && status !== "completed") dropQuestion();
     if (ended.userItem && ended.handedOff) done.add(ended.userItem);
     if (ended.calls.length) {
       tools += 1;
       if (!playing) move("thinking");
       void Promise.all(ended.calls).then(() => {
         tools -= 1;
-        if (!closed) respond(ended.userItem);
+        if (!closed) respond(ended.userItem, question && about === question ? question : null);
       });
       return;
     }
+    if (about) about.done = true;
+    heardQuestion();
     if (ended.userItem) {
       answeredOnce = true;
       unrecorded.set(ended.userItem, `${unrecorded.get(ended.userItem) ?? ""} ${ended.said}`.trim());
@@ -135,6 +167,7 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
 
   /** Stops the reply where the caller heard it; OpenAI already cancelled it when its own turn detection heard them. */
   function stopReply(cancel: boolean) {
+    dropQuestion();
     const played = handlers.interrupted();
     playing = false;
     if (cancel) handlers.send({ type: "response.cancel" });
@@ -142,11 +175,23 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     else if (cancel) handlers.send({ type: "output_audio_buffer.clear" });
   }
 
+  const sounding = () => {
+    playing = true;
+    if (question && (question.done || response?.question === question)) question.sounded = true;
+  };
+
+  const quiet = () => {
+    playing = false;
+    heardQuestion();
+    idle();
+  };
+
   function receive(event: ServerEvent) {
     if (closed) return;
     switch (event.type) {
       case "input_audio_buffer.speech_started":
         callerSpeaking = true;
+        dropQuestion();
         if (playing || phase === "speaking") stopReply(false);
         return move("listening");
       case "input_audio_buffer.speech_stopped":
@@ -154,6 +199,7 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
         return move("thinking");
       case "input_audio_buffer.committed":
         lastUserItem = typeof event.item_id === "string" ? event.item_id : lastUserItem;
+        if (asked) asked = asked.turn === null ? { ...asked, turn: lastUserItem } : null;
         return;
       case "conversation.item.input_audio_transcription.completed":
       case "conversation.item.input_audio_transcription.failed": {
@@ -162,20 +208,21 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
         return record(itemId);
       }
       case "response.created":
-        response = { userItem: next ? next.userItem : lastUserItem, said: "", calls: [], handedOff: false };
+        response = { ...(next ?? { userItem: lastUserItem, question: null }), said: "", calls: [], handedOff: false };
         next = null;
         return;
       case "response.output_audio.delta":
-        playing = true;
+        sounding();
         handlers.audio?.(String(event.delta ?? ""), String(event.item_id ?? ""));
         return move("speaking");
       case "output_audio_buffer.started":
-        playing = true;
+        sounding();
         return move("speaking");
-      case "output_audio_buffer.stopped":
       case "output_audio_buffer.cleared":
-        playing = false;
-        return idle();
+        dropQuestion();
+        return quiet();
+      case "output_audio_buffer.stopped":
+        return quiet();
       case "response.output_audio_transcript.done":
         if (response) response.said = `${response.said} ${String(event.transcript ?? "")}`.trim();
         return;
@@ -185,10 +232,14 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
         return;
       }
       case "response.done":
-        if (response) finish(response);
+        if (response) finish(response, (event.response as { status?: unknown } | undefined)?.status);
         return;
       case "error": {
         const error = (event.error ?? {}) as { code?: string; message?: string };
+        if (next && error.code !== NOTHING_TO_CANCEL) {
+          next = null;
+          dropQuestion();
+        }
         if (!HARMLESS.has(error.code ?? "")) handlers.fail(error.message ?? "The realtime voice stopped.");
         return;
       }
@@ -198,10 +249,7 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
   return {
     receive,
     /** The transport finished playing what it had (WebSocket only). */
-    played() {
-      playing = false;
-      idle();
-    },
+    played: quiet,
     /** Cuts the reply or the thinking short and listens: a tap on the mascot, or Space on desktop. */
     interrupt() {
       if (phase === "listening" && !playing) return;
@@ -210,19 +258,25 @@ export function createRealtimeCall(handlers: RealtimeHandlers) {
     },
     /** Says a late answer from Angelo once the call is quiet: right away while listening, else after the reply. */
     announce(text: string) {
-      announcements.push(`Angelo's answer to their earlier request just arrived in the chat: """${text}""" Tell them in a sentence or two.`);
-      if (!response && !playing && !tools && phase === "listening") announceNext();
+      announcements.push({
+        text: `Angelo's answer to their earlier request just arrived in the chat: """${text}""" Tell them in a sentence or two.`,
+      });
+      if (!response && !next && !playing && !tools && phase === "listening") announceNext();
     },
     /** Asks about an idea of Angelo's once the caller had an answer and the call is quiet. */
     mention(idea: SpokenIdea): "said" | "busy" | null {
       if (closed || !answeredOnce || phase !== "listening") return null;
-      if (callerSpeaking || response || playing || tools) return "busy";
+      if (callerSpeaking || response || next || announcements.length || playing || tools) return "busy";
       if (!claimIdea(idea.id)) return null;
-      announcements.push(`Bring up this idea of yours (id ${idea.id}) and wait for their answer, which answer_idea takes: """${idea.line}"""`);
+      announcements.push({
+        idea: idea.id,
+        text: `Bring up this idea of yours (id ${idea.id}) and wait for their answer, which answer_idea takes: """${idea.line}"""`,
+      });
       announceNext();
       return "said";
     },
     close() {
+      dropQuestion();
       closed = true;
     },
   };

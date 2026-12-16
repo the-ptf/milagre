@@ -130,7 +130,7 @@ export function createGlassesEngine(input: {
   const level = { current: 0 };
   let mic: GlassesMic | null = null;
   const sessionHold = createSessionHold();
-  let speaker: { playback: PhoneSpeaker; done: () => void } | null = null;
+  let speaker: { playback: PhoneSpeaker; done: (played: boolean) => void } | null = null;
   let ready = false;
   let vad: PhoneSilero | null = null;
   let speechModel = "";
@@ -187,28 +187,29 @@ export function createGlassesEngine(input: {
     if (!current) return;
     touch();
     current.playback.stop();
-    current.done();
+    current.done(false);
   };
 
-  const speak = async (line: string) => {
+  /** Resolves once the line is over: true when all of it played, false when it was skipped, cut short or never started. */
+  const speak = async (line: string): Promise<boolean> => {
     const { client, voices } = context();
-    if (!ready || !client || !voices || !line.trim()) return;
+    if (!ready || !client || !voices || !line.trim()) return false;
     stopSpeaker();
     touch();
-    await new Promise<void>((resolve) => {
+    return new Promise<boolean>((resolve) => {
       let settled = false;
-      const done = () => {
+      const done = (played: boolean) => {
         if (settled) return;
         settled = true;
         touch();
         if (speaker?.done === done) speaker = null;
-        resolve();
+        resolve(played);
       };
       const started = () => {
         cue.stop();
         touch();
       };
-      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: done, onSkipped: done, level });
+      const playback = createPhoneSpeaker({ synthesize, onStart: started, onDone: () => done(true), onSkipped: () => done(false), level });
       speaker = { playback, done };
       playback.add(line);
       playback.finish();
@@ -256,7 +257,7 @@ export function createGlassesEngine(input: {
     },
     transcribe,
     respond: (text) => context().heard(text),
-    apologize: (problem) => speak(spokenGlassesProblem(problem, language)),
+    apologize: async (problem) => void (await speak(spokenGlassesProblem(problem, language))),
     ...traced(input),
   });
 
