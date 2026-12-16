@@ -578,7 +578,12 @@ export function Approval({
         ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <PillButton title={actions.deny} secondary disabled={busy} onPress={() => respond("deny")} style={{ flex: 1 }} />
-        <PillButton title={actions.allow} disabled={busy} onPress={() => respond("allow")} style={{ flex: approval.kind === "merge" ? 2 : 1 }} />
+        <PillButton
+          title={actions.allow}
+          disabled={busy}
+          onPress={() => respond(approval.kind === "merge" ? "approve-merge" : "allow")}
+          style={{ flex: approval.kind === "merge" ? 2 : 1 }}
+        />
       </View>
       {approval.allowForChat && (
         <Pressable

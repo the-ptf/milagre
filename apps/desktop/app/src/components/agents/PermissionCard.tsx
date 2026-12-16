@@ -64,7 +64,7 @@ export function PermissionCard({
       status={answering === null ? "pending" : answering === "deny" ? "denied" : "approving"}
       defaultOpen={defaultOpen}
       parameters={approvalParameters(request, { title: request.title, plain: variant === "inline" })}
-      onApprove={() => onAnswer("allow")}
+      onApprove={() => onAnswer(request.kind === "merge" ? "approve-merge" : "allow")}
       onAlwaysAllow={request.allowForChat ? () => onAnswer("allow-for-chat") : undefined}
       alwaysAllowLabel={alwaysAllowLabel(request)}
       onDeny={() => onAnswer("deny")}

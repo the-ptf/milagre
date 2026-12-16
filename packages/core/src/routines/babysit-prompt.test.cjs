@@ -27,6 +27,12 @@ test("the prompt names the PR, what changed, the level and the skills", () => {
   assert.match(text, /Don't merge the PR on your own. If it's ready to merge, ask the user with milagre request_merge_approval/);
 });
 
+test("Angelo runners leave merging to the owner", () => {
+  const text = babysitPrompt({ settings: normalizeBabysitSettings({}), event, pr, onBranch: true, runner: true });
+  assert.doesNotMatch(text, /request_merge_approval/);
+  assert.match(text, /Leave merging to the owner/);
+});
+
 test("text from GitHub is fenced as data", () => {
   const text = prompt();
   assert.match(text, /<untrusted-data source="PR #7 changes">/);

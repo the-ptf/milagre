@@ -677,7 +677,10 @@ When approval is the last step, a Chat calls `request_merge_approval` with the P
 appears in the Chat and, for an Angelo task, in Needs you. The tool waits in every permission mode. Autopilot and
 `chat_respond` cannot answer. The host checks the PR against the Chat's Worktrees and uses the same readiness check
 as Angelo's Babysit tray. Approve and merge rechecks GitHub, including review threads, before requesting a squash
-merge pinned to the displayed commit. The tool reports the result to the same turn. Not now and Stop leave the PR open.
+merge pinned to the displayed commit. GitHub accepts a head condition only, so a concurrent retarget after the
+last check can still change the destination. The tool reports the result to the same turn. Only the explicit
+Approve and merge action counts. A generic Allow from an older client cannot approve it. Not now leaves the PR
+open. Stop cancels the request until the host sends it to GitHub. After that, check the PR for the result.
 
 A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
 forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its

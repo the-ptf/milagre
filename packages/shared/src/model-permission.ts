@@ -24,4 +24,4 @@ export interface PermissionRequest {
   delegation?: { target: string; message: string; negotiation: boolean; computer?: string };
 }
 
-export type PermissionDecision = "allow" | "allow-for-chat" | "deny";
+export type PermissionDecision = "approve-merge" | "allow" | "allow-for-chat" | "deny";

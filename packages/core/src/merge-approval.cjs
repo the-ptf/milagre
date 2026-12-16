@@ -4,11 +4,11 @@ const { readPullRequestState } = require("./pull-request.cjs");
 const { mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, readyToMerge } = require("./routines/pull-request-watch.cjs");
 
 function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRequestState, read = readPullRequestSnapshot, merge = mergeWatchedPullRequest }) {
-  const pending = new Set();
+  const pending = new Map();
 
-  async function request(chatId, url) {
+  async function request(chatId, url, requestId) {
     const startedAt = chats.runs[chatId]?.startedAt;
-    const active = () => startedAt != null && chats.runs[chatId]?.startedAt === startedAt && agents.isTurnActive(chatId);
+    const active = () => pending.get(chatId) === requestId && startedAt != null && chats.runs[chatId]?.startedAt === startedAt && agents.isTurnActive(chatId);
     if (!active() || chats.activeTurn(chatId)?.guard?.runner) throw new Error("Request merge approval from the active Chat working on this PR.");
     const target = parsePullRequestUrl(url);
     if (!target || !Number.isSafeInteger(target.number)) throw new Error("Use the full GitHub pull request URL.");
@@ -22,7 +22,7 @@ function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRe
     const decision = await agents.askApproval(
       chatId,
       {
-        requestId: `merge:${randomUUID()}`,
+        requestId,
         kind: "merge",
         tool: "Merge approval",
         title: `Merge ${target.repo.replace(/^github\.com\//, "")}#${target.number} into ${snapshot.baseRef}?`,
@@ -43,7 +43,7 @@ function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRe
     return `The owner approved and GitHub merged ${url} into ${snapshot.baseRef}. Report the result. Do not merge again.`;
   }
 
-  return (chatId) => ({
+  const tool = (chatId) => ({
     name: "request_merge_approval",
     description:
       "Pass the full pull request link as url only when the owner's approval is the last step for this Chat's ready GitHub PR. Waits for the owner in Chat and squash merges the approved commit if still ready. Never merge separately.",
@@ -56,14 +56,24 @@ function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRe
     readOnly: false,
     async run({ url }) {
       if (pending.has(chatId)) throw new Error("This Chat already has a merge request in progress.");
-      pending.add(chatId);
+      const requestId = `merge:${randomUUID()}`;
+      pending.set(chatId, requestId);
       try {
-        return await request(chatId, url);
+        return await request(chatId, url, requestId);
       } finally {
-        pending.delete(chatId);
+        if (pending.get(chatId) === requestId) pending.delete(chatId);
       }
     },
   });
+  return {
+    tool,
+    isRequest: (id) => typeof id === "string" && id.startsWith("merge:"),
+    cancel: (chatId) => pending.delete(chatId),
+    respond(chatId, requestId, decision) {
+      if (pending.get(chatId) !== requestId || (decision !== "approve-merge" && decision !== "deny")) return false;
+      return agents.respondToPermission(chatId, requestId, decision === "approve-merge" ? "allow" : "deny");
+    },
+  };
 }
 
 module.exports = { createMergeApproval };

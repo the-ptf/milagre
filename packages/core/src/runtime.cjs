@@ -196,11 +196,7 @@ function createRuntime(options) {
     terminals,
   } = toolServices;
   const searchFiles = createFileSearch();
-  const worktreePaths = (chatId) =>
-    chatWorktrees(chatId).then(
-      (worktrees) => worktrees.map((worktree) => worktree.path),
-      () => [],
-    );
+  const worktreePaths = async (chatId) => (await chatWorktrees(chatId).catch(() => [])).map(({ path }) => path);
   const environmentReady =
     options.environmentReady ??
     loadLoginEnvironment().then(
@@ -960,6 +956,7 @@ function createRuntime(options) {
     changing: (folder) => canvasChatModes.changing(folder),
   });
 
+  const mergeApproval = require("./merge-approval.cjs").createMergeApproval({ chatWorktrees, chats, agents });
   const {
     stopChat,
     respondPermission,
@@ -1019,6 +1016,7 @@ function createRuntime(options) {
     bugReports: () => bugReports,
     canvasChatModes: () => canvasChatModes,
     chatSecrets: () => secrets?.chatSecrets,
+    mergeApproval,
     chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
@@ -1082,7 +1080,6 @@ function createRuntime(options) {
     await linkedState(projectPath);
     return chatIds ? scopeStates.chatMessages(projectPath, chatIds) : scopeStates.allMessages(projectPath);
   };
-  const mergeApproval = require("./merge-approval.cjs").createMergeApproval({ chatWorktrees, chats, agents });
   const planTools = require("./chat-plan-tools.cjs").chatPlans(chats);
   secrets = createSecretsWiring({ dataDir, commands, chats, scopeStates, options, mcp: () => localMcp });
   bugReports = require("./runtime/bug-reports-wiring.cjs").createBugReportsForRuntime({
@@ -1146,7 +1143,7 @@ function createRuntime(options) {
       (await advisorStore.read(chatId)).some((record) => record.completions?.some((result) => ["pending", "sending"].includes(result.delivery))),
     extraTools: (chatId, context) => [
       ...planTools.definitions(chatId),
-      mergeApproval(chatId),
+      mergeApproval.tool(chatId),
       ...validation.tools(chatId),
       ...(autopilot?.tools(chatId) ?? []),
       ...secrets.tools(chatId),

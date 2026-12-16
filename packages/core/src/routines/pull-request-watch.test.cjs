@@ -379,7 +379,7 @@ test("missing or repeating review thread pages cannot authorize a merge", async 
   }
 });
 
-function mergeChat({ decision = "allow", initial = {}, latest = {}, url = "https://github.com/o/r/pull/12" } = {}) {
+function mergeChat({ decision = "approve-merge", stopDuringRead, initial = {}, latest = {}, url = "https://github.com/o/r/pull/12" } = {}) {
   const { createMergeApproval } = require("../merge-approval.cjs");
   const { PendingPermissions } = require("../agents/permissions.cjs");
   const events = [];
@@ -389,19 +389,22 @@ function mergeChat({ decision = "allow", initial = {}, latest = {}, url = "https
   const chats = { runs: { chat: { startedAt: 1 } }, activeTurn: () => ({}) };
   const head = "1".repeat(40);
   const versions = [initial, latest];
-  const tool = createMergeApproval({
+  const approval = createMergeApproval({
     chatWorktrees: async () => [{ path: "/project" }],
     chats,
     agents: {
       isTurnActive: () => true,
+      respondToPermission: (_chat, requestId, answer) => permissions.resolve(requestId, answer),
       askApproval: (id, request, options) => {
         assert.equal(id, "chat");
         return new Promise((resolve) => {
           permissions.add(request, resolve, options);
           permissions.setMode("full");
           assert.equal(merges.length, 0);
-          assert.equal(permissions.resolve(request.requestId, decision), true);
-          assert.equal(permissions.resolve(request.requestId, "allow"), false);
+          for (const generic of ["allow", "allow-for-chat"]) assert.equal(approval.respond(id, request.requestId, generic), false);
+          if (decision === "cancelled") permissions.resolve(request.requestId, decision);
+          else assert.equal(approval.respond(id, request.requestId, decision), true);
+          assert.equal(approval.respond(id, request.requestId, "approve-merge"), false);
         });
       },
     },
@@ -409,10 +412,12 @@ function mergeChat({ decision = "allow", initial = {}, latest = {}, url = "https
     read: async (target, options) => {
       assert.deepEqual(target, { repo: "github.com/o/r", number: 12 });
       assert.equal(options.confirming, true);
+      if (stopDuringRead === 3 - versions.length) approval.cancel("chat");
       return snapshot({ totalChecks: 1, headOid: head, ...versions.shift() });
     },
     merge: async (target) => merges.push(target),
-  })("chat");
+  });
+  const tool = approval.tool("chat");
   return { run: () => tool.run({ url: "https://github.com/o/r/pull/12" }), events, merges, versions, head };
 }
 
@@ -457,6 +462,15 @@ test("approval expires when the head, target branch or readiness changes", async
   for (const latest of [{ headOid: "2".repeat(40) }, { baseRef: "release" }, { failingChecks: ["test"] }, { state: "CLOSED" }]) {
     const chat = mergeChat({ latest });
     await assert.rejects(chat.run(), /fresh approval/);
+    assert.deepEqual(chat.merges, []);
+  }
+});
+
+test("Stop during either GitHub read prevents a merge even while the provider still reports an active turn", async () => {
+  for (const stopDuringRead of [1, 2]) {
+    const chat = mergeChat({ stopDuringRead });
+    await assert.rejects(chat.run(), /Do not merge/);
+    assert.equal(chat.events.filter((event) => event.type === "permission-request").length, stopDuringRead - 1);
     assert.deepEqual(chat.merges, []);
   }
 });

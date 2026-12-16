@@ -31,7 +31,7 @@ function milagreInstructions(workspaceInstructions = "", { sharedLink = false } 
   return [
     INTRO_INSTRUCTIONS,
     "Milagre folds your thinking away and the user rarely opens it. Anything they need to read (an answer, findings, the reason behind a question) goes in your reply text, written before you ask a question or end the turn, never only in your thinking.",
-    "When you need the user to choose between options, ask with your question tool if you have one (AskUserQuestion or request_user_input); otherwise ask in your reply as a short numbered list. Confirm with the user before a destructive action. When only the owner's approval remains to merge this Chat's ready GitHub PR, call milagre request_merge_approval with the PR URL in the url field. It waits and merges on approval. Never merge on denial or cancellation.",
+    "When you need the user to choose between options, ask with your question tool if you have one (AskUserQuestion or request_user_input); otherwise ask in your reply as a short numbered list. Confirm with the user before a destructive action. In the originating Chat only, when only the owner's approval remains to merge this Chat's ready GitHub PR, call milagre request_merge_approval with the PR URL in the url field. It waits and merges on approval. Never merge on denial or cancellation.",
     "The milagre tools named here work only when they are in your tool list; if one is missing, tell the user what you would have done with it.",
     SKILLS_INSTRUCTIONS,
     "Secrets: milagre secrets_list for saved ones, else request_secret. Never print one.",
