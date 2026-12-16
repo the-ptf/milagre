@@ -14,6 +14,7 @@ export interface Run {
   title: string;
   workflow: string;
   branch: string;
+  commit: string;
   pullRequest: number | null;
   state: JobState | "approval";
   createdAt: string;
@@ -48,6 +49,7 @@ interface ApiRun {
   name: string;
   display_title: string;
   head_branch: string | null;
+  head_sha: string;
   status: string;
   conclusion: string | null;
   created_at: string;
@@ -93,6 +95,7 @@ const toRun = (run: ApiRun, jobs: Job[]): Run => ({
   title: run.display_title,
   workflow: run.name,
   branch: run.head_branch ?? "",
+  commit: run.head_sha.slice(0, 7),
   pullRequest: run.pull_requests?.[0]?.number ?? null,
   state: runState(run, jobs),
   createdAt: run.created_at,
