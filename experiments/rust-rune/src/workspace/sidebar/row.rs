@@ -283,11 +283,16 @@ fn separator(look: Look, ink: Color) -> El {
     text("·").font(look.sidebar(weight(TEXT_12, REGULAR))).color(ink)
 }
 
+/// A fact after the Project: with its dot, as one piece that wraps out of the clipped line whole when it doesn't fit.
+fn extra(look: Look, fact: El) -> El {
+    row().gap(6.0).ml(6.0).items_center().child(separator(look, look.t.ink4)).child(fact)
+}
+
 /// The second line (`InboxLine`).
 fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<Family>, active: bool) -> El {
     let t = look.t;
     let small = look.sidebar(weight(TEXT_12, REGULAR));
-    let mut left = row().grow(1.0).shrink().min_w(0.0).gap(6.0).items_center().child(
+    let mut left = row().grow(1.0).shrink().min_w(0.0).h(FACT_LINE).flex_wrap().gap(0.0).items_center().child(
         row()
             .gap(6.0)
             .min_w(0.0)
@@ -300,10 +305,10 @@ fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<Family>, active:
         left = left.child(family_badge(look, r, family));
     }
     if let Some(issue) = facts.linear {
-        left = left.child(separator(look, t.ink4)).child(linear_chip(look, issue));
+        left = left.child(extra(look, linear_chip(look, issue)));
     }
     if let Some(diff) = facts.diff {
-        left = left.child(separator(look, t.ink4)).child(diff_text(look, diff));
+        left = left.child(extra(look, diff_text(look, diff)));
     }
     if facts.computer {
         let ink = if r.offline {
