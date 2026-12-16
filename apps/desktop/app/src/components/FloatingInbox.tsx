@@ -3,8 +3,7 @@ import { BugReportCard } from "./agents/BugReportCard";
 import { useEffect, useRef, useState, type SyntheticEvent, type PointerEvent, useEffectEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion, useIsPresent } from "motion/react";
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, InboxIcon, Settings01Icon, SentIcon } from "@hugeicons/core-free-icons";
-import type { InboxItem, InboxStatus } from "@milagre/shared/attention";
-import { visibleInbox } from "@milagre/shared/attention";
+import { visibleInbox, type InboxItem, type InboxStatus } from "@milagre/shared/attention";
 import { providerName } from "@milagre/shared/providers";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { resolvePalette } from "@milagre/shared/themes";
@@ -46,6 +45,7 @@ const statusColor = (status: InboxStatus) =>
         : status === "failed"
           ? "bg-red"
           : "bg-orange";
+const allowOnEnter = (item: InboxItem) => item.permission && item.permission.kind !== "merge";
 const needsYou = (item: InboxItem) => item.status === "approval" || item.status === "question";
 const closeInbox = () => {
   void window.milagre.closeFloatingInbox();
@@ -631,7 +631,7 @@ export function InboxPanel({
           <p data-inbox-shortcuts className="rounded-full border border-line-strong bg-surface px-3 py-1 text-11 text-ink-2">
             {selected && !selected.question && (
               <>
-                Press <ShortcutKeys shortcut="↵" className="align-middle" /> {selected.permission ? "to allow once" : "to open Chat"}
+                Press <ShortcutKeys shortcut="↵" className="align-middle" /> {allowOnEnter(selected) ? "to allow once" : "to open Chat"}
               </>
             )}
             {shortcutOptions.length > 0 && (
@@ -723,7 +723,7 @@ function InboxCard({
     )
       return;
     event.preventDefault();
-    if (item.permission) void action(() => bridgeForKey(item.key).respondToPermission(item.key, item.permission!.requestId, "allow"));
+    if (allowOnEnter(item)) void action(() => bridgeForKey(item.key).respondToPermission(item.key, item.permission!.requestId, "allow"));
     else open();
   });
   useEffect(() => {

@@ -1,4 +1,5 @@
 const { defaultExec, ghMessage, ghOptions, retryTransient } = require("../pull-request-review.cjs");
+const { currentChecks } = require("../pull-request.cjs");
 
 // Babysit PRs: read a watched PR's state through gh and compare two readings to decide what is new and whether
 
@@ -42,7 +43,7 @@ function classifyChecks(rollup) {
   const failing = new Set();
   const names = new Set();
   let pending = 0;
-  for (const check of Array.isArray(rollup) ? rollup : []) {
+  for (const check of currentChecks(rollup)) {
     if (!check || typeof check !== "object") continue;
     if (typeof check.context === "string" && typeof check.state === "string") {
       names.add(check.context);
@@ -210,4 +211,17 @@ async function mergeWatchedPullRequest({ repo, number, head }, { exec = defaultE
   if (response.merged !== true) throw new Error(response.message || "GitHub did not merge this PR.");
 }
 
-module.exports = { mergeStateReady, mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, isGreen, BABYSIT_MARKER };
+function readyToMerge(snapshot) {
+  return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
+}
+
+module.exports = {
+  readyToMerge,
+  mergeStateReady,
+  mergeWatchedPullRequest,
+  parsePullRequestUrl,
+  readPullRequestSnapshot,
+  diffSnapshots,
+  isGreen,
+  BABYSIT_MARKER,
+};

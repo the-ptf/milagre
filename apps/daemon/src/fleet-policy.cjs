@@ -258,6 +258,8 @@ function createFleetPolicy(access) {
         if (grant().access !== "full") refused();
         requireProject(owner);
       }
+      if (method === "agent:respond-permission" && String(args[0]?.requestId).startsWith("merge:"))
+        throw Object.assign(new Error("Answer merge requests on the host or a directly paired device."), { status: 403 });
       const result = await invoke(method, args);
       if (method === "browser:open") viewers.set(result.viewerId, owner);
       if (method === "browser:list") return { ...result, others: [] };

@@ -37,13 +37,11 @@ function registerChatControls({
   bugReports,
   canvasChatModes,
   chatSecrets,
+  mergeApproval,
   linked,
   subchatEscalation,
 }) {
-  commands.handle("agent:interrupt", async (_event, chatId) => {
-    await existingChat("stopping advisors")(chatId);
-    await stopChat(chatId);
-  });
+  commands.handle("agent:interrupt", (_event, chatId) => stopChat(chatId, true));
 
   commands.handle("subagent:stop", async (_event, chatId, id, stopSession = false) => {
     await existingChat("stopping a subagent")(chatId);
@@ -105,7 +103,9 @@ function registerChatControls({
     return agents.taskOutput(chatId, taskId);
   });
 
-  async function stopChat(chatId) {
+  async function stopChat(chatId, checkExisting = false) {
+    mergeApproval.cancel(chatId);
+    if (checkExisting) await existingChat("stopping advisors")(chatId);
     chatSecrets()?.cancel(chatId);
     bugReports()?.cancel(chatId);
     const cancellingResume = chats.cancelLimitResume(projectOfKey(chatId), sessionIdFromKey(chatId));
@@ -118,14 +118,15 @@ function registerChatControls({
     await agents.interrupt(chatId);
   }
 
-  async function respondPermission({ chatId, requestId, decision }) {
+  async function respondPermission({ chatId, requestId, decision }, human = false) {
+    if (mergeApproval.isRequest(requestId)) return human && mergeApproval.respond(chatId, requestId, decision);
     if (typeof requestId === "string" && requestId.startsWith("setup-review-")) return setupReview.respond(chatId, requestId, decision);
     if (typeof requestId === "string" && requestId.startsWith("advisor:")) return advisors()?.respondPermission(chatId, requestId, decision) ?? false;
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
-    personAnswered(request?.chatId);
-    const accepted = await respondPermission(request);
+    if (!mergeApproval.isRequest(request?.requestId)) personAnswered(request?.chatId);
+    const accepted = await respondPermission(request, true);
     if (accepted) noteHumanActed(request.chatId);
     return accepted;
   });
@@ -697,6 +698,7 @@ function registerChatLifecycle({
   bugReports,
   canvasChatModes,
   chatSecrets,
+  mergeApproval,
   chatDocuments,
   linkRuntime,
   linked,
@@ -723,6 +725,7 @@ function registerChatLifecycle({
     bugReports,
     canvasChatModes,
     chatSecrets,
+    mergeApproval,
     linked,
     subchatEscalation,
   });

@@ -1,7 +1,6 @@
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import type { PermissionDecision, PermissionRequest } from "../../model";
-import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
-import { advisorLabel, alwaysAllowLabel, approvalKind, commandInTitle } from "@milagre/shared/approval-copy";
+import { approvalActions, advisorLabel, alwaysAllowLabel, approvalKind, commandInTitle } from "@milagre/shared/approval-copy";
 import { ToolApproval, ToolApprovalCode } from "./tool-approval";
 import type { ToolApprovalParameter } from "./tool-approval";
 
@@ -54,6 +53,7 @@ export function PermissionCard({
   variant?: "card" | "inline";
   defaultOpen?: boolean;
 }) {
+  const actions = approvalActions(request);
   const description = approvalNote(request, waiting);
   return (
     <ToolApproval
@@ -64,11 +64,12 @@ export function PermissionCard({
       status={answering === null ? "pending" : answering === "deny" ? "denied" : "approving"}
       defaultOpen={defaultOpen}
       parameters={approvalParameters(request, { title: request.title, plain: variant === "inline" })}
-      onApprove={() => onAnswer("allow")}
+      onApprove={() => onAnswer(request.kind === "merge" ? "approve-merge" : "allow")}
       onAlwaysAllow={request.allowForChat ? () => onAnswer("allow-for-chat") : undefined}
       alwaysAllowLabel={alwaysAllowLabel(request)}
       onDeny={() => onAnswer("deny")}
-      {...(request.kind === "setup" ? { approveLabel: SETUP_APPROVAL_COPY.allow, denyLabel: SETUP_APPROVAL_COPY.deny } : {})}
+      approveLabel={actions.allow}
+      denyLabel={actions.deny}
     />
   );
 }

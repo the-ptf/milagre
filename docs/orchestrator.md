@@ -671,7 +671,16 @@ a URL in a reply alone is insufficient. Ending a turn cannot bypass a PR require
 finished work in Needs you, an open PR satisfies PR created but stays In review for PR merged, and a closed, unmerged
 PR needs attention. Marking the task's Chat Done accepts it as it is, for work that turned out to need no PR. Tasks
 saved before outcomes existed count as Agent finished, so upgrading doesn't move them. Running work, background tasks, approvals, failed turns and stopped turns take
-precedence over completion. PR merged does not authorize an automatic merge: autopilot still asks the owner.
+precedence over completion. PR merged still requires the owner's approval.
+
+When approval is the last step, a Chat calls `request_merge_approval` with the PR URL. Its ordinary pending approval
+appears in the Chat and, for an Angelo task, in Needs you. The tool waits in every permission mode. Autopilot and
+`chat_respond` cannot answer. The PR's head repository and branch must match a Chat Worktree's push URL for
+`origin` and its checked-out branch. The host uses the same readiness check as Angelo's Babysit tray. Approve and merge rechecks GitHub, including review threads, before requesting a squash
+merge pinned to the displayed commit. GitHub accepts a head condition only, so a concurrent retarget after the
+last check can still change the destination. The tool reports the result to the same turn. Only the explicit
+Approve and merge action counts. A generic Allow from an older client cannot approve it. Not now leaves the PR
+open. Stop cancels the request until the host sends it to GitHub. After that, check the PR for the result.
 
 A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
 forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its
