@@ -110,7 +110,7 @@ export function ReactButton({
   );
 }
 
-/** The emoji under a message, one chip per emoji; the owner's own chip is tinted, and a tap on a chip puts or takes off theirs. */
+/** The emoji on a message, a round badge over its bubble's top corner (left on the owner's, right on Angelo's); the owner's own is tinted, and a click puts or takes off theirs. */
 export function ReactionChips({
   end,
   reactions,
@@ -124,7 +124,10 @@ export function ReactionChips({
   const chips = reactionChips(reactions);
   if (!chips.length) return null;
   return (
-    <div data-reactions className={`flex flex-wrap gap-1 ${end ? "justify-end" : "justify-start"}`}>
+    <div
+      data-reactions
+      className={`relative z-10 -mt-3.5 flex h-8 shrink-0 items-center gap-0.5 self-start rounded-full bg-surface p-0.5 shadow-raised ring-2 ring-canvas ${end ? "-mr-4" : "-ml-4"}`}
+    >
       {chips.map((chip) => (
         <button
           key={chip.emoji}
@@ -133,10 +136,10 @@ export function ReactionChips({
           aria-label={reactionLabel(chip, name)}
           aria-pressed={chip.mine}
           onClick={() => onReact(toggledReaction(reactions, chip.emoji))}
-          className="flex h-6 items-center gap-1 rounded-full bg-field px-2 text-13 leading-none text-ink-2 transition-colors hover:bg-hover-2 aria-pressed:bg-accent-tint aria-pressed:text-accent-ink"
+          className={`flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-full text-16 leading-none transition-colors hover:bg-hover-2 aria-pressed:bg-accent-tint ${chip.by.length > 1 ? "px-1.5" : ""}`}
         >
           <span>{chip.emoji}</span>
-          {chip.by.length > 1 && <span className="text-12 font-medium tabular-nums">{chip.by.length}</span>}
+          {chip.by.length > 1 && <span className="text-11 font-medium text-ink-2 tabular-nums">{chip.by.length}</span>}
         </button>
       ))}
     </div>

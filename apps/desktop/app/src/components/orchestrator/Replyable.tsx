@@ -4,7 +4,7 @@ import type { MessageReaction } from "@milagre/shared/orchestrator-reactions";
 import { IconButton } from "../primitives/Button";
 import { ReactButton, ReactionChips } from "./Reactions";
 
-/** A bubble with React and Reply beside it, shown on hover and when focused, and the emoji on it underneath. */
+/** A bubble with React and Reply beside it, shown on hover and when focused, and its emoji on the bubble's top corner. */
 export function Replyable({
   end = false,
   onReply,
@@ -29,19 +29,16 @@ export function Replyable({
     />
   );
   const react = onReact && <ReactButton end={end} reactions={reactions} onReact={onReact} />;
-  const row = (
-    <div className={`group/reply flex max-w-full items-center gap-1 ${end ? "justify-end" : "justify-start"}`}>
+  const badge = onReact && reactions?.length ? <ReactionChips end={end} reactions={reactions} onReact={onReact} /> : null;
+  return (
+    <div className={`group/reply flex max-w-full items-center gap-1 ${badge ? "pt-3.5" : ""} ${end ? "justify-end" : "justify-start"}`}>
       {end && reply}
       {end && react}
+      {end && badge}
       {children}
+      {!end && badge}
       {!end && react}
       {!end && reply}
-    </div>
-  );
-  return (
-    <div className="flex max-w-full flex-col gap-1">
-      {row}
-      {onReact && <ReactionChips end={end} reactions={reactions} onReact={onReact} />}
     </div>
   );
 }

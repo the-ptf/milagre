@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { PlayIcon } from "./icon-data";
@@ -14,6 +14,7 @@ import { Fold, FoldChip } from "./orchestrator-cheers";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
+import { Badged } from "./orchestrator-reactions";
 import { ANGELO_COLUMN, ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { PullRequestAction } from "./orchestrator-reply-cards";
@@ -78,6 +79,7 @@ export function Bubble({
   onQuote,
   onReply,
   onPress,
+  badge,
 }: {
   message: OrchestratorMessage;
   fill: string;
@@ -87,6 +89,8 @@ export function Bubble({
   onReply?: () => void;
   /** A tap shows the message's React and Reply actions. */
   onPress?: () => void;
+  /** The message's emoji, worn on the bubble's top corner. */
+  badge?: ReactNode;
 }) {
   const { colors, textPx } = useTheme();
   const mine = message.role === "user";
@@ -97,40 +101,40 @@ export function Bubble({
     ...(onPress ? [{ name: "react", label: "React" }] : []),
   ];
   return (
-    <Pressable
-      accessible
-      onPress={onPress}
-      accessibilityLabel={`${mine ? (message.routine ? `Routine ${message.routine.name}` : "You") : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
-      accessibilityActions={actions.length ? actions : undefined}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "reply") onReply?.();
-        else if (event.nativeEvent.actionName === "quote") onQuote?.();
-        else if (event.nativeEvent.actionName === "react") onPress?.();
-      }}
-      style={{
-        alignSelf: mine ? "flex-end" : "flex-start",
-        maxWidth: mine ? "80%" : ANGELO_COLUMN,
-        backgroundColor: mine ? fill : colors.surface,
-        borderRadius: BUBBLE_RADIUS,
-        borderCurve: "continuous",
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        gap: space.xs,
-        opacity: message.pending && message.id.startsWith("sending-") ? DISABLED_OPACITY.row : 1,
-      }}
-    >
-      {message.routine ? (
-        <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
-          Routine · {message.routine.name}
-        </Text>
-      ) : null}
-      {quote ? <ReplyQuote text={quote.text} bar={quoteBar ?? colors.ink3} onPress={onQuote} /> : null}
-      {message.text ? (
-        <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
-          {mine ? <SentText text={message.text} images={message.images} /> : message.text}
-        </Text>
-      ) : null}
-    </Pressable>
+    <Badged end={mine} badge={badge} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: mine ? "80%" : ANGELO_COLUMN }}>
+      <Pressable
+        accessible
+        onPress={onPress}
+        accessibilityLabel={`${mine ? (message.routine ? `Routine ${message.routine.name}` : "You") : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
+        accessibilityActions={actions.length ? actions : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "reply") onReply?.();
+          else if (event.nativeEvent.actionName === "quote") onQuote?.();
+          else if (event.nativeEvent.actionName === "react") onPress?.();
+        }}
+        style={{
+          backgroundColor: mine ? fill : colors.surface,
+          borderRadius: BUBBLE_RADIUS,
+          borderCurve: "continuous",
+          paddingHorizontal: space.lg,
+          paddingVertical: space.md,
+          gap: space.xs,
+          opacity: message.pending && message.id.startsWith("sending-") ? DISABLED_OPACITY.row : 1,
+        }}
+      >
+        {message.routine ? (
+          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+            Routine · {message.routine.name}
+          </Text>
+        ) : null}
+        {quote ? <ReplyQuote text={quote.text} bar={quoteBar ?? colors.ink3} onPress={onQuote} /> : null}
+        {message.text ? (
+          <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
+            {mine ? <SentText text={message.text} images={message.images} /> : message.text}
+          </Text>
+        ) : null}
+      </Pressable>
+    </Badged>
   );
 }
 

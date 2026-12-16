@@ -15,7 +15,7 @@ import { OrchestratorCallDivider } from "./orchestrator-call-divider";
 import { IdeaMessage } from "./orchestrator-idea-message";
 import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
-import { MessageReactions } from "./orchestrator-reactions";
+import { Badged, MessageReactions, ReactionBadge } from "./orchestrator-reactions";
 import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
@@ -63,9 +63,10 @@ function Highlight() {
 }
 
 /** A sent message's photos and videos; with no text to tap, a long press on a photo or a tap on a video shows React and Reply. */
-function SentMedia({ message, client, onPress }: { message: OrchestratorMessage; client: Client | null; onPress?: () => void }) {
+function SentMedia({ message, client, onPress, badge }: { message: OrchestratorMessage; client: Client | null; onPress?: () => void; badge?: ReactNode }) {
+  if (!message.images && !message.videos?.length) return null;
   return (
-    <>
+    <Badged end badge={badge} style={{ alignSelf: "flex-end", gap: space.sm, maxWidth: "85%" }}>
       {message.images ? <SentPhotos message={message} client={client} onLongPress={onPress} /> : null}
       {message.videos?.length ? (
         <Pressable
@@ -74,11 +75,67 @@ function SentMedia({ message, client, onPress }: { message: OrchestratorMessage;
           accessibilityActions={onPress ? [{ name: "react", label: "React" }] : undefined}
           onAccessibilityAction={(event) => event.nativeEvent.actionName === "react" && onPress?.()}
           onPress={onPress}
-          style={{ alignSelf: "flex-end", maxWidth: "85%" }}
+          style={{ alignSelf: "flex-end" }}
         >
           <OrchestratorVideoStrip videos={message.videos} />
         </Pressable>
       ) : null}
+    </Badged>
+  );
+}
+
+/** A message's own content (its photos, idea card or bubble), with its emoji badge on the first one's top corner. */
+function MessageBody({
+  message,
+  quoted,
+  context,
+  onReply,
+  onPress,
+}: {
+  message: OrchestratorMessage;
+  quoted: ThreadEntry["quoted"];
+  context: ThreadContext;
+  onReply?: () => void;
+  onPress?: () => void;
+}) {
+  const { client, projects } = context;
+  const replyTo = message.replyTo;
+  const badge = onReply && message.reactions?.length ? <ReactionBadge message={message} name={context.name} act={context.act} /> : null;
+  const idea = message.role === "bot" && message.kind === "idea" ? message.idea : undefined;
+  const media = message.role === "user" && !message.text && (message.images > 0 || !!message.videos?.length);
+  const bubble = message.text ? (
+    <Bubble
+      message={message}
+      fill={context.fill}
+      name={context.name}
+      quoteBar={quoted === "bot" ? context.color : undefined}
+      onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
+      onReply={onReply}
+      onPress={onPress}
+      badge={badge}
+    />
+  ) : null;
+  return (
+    <>
+      {message.role === "user" ? (
+        <SentMedia message={message} client={client} onPress={message.text ? undefined : onPress} badge={media ? badge : null} />
+      ) : null}
+      {idea ? (
+        <IdeaMessage
+          message={message}
+          idea={idea}
+          client={client}
+          projects={projects}
+          resolve={(action) => context.resolveIdea(message.id, action)}
+          onReply={onReply}
+          onPress={onPress}
+          badge={badge}
+        />
+      ) : bubble && onReply ? (
+        <ReplySwipe onReply={onReply}>{bubble}</ReplySwipe>
+      ) : (
+        (bubble ?? (badge && !media ? <View style={{ alignSelf: message.role === "user" ? "flex-end" : "flex-start" }}>{badge}</View> : null))
+      )}
     </>
   );
 }
@@ -96,38 +153,12 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
     );
   const onReply = message.id.startsWith("sending-") ? undefined : () => context.reply(message);
   const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
-  const replyTo = message.replyTo;
   const toggleActions = onReply ? () => setActions((shown) => !shown) : undefined;
   return (
     <View style={[{ gap: space.sm }, turn]} onLayout={(event) => context.place(message.id, event.nativeEvent.layout.y)}>
       {highlighted ? <Highlight /> : null}
-      {message.role === "user" ? <SentMedia message={message} client={client} onPress={message.text ? undefined : toggleActions} /> : null}
-      {message.role === "bot" && message.kind === "idea" && message.idea ? (
-        <IdeaMessage
-          message={message}
-          idea={message.idea}
-          client={client}
-          projects={projects}
-          resolve={(action) => context.resolveIdea(message.id, action)}
-          onReply={onReply}
-          onPress={toggleActions}
-        />
-      ) : message.text ? (
-        swipe(
-          <Bubble
-            message={message}
-            fill={context.fill}
-            name={context.name}
-            quoteBar={quoted === "bot" ? context.color : undefined}
-            onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
-            onReply={onReply}
-            onPress={toggleActions}
-          />,
-        )
-      ) : null}
-      {onReply ? (
-        <MessageReactions message={message} name={context.name} act={context.act} open={actions} onReply={onReply} onClose={() => setActions(false)} />
-      ) : null}
+      <MessageBody message={message} quoted={quoted} context={context} onReply={onReply} onPress={toggleActions} />
+      {onReply ? <MessageReactions message={message} act={context.act} open={actions} onReply={onReply} onClose={() => setActions(false)} /> : null}
       {message.role === "bot" && message.brief
         ? swipe(
             <BriefCard

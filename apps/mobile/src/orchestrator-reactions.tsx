@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import {
   MORE_REACTIONS,
@@ -147,25 +147,38 @@ function MessageReactActions({
   );
 }
 
-/** The emoji under a message, one chip per emoji; the owner's own chip is tinted, and a tap puts or takes off theirs. */
-function ReactionChips({
-  end,
-  reactions,
-  name,
-  onReact,
-}: {
-  end: boolean;
-  reactions: readonly MessageReaction[] | undefined;
-  name: string;
-  onReact: (emoji: string | null) => void;
-}) {
+const BADGE_LIFT = 14;
+
+/** A bubble with room above it for its emoji badge, which overlaps its top corner: left on the owner's, right on Angelo's. */
+export function Badged({ end, badge, style, children }: { end: boolean; badge?: ReactNode; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  return (
+    <View style={[style, badge ? { paddingTop: BADGE_LIFT } : null]}>
+      {children}
+      {badge ? <View style={[{ position: "absolute", top: 0 }, end ? { left: -space.md } : { right: -space.md }]}>{badge}</View> : null}
+    </View>
+  );
+}
+
+/** A message's emoji as one round badge, one chip per emoji; the owner's own is tinted, and a tap puts or takes off theirs. */
+export function ReactionBadge({ message, name, act }: { message: OrchestratorMessage; name: string; act: (method: string, args: unknown[]) => void }) {
   const { colors } = useTheme();
+  const reactions = message.reactions;
   const chips = reactionChips(reactions);
   if (!chips.length) return null;
+  const onReact = (emoji: string | null) => act("orchestrator:message:react", [message.id, emoji]);
   return (
     <View
       testID="reactions"
-      style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, alignSelf: end ? "flex-end" : "flex-start", marginTop: -space.xxs }}
+      style={{
+        flexDirection: "row",
+        gap: space.xxs,
+        padding: space.xxs,
+        borderRadius: radius.full,
+        borderWidth: 2,
+        borderColor: colors.canvas,
+        backgroundColor: colors.surface,
+        boxShadow: colors.shadowRaised,
+      }}
     >
       {chips.map((chip) => (
         <Pressable
@@ -173,23 +186,26 @@ function ReactionChips({
           accessibilityRole="button"
           accessibilityLabel={reactionLabel(chip, name)}
           accessibilityState={{ selected: chip.mine }}
+          hitSlop={6}
           onPress={() => onReact(toggledReaction(reactions, chip.emoji))}
           style={({ pressed }) => [
             {
               flexDirection: "row",
               alignItems: "center",
-              gap: space.xs,
+              justifyContent: "center",
+              gap: space.xxs,
+              minWidth: 28,
               height: 28,
-              paddingHorizontal: space.md,
+              paddingHorizontal: chip.by.length > 1 ? space.sm : 0,
               borderRadius: radius.full,
-              backgroundColor: chip.mine ? colors.accentTint : colors.field,
+              backgroundColor: chip.mine ? colors.accentTint : "transparent",
             },
             pressStyle({ pressed }),
           ]}
         >
-          <Text style={{ fontSize: type.subheadline }}>{chip.emoji}</Text>
+          <Text style={{ fontSize: type.callout }}>{chip.emoji}</Text>
           {chip.by.length > 1 ? (
-            <Text style={{ fontSize: type.caption1, fontWeight: "600", color: chip.mine ? colors.accentInk : colors.ink2 }}>{chip.by.length}</Text>
+            <Text style={{ fontSize: type.caption2, fontWeight: "600", color: chip.mine ? colors.accentInk : colors.ink2 }}>{chip.by.length}</Text>
           ) : null}
         </Pressable>
       ))}
@@ -197,28 +213,21 @@ function ReactionChips({
   );
 }
 
-/** Under a saved message of either side: its emoji, then its React and Reply actions while its bubble's tap shows them. */
+/** Under a saved message of either side, while its bubble's tap shows them: its React and Reply actions. */
 export function MessageReactions({
   message,
-  name,
   act,
   open,
   onReply,
   onClose,
 }: {
   message: OrchestratorMessage;
-  name: string;
   act: (method: string, args: unknown[]) => void;
   open: boolean;
   onReply: () => void;
   onClose: () => void;
 }) {
-  const end = message.role === "user";
+  if (!open) return null;
   const onReact = (emoji: string | null) => act("orchestrator:message:react", [message.id, emoji]);
-  return (
-    <>
-      <ReactionChips end={end} reactions={message.reactions} name={name} onReact={onReact} />
-      {open ? <MessageReactActions end={end} reactions={message.reactions} onReact={onReact} onReply={onReply} onClose={onClose} /> : null}
-    </>
-  );
+  return <MessageReactActions end={message.role === "user"} reactions={message.reactions} onReact={onReact} onReply={onReply} onClose={onClose} />;
 }
