@@ -208,7 +208,7 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
-test("full control keeps files and Browser page leases within the shared Project, and never opens a terminal", async (t) => {
+test("full Fleet access matches a direct pairing outside the Projects a computer keeps; chats-only stays limited", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
@@ -240,9 +240,44 @@ test("full control keeps files and Browser page leases within the shared Project
   await assert.rejects(call("attachment:read", other), /Outside/);
   await assert.rejects(call("attachment:read", path.join(project, "shortcut.txt")), /Outside/);
   assert.deepEqual((await call("browser:list", { chatId: project + "#1" })).others, []);
-  for (const method of ["terminal:open", "terminal:list", "terminal:read", "terminal:input", "terminal:profiles"])
-    await assert.rejects(call(method, { chatId: project + "#1", terminalId: "shared-terminal" }), /Terminals aren't available through Fleet/);
-  assert.ok(!calls.some((method) => method.startsWith("terminal:")));
+  const direct = [
+    "terminal:open",
+    "terminal:list",
+    "orchestrator:read",
+    "orchestrator:send",
+    "accounts:list",
+    "accounts:select",
+    "agent:set-permission-mode",
+    "chats:home",
+    "link:list",
+    "canvas:links",
+    "agent:ports",
+    "daemon:status",
+  ];
+  for (const method of direct) assert.equal(await call(method, { chatId: project + "#1" }), true, method);
+  assert.deepEqual(calls.slice(-direct.length), direct);
+  const keptHere = path.join(home, "kept-here");
+  await assert.rejects(call("project:snapshot", keptHere), /Outside/);
+  assert.deepEqual(
+    (await policy.call("project:recent", [], async () => [{ path: project }, { path: keptHere }])).map((p) => p.path),
+    [project],
+  );
+  assert.deepEqual(
+    Object.keys(
+      policy.snapshot({
+        projects: [{ path: project }, { path: keptHere }],
+        links: [],
+        ports: {},
+        runs: { runs: { [keptHere + "#1"]: {}, [project + "#1"]: {} } },
+      }).runs.runs,
+    ),
+    [project + "#1"],
+  );
+  assert.equal(policy.event("agent:event", { chatId: keptHere + "#1" }), false);
+  assert.equal(policy.event("orchestrator:changed", {}), true);
+  assert.doesNotThrow(() => policy.route("GET", new URL("http://bridge/inbox")));
+  assert.throws(() => policy.route("GET", new URL("http://bridge/snapshot?projectPath=" + encodeURIComponent(keptHere))), /Outside/);
+  assert.equal(policy.streams(), true);
   await assert.rejects(call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4071/" }), /Outside/);
   await call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4070/" });
   await assert.rejects(call("browser:keep-page-url", { id: "another-device" }), /Outside/);
@@ -298,13 +333,23 @@ test("full control keeps files and Browser page leases within the shared Project
     };
     assert.equal(await access.call("chat:task-target", target, verify), true);
     await assert.rejects(access.call("chat:task-target", [home, 1, "task"], verify), /Outside/);
-    await assert.rejects(access.call("orchestrator:read", [], verify), /Outside|unavailable with this Fleet access/);
     const reply = { projectPath: project, sessionId: 1, body: "reply", expectedTaskId: "task" };
     await access.call("chat:send", [reply], sending);
     assert.equal(sent.at(-1).expectedTaskId, "task");
     await assert.rejects(access.call("chat:send", [{ ...reply, expectedTaskId: 1 }], sending), /Outside/);
   }
   await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
+  for (const method of ["orchestrator:read", "accounts:list", "agent:set-permission-mode", "terminal:open"])
+    await assert.rejects(chatsOnly.call(method, [{ chatId: project + "#1" }], invoke), /Outside|Terminals need full/, method);
+  assert.equal(await chatsOnly.call("chats:home", [], invoke), null);
+  assert.deepEqual(await chatsOnly.call("link:list", [], invoke), []);
+  assert.equal(chatsOnly.event("orchestrator:changed", {}), false);
+  assert.throws(() => chatsOnly.route("GET", new URL("http://bridge/inbox")), /Outside/);
+  assert.equal(chatsOnly.streams(), false);
+  await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "ask", permissionMode: "full" }], sending);
+  assert.equal(sent.at(-1).permissionMode, "ask");
+  await policy.call("chat:send", [{ projectPath: project, sessionId: 1, body: "auto", permissionMode: "auto", effort: "high" }], sending);
+  assert.deepEqual([sent.at(-1).permissionMode, sent.at(-1).effort], ["auto", "high"]);
   await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", files: [file], prompt: "other" }], sending);
   assert.deepEqual({ files: sent.at(-1).files, prompt: sent.at(-1).prompt }, { files: [], prompt: "hi" });
   policy.close();

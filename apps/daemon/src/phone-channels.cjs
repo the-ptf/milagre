@@ -354,7 +354,7 @@ function createPhoneChannels({
     if (kind === "computer") {
       try {
         record.peer = openPeerChannel({
-          streamsAllowed: !record.fleet,
+          streamsAllowed: () => !record.fleet || phones.fleetAccess?.(record.key, kind)?.access === "full",
           openPeer: (carrier) => openPeer({ ...carrier, peerKey: record.key, ...(record.fleet ? { fleet: true } : {}) }),
           deliver: (encoded) => {
             diagnostics?.message("out", "peer");

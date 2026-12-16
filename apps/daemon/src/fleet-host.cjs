@@ -7,7 +7,7 @@ const { b64url } = require("@milagre/shared/relay-crypto");
 const { writePrivate } = require("./relay-identity.cjs");
 const { computerName } = require("./mobile-pairing.cjs");
 
-function createFleetHost({ dataDir, phone, computers, projects, onSetting, request, now = Date.now }) {
+function createFleetHost({ dataDir, phone, computers, projects, chatsHome, onSetting, request, now = Date.now }) {
   const file = path.join(dataDir, "fleet.json");
   const settingsFile = path.join(dataDir, "fleet-enabled.json");
   let enabled = false;
@@ -22,6 +22,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   let closed = false;
   let expiry;
   let shared = [];
+  let home = null;
   const client = createFleetClient({
     random: randomBytes,
     now,
@@ -49,6 +50,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   async function refreshShared() {
     const excluded = new Set(client.view().excluded);
     const next = (await projects()).map((p) => p.path).filter((project) => !excluded.has(project));
+    home = (await chatsHome?.())?.path ?? null;
     const changed = JSON.stringify(next) !== JSON.stringify(shared);
     shared = next;
     if (changed) track();
@@ -217,7 +219,10 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
     setting: (next) => serial(() => setting(next)),
     command: (input) => requireEnabled(() => command(input)),
     connect: (id) => requireEnabled(() => connect(id)),
-    access: (key, kind) => (enabled ? client.access(key, kind) : null),
+    access(key, kind) {
+      const granted = enabled ? client.access(key, kind) : null;
+      return granted?.access === "full" && home ? { ...granted, projects: [...granted.projects, home] } : granted;
+    },
     migrated: (key) => client.view().migrated.includes(key),
     close: () => {
       closed = true;

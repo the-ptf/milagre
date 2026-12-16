@@ -21,6 +21,7 @@ const DENIED = new Set([
 
 const peerPolicy = Object.freeze({
   denies: (method) => !PEER_SECRETS.has(method) && (DENIED.has(method) || DENIED_PREFIXES.some((prefix) => method.startsWith(prefix))),
+  streams: () => true,
 });
 
 module.exports = { peerPolicy };
