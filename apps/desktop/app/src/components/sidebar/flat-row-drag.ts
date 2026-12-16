@@ -7,7 +7,7 @@ import type { SidebarRecent } from "./ChatRow";
 import { DRAG_THRESHOLD } from "./scope-drag";
 import { reorderMotion, settleRows, type ReorderMotion } from "./reorder-motion";
 
-export type FlatTarget = { key: string; top: number; zone: "before" | "after" | "on" };
+type FlatTarget = { key: string; top: number; zone: "before" | "after" | "on" };
 
 /** What dropping one row on another would do: "link" asks to create a Link; a problem says why it can't. */
 export type FlatLinkDrop = "link" | LinkProblem;
