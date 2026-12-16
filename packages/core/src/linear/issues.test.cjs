@@ -81,6 +81,49 @@ test("Today follows every open assignment page, deduplicates across pages and le
   assert.equal(linear.calls.length, 4);
 });
 
+test("Today shares simultaneous Linear reads and resumes long queues without claiming partial totals", async () => {
+  const linear = fakeLinear({
+    answer: (_, { after }) => {
+      const page = Number(after);
+      const nodes = Array.from({ length: 50 }, (__, i) => node(`ENG-${page * 50 + i}`));
+      const pageInfo = { hasNextPage: page < 33, endCursor: String(page + 1) };
+      return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo } } };
+    },
+  });
+  let at = 0;
+  const service = createLinearIssues({ linear, now: () => at });
+  const read = (fresh = false) => service.list("", { today: true, fresh });
+  const [first, shared] = await Promise.all([read(), read(true)]);
+  assert.equal(linear.calls.length, 32);
+  assert.equal(first.today, false);
+  assert.equal(first.issues.length, 1600);
+  assert.deepEqual(shared, first);
+  at = 120_000;
+  const [complete, other] = await Promise.all([read(), read()]);
+  assert.equal(complete.today, true);
+  assert.equal(complete.issues.length, 1700);
+  assert.deepEqual(complete, other);
+  assert.deepEqual(await read(), complete);
+  assert.equal(linear.calls.length, 34);
+});
+
+test("Today isolates overlapping Linear scans when the connected account changes", async () => {
+  const workspaces = [acme];
+  const held = Promise.withResolvers();
+  const result = (email, key) => ({ viewer: { email, assignedIssues: { nodes: [node(key)], pageInfo: { hasNextPage: false } } } });
+  const linear = fakeLinear({ workspaces, answer: () => (workspaces[0] === acme ? held.promise : result("new@x", "ENG-2")) });
+  const service = createLinearIssues({ linear });
+  const read = () => service.list("", { today: true });
+  const old = read();
+  workspaces[0] = { ...acme, viewer: { email: "new@x" } };
+  const current = await read();
+  held.resolve(result("v@x", "ENG-1"));
+  assert.match((await old).error, /account changed/);
+  assert.equal(current.issues[0].key, "ENG-2");
+  assert.deepEqual(await read(), current);
+  assert.equal(linear.calls.length, 2);
+});
+
 test("Today discards a Linear read if an assignment page belongs to another account", async () => {
   let changed = true;
   const linear = fakeLinear({

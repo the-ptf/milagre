@@ -385,6 +385,32 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
 
 const minutes = (count) => new Date(Date.UTC(2026, 10, 1) + count * 60_000).toISOString();
 
+test("a merged count needs every configured GitHub origin, including ones missing from a partial lookup", async () => {
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) {
+      const data = query.includes('name:"web-old"') ? { r0: { nameWithOwner: "acme/web" } } : {};
+      return Object.assign(new Error("gh: unknown repository"), { stdout: JSON.stringify({ data }) });
+    }
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(1, { state: "MERGED" })] } } };
+  });
+  const updatedSince = Date.parse(minutes(0));
+  for (const [selected, expected, count] of [
+    [projects, null, 1],
+    [[projects[2]], null, 0],
+    [[projects[0], projects[1], ...projects.slice(3)], updatedSince, 1],
+    [projects.slice(3), updatedSince, 0],
+  ]) {
+    const list = createPullRequestList({ exec });
+    const read = () => list.list({ projects: selected, state: "merged", updatedSince });
+    const first = await read();
+    assert.equal(first.items.length, count);
+    assert.equal(first.coveredSince, expected);
+    assert.equal((await read()).coveredSince, expected);
+    list.close();
+  }
+});
+
 test("Today waits for stale merged rows and never certifies a quiet failure", async () => {
   let at = 0;
   let newest = 1;
@@ -701,6 +727,40 @@ test("a page asked for while the list is read again lands in the new read", asyn
   release();
   assert.equal((await scrolled).items.length, 198);
   assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 198, "the page is kept by the read that replaced it");
+});
+
+test("an older pagination failure leaves a refreshed merged window available", async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let fresh = false;
+  const { exec: answer } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const nodes = [slim(fresh ? 2 : 1, { state: "MERGED", updatedAt: minutes(2) })];
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: !fresh, endCursor: "old" } } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("after=old")) {
+      started.resolve();
+      await release.promise;
+      throw new Error("gh: old page failed");
+    }
+    return answer(command, args, options);
+  };
+  const list = createPullRequestList({ exec, now: () => Date.parse(minutes(3)), retry: noWait });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const older = list.list({ ...options, more: true });
+  await started.promise;
+  fresh = true;
+  await list.list({ ...options, force: true });
+  release.resolve();
+  assert.deepEqual((await older).errors, []);
+  const updatedSince = Date.parse(minutes(1));
+  const today = await list.list({ ...options, updatedSince });
+  assert.deepEqual(today.errors, []);
+  assert.equal(today.coveredSince, updatedSince);
+  list.close();
 });
 
 test("an older page landing after refresh cannot skip the fresh merged window", async () => {

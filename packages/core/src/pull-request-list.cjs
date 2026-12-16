@@ -219,7 +219,8 @@ function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
       if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
       byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
     }
-    return byRepo;
+    const unresolved = [...repoOf].some(([origin, repo]) => !repo && githubRepo(origin));
+    return { byRepo, unresolved };
   };
 }
 
@@ -310,7 +311,7 @@ function createPullRequestList({
     if (running) return running;
     const work = (async () => {
       const generation = life.generation;
-      const repos = [...(await repositories(projects)).values()].map((entry) => entry.repo);
+      const repos = [...(await repositories(projects)).byRepo.values()].map((entry) => entry.repo);
       const before = lists.get(state);
       const queries = new Map();
       const errors = [];
@@ -350,7 +351,7 @@ function createPullRequestList({
       if (fingerprint(before) !== fingerprint(entry)) onChange(state);
       void size(state, entry);
       void repositories(projects).then(
-        (byRepo) => onRead(state, answer(state, entry, byRepo, stats)),
+        ({ byRepo }) => onRead(state, answer(state, entry, byRepo, stats)),
         () => {},
       );
       return entry;
@@ -384,7 +385,7 @@ function createPullRequestList({
       );
       if (!live(generation)) return;
       const current = lists.get(state) ?? entry;
-      current.errors = [...new Set([...current.errors, ...failed])];
+      if (current === entry && failed.length) entry.errors = [...new Set([...entry.errors, ...failed])];
       persist();
       void size(state, current);
     })().finally(() => loadingMore.get(state) === work && loadingMore.delete(state));
@@ -418,12 +419,12 @@ function createPullRequestList({
     if (entry && more) await loadMore(key);
     if (!entry || (force && !more) || (recent && needsFreshWindow(entry, now()))) entry = await refresh(key, projects);
     const covered = recent && (await coverMerged(entry, updatedSince)) ? entry : null;
-    const byRepo = await repositories(projects, !force);
+    const { byRepo, unresolved } = await repositories(projects, !force && !recent);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
     if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
     const result = answer(key, entry, byRepo, stats, chatsFor);
-    if (recent) result.coveredSince = covered === entry && !missing ? updatedSince : null;
+    if (recent) result.coveredSince = covered === entry && !missing && !unresolved ? updatedSince : null;
     return result;
   }
 

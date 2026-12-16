@@ -1,6 +1,8 @@
 const { isIssueKey, issueKeyInBranch } = require("./links.cjs");
 
 const ISSUE_TTL_MS = 60_000;
+const TODAY_PAGES_PER_READ = 32;
+const TODAY_RESUME_MS = 10 * 60_000;
 const TEAMS_TTL_MS = 10 * 60_000;
 const OFF = "Linear is off in Settings › Connections › Linear.";
 const DISCONNECTED = "Linear isn't connected.";
@@ -73,10 +75,59 @@ function isNotFound(error) {
   return [error.message, extensions.type, extensions.code].some((text) => typeof text === "string" && /not[ _]?found/i.test(text));
 }
 
+function createTodayIssues(linear, now) {
+  const scans = new Map();
+
+  async function advance(workspace, scan) {
+    for (let page = 0; page < TODAY_PAGES_PER_READ; page++) {
+      const data = await linear.query(workspace, TODAY, { after: scan.after });
+      const current = linear.workspaces().find((item) => item.id === workspace);
+      if (scans.get(workspace) !== scan || !current || current.viewer?.email !== scan.account || data.viewer.email !== scan.account)
+        throw new Error("The Linear account changed while loading Today.");
+      const { nodes, pageInfo } = data.viewer.assignedIssues;
+      for (const node of nodes) {
+        const issue = toIssue(node);
+        if (issue) scan.issues.set(issue.url, { ...issue, workspace, projectName: node.project?.name || node.team?.name });
+      }
+      if (!pageInfo.hasNextPage) {
+        scan.complete = true;
+        break;
+      }
+      scan.after = pageInfo.endCursor;
+      if (!scan.after || scan.cursors.has(scan.after)) throw new Error("Linear didn't return the next page of issues.");
+      scan.cursors.add(scan.after);
+    }
+    scan.at = now();
+    return { issues: [...scan.issues.values()], today: scan.complete };
+  }
+
+  return function read(workspace, account, fresh) {
+    let scan = scans.get(workspace);
+    if (scan?.account === account) {
+      if (scan.pending) return scan.pending;
+      if (scan.complete && !fresh && now() - scan.at < ISSUE_TTL_MS) return { issues: [...scan.issues.values()], today: true };
+    }
+    if (scan?.account !== account || scan.complete || now() - scan.at >= TODAY_RESUME_MS) {
+      scan = { account, issues: new Map(), cursors: new Set(), after: null, complete: false };
+      scans.set(workspace, scan);
+    }
+    scan.pending = advance(workspace, scan)
+      .catch((error) => {
+        if (scans.get(workspace) === scan) scans.delete(workspace);
+        throw error;
+      })
+      .finally(() => {
+        scan.pending = null;
+      });
+    return scan.pending;
+  };
+}
+
 function createLinearIssues({ linear, now = Date.now }) {
   const cache = new Map();
   const teams = new Map();
   const assigned = new Map();
+  const todayIssues = createTodayIssues(linear, now);
 
   function unavailable() {
     if (!linear.enabled()) return { error: OFF, notConnected: true };
@@ -169,26 +220,6 @@ function createLinearIssues({ linear, now = Date.now }) {
     return null;
   }
 
-  async function todayIssues(workspace, account) {
-    const issues = new Map();
-    const cursors = new Set();
-    let after = null;
-    for (;;) {
-      const data = await linear.query(workspace, TODAY, { after });
-      const current = linear.workspaces().find((item) => item.id === workspace);
-      if (!current || current.viewer?.email !== account || data.viewer.email !== account) throw new Error("The Linear account changed while loading Today.");
-      const { nodes, pageInfo } = data.viewer.assignedIssues;
-      for (const node of nodes) {
-        const issue = fromWorkspace(workspace, node);
-        if (issue) issues.set(issue.url, { ...issue, projectName: node.project?.name || node.team?.name });
-      }
-      if (!pageInfo.hasNextPage) return [...issues.values()];
-      after = pageInfo.endCursor;
-      if (!after || cursors.has(after)) throw new Error("Linear didn't return the next page of issues.");
-      cursors.add(after);
-    }
-  }
-
   async function list(query, { fresh = false, workspace, today = false } = {}) {
     const unready = unavailable();
     if (unready) return unready;
@@ -203,12 +234,11 @@ function createLinearIssues({ linear, now = Date.now }) {
     try {
       if (!text) {
         const account = chosen.viewer?.email ?? "";
-        const key = today ? `today:${chosen.id}` : chosen.id;
+        if (today) return { ...named, ...(await todayIssues(chosen.id, account, fresh)) };
+        const key = chosen.id;
         const hit = assigned.get(key);
         if (!fresh && hit?.account === account && now() - hit.at < ISSUE_TTL_MS) return { issues: hit.issues, ...named };
-        const issues = today
-          ? await todayIssues(chosen.id, account)
-          : ((await linear.query(chosen.id, ASSIGNED))?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
+        const issues = ((await linear.query(chosen.id, ASSIGNED))?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
         assigned.set(key, { at: now(), account, issues });
         return { issues, ...named };
       }
