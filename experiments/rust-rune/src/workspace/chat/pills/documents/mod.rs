@@ -57,6 +57,8 @@ pub struct DocumentsState {
     pub error: Option<String>,
     pub busy: bool,
     seen: u64,
+    /// The list closed with no Document left to show a pill for: the prompt takes focus back (`onClosed`).
+    pub refocus: bool,
     pub url: TextEdit,
     pub note: TextEdit,
     /// The Notion connector chosen when there are several.
@@ -268,6 +270,11 @@ impl State {
     pub fn documents_open_connectors(&mut self) {
         self.open_settings(Some(crate::settings::nav::Section::Mcp));
     }
+}
+
+/// Whether the Documents pill is drawn.
+pub fn pill_shown(s: &State) -> bool {
+    shown(s)
 }
 
 fn shown(s: &State) -> bool {
