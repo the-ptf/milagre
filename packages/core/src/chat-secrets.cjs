@@ -189,8 +189,8 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
     const value = answers.secret[0];
     claim(id);
     saving.set(id, entry);
-    onValue?.(value);
     try {
+      onValue?.(value);
       if (save === "none") return finish(entry, id, "answered", oneOffFile(value));
       const name = entry.offer.name;
       const expect = entry.offer.replaces ? { version: entry.offer.version, changedOn: entry.offer.changedOn } : null;

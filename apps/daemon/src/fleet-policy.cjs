@@ -251,10 +251,14 @@ function createFleetPolicy(access) {
       return invoke(method, args);
     }
     if (owned.has(method)) {
-      requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
-      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) await newProjectSecretOnly(args[0], invoke);
+      const owner = projectOfKey(String(args[0]?.chatId ?? ""));
+      requireProject(owner);
+      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) {
+        await newProjectSecretOnly(args[0], invoke);
+        if (grant().access !== "full") refused();
+        requireProject(owner);
+      }
       const result = await invoke(method, args);
-      const owner = projectOfKey(args[0].chatId);
       if (method === "browser:open") viewers.set(result.viewerId, owner);
       if (method === "browser:list") return { ...result, others: [] };
       return result;

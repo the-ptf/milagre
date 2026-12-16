@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { REALTIME_KEY_SECRET } = require("@milagre/shared/orchestrator-voice");
 const { SECRET_LIMITS, loginName, parseDotenv, parseLoginCsv, secretNameProblem, secretRedactor } = require("@milagre/shared/secrets");
 const { createSecretsVault } = require("../secrets-vault.cjs");
 const { createSecretsAccess } = require("../secrets-access.cjs");
@@ -134,7 +135,7 @@ function createSecretsWiring({
       },
       saveAs: {
         offer: async (chatId, name) => {
-          if (!(await vault.status()).unlocked) return null;
+          if (name === REALTIME_KEY_SECRET || !(await vault.status()).unlocked) return null;
           const { origin: found } = await target(chatId);
           const existing = (await vault.list()).find((secret) => secret.name === name);
           return { name, project: Boolean(found), replaces: Boolean(existing), version: existing?.version ?? 0, changedOn: existing?.changedOn ?? null };

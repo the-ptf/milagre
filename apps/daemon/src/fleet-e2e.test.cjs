@@ -349,4 +349,17 @@ test("through Fleet a secret is saved only as a new one for the Chat's Project, 
   await assert.rejects(answer("milagre-secret-new", "all"), /only be saved as a new secret for this Project/);
   await assert.rejects(answer("milagre-secret-gone", "project"), /only be saved as a new secret for this Project/);
   assert.deepEqual(answered, ["milagre-secret-new:project", "milagre-secret-old:none", "milagre-secret-old:declined"]);
+  let access = { access: "full", projects: [project] };
+  const revoking = require("./fleet-policy.cjs").createFleetPolicy(() => access);
+  const revokedWhileLooking = async (method, args) => {
+    if (method === "chat:runs") access = { access: "chats", projects: [project] };
+    return invoke(method, args);
+  };
+  const call = revoking.call(
+    "agent:answer-question",
+    [{ chatId, requestId: "milagre-secret-new", answers: { secret: ["value"], save: ["project"] } }],
+    revokedWhileLooking,
+  );
+  await assert.rejects(call, /Outside this device's Fleet access/);
+  assert.equal(answered.length, 3);
 });

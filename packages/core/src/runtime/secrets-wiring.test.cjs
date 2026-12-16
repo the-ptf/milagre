@@ -190,6 +190,34 @@ test("a value typed into a secret card is redacted from the very next event, bef
   await result;
 });
 
+test("a stored value with a broken character neither breaks redaction nor strands a card's answer", async (t) => {
+  const { call, wiring, chats } = fixture(t);
+  const chatId = `${PROJECT}#1`;
+  chats.runs[chatId] = {};
+  await call("secrets:set", { name: "OLD_TOKEN", value: "stored-\ud800-123456", projects: "all" });
+  const result = wiring.chatSecrets.definitions(chatId)[0].run({ title: "Token", description: "Deploys." });
+  await new Promise((resolve) => setImmediate(resolve));
+  const { requestId } = chats.receiveSpy.at(-1).event;
+  await wiring.chatSecrets.answer(chatId, requestId, { secret: ["typed-value-123456"] });
+  assert.ok(JSON.parse(await result).path);
+  await chats.receive(chatId, { type: "step-output", id: "s", text: "echo typed-value-123456 stored-\ud800-123456" });
+  assert.equal(chats.receiveSpy.at(-1).event.text, "echo [secret SECRET] [secret OLD_TOKEN]");
+});
+
+test("an agent's card can't save the realtime voice key the host reads for itself", async (t) => {
+  const { wiring, chats } = fixture(t);
+  const chatId = `${PROJECT}#1`;
+  chats.runs[chatId] = {};
+  const result = wiring.chatSecrets.definitions(chatId)[0].run({ title: "Key", description: "Voice.", name: "REALTIME_VOICE_KEY" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const { requestId, secretRequest } = chats.receiveSpy.at(-1).event;
+  assert.equal(secretRequest.saveAs, undefined);
+  await assert.rejects(wiring.chatSecrets.answer(chatId, requestId, { secret: ["sk-voice-123456"], save: ["project"] }), /Choose where to save/);
+  await wiring.chatSecrets.answer(chatId, requestId, { secret: ["sk-voice-123456"] });
+  assert.ok(JSON.parse(await result).path);
+  assert.equal(await wiring.vault.hostValue("REALTIME_VOICE_KEY", "test"), null);
+});
+
 test("Save as over an existing secret keeps its policy, and a card opened before a change saves nothing", async (t) => {
   const { call, wiring, chats } = fixture(t);
   const chatId = `${PROJECT}#1`;
