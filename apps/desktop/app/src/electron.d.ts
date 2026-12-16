@@ -18,7 +18,6 @@ import type {
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
-import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import type { DoneSettings } from "@milagre/shared/done";
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import type { ValidationSettings } from "@milagre/shared/validation";
@@ -319,7 +318,8 @@ export type CliProgress =
 
 type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase &
   import("./computer-updates-bridge").ComputerUpdatesBridge &
-  import("./realtime-call-bridge").RealtimeCallBridge;
+  import("./realtime-call-bridge").RealtimeCallBridge &
+  import("./orchestrator-messages-bridge").OrchestratorMessagesBridge;
 
 export type MilagreBridge = DesktopBridgeBase & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
@@ -485,8 +485,6 @@ export type MilagreBridge = DesktopBridgeBase & {
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
   resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
-  /** Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo on the idea in Angelo's message `messageId`. */
-  resolveIdea: (messageId: string, action: IdeaAction) => Promise<OrchestratorIdea | null>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
@@ -512,11 +510,7 @@ export type MilagreBridge = DesktopBridgeBase & {
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   changeOrchestratorTaskChecks: (taskId: string, change: { add: OrchestratorTask["checks"][number] } | { remove: string }) => Promise<OrchestratorTask | null>;
-  /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
-  readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
-  stopOrchestratorMessage: (messageId: string) => Promise<boolean>;
-  /** Puts the owner's emoji on a message in Angelo's conversation, replacing theirs; null takes it off. */
-  reactToOrchestratorMessage: (messageId: string, emoji: string | null) => Promise<import("@milagre/shared/orchestrator").OrchestratorMessage>;
+  messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
