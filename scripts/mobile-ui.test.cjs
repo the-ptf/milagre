@@ -5717,6 +5717,15 @@ function navigationHost(
     "./live": require("../apps/mobile/src/live.ts"),
     "./use-links": { useLinks: () => links },
     "./chat-links": chatLinks(),
+    "./links-store": { fleetComputersOf: () => [], linksOf: () => null, readFleetComputers: async () => [], refreshLinks: async () => {} },
+    "./use-link-names": {
+      useLinkNames: ({ links: current, copyOf, currentHostId }) =>
+        chatLinks().endNamer(
+          current.projects,
+          (projectPath, worktreePath) =>
+            Object.values(copyOf(currentHostId ?? "", projectPath)?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name,
+        ),
+    },
     "./link-actions": {
       linkWithChat: (request) => linkRequests.push(["link-with", request]),
       removeLinkFromChat: async (request) => linkRequests.push(["link-remove", request]),
@@ -6698,7 +6707,7 @@ function withTwoWorktrees(nav) {
 // Values made in a loaded module's own realm compare as JSON.
 const same = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected));
 
-test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", () => {
+test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", async () => {
   const links = linksState({
     projects: [
       { id: "w", path: "/last", name: "web" },
@@ -6720,6 +6729,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   same(ids(login), [["pin", "done", "snooze-for", "snooze-until"], ["rename", "link-with", "link-remove", "design-library"], ["copy"]]);
   same(ids(nav.row("chat", 0))[1], ["rename", "link-with", "design-library"]);
   nav.more(login).props.onSelect("link-with");
+  await settle();
   const [action, request] = nav.linkRequests[0];
   assert.equal(action, "link-with");
   same(
@@ -6747,7 +6757,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   );
 });
 
-test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", () => {
+test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", async () => {
   const links = linksState({ projects: [{ id: "w", path: "/last", name: "web" }], links: [] });
   const setUp = (approvals) => {
     const nav = withTwoWorktrees(navigationHost(deferred().promise, { links }));
@@ -6760,16 +6770,17 @@ test("the phone list and its Link picker leave out a running hidden Run Chat, an
       .rows()
       .props.data.filter((row) => row.kind === "chat")
       .map((row) => row.chat.id);
-  const picker = (nav) => {
+  const picker = async (nav) => {
     nav.more(nav.row("chat", 0)).props.onSelect("link-with");
+    await settle();
     return nav.linkRequests.at(-1)[1].chats.map((chat) => chat.chatId);
   };
   const running = setUp([]);
   same(chats(running), [4, 3]);
-  same(picker(running), [4, 3]);
+  same(await picker(running), [4, 3]);
   const waiting = setUp([{ requestId: "a1" }]);
   same(chats(waiting), [5, 4, 3]);
-  same(picker(waiting), [5, 4, 3]);
+  same(await picker(waiting), [5, 4, 3]);
 });
 
 test("Choose projects opens as a sheet over the sidebar instead of closing it", () => {
