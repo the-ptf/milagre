@@ -467,3 +467,17 @@ fn the_first_row_sits_below_the_card_edge_when_angelo_is_off() {
     let first = run.rt.presented(&format!("sidebar/item/{PINNED}")).or_else(|| run.rt.presented("sidebar/rows")).expect("the rows").0;
     assert!(first[1] >= list[1] + super::LIST_TOP_INSET - 0.5, "{first:?} under {list:?}");
 }
+
+#[test]
+fn a_fact_that_does_not_fit_the_second_line_is_out_of_it_whole() {
+    let mut run = Run::new();
+    run.act(|s, _| super::scenes::long_lines(s));
+    let line = run.rt.presented("sidebar/fact-line").expect("a second line").0;
+    for key in ["sidebar/diff", "sidebar/linear"] {
+        let Some(rect) = run.rt.presented(key).map(|found| found.0) else { continue };
+        let inside =
+            rect[1] >= line[1] - 0.5 && rect[1] + rect[3] <= line[1] + line[3] + 0.5 && rect[0] + rect[2] <= line[0] + line[2] + 0.5;
+        let outside = rect[1] >= line[1] + line[3] - 0.5;
+        assert!(inside || outside, "{key} is cut by the line instead of showing whole or not at all");
+    }
+}
