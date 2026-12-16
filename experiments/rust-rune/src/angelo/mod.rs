@@ -27,6 +27,7 @@ pub(crate) mod started;
 pub mod tasks;
 mod thread;
 mod thread_tasks;
+pub mod today;
 mod tour;
 pub mod view;
 
@@ -125,6 +126,9 @@ pub struct Angelo {
     /// Where a closed field's last edits land.
     pub scratch: TextEdit,
     pub quick: Option<quick::Quick>,
+    pub today: today::Today,
+    /// The task whose question the conversation scrolls to (`takeTaskQuestion`).
+    pub question_task: Option<String>,
 }
 
 /// The header's View tabs (`View`).
@@ -132,6 +136,7 @@ pub struct Angelo {
 pub enum View {
     #[default]
     Chat,
+    Today,
     Board,
     Routines,
 }
@@ -237,6 +242,9 @@ impl State {
     /// A View tab: the thread, the board, or the Routines whose Runs become Angelo tasks.
     pub fn angelo_show_view(&mut self, view: View) {
         self.angelo.view = view;
+        if view == View::Today {
+            self.today_read();
+        }
         let routines = self.angelo.shown_view() == View::Routines;
         if routines && !self.routines.orchestrated {
             self.routines.orchestrated = true;
@@ -303,6 +311,7 @@ pub fn poll(s: &mut State) -> bool {
         changed = true;
     }
     row::poll(s);
+    today::poll(s);
     s.angelo_tour_refresh();
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);

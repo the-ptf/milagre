@@ -60,9 +60,8 @@ fn the_view_controls_start_at_the_side_panels_left_edge_and_end_at_its_right() {
     assert!(!rt.state.angelo.side.shown);
     assert!(rt.find("angelo/side").is_none());
     let (controls, toggle) = (rect(&rt, "angelo/header/controls"), rect(&rt, "angelo/side-toggle"));
-    let tabs = rect(&rt, "angelo/views");
     assert!((controls[0] + controls[2] - toggle[0] - toggle[2]).abs() < 0.5, "hidden, the toggle ends the controls");
-    assert!((controls[0] - tabs[0]).abs() < 0.5 && controls[2] < RULE.default, "and they hug the tabs: {controls:?} {tabs:?}");
+    assert!(controls[2] <= toggle[2] + 0.5, "and they hug the toggle: {controls:?}");
     let tree = format!("{:?}", rt.accessibility_tree());
     assert!(tree.contains("Show the side panel"), "{tree}");
 }
