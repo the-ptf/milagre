@@ -64,6 +64,8 @@ use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_GAP: f32 = 1.0;
+/// `.sidebar-scroll:first-child`'s `padding-top`: the list's room above its first row when Angelo's row isn't there.
+pub const LIST_TOP_INSET: f32 = 8.0;
 /// A heading's height (`h-8`), and the room under the "Pinned" label and the pin zone (`mb-1`) and under a grouped
 /// list's pinned rows (`mb-2`, less the row gap).
 pub const GROUP_ROW: f32 = 32.0;
@@ -137,7 +139,8 @@ fn list(s: &State, look: Look) -> El {
     let count = lists.entries.len();
     let version = (s.sidebar.generation, s.sidebar.style as u8, s.sidebar.show.branch, look.ap.sidebar_delta.to_bits());
     let scroll = col().key(LIST_SCROLL).grow(1.0).w_full().clip_fade(0.0, 0.0, 0.0, LIST_FADE).scroll(ScrollSpec::default());
-    scroll.child(
+    let top = (!s.angelo_enabled()).then(|| el().key("sidebar/top-inset").h(LIST_TOP_INSET));
+    scroll.children(top).child(
         col()
             .key("sidebar/rows")
             .role("list")
