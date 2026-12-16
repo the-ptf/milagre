@@ -53,8 +53,12 @@ export function managedProvider(group: Pick<AccountGroup, "provider" | "installe
 
 export function accountRows(snapshot: AccountsSnapshot | null): AccountRow[] {
   return (snapshot?.providers ?? [])
-    .filter(managedProvider)
-    .flatMap((group) => group.accounts.map((account) => ({ provider: group.provider, account, isDefault: group.selectedId === account.id })));
+    .filter((group) => managedProvider(group) && group.installed !== false)
+    .flatMap((group) =>
+      group.accounts
+        .filter((account) => account.id !== "default" || account.state !== "signed-out")
+        .map((account) => ({ provider: group.provider, account, isDefault: group.selectedId === account.id })),
+    );
 }
 
 export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
@@ -71,7 +75,7 @@ export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
 }
 
 export function listedTerminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
-  return terminalRows(snapshot).filter((row) => row.installed && (row.provider !== "pi" || row.tone === "ready"));
+  return terminalRows(snapshot).filter((row) => row.installed && row.tone === "ready");
 }
 
 export function rowKey(provider: ModelProvider, id: string) {

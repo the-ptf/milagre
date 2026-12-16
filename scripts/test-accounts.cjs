@@ -147,8 +147,11 @@ async function browserChecks() {
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");
     await checkRename(evaluate, waitFor);
-    // Antigravity installs from its own detail, with the download's progress.
-    await evaluate(`${row("antigravity:default")}.click()`);
+    // Antigravity is not installed, so it stays out of the list; Add account installs it, with the download's progress.
+    assert.equal(await evaluate(`!!${row("antigravity:default")}`), false, "a provider that is not installed is listed");
+    await click("Add account");
+    await waitFor("!!document.querySelector('[data-add-account]')");
+    await evaluate("document.querySelector('[data-add-provider=antigravity]').click()");
     await waitFor(
       `!!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-antigravity-row]').textContent.includes('Not installed')`,
     );
@@ -158,9 +161,9 @@ async function browserChecks() {
     await waitFor(`document.querySelector('[data-antigravity-row]').textContent.includes('Downloading 44 of 106 MB')`);
     assert.equal(await evaluate(`document.querySelector('[data-antigravity-row] [role=progressbar]').getAttribute('aria-valuenow')`), "41");
     await evaluate(`window.finishInstall()`);
-    await waitFor(
-      `!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-account-detail]').textContent.includes('Make default') === false`,
-    );
+    await waitFor(`!document.querySelector('[data-antigravity-row]') && !!${row("antigravity:default")}`);
+    await click("Cancel");
+    await waitFor("!document.querySelector('[data-add-account]')");
     // A second account: make it the default, re-authenticate, cancel, then tick a Project onto it.
     await evaluate(`${row("codex:work")}.click()`);
     await waitFor(`!!document.querySelector('[data-account-detail="codex:work"]')`);
