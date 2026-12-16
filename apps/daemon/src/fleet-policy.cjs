@@ -1,4 +1,5 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
+const { isSecretRequest } = require("@milagre/core/chat-secrets");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
   throw Object.assign(new Error("Outside this device's Fleet access."), {
@@ -75,6 +76,16 @@ function fleetPageLeases(grant, requireProject) {
     leases.clear();
   }
   return { open, change, close };
+}
+async function newProjectSecretOnly({ chatId, requestId, answers }, invoke) {
+  const save = answers?.save?.[0] ?? "none";
+  if (save === "none") return;
+  const asked = (await invoke("chat:runs", [])).runs?.[chatId]?.questions?.find((question) => question.requestId === requestId);
+  const offer = asked?.secretRequest?.saveAs;
+  if (save === "project" && offer?.project && !offer.replaces) return;
+  throw Object.assign(new Error("Through Fleet a secret can only be saved as a new secret for this Project. Choose Don't save, or save it on that computer."), {
+    status: 403,
+  });
 }
 function createFleetPolicy(access) {
   const viewers = new Map();
@@ -241,6 +252,7 @@ function createFleetPolicy(access) {
     }
     if (owned.has(method)) {
       requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
+      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) await newProjectSecretOnly(args[0], invoke);
       const result = await invoke(method, args);
       const owner = projectOfKey(args[0].chatId);
       if (method === "browser:open") viewers.set(result.viewerId, owner);

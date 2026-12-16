@@ -176,6 +176,19 @@ test("events the host makes itself are redacted too, not only provider events", 
   assert.equal(received[0].event.text, "token [secret VERCEL_TOKEN]");
 });
 
+test("a value typed into a secret card is redacted from the very next event, before the vault is read again", async (t) => {
+  const { wiring, chats } = fixture(t);
+  const chatId = `${PROJECT}#1`;
+  chats.runs[chatId] = {};
+  const result = wiring.chatSecrets.definitions(chatId)[0].run({ title: "Token", description: "Deploys." });
+  await new Promise((resolve) => setImmediate(resolve));
+  const { requestId } = chats.receiveSpy.at(-1).event;
+  await wiring.chatSecrets.answer(chatId, requestId, { secret: ["typed-value-123456"] });
+  await chats.receive(chatId, { type: "step-output", id: "s", text: "echo typed-value-123456" });
+  assert.equal(chats.receiveSpy.at(-1).event.text, "echo [secret SECRET]");
+  await result;
+});
+
 test("Save as over an existing secret keeps its policy, and a card opened before a change saves nothing", async (t) => {
   const { call, wiring, chats } = fixture(t);
   const chatId = `${PROJECT}#1`;
