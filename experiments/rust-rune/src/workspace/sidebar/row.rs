@@ -376,7 +376,7 @@ fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<Family>, active:
         }
         left = left.child(chip);
     }
-    let mut line = row().key("sidebar/fact-line").h(FACT_LINE).min_w(0.0).gap(8.0).items_center().child(left);
+    let mut line = row().key("sidebar/fact-line").h(FACT_LINE).min_w(0.0).gap(8.0).items_center().child(left.clip_rounded(0.0));
     if facts.show.pull_requests && !facts.prs.is_empty() {
         line = line.child(pr_chip(look, facts.prs, true));
     }
