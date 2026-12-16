@@ -100,6 +100,13 @@ export function todayDestination(
   item: TodayItem | TodayDone,
   openOnGithub: boolean,
 ): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
+export function todayIsClear(
+  sections: TodaySections,
+  loading: Record<keyof TodaySections, boolean>,
+  unavailable: Record<keyof TodaySections, boolean>,
+): boolean;
+export const todayEmpty: Record<keyof TodaySections | "unavailable" | "title" | "detail", string>;
+export const todaySky: { clouds: string; stars: string; dots: string };
 export function todayLoading(feeds: {
   pullRequests: boolean;
   github: boolean;

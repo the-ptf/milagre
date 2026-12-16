@@ -4,6 +4,7 @@ import {
   todayActivity,
   todayDestination,
   todayLoading,
+  todayIsClear,
   nextRunText,
   todayActionKey,
   readTodayLinear,
@@ -464,6 +465,18 @@ test("a quiet open PR failure retains open rows and still updates the covered me
   assert.deepEqual(todayLoading(failed), { needs: true, queue: true, working: true, done: false });
   assert.equal(todayActivity([{ pr: merged }], null, failed)[0].count, 1);
   assert.deepEqual(todayFeed(feed, await read(false)), { items: [merged], complete: true });
+});
+
+test("Today shows a single all-clear only once every list is empty and available", () => {
+  const lists = todaySections({});
+  const settled = { needs: false, queue: false, working: false, done: false };
+  assert.equal(todayIsClear(lists, settled, settled), true);
+  for (const key of Object.keys(lists)) {
+    const pending = { ...settled, [key]: true };
+    assert.equal(todayIsClear(lists, pending, settled), false);
+    assert.equal(todayIsClear(lists, settled, pending), false);
+    assert.equal(todayIsClear({ ...lists, [key]: [{}] }, settled, settled), false);
+  }
 });
 
 test("Today never treats failed, incomplete or unsupported PR reads as an exact total", async () => {

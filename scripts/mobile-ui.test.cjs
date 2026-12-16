@@ -27614,6 +27614,10 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
   });
   const opened = [];
   const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "react-native-svg": { default: "Svg", Ellipse: "Ellipse", Path: "Path" },
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
     "./icon-data": {},
     "./running-logo": { ShimmerText: "ShimmerText" },
     react,
@@ -27640,6 +27644,18 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     sections.map((node) => node.props.title),
     ["Needs you", "Your queue", "Angelo is on it", "Done today"],
   );
+  const working = sections[2];
+  const emptyWorking = (state) => working.type({ ...working.props, children: null, count: 0, ...state });
+  assert.match(texts(emptyWorking({})), /No tasks in progress/);
+  assert.match(texts(emptyWorking({ unavailable: true })), /Temporarily unavailable/);
+  assert.doesNotMatch(texts(emptyWorking({ loading: true })), /No tasks in progress/);
+  for (const key of Object.keys(today)) today[key] = [];
+  react.begin();
+  const clear = find(OrchestratorTodayScreen(), (node) => node.type?.name === "ClearDay");
+  const message = clear.type(clear.props);
+  assert.equal(message.props.title, "You’re all caught up");
+  assert.equal(message.props.preview, undefined);
+  assert.ok(find(message.props.illustration, (node) => node.type === "Mascot"));
   const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
   queue.props.onOpen({ ...queue.props.item, url: give.url });
   const pr = { url: "https://github.com/x/y/pull/3", number: 3, projects: [{ cwd: "/p/y" }] };

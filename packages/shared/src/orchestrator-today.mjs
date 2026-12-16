@@ -303,6 +303,26 @@ export function todayDestination(item, openOnGithub) {
   return { kind: "browser", url: item.url };
 }
 
+export function todayIsClear(sections, loading, unavailable) {
+  return Object.entries(sections).every(([key, rows]) => !rows.length && !loading[key] && !unavailable[key]);
+}
+
+export const todayEmpty = {
+  needs: "You’re all caught up",
+  queue: "No issues or reviews waiting",
+  working: "No tasks in progress",
+  done: "Nothing finished yet",
+  unavailable: "Temporarily unavailable",
+  title: "You’re all caught up",
+  detail: "Tasks, issues and reviews appear here.",
+};
+
+export const todaySky = {
+  clouds: "M12 60h45m-39 0a9 9 0 0 1 10-10 13 13 0 0 1 25 3 7 7 0 0 1 7 7h7M29 67h14M153 42h47m-41 0a7 7 0 0 1 7-7 11 11 0 0 1 21-2 9 9 0 0 1 10 9M178 49h11",
+  stars: "M68 11q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8ZM161 61q0 7 6 7-6 0-6 7 0-7-6-7 6 0 6-7ZM142 5q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5Z",
+  dots: "M44 27h.1M74 76h.1M184 63h.1M155 26h.1M139 81h.1",
+};
+
 export function todayLoading({ pullRequests, github, linear, routines, openOnly }) {
   return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests && !openOnly };
 }

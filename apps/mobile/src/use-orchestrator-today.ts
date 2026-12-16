@@ -173,6 +173,7 @@ export function useOrchestratorToday() {
     home,
     store,
     refresh,
+    mascotColor: snapshot?.settings.mascotColor,
     openOnGithub: snapshot?.settings.todayOpenOnGithub === true,
     loading,
   };

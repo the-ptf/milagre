@@ -7,11 +7,31 @@ import { PullRequestPane } from "../pull-requests/PullRequestPane";
 import { openBrowserTab, setBrowserOpen } from "../../lib/browser-panel";
 import { EmptyState } from "../primitives/EmptyState";
 import { SweepText } from "../primitives/SweepText";
-import { GitPullRequestIcon, Ticket01Icon, Tick02Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
+import {
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  Flag01Icon,
+  Layers01Icon,
+  GitPullRequestIcon,
+  Ticket01Icon,
+  Tick02Icon,
+  TimeScheduleIcon,
+} from "@hugeicons/core-free-icons";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
-import { todayDestination, todayActionKey, type TodayDone, type TodayItem } from "@milagre/shared/orchestrator-today";
+import {
+  todayEmpty,
+  todayIsClear,
+  todaySky,
+  type TodaySections,
+  todayDestination,
+  todayActionKey,
+  type TodayDone,
+  type TodayItem,
+} from "@milagre/shared/orchestrator-today";
 import type { TaskCard } from "../../lib/orchestrator-board";
-import { selectAngeloView, showTaskQuestion } from "../../lib/orchestrator-store";
+import { Mascot } from "./Mascot";
+import { useMascotLook, selectAngeloView, showTaskQuestion } from "../../lib/orchestrator-store";
 import { useOrchestratorToday } from "../../lib/use-orchestrator-today";
 import { Icon } from "../primitives/Icon";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -44,6 +64,28 @@ function prRow(pr: PullRequestListItem): PullRequestRow {
   };
 }
 
+const emptyIcons = { needs: CheckmarkCircle02Icon, queue: Layers01Icon, working: Clock01Icon, done: Flag01Icon, unavailable: AlertCircleIcon };
+
+function ClearDay() {
+  const { color } = useMascotLook();
+  return (
+    <div className="flex flex-col items-center pt-[clamp(40px,15vh,160px)]">
+      <div aria-hidden className="relative flex h-24 w-[216px] max-w-full items-center justify-center">
+        <svg viewBox="0 0 216 96" className="absolute inset-0 size-full text-accent" fill="none" stroke="currentColor" strokeLinecap="round">
+          <path d={todaySky.clouds} strokeWidth={1.5} opacity={0.4} />
+          <path d={todaySky.stars} fill="currentColor" opacity={0.75} />
+          <path d={todaySky.dots} strokeWidth={3} opacity={0.5} />
+          <ellipse cx={108} cy={90} rx={23} ry={3} fill="currentColor" stroke="none" opacity={0.12} />
+        </svg>
+        <Mascot color={color} size={72} mood="happy" still />
+      </div>
+      <EmptyState className="px-3 pt-4" title={<span className="text-15 font-semibold">{todayEmpty.title}</span>}>
+        {todayEmpty.detail}
+      </EmptyState>
+    </div>
+  );
+}
+
 function Section({
   title,
   count,
@@ -58,15 +100,16 @@ function Section({
   dot?: boolean;
   loading: boolean;
   unavailable: boolean;
-  empty: string;
+  empty: keyof TodaySections;
   children: React.ReactNode;
 }) {
+  const message = unavailable ? "unavailable" : empty;
   return (
     <section className="mb-5 min-w-0" aria-label={title} aria-busy={loading}>
       <div className="flex h-7 items-center gap-1.5 px-2 text-12 font-medium text-ink-2">
         {dot && <span aria-hidden className="size-2 rounded-full bg-orange" />}
         {title}
-        {!unavailable && (!loading || count > 0) && <span className="font-normal text-ink-3 tabular-nums">{count}</span>}
+        {!unavailable && count > 0 && <span className="font-normal text-ink-3 tabular-nums">{count}</span>}
         {unavailable && !loading && count > 0 && <span className="text-ink-3">Some items unavailable</span>}
         {loading && (
           <SweepText role="status" running className="overflow-hidden text-ink-3">
@@ -94,11 +137,12 @@ function Section({
           ))}
         </div>
       ) : (
-        <EmptyState
-          title={unavailable ? "Temporarily unavailable" : empty}
-          className="px-3 py-4"
-          preview={{ icons: [GitPullRequestIcon, Ticket01Icon, Tick02Icon], tone: "ink" }}
-        />
+        <div className="flex min-h-12 items-center gap-3 px-3 text-13 text-ink-3">
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <Icon icon={emptyIcons[message]} size={16} className={message === "needs" ? "text-green" : undefined} />
+          </span>
+          {todayEmpty[message]}
+        </div>
       )}
     </section>
   );
@@ -275,39 +319,37 @@ export function OrchestratorToday({
               );
             })}
           </div>
-          <div className="grid grid-cols-1 gap-x-5 @min-[720px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-            <div className="min-w-0">
-              <Section
-                title="Needs you"
-                empty="Nothing needs you right now"
-                loading={loading.needs}
-                unavailable={unavailable.needs}
-                count={today.needs.length}
-                dot={today.needs.length > 0}
-              >
-                {rows(today.needs, true)}
-              </Section>
-              <Section title="Your queue" empty="Your queue is clear" loading={loading.queue} unavailable={unavailable.queue} count={today.queue.length}>
-                {rows(today.queue)}
-              </Section>
+          {todayIsClear(today, loading, unavailable) ? (
+            <ClearDay />
+          ) : (
+            <div className="grid grid-cols-1 gap-x-5 @min-[720px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+              <div className="min-w-0">
+                <Section
+                  title="Needs you"
+                  empty="needs"
+                  loading={loading.needs}
+                  unavailable={unavailable.needs}
+                  count={today.needs.length}
+                  dot={today.needs.length > 0}
+                >
+                  {rows(today.needs, true)}
+                </Section>
+                <Section title="Your queue" empty="queue" loading={loading.queue} unavailable={unavailable.queue} count={today.queue.length}>
+                  {rows(today.queue)}
+                </Section>
+              </div>
+              <div className="min-w-0">
+                <Section title="Angelo is on it" empty="working" loading={loading.working} unavailable={unavailable.working} count={today.working.length}>
+                  {rows(today.working)}
+                </Section>
+                <Section title="Done today" empty="done" loading={loading.done} unavailable={unavailable.done} count={today.done.length}>
+                  {today.done.map((item) => (
+                    <DoneRow env={env} key={item.key} item={item} onOpen={open} />
+                  ))}
+                </Section>
+              </div>
             </div>
-            <div className="min-w-0">
-              <Section
-                title="Angelo is on it"
-                empty="No work in progress"
-                loading={loading.working}
-                unavailable={unavailable.working}
-                count={today.working.length}
-              >
-                {rows(today.working)}
-              </Section>
-              <Section title="Done today" empty="Nothing finished today yet" loading={loading.done} unavailable={unavailable.done} count={today.done.length}>
-                {today.done.map((item) => (
-                  <DoneRow env={env} key={item.key} item={item} onOpen={open} />
-                ))}
-              </Section>
-            </div>
-          </div>
+          )}
         </ScrollArea>
       </section>
       {selected === "browser" ? (
