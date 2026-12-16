@@ -27,6 +27,8 @@ pub struct Host {
     failing: Vec<String>,
     /// What `agent:provider-updates` answers (`fixture:cli-updates` sets it).
     cli_updates: Value,
+    /// What `agent:cli-status` answers instead of the usual list (`fixture:cli-status` sets it).
+    cli_status: Option<Value>,
 }
 
 fn account(id: &str, label: &str, email: Option<&str>, plan: Option<&str>, state: &str) -> Value {
@@ -104,6 +106,7 @@ impl Default for Host {
             added: 0,
             failing: Vec::new(),
             cli_updates: json!([]),
+            cli_status: None,
         }
     }
 }
@@ -297,8 +300,12 @@ impl Host {
             "agent:update-cli" => {
                 let provider = arg(args, 0);
                 self.cli_updates.as_array_mut().into_iter().for_each(|list| list.retain(|item| item["provider"] != provider));
+                if let Some(status) = self.cli_status.as_mut().and_then(|status| status.get_mut(provider)) {
+                    *status = json!({ "state": "ready" });
+                }
                 Ok(json!({ "ok": true }))
             }
+            "agent:cli-status" if self.cli_status.is_some() => Ok(self.cli_status.clone().unwrap_or_default()),
             "agent:cli-status" => Ok(json!({
                 "claude": { "state": "ready" },
                 "codex": { "state": "ready" },
@@ -321,6 +328,10 @@ fn mine(method: &str) -> bool {
 
 impl Handler for Host {
     fn call(&mut self, computer: &str, method: &str, args: &Value) -> Option<anyhow::Result<Value>> {
+        if method == "fixture:cli-status" {
+            self.cli_status = args.get(0).cloned();
+            return Some(Ok(Value::Null));
+        }
         if method == "fixture:cli-updates" {
             self.cli_updates = args.get(0).cloned().unwrap_or_else(|| json!([]));
             return Some(Ok(Value::Null));

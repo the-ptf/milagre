@@ -23,6 +23,7 @@ mod menu_view;
 mod new_chat;
 mod picker;
 pub mod prompt;
+pub mod provider_setup;
 mod queue;
 pub mod scenes;
 pub mod send;
@@ -485,6 +486,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
         .children(btw::overlay(s, look))
+        .children(provider_setup::card(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
         .children(ledge)
         .child(card)
