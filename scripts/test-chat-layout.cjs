@@ -610,6 +610,24 @@ async function browserChecks() {
     await evaluate(`document.querySelector('${fast}').click()`);
     await waitFor(`document.querySelector('${fast}').getAttribute("aria-checked") === "true"`);
     await waitFor(`!!document.querySelector('${trigger} [data-fast-mode]')`);
+    const fastStyle = `(() => { const s = getComputedStyle(document.querySelector('${fast}')); return { color: s.color, background: s.backgroundColor }; })()`;
+    const fastSettled = `document.querySelector('${fast}').getAnimations().length === 0`;
+    await waitFor(fastSettled);
+    const fastAtRest = await evaluate(fastStyle);
+    window.webContents.debugger.attach();
+    try {
+      const cdp = (method, params) => window.webContents.debugger.sendCommand(method, params);
+      await cdp("DOM.enable");
+      await cdp("CSS.enable");
+      const { root } = await cdp("DOM.getDocument");
+      const { nodeId } = await cdp("DOM.querySelector", { nodeId: root.nodeId, selector: fast });
+      await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+      await waitFor(`${fastStyle}.background !== ${JSON.stringify(fastAtRest.background)} && ${fastSettled}`);
+      assert.equal((await evaluate(fastStyle)).color, fastAtRest.color, "Hovering Fast while it is on hides its label");
+      await cdp("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+    } finally {
+      window.webContents.debugger.detach();
+    }
     const pickerShot = async (name) => {
       if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
       // Past the picker's 180 ms pop-in.
