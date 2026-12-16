@@ -267,6 +267,8 @@ pub const SCENES: &[Scene] = &[
     ("sim-list", crate::workspace::panel::simulator::scenes::list),
     ("sim-attaching", crate::workspace::panel::simulator::scenes::attaching),
     ("sim-docked", crate::workspace::panel::simulator::scenes::docked),
+    ("sim-picker", crate::workspace::panel::simulator::scenes::picker),
+    ("sim-duo", crate::workspace::panel::simulator::scenes::duo),
     ("sim-typing", crate::workspace::panel::simulator::scenes::typing),
     ("sim-connecting", crate::workspace::panel::simulator::scenes::connecting),
     ("sim-error", crate::workspace::panel::simulator::scenes::error),

@@ -72,6 +72,15 @@ impl Comments {
         self.commenting || self.open.is_some()
     }
 
+    /// Leaving a Chat: its drafts stay, the layer, the bubble and the box being drawn don't.
+    pub fn reset_view(&mut self) {
+        self.flush();
+        self.open = None;
+        self.commenting = false;
+        self.marking = None;
+        self.edit = TextEdit::default();
+    }
+
     fn flush(&mut self) {
         let text = std::mem::take(&mut self.edit.text);
         if let Some(draft) = self.open.as_ref().and_then(|key| self.drafts.iter_mut().find(|draft| &draft.key == key)) {

@@ -50,6 +50,7 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `panel-browser-servers` | A new tab's start page: this Chat's servers and other browsers |
 | `panel-browser-error` | A page that failed to load, with Try again                     |
 | `panel-browser-expanded` | The Browser card maximized over the Chat                     |
+| `panel-browser-comments`, `panel-browser-comment-options` | The toolbar with Comment armed and Send with its count, and the Comment toggle's menu |
 | `terminal`          | The Terminals drawer under the Chat                            |
 | `sidebar-new-menu`  | The sidebar footer's + menu: New Chat and Add Project…         |
 | `sim-list`, `sim-attaching` | The Simulators pill's popover: this Chat's devices, then Attach simulator with a cabled iPhone and Simlock's pool |
@@ -57,6 +58,9 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `sim-typing`        | More's extras and Type and paste open                          |
 | `sim-connecting`, `sim-error` | A device that sends no frame, and one whose video won't start |
 | `sim-focus`         | The viewer filling the window                                  |
+| `sim-comments`, `sim-comment-pins` | Simulator comments: a drawn area and a tap, with a bubble open or both pins showing |
+| `sim-picker`        | The device menu under the header's name                        |
+| `sim-duo`           | A foldable's pose buttons and hinge slider                     |
 | `canvas`            | The canvas: sections, Worktree cards with Chat rows, Links and the zoom bar |
 | `canvas-selected`, `canvas-chat-mode` | A Link selected with Remove Link, and the Chat mode dialog |
 | `canvas-needs-you`, `canvas-zoomed` | The Needs you filter, and the graph at 150% |
