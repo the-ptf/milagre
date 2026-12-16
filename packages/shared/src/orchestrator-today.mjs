@@ -338,7 +338,8 @@ export async function readTodayPullRequests(read, now) {
 export function todayFeed(previous, result) {
   if (result && !result.failure) return result;
   if (result?.failure === "open") {
-    const open = (previous ?? result).items.filter((item) => item.state === "OPEN");
+    const baseline = !previous || previous.failure === "read" ? result : previous;
+    const open = baseline.items.filter((item) => item.state === "OPEN");
     const merged = result.items.filter((item) => item.state === "MERGED");
     const mergedUrls = new Set(merged.map((item) => item.url));
     return { ...result, items: [...open.filter((item) => !mergedUrls.has(item.url)), ...merged] };

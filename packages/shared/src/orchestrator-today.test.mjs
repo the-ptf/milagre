@@ -453,6 +453,9 @@ test("a quiet open PR failure retains open rows and still updates the covered me
     );
   const quiet = await read(true);
   const feed = todayFeed(previous, quiet);
+  const offline = todayFeed(undefined, null);
+  const partial = todayFeed(offline, { ...quiet, items: [pr(3), merged] });
+  assert.deepEqual(partial.items, [pr(3), merged]);
   assert.deepEqual(todayFeed(undefined, { ...quiet, items: [pr(2), merged] }).items, [merged]);
   assert.equal(feed.complete, false);
   assert.equal(feed.failure, "open");

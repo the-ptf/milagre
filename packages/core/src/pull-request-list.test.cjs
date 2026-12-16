@@ -703,6 +703,42 @@ test("a page asked for while the list is read again lands in the new read", asyn
   assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 198, "the page is kept by the read that replaced it");
 });
 
+test("an older page landing after refresh cannot skip the fresh merged window", async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let fresh = false;
+  const { exec: answer } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const after = args.find((arg) => arg.startsWith("after="));
+    const number = after === "after=old" ? 1 : after === "after=new" ? 3 : fresh ? 4 : 2;
+    const nodes = [slim(number, { state: "MERGED", updatedAt: minutes(number - 2) })];
+    const pageInfo = { hasNextPage: !after, endCursor: fresh ? "new" : "old" };
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("after=old")) {
+      started.resolve();
+      await release.promise;
+    }
+    return answer(command, args, options);
+  };
+  const list = createPullRequestList({ exec, now: () => Date.parse(minutes(3)) });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const older = list.list({ ...options, more: true });
+  await started.promise;
+  fresh = true;
+  await list.list({ ...options, force: true });
+  release.resolve();
+  await older;
+  const updatedSince = Date.parse(minutes(1));
+  const today = await list.list({ ...options, updatedSince });
+  assert.equal(today.coveredSince, updatedSince);
+  assert.ok(today.items.some(({ number }) => number === 3));
+  list.close();
+});
+
 test("lists read under one GitHub sign-in are dropped when gh signs in as someone else", async () => {
   let token = "one";
   let viewer = "dana";

@@ -234,6 +234,8 @@ test("full Fleet access matches a direct pairing outside the Projects a computer
   await assert.rejects(call("linear:issues", { today: true, workspace: "other" }), { status: 403 });
   assert.ok(!calls.includes("linear:issues"));
   assert.equal(await call("linear:issues", { query: "ENG" }), true);
+  const all = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project], allProjects: true }));
+  assert.equal(await all.call("linear:issues", [{ today: true }], invoke), true);
   const permission = { chatId: project + "#1", requestId: "merge:1" };
   for (const decision of ["approve-merge", "allow", "deny"])
     await assert.rejects(call("agent:respond-permission", { ...permission, decision }), { status: 403 });

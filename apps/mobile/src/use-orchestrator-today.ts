@@ -63,9 +63,15 @@ async function readGithub(client: Client, projects: readonly { path: string; nam
 }
 
 const readLinear = (client: Client) =>
-  readTodayLinear((workspace) =>
-    client.call<LinearIssuesResult>("linear:issues", [{ query: "", today: true, fresh: false, ...(workspace ? { workspace } : {}) }]),
-  );
+  readTodayLinear(async (workspace) => {
+    const request = { query: "", fresh: false, ...(workspace ? { workspace } : {}) };
+    try {
+      return await client.call<LinearIssuesResult>("linear:issues", [{ ...request, today: true }]);
+    } catch (error) {
+      if ((error as { status?: number })?.status !== 403) throw error;
+      return client.call<LinearIssuesResult>("linear:issues", [request]);
+    }
+  });
 
 /**
  * Angelo's Today on its home computer: Board tasks, PRs, assigned issues and Routines, read again when the screen focuses,

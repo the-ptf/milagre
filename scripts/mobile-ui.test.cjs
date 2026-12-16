@@ -27665,7 +27665,7 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
   const forever = new Promise(() => {});
   const clientFor = (answers) => ({
-    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    call: (method, args) => (method in answers ? answers[method](args) : Promise.resolve({ items: [] })),
     live: () => ({ close() {} }),
   });
   const home = { client: null, hostId: "mac", recent: [] };
@@ -27708,6 +27708,24 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
+  const requests = [];
+  home.client = clientFor({
+    "github:issues": () => forever,
+    "linear:issues": async ([request]) => {
+      requests.push(request);
+      if (request.today) throw Object.assign(new Error("Outside Fleet access"), { status: 403 });
+      return { issues: [issue("MAG-2")] };
+    },
+  });
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-2"]);
+  assert.deepEqual(
+    requests.map((request) => request.today),
+    [true, undefined],
+  );
   react.begin();
   assert.equal(useOrchestratorToday().activity[1].count, null);
   home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });

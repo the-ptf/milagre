@@ -186,7 +186,7 @@ function createFleetPolicy(access) {
   async function call(method, args, invoke) {
     const permission = grant();
     const full = permission.access === "full";
-    if (method === "linear:issues" && args[0]?.today === true) return refused();
+    if (method === "linear:issues" && args[0]?.today === true && !permission.allProjects) return refused();
     if (method.startsWith("terminal:") && !full) throw Object.assign(new Error("Terminals need full Fleet access to this computer."), { status: 403 });
     if (lists.has(method)) return (await invoke(method, [])).filter((p) => permission.projects.includes(p.path));
     if (emptyLists.has(method) && !full) return method === "agent:ports" ? {} : [];

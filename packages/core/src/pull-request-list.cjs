@@ -159,7 +159,10 @@ function carryPage(entry, q, query, source) {
   const into = entry?.queries.get(q);
   if (!into || into === query) return;
   for (const [url, node] of query.rows) if (!into.rows.has(url)) into.rows.set(url, node);
-  into.sources = into.sources.map((old) => (old.owner === source.owner && old.name === source.name && source.pages > old.pages ? source : old));
+  into.sources = into.sources.map((current) => {
+    if (current.owner !== source.owner || current.name !== source.name || current.pages >= source.pages) return current;
+    return "oldest" in current ? { ...source, recent: current.recent ?? current } : source;
+  });
 }
 
 /** Calls `forget` when gh signs in as someone else, or out, before anything answers from what it read before. */
