@@ -1101,6 +1101,16 @@ test("a note for an idle chat is published immediately and saved by flush", asyn
   assert.equal(broadcasts.at(-1).state.messages.at(-1).body, "Pushed to origin");
 });
 
+test("a Worktree's empty Chat is reused for a new Chat, unless it was archived", async () => {
+  const { host } = harness({ failStart: "no agent" });
+  const first = await host.emptyChat(ALPHA, 1);
+  assert.equal(await host.emptyChat(ALPHA, 1), first);
+  await host.states.update(ALPHA, (state) => ({ ...state, sessions: { ...state.sessions, [first]: { ...state.sessions[first], archived: true } } }));
+  const next = await host.emptyChat(ALPHA, 1, { operationId: "op" });
+  assert.notEqual(next, first);
+  assert.equal((await host.states.get(ALPHA)).sessions[next].archived, undefined);
+});
+
 test("a Delegation's Chat in the same Project becomes a subchat once, never across Projects or in a loop", async () => {
   const { host, saved } = harness({ failStart: "no agent" });
   const parent = await host.emptyChat(ALPHA, 1, { fresh: true });
