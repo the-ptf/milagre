@@ -183,7 +183,6 @@ pub fn queue(s: &mut State) {
 
 pub fn queue_project(s: &mut State) {
     queue_on(s, Some("t-project"));
-    s.angelo.queue.context = true;
 }
 
 pub fn queue_approval(s: &mut State) {

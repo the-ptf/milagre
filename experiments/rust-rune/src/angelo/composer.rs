@@ -244,6 +244,7 @@ pub(super) fn composer(s: &State, look: Look, large: bool) -> El {
         .fill(look.t.surface)
         .on_drop_files(|s: &mut State, paths, _| s.angelo_attach(paths))
         .children(super::queue::view(s, look))
+        .children(super::queue::hidden_note(s, look))
         .children(s.angelo.reply.as_ref().map(|message| reply_bar(s, look, message)))
         .children(attachments::strip(&s.angelo.images, look, "angelo", |s, i| {
             if !s.angelo.sending && i < s.angelo.images.len() {

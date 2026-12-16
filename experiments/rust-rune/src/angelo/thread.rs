@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use rune::{El, Tx, col, el, row, text};
 
 use super::disclosure::disclosure;
-use super::snapshot::{Brief, Message, ReplyCard, Source};
+use super::snapshot::{Brief, Message, ReplyCard, Source, Task};
 use super::tasks::{Card, Kind, start_label};
 use super::{INPUT, thread_tasks, view::COLUMN};
 use crate::app::State;
@@ -351,6 +351,15 @@ pub(super) fn thread(s: &State, look: Look, layer: &mut Layer) -> El {
         .peekable();
     let mut column = col().key("angelo/thread").role("log").label("Conversation").w_full().max_w(COLUMN).pt(12.0).pb(24.0).gap(6.0);
     let mut last: Option<&Message> = None;
+    let asking: Vec<_> = s.angelo.snapshot.tasks.iter().filter(|task| task.state == "needs-answer" && task.question.is_some()).collect();
+    let anchor = |task: &Task| {
+        messages
+            .iter()
+            .rev()
+            .find(|message| message.task_id.as_deref() == Some(task.id.as_str()))
+            .or(messages.last())
+            .map(|m| m.id.as_str())
+    };
     while let Some(item) = visible.next() {
         let long_gap = last.is_none_or(|last| item.at.saturating_sub(last.at) >= 15 * 60_000);
         if long_gap {
@@ -387,18 +396,45 @@ pub(super) fn thread(s: &State, look: Look, layer: &mut Layer) -> El {
             message(s, look, item, &by_task, layer)
         };
         column = column.child(body.mt(if !long_gap && last.is_some_and(|last| last.role != item.role) { 12.0 } else { 0.0 }));
+        for task in asking.iter().filter(|task| group.iter().any(|message| anchor(task) == Some(message.id.as_str()))) {
+            column = column.children(super::asked::asked_question(s, look, task));
+        }
         last = group.last().copied();
     }
     let pending = messages.iter().rev().find(|message| message.role == "user" && message.pending);
-    let placing = cards.iter().any(|card| card.task.state == "routing");
-    if pending.is_some() || placing {
-        let status = pending.and_then(|message| message.status.as_deref()).unwrap_or(if placing && pending.is_none() {
-            "Starting the task…"
+    let placing = cards.iter().find(|card| card.task.state == "routing");
+    if pending.is_some() || placing.is_some() {
+        let status = pending.and_then(|message| message.status.as_deref()).unwrap_or(if placing.is_some() && pending.is_none() {
+            "Starting the task\u{2026}"
         } else {
-            "Reading your message…"
+            "Reading your message\u{2026}"
+        });
+        let since = pending.map(|message| message.at).or(placing.map(|card| card.task.created_at)).unwrap_or(0);
+        let seconds = (s.angelo.now() - since).max(0) / 1000;
+        let stop = pending.map(|message| {
+            let id = message.id.clone();
+            Button::new("angelo/working/stop", "Stop")
+                .variant(Variant::Quiet)
+                .size(Size::Xs)
+                .on_press(move |s: &mut State, _| s.angelo_stop_message(&id))
+                .build(look)
+                .group_opacity(0.0, 1.0)
         });
         column = column.child(
-            row().key("angelo/working").center_y().gap(6.0).mt(12.0).child(crate::ui::spinner(look.t, 12.0)).child(line(look, status)),
+            row()
+                .key("angelo/working")
+                .role("status")
+                .label("Working")
+                .center_y()
+                .gap(10.0)
+                .mt(12.0)
+                .px(4.0)
+                .pt(4.0)
+                .hover_group()
+                .child(crate::settings::angelo::look::mascot(look, 28.0, &s.angelo.snapshot.color))
+                .child(line(look, status).truncate().shrink())
+                .child(text(format!("\u{b7} {seconds}s")).font(look.ui(TEXT_12).features("'tnum' 1")).color(look.t.ink3).nowrap())
+                .children(stop),
         );
     }
     crate::ui::scroll::scroll_area_with(

@@ -11,6 +11,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     rt.update(move |s, _| *s = State::on_fixture(source));
     rt.frame(0.0);
     rt.update(|s, _| {
+        s.angelo.clock = Some(crate::data::fixture::NOW);
         s.show_angelo();
         s.angelo_queue_hide();
     });
@@ -117,4 +118,48 @@ fn a_started_tasks_checks_stay_read_only_and_bad_checks_say_why() {
     );
     assert_eq!(problem("rule", &"x".repeat(1001), &[]).as_deref(), Some("A rule can be at most 1000 characters."));
     assert!(super::checks::editable("waiting") && !super::checks::editable("started"));
+}
+
+#[test]
+fn angelos_own_question_sits_in_the_conversation_and_an_option_or_other_answers_it() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert!(rt.state.angelo_queue().cards.iter().all(|card| card.id != "t-ask"), "the box above the composer leaves it out");
+    assert!(tree(&rt).contains("CSV or JSON for the workout export?") && tree(&rt).contains("Before I start: Export past workouts"));
+    let option =
+        rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-ask").and_then(|task| task.question.clone()).unwrap().options[0]
+            .label
+            .clone();
+    click(&mut rt, "angelo/asked/t-ask/option/0", 3.0);
+    assert_eq!(fixture.settings_host().calls_of("orchestrator:task:answer").last().unwrap().args, json!(["t-ask", option]));
+    assert!(rt.find("angelo/asked/t-ask").is_none(), "it leaves once answered");
+}
+
+#[test]
+fn other_sends_the_typed_answer() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert!(rt.find("angelo/asked/t-ask/other-send").is_none());
+    rt.update(|s, _| drop(s.angelo.other.insert("t-ask".into(), rune::TextEdit::new("Both, zipped"))));
+    rt.frame(3.0);
+    click(&mut rt, "angelo/asked/t-ask/other-send", 4.0);
+    assert_eq!(fixture.settings_host().calls_of("orchestrator:task:answer").last().unwrap().args, json!(["t-ask", "Both, zipped"]));
+}
+
+#[test]
+fn the_thinking_line_counts_seconds_and_stop_stops_the_message() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, _| {
+        s.angelo_send("What's running?");
+    });
+    rt.frame(3.0);
+    rt.frame(3.5);
+    assert!(rt.find("angelo/working").is_some() && tree(&rt).contains("Reading your message"));
+    assert!(tree(&rt).contains("0s"));
+    click(&mut rt, "angelo/working/stop", 4.0);
+    let id =
+        rt.state.angelo.snapshot.messages.iter().rev().find(|message| message.role == "user").map(|message| message.id.clone()).unwrap();
+    assert_eq!(fixture.settings_host().calls_of("orchestrator:message:stop").last().unwrap().args, json!([id]));
+    assert!(rt.find("angelo/working").is_none(), "the line goes once the message stops");
 }

@@ -302,6 +302,17 @@ impl Host {
         Ok(task)
     }
 
+    /// `orchestrator:message:stop [messageId]`: the work on a message the owner sent stops, and its task with it.
+    fn stop_message(&mut self, args: &Value) -> Value {
+        let id = args.get(0).and_then(Value::as_str).unwrap_or_default();
+        let task = self.messages.iter_mut().find(|message| message["id"] == id).map(|message| {
+            message["pending"] = json!(false);
+            message["taskId"].clone()
+        });
+        self.tasks.retain(|candidate| Some(&candidate["id"]) != task.as_ref());
+        Value::Null
+    }
+
     fn images(&self, args: &Value) -> Value {
         let id = args.get(0).and_then(Value::as_str).unwrap_or_default();
         let count = self.messages.iter().find(|message| message["id"] == id).and_then(|message| message["images"].as_u64()).unwrap_or(0);
@@ -348,6 +359,7 @@ impl Handler for Host {
                 None => return Some(Err(anyhow::anyhow!("Angelo has no Chat yet."))),
             },
             "orchestrator:message:images" => self.images(args),
+            "orchestrator:message:stop" => self.stop_message(args),
             "orchestrator:idea:resolve" => return Some(self.resolve_idea(args)),
             "orchestrator:settings:save" => self.save(args),
             "orchestrator:projects" => Value::Array(self.projects.clone()),

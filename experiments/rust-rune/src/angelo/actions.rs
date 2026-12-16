@@ -74,6 +74,12 @@ impl State {
         self.angelo_task_call("orchestrator:task:reroute", json!([id, {}]), "");
     }
 
+    /// The thinking line's Stop (`stopOrchestratorMessage`): stops the work on the owner's message so a new question
+    /// doesn't wait behind it.
+    pub fn angelo_stop_message(&mut self, id: &str) {
+        self.angelo_task_call("orchestrator:message:stop", json!([id]), "");
+    }
+
     /// The header's Open Angelo's Chat (`assistantChatKey`): the Chat the host keeps for Angelo's own conversation.
     pub fn angelo_open_assistant(&mut self) {
         self.settings_request("angelo/assistant", LOCAL, "orchestrator:assistant:open", json!([]), |s, answer| {

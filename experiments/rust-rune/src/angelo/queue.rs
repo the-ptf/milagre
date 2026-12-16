@@ -105,7 +105,6 @@ pub struct Queue {
     pub step: i8,
     /// The waiting tasks Hide was pressed for; a new or answered one brings the card back.
     pub hidden_for: Option<String>,
-    pub context: bool,
     /// A Chat question's picks, by request and question id.
     pub picks: BTreeMap<String, BTreeSet<String>>,
     /// A Chat question's typed answers, by request and question id, the active one in `field`.
@@ -121,7 +120,6 @@ impl Queue {
         self.typed.clear();
         self.field = TextEdit::default();
         self.tab = 0;
-        self.context = false;
     }
 }
 
@@ -149,8 +147,11 @@ impl State {
     /// Every task that needs the owner and has no answer on its way (`shown`).
     pub fn angelo_queue(&self) -> Shown {
         let queue = &self.angelo.queue;
-        let cards: Vec<Card> =
-            self.angelo_cards().into_iter().filter(|card| card.column == Column::Needs && !queue.sent.contains(&sent_id(card))).collect();
+        let cards: Vec<Card> = self
+            .angelo_cards()
+            .into_iter()
+            .filter(|card| card.column == Column::Needs && card.kind != Kind::Answer && !queue.sent.contains(&sent_id(card)))
+            .collect();
         let at = queue.focus.as_ref().and_then(|focus| cards.iter().position(|card| &card.id == focus)).unwrap_or(0);
         Shown { cards, at }
     }
@@ -252,32 +253,27 @@ impl State {
         self.queue_chat(key, request, sent, action);
     }
 
-    /// The box's Enter while Angelo's own question shows: the typed answer, or the Project named (`submit`).
+    /// The box's Enter while a Project pick shows: the Project named (`submit`).
     pub fn angelo_typed_answer(&mut self) -> bool {
         let Some(card) = self.angelo_queue_shown().and_then(|shown| shown.card().cloned()) else { return false };
         let text = self.angelo.draft.text.trim().to_string();
-        if text.is_empty() || is_direct_run(&text) || !matches!(card.kind, Kind::Answer | Kind::PickProject) {
+        if text.is_empty() || is_direct_run(&text) || card.kind != Kind::PickProject {
             return false;
         }
-        if card.kind == Kind::Answer {
-            self.angelo_queue_call("orchestrator:task:answer", json!([card.id, text]));
-        } else {
-            let Some((path, _)) = self.angelo.projects.iter().find(|(_, name)| name.to_lowercase() == text.to_lowercase()).cloned() else {
-                self.angelo.queue.error = "Pick one of the Projects above, or type its exact name.".into();
-                return true;
-            };
-            self.angelo_queue_call("orchestrator:task:project", json!([card.id, path]));
-        }
+        let Some((path, _)) = self.angelo.projects.iter().find(|(_, name)| name.to_lowercase() == text.to_lowercase()).cloned() else {
+            self.angelo.queue.error = "Pick one of the Projects above, or type its exact name.".into();
+            return true;
+        };
+        self.angelo_queue_call("orchestrator:task:project", json!([card.id, path]));
         self.angelo.draft = TextEdit::default();
         self.angelo.draft.focused = true;
         true
     }
 
-    /// The box's placeholder: the typed answer's while Angelo's own question shows.
+    /// The box's placeholder: the Project's name while a pick shows.
     pub fn angelo_placeholder(&self) -> String {
         let card = self.angelo_queue_shown().and_then(|shown| shown.card().map(|card| card.kind));
         match card {
-            Some(Kind::Answer) => "Or type your own answer\u{2026}".into(),
             Some(Kind::PickProject) => "Or type the Project's name\u{2026}".into(),
             _ => format!("Ask {} to do something\u{2026}", self.angelo.snapshot.name),
         }
@@ -394,13 +390,13 @@ impl State {
 /// `QuestionOptionRow`.
 /// An option row's state: picked, one of several that can be picked, and greyed while an answer is on its way.
 #[derive(Clone, Copy)]
-struct Pick {
-    on: bool,
-    multi: bool,
-    disabled: bool,
+pub(super) struct Pick {
+    pub on: bool,
+    pub multi: bool,
+    pub disabled: bool,
 }
 
-fn option_row(look: Look, at: &str, index: usize, label: &str, description: Option<&str>, pick: Pick) -> El {
+pub(super) fn option_row(look: Look, at: &str, index: usize, label: &str, description: Option<&str>, pick: Pick) -> El {
     let Pick { on, multi, disabled } = pick;
     let t = look.t;
     let mark: El = if multi && on {
@@ -458,42 +454,25 @@ fn list_height(described: impl Iterator<Item = bool>) -> f32 {
     sum + 2.0 * (count as f32 - 1.0).max(0.0)
 }
 
-fn heading(look: Look, words: &str) -> El {
+pub(super) fn heading(look: Look, words: &str) -> El {
     text(words.to_string()).font(look.ui(weight(TEXT_15, SEMIBOLD))).color(look.t.ink).wrap().px(4.0).role("heading").level(2)
 }
 
-/// `OwnQuestion`: what Angelo asked before starting, or which Project it is for.
+/// `ProjectQuestion`: which Project a task is for.
 fn own_question(s: &State, look: Look, card: &Card, at: &str) -> El {
     let busy = s.angelo.queue.busy;
-    let rows: Vec<El> = if card.kind == Kind::Answer {
-        card.task
-            .question
-            .iter()
-            .flat_map(|question| question.options.iter())
-            .enumerate()
-            .map(|(i, option)| {
-                let (id, label) = (card.id.clone(), option.label.clone());
-                option_row(look, at, i, &option.label, Some(&option.description), Pick { on: false, multi: false, disabled: busy })
-                    .on_press(move |s: &mut State| s.angelo_queue_call("orchestrator:task:answer", json!([id, label])))
-            })
-            .collect()
-    } else {
-        s.angelo
-            .projects
-            .iter()
-            .enumerate()
-            .map(|(i, (path, name))| {
-                let (id, path) = (card.id.clone(), path.clone());
-                option_row(look, at, i, name, None, Pick { on: false, multi: false, disabled: busy })
-                    .on_press(move |s: &mut State| s.angelo_queue_call("orchestrator:task:project", json!([id, path])))
-            })
-            .collect()
-    };
-    let heights = if card.kind == Kind::Answer {
-        list_height(card.task.question.iter().flat_map(|question| question.options.iter()).map(|option| !option.description.is_empty()))
-    } else {
-        list_height(s.angelo.projects.iter().map(|_| false))
-    };
+    let rows: Vec<El> = s
+        .angelo
+        .projects
+        .iter()
+        .enumerate()
+        .map(|(i, (path, name))| {
+            let (id, path) = (card.id.clone(), path.clone());
+            option_row(look, at, i, name, None, Pick { on: false, multi: false, disabled: busy })
+                .on_press(move |s: &mut State| s.angelo_queue_call("orchestrator:task:project", json!([id, path])))
+        })
+        .collect();
+    let heights = list_height(s.angelo.projects.iter().map(|_| false));
     let mut body = col().w_full().gap(6.0).child(heading(look, &card.detail));
     if !rows.is_empty() {
         body = body.child(options(look, at, &card.detail, false, rows, heights));
@@ -701,23 +680,12 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest, at: &str) -> 
 /// The card's question, approval or failure; `at` keys its controls.
 pub fn body(s: &State, look: Look, card: &Card, at: &str) -> El {
     match (card.kind, &card.key, &card.ask) {
-        (Kind::Answer | Kind::PickProject, _, _) => own_question(s, look, card, at),
+        (Kind::PickProject, _, _) => own_question(s, look, card, at),
         (Kind::Failed, _, _) => failed(s, look, card, at),
         (_, Some(_), Some(Ask::Question(request))) if asks_in_composer(request) => chat_question(s, look, request, at),
         (_, Some(key), Some(Ask::Approval(request))) => approval(look, at, key, request),
         _ => text(card.detail.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(look.t.ink2).wrap().px(4.0),
     }
-}
-
-/// `contextOf`.
-pub fn context_of(s: &State, card: &Card) -> String {
-    let task = &card.task;
-    let asked = task.request.as_deref().unwrap_or(&task.prompt);
-    let place = match task.project.as_deref() {
-        Some(path) => format!("In {}.", s.angelo_project_name(Some(path))),
-        None => task.reason.project.clone().unwrap_or_else(|| "No Project yet.".into()),
-    };
-    format!("You asked: {asked}\n{place}")
 }
 
 /// `QuestionCard`: the card above the box, or nothing while no task waits or the owner hid it.
@@ -764,25 +732,16 @@ pub fn view(s: &State, look: Look) -> Option<El> {
             .on_press(|s: &mut State, _| s.angelo_queue_hide())
             .build(look),
     );
-    let open = card.key.clone().filter(|_| card.kind == Kind::Chat);
-    let actions = row()
-        .gap(4.0)
-        .child(
-            Button::new(format!("{KEY}/context"), if queue.context { "Less context" } else { "More context" })
-                .variant(Variant::Quiet)
-                .size(Size::Xs)
-                .icon(&icons::INFORMATION_CIRCLE)
-                .on_press(|s: &mut State, _| s.angelo.queue.context = !s.angelo.queue.context)
-                .build(look),
-        )
-        .children(open.map(|key| {
+    let actions = card.key.clone().map(|key| {
+        row().gap(4.0).child(
             Button::new(format!("{KEY}/open"), "Open Chat")
                 .variant(Variant::Quiet)
                 .size(Size::Xs)
                 .icon(&icons::BUBBLE_CHAT)
                 .on_press(move |s: &mut State, _| s.angelo_open_task(&key))
-                .build(look)
-        }));
+                .build(look),
+        )
+    });
     Some(
         col()
             .key(KEY)
@@ -804,9 +763,35 @@ pub fn view(s: &State, look: Look) -> Option<El> {
                     .px(4.0)
                     .role("alert")
             }))
-            .children(queue.context.then(|| {
-                text(context_of(s, card)).key(format!("{KEY}/why")).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).wrap().px(4.0)
-            }))
-            .child(actions),
+            .children(actions),
+    )
+}
+
+/// `HiddenQuestions`: the line that stands in for a hidden card, with Show to bring it back.
+pub fn hidden_note(s: &State, look: Look) -> Option<El> {
+    let shown = s.angelo_queue();
+    let hidden = s.angelo.queue.hidden_for.as_deref() == Some(waiting_ids(&shown.cards).as_str());
+    if !hidden || shown.cards.is_empty() {
+        return None;
+    }
+    let count = shown.cards.len();
+    let words = if count == 1 { "1 question waiting".to_string() } else { format!("{count} questions waiting") };
+    Some(
+        row()
+            .key(format!("{KEY}/hidden"))
+            .w_full()
+            .h(24.0)
+            .pl(4.0)
+            .gap(4.0)
+            .center_y()
+            .child(icons::glyph(&icons::INFORMATION_CIRCLE, IconSize::S14, look.t.orange))
+            .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).truncate().min_w(0.0).shrink().grow(1.0))
+            .child(
+                Button::new(format!("{KEY}/show"), "Show")
+                    .variant(Variant::Quiet)
+                    .size(Size::Xs)
+                    .on_press(|s: &mut State, _| s.angelo.queue.hidden_for = None)
+                    .build(look),
+            ),
     )
 }
