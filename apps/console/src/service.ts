@@ -15,8 +15,7 @@ export interface ServiceParts {
 
 const RUNS_FRESH = 20_000;
 const BUILDS_FRESH = 60_000;
-const LOCAL_BUILDS = "mobile-release-local.yml";
-const EAS_BUILDS = "mobile-release.yml";
+const BUILDS = "mobile-release.yml";
 const BODY_LIMIT = 4096;
 
 const HEADERS = {
@@ -71,11 +70,10 @@ export function consoleService({ origin, identify, github, load, updates, page, 
     const [runners, { runs, more }] = await Promise.all([github.runners(), github.activeRuns()]);
     return { runners, runs, more };
   });
-  const localBuilds = kept(BUILDS_FRESH, now, () => github.latestRuns(LOCAL_BUILDS, 8));
-  const easBuilds = kept(BUILDS_FRESH, now, () => github.latestRuns(EAS_BUILDS, 8));
+  const builds = kept(BUILDS_FRESH, now, () => github.latestRuns(BUILDS, 8));
 
   async function runnersPage(range: LoadRange) {
-    const [{ runners, runs, more }, finished] = await Promise.all([active(), localBuilds()]);
+    const [{ runners, runs, more }, finished] = await Promise.all([active(), builds()]);
     const loads = load.read(range, now());
     const computer = (name: string, online: boolean | null, busy: boolean, found: ComputerLoad | null) => ({
       name,
@@ -100,8 +98,7 @@ export function consoleService({ origin, identify, github, load, updates, page, 
   }
 
   async function buildsPage() {
-    const [local, eas] = await Promise.all([localBuilds(), easBuilds()]);
-    return { builds: [...local, ...eas].filter((run) => run.jobs.length > 0).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+    return { builds: (await builds()).filter((run) => run.jobs.length > 0) };
   }
 
   async function turnUpdate(request: Request, id: string) {

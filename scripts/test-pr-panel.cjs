@@ -352,6 +352,12 @@ async function browserChecks() {
     assert.ok(await evaluate('document.querySelector("[data-pr-link]").getBoundingClientRect().width >= 40'), "The PR's number shows");
     await shot("narrow");
 
+    await evaluate('window.prDetail.checks = [...window.prDetail.checks, { name: "build", outcome: "running" }]');
+    await click("[data-diff-refresh]");
+    await waitFor('!!document.querySelector("[data-pr-checks-status=running] .spinner-ring")');
+    await click("[data-pr-checks] button");
+    assert.equal(await evaluate('document.querySelectorAll("[data-pr-check=running] .spinner-ring").length'), 1);
+
     console.log(
       "PASS: PR panel tabs, header, checks status, reviewers and labels pickers, label contrast, picker placement, tab keys, comment cards, merge confirm, Files tab, PR diff with thread, add to review, submit review, Fix in Chat, local changes row, fresh pickers per Worktree, refresh spin on a slow read, conflicts line, narrow header",
     );

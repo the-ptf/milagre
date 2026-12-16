@@ -310,3 +310,61 @@ test("full control keeps files and Browser page leases within the shared Project
   policy.close();
   assert.equal(calls.at(-1), "browser:release-page-url");
 });
+
+test("full control answers a secret request in a shared Project's Chat; chats-only and other Projects can't", async () => {
+  const project = "/shared";
+  const answer = { chatId: `${project}#1`, requestId: "milagre-secret-1", answers: { secret: ["value"], save: ["none"] } };
+  const answered = [];
+  const invoke = async (method, args) => {
+    if (method === "chat:runs") return { runs: {} };
+    answered.push([method, args[0]]);
+    return true;
+  };
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  assert.equal(await full.call("agent:answer-question", [answer], invoke), true);
+  assert.deepEqual(answered, [["agent:answer-question", answer]]);
+  await assert.rejects(full.call("agent:answer-question", [{ ...answer, chatId: "/other#1" }], invoke), /Outside/);
+  const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  await assert.rejects(chatsOnly.call("agent:answer-question", [answer], invoke), /Outside/);
+  assert.equal(answered.length, 1);
+});
+
+test("through Fleet a secret is saved only as a new one for the Chat's Project, never replacing one or for every Project", async () => {
+  const project = "/shared";
+  const chatId = `${project}#1`;
+  const offers = {
+    "milagre-secret-new": { name: "TOKEN", project: true, replaces: false },
+    "milagre-secret-old": { name: "TOKEN", project: true, replaces: true },
+  };
+  const answered = [];
+  const invoke = async (method, args) => {
+    if (method === "chat:runs")
+      return {
+        runs: { [chatId]: { questions: Object.entries(offers).map(([requestId, saveAs]) => ({ requestId, secretRequest: { description: "", saveAs } })) } },
+      };
+    answered.push(args[0].requestId + ":" + (args[0].answers?.save?.[0] ?? "declined"));
+    return true;
+  };
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  const answer = (requestId, save) => full.call("agent:answer-question", [{ chatId, requestId, answers: { secret: ["value"], save: [save] } }], invoke);
+  await answer("milagre-secret-new", "project");
+  await answer("milagre-secret-old", "none");
+  await full.call("agent:answer-question", [{ chatId, requestId: "milagre-secret-old", answers: null }], invoke);
+  await assert.rejects(answer("milagre-secret-old", "project"), /only be saved as a new secret for this Project/);
+  await assert.rejects(answer("milagre-secret-new", "all"), /only be saved as a new secret for this Project/);
+  await assert.rejects(answer("milagre-secret-gone", "project"), /only be saved as a new secret for this Project/);
+  assert.deepEqual(answered, ["milagre-secret-new:project", "milagre-secret-old:none", "milagre-secret-old:declined"]);
+  let access = { access: "full", projects: [project] };
+  const revoking = require("./fleet-policy.cjs").createFleetPolicy(() => access);
+  const revokedWhileLooking = async (method, args) => {
+    if (method === "chat:runs") access = { access: "chats", projects: [project] };
+    return invoke(method, args);
+  };
+  const call = revoking.call(
+    "agent:answer-question",
+    [{ chatId, requestId: "milagre-secret-new", answers: { secret: ["value"], save: ["project"] } }],
+    revokedWhileLooking,
+  );
+  await assert.rejects(call, /Outside this device's Fleet access/);
+  assert.equal(answered.length, 3);
+});
