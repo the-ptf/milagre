@@ -183,6 +183,7 @@ test("a value typed into a secret card is redacted from the very next event, bef
   const result = wiring.chatSecrets.definitions(chatId)[0].run({ title: "Token", description: "Deploys." });
   await new Promise((resolve) => setImmediate(resolve));
   const { requestId } = chats.receiveSpy.at(-1).event;
+  await assert.rejects(wiring.chatSecrets.answer(chatId, requestId, { secret: ["typed-\ud800-123456"] }), /broken character/);
   await wiring.chatSecrets.answer(chatId, requestId, { secret: ["typed-value-123456"] });
   await chats.receive(chatId, { type: "step-output", id: "s", text: "echo typed-value-123456" });
   assert.equal(chats.receiveSpy.at(-1).event.text, "echo [secret SECRET]");

@@ -185,6 +185,7 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
       answers.secret[0].length > 10_000
     )
       throw new Error("Enter a secret of at most 10,000 characters.");
+    if (/\p{Cs}/u.test(answers.secret[0])) throw new Error("This secret has a broken character. Paste it again.");
     const value = answers.secret[0];
     claim(id);
     saving.set(id, entry);
