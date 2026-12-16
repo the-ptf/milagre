@@ -99,6 +99,9 @@ nav {
 .tab:hover {
   background: var(--hover);
 }
+.sign-out {
+  margin-top: auto;
+}
 .tab[aria-current] {
   background: var(--hover-2);
   color: var(--ink);

@@ -418,6 +418,7 @@ function draw() {
           h("span", {}, item.name),
         ),
       ),
+      h("a", { class: "tab sign-out", href: "/cdn-cgi/access/logout" }, icon("log-out"), h("span", {}, "Sign out")),
     );
   const error = state.error && h("div", { class: "notice error", role: "alert" }, icon("circle-x", "failed"), h("div", { class: "grow" }, state.error));
   const content = data
