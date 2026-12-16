@@ -176,7 +176,7 @@ function folderEntries(
 }
 
 function deleteEntries({ item, actions, run }: MenuContext, deletionPlan: ArchivePlan): MenuEntry[] {
-  if (!item.doneAt && actions.onDone) return [];
+  if (!item.doneAt && actions.onDone && !actions.allowDeleteBeforeDone) return [];
   return [
     {
       key: "archive",
