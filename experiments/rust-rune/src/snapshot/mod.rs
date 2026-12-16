@@ -100,6 +100,8 @@ pub const SCENES: &[Scene] = &[
     ("panel-browser-servers", crate::workspace::panel::browser::scenes::servers),
     ("panel-browser-error", crate::workspace::panel::browser::scenes::error),
     ("panel-browser-expanded", crate::workspace::panel::browser::scenes::expanded),
+    ("panel-browser-comments", crate::workspace::panel::browser::comments::scenes::drafts),
+    ("panel-browser-comment-options", crate::workspace::panel::browser::comments::scenes::options),
     ("workspace-tabs", crate::workspace::tabs::scenes::family),
     ("workspace-tabs-folded", crate::workspace::tabs::scenes::folded),
     ("workspace-tabs-overflow", crate::workspace::tabs::scenes::overflow),

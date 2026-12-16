@@ -20,6 +20,7 @@ pub mod cdp;
 #[cfg(all(target_os = "macos", feature = "cef"))]
 pub mod cef;
 pub mod errors;
+pub mod own;
 pub mod profiles;
 pub mod session;
 
@@ -72,6 +73,13 @@ pub enum PageCommand {
     Stop,
     /// Takes the keyboard, after the address bar loads a page.
     Focus,
+    /// A DevTools method of the page itself, answered as [`PageEvent::Cdp`] under `token`: how the window drives the
+    /// comment picker (`Runtime.evaluate`) and captures a page (`Page.captureScreenshot`).
+    Cdp {
+        token: u64,
+        method: String,
+        params: String,
+    },
 }
 
 /// A key the page hands back to the window instead of taking it (⌘L, ⌘R, ⌘W in Chrome's meaning).
@@ -119,7 +127,17 @@ pub enum PageEvent {
     External {
         url: String,
     },
+    /// The answer to a [`PageCommand::Cdp`]: the method's `result`, or what it failed with.
+    Cdp {
+        id: String,
+        token: u64,
+        result: Result<String, String>,
+    },
 }
+
+/// The first id of the DevTools messages the window sends itself; a client of [`cdp`] numbers its own from 1. DevTools
+/// takes 32-bit ids.
+pub const OWN_MESSAGE_BASE: i64 = 1_000_000_000;
 
 /// A host for native pages.
 pub trait Host {
@@ -155,6 +173,8 @@ pub struct Recorder {
     pub events: Vec<PageEvent>,
     /// The pages offered over [`cdp`]: their offered id, then their spec id.
     pub offered: Vec<(String, String)>,
+    /// Whether the pages answer as drawn ones do, for a run that checks what a live window would do.
+    pub drawn: bool,
 }
 
 impl Host for Recorder {
@@ -175,7 +195,7 @@ impl Host for Recorder {
     }
 
     fn live(&self) -> bool {
-        false
+        self.drawn
     }
 
     fn page_of(&self, offered: &str) -> Option<String> {
