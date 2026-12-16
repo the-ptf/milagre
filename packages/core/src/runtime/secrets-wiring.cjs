@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { REALTIME_KEY_SECRET } = require("@milagre/shared/orchestrator-voice");
 const { SECRET_LIMITS, loginName, parseDotenv, parseLoginCsv, secretNameProblem, secretRedactor } = require("@milagre/shared/secrets");
 const { createSecretsVault } = require("../secrets-vault.cjs");
 const { createSecretsAccess } = require("../secrets-access.cjs");
@@ -94,8 +95,11 @@ function createSecretsWiring({
     for (const [key, entry] of retired) if (live.has(key) || now() - entry.at > RETIRED_MS) retired.delete(key);
     for (const [key, secret] of lastLive) if (!live.has(key)) retired.set(key, { secret, at: now() });
     lastLive = live;
+    rebuild();
+  };
+  const rebuild = () => {
     const tokens = access.tokens().map((token) => ({ name: "MILAGRE_SECRETS_URL", value: token }));
-    const all = [...live.values(), ...[...retired.values()].map((entry) => entry.secret), ...tokens];
+    const all = [...lastLive.values(), ...[...retired.values()].map((entry) => entry.secret), ...tokens];
     redactor = all.length ? secretRedactor(all) : null;
   };
   let lastLive = new Map();
@@ -126,11 +130,12 @@ function createSecretsWiring({
       active: (chatId) => Boolean(chats.runs[chatId]),
       onValue: (value) => {
         retired.set(`text:${value}`, { secret: { name: "SECRET", kind: "text", value }, at: now() });
+        rebuild();
         void refresh();
       },
       saveAs: {
         offer: async (chatId, name) => {
-          if (!(await vault.status()).unlocked) return null;
+          if (name === REALTIME_KEY_SECRET || !(await vault.status()).unlocked) return null;
           const { origin: found } = await target(chatId);
           const existing = (await vault.list()).find((secret) => secret.name === name);
           return { name, project: Boolean(found), replaces: Boolean(existing), version: existing?.version ?? 0, changedOn: existing?.changedOn ?? null };
