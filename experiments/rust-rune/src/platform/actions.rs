@@ -63,7 +63,11 @@ impl State {
             Command::Minimize => tx.minimize(),
             Command::Zoom => tx.toggle_maximized(),
             Command::ToggleFullScreen => tx.toggle_full_screen(),
-            Command::CloseWindow => tx.close_window(),
+            Command::CloseWindow => {
+                if !self.tabs_close_front_page() {
+                    tx.close_window();
+                }
+            }
             Command::Quit => tx.quit(),
             Command::Help => {
                 if !super::background()

@@ -141,6 +141,34 @@ fn closing_a_page_tab_closes_the_page() {
 }
 
 #[test]
+fn a_page_closed_outside_the_strip_brings_the_left_tab_forward_with_its_chat() {
+    let mut rt = runtime(scenes::family);
+    key(&mut rt, cmd('9'));
+    let page = page_tab(&rt);
+    let main = key_of(&rt.state, MAIN);
+    let id = rt.state.browser.tabs.chat(&main).tabs[0].id.clone();
+    rt.update(|s, _| s.browser.tabs.close_tab(&main, &id));
+    step(&mut rt);
+    step(&mut rt);
+    assert!(!ids(&rt).contains(&page));
+    assert_eq!(front(&rt), Some(chat_tab(&rt.state, ALIGN)));
+    assert!(open_is(&rt, ALIGN));
+    assert!(rt.state.browser.staged.is_none());
+}
+
+#[test]
+fn close_window_closes_the_page_in_front_first() {
+    let mut rt = runtime(scenes::family);
+    key(&mut rt, cmd('9'));
+    let page = page_tab(&rt);
+    assert!(rt.state.tabs_close_front_page());
+    step(&mut rt);
+    assert!(!ids(&rt).contains(&page));
+    assert!(open_is(&rt, ALIGN));
+    assert!(!rt.state.tabs_close_front_page());
+}
+
+#[test]
 fn the_browser_toggle_opens_a_page_tab() {
     let mut rt = runtime(scenes::family);
     rt.update(|s, tx| s.run_command(Command::ToggleBrowser, tx));

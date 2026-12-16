@@ -148,13 +148,13 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
                     Some(panel::changes::header(s, look)),
                     crate::link::changes::panel(s, look).unwrap_or_else(|| panel::changes::panel(s, look, layer)),
                 ),
-                PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
+                PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded, layer),
                 PanelKind::Simulator => panel::simulator::content(s, look),
                 PanelKind::Artifacts => panel::designs::content(s, look, layer, !s.designs.expanded),
             },
             |s: &mut State| &mut s.dock,
         )))
-        .children(panel::browser::expanded_card(s, look))
+        .children(panel::browser::expanded_card(s, look, layer))
         .children(panel::designs::expanded_card(s, look, layer))
 }
 
