@@ -324,6 +324,7 @@ function fleetComputers({ dataDir, computerOptions, fleetOptions, broadcast, rem
     phone,
     computers,
     projects: () => runtime.invoke("project:registry", []),
+    chatsHome: () => runtime.invoke("chats:home", []),
   });
   return { computers, fleet };
 }

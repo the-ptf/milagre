@@ -768,7 +768,7 @@ function createRuntime(options) {
     worktreeRoot,
     chatsHome,
     projectRegistry: () => projectRegistry(),
-    chats,
+    busyChats: () => [...chats.busyChats(), ...agents.busyChats()],
     scopeStates,
     heldState,
     routines: () => routines,
