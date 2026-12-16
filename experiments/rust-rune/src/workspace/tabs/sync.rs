@@ -85,8 +85,14 @@ pub fn update(s: &mut State, clock: f64) -> bool {
     reconcile(s, &ws, &open, &mut next);
     if next != before {
         let at = s.sidebar_clock() as f64;
+        let forwarded = before.front().is_some_and(|front| matches!(front.tab, Tab::Browser { .. }) && next.get(&front.id()).is_none())
+            && next.active != before.active;
         s.tabs.put(&ws.key, next, at, clock);
         changed = true;
+        if forwarded {
+            s.tabs_show_front(&ws);
+            return update(s, clock) | changed;
+        }
     }
     if !s.tabs.is_settled(&ws.key) {
         s.tabs.settle(&ws.key);

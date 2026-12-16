@@ -44,6 +44,12 @@ impl State {
         }
     }
 
+    pub fn tabs_close_front_page(&mut self) -> bool {
+        let Some(front) = front(self).filter(|open| matches!(open.tab, Tab::Browser { .. })) else { return false };
+        self.tabs_close(&front.id());
+        true
+    }
+
     pub fn tabs_close_designs(&mut self) -> bool {
         let Some(front) = front(self).filter(|open| matches!(open.tab, Tab::Designs { .. })) else { return false };
         self.tabs_close(&front.id());
