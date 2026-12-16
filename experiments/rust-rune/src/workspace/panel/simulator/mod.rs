@@ -10,6 +10,7 @@
 //! - `view.rs`: the pill, popover, headers and list. `stage.rs`: the screen, rail, extras and typing section.
 
 pub mod calls;
+pub mod comments;
 pub mod geometry;
 pub mod queue;
 pub mod scenes;
@@ -72,6 +73,7 @@ pub struct SimulatorState {
     /// What Type and paste edits while no viewer is open.
     pub spare: rune::TextEdit,
     pub calls: calls::Calls,
+    pub comments: comments::Comments,
     /// The panel's clock, from its last poll.
     pub clock: f64,
     /// Text copied from the simulator, for the next poll to put on the clipboard.

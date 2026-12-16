@@ -48,16 +48,19 @@ pub fn controls(s: &State, look: Look, tab: &BrowserTab, layer: &mut Layer) -> V
 }
 
 fn send(s: &State, look: Look, total: usize) -> El {
-    let t = look.t;
     let comments = &s.browser.comments;
-    let failed = comments.failed;
+    send_button(look, "browser/send-comments", total, comments.failed, comments.sending).on_press(|s: &mut State| s.comments_send())
+}
+
+/// `SendCommentsButton`: Send with the drafts' count, red and Retry send after a failure.
+pub fn send_button(look: Look, key: &str, total: usize, failed: bool, busy: bool) -> El {
+    let t = look.t;
     let (fill, ink) = if failed { (t.red_ink, t.on_red) } else { (t.ink, t.on_ink) };
     let count = total.min(crate::logic::page_comments::SEND_AT_ONCE);
     let pill = if total > count { format!("{count} of {total}") } else { count.to_string() };
     let label = if failed { "Retry send" } else { "Send" };
-    let busy = comments.sending;
     row()
-        .key("browser/send-comments")
+        .key(key.to_owned())
         .role("button")
         .label(label)
         .help(send_label(failed, total))
@@ -73,5 +76,4 @@ fn send(s: &State, look: Look, total: usize) -> El {
         .child(text(label).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap())
         .child(row().px(6.0).radius(10.0).fill(ink.alpha(0.2)).child(text(pill).font(look.ui(weight(TEXT_11, MEDIUM))).color(ink).nowrap()))
         .disabled(busy)
-        .on_press(|s: &mut State| s.comments_send())
 }

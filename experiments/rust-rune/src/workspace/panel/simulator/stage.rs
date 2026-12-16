@@ -29,6 +29,9 @@ fn body(look: Look) -> TextStyle {
 
 fn touch(s: &mut State, drag: &mut Drag, tx: &mut Tx) {
     let [width, height] = s.simulator.stage;
+    if s.simulator.comments.covers() {
+        return;
+    }
     let Some(v) = s.simulator.viewer.as_mut() else { return };
     if drag.phase == Phase::Down && typing::status(v).is_some_and(|status| status.keyboard) {
         tx.focus(STAGE, false);
@@ -76,7 +79,9 @@ fn escape(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
     if key.key != Key::Escape {
         return false;
     }
-    typing::escape(s);
+    if !s.sim_comments_escape() {
+        typing::escape(s);
+    }
     true
 }
 
@@ -198,7 +203,7 @@ fn stage(s: &State, look: Look, v: &Viewer, short: bool) -> El {
         .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| typing::focus_changed(s, focused));
     stage = if short { stage.w_full() } else { stage.h_full() };
     if let Some(g) = geometry(v.capture(), size[0], size[1], STAGE_INSET) {
-        stage = stage.child(device(look, v, &g));
+        stage = stage.child(device(look, v, &g)).children(super::comments::view::overlay(s, look, &g, size));
     }
     stage.children(failure(look, v, size)).children(notice(look, v, size))
 }

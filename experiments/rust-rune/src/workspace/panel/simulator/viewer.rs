@@ -149,6 +149,11 @@ impl Viewer {
         self.display_ready() && !self.repairing
     }
 
+    /// Whether the host can send a still picture of the screen.
+    pub fn offers_image(&self) -> bool {
+        self.formats.iter().any(|format| format == "image")
+    }
+
     /// Ready, with this viewer in control: what Home, Back, Rotate and touches need.
     pub fn controls(&self) -> bool {
         self.ready() && self.status.as_ref().is_some_and(|status| status.controlling)

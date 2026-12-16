@@ -15,4 +15,5 @@ pub mod plan;
 pub mod prompts;
 pub mod prs;
 pub mod routines;
+pub mod simulator_comments;
 pub mod usage;

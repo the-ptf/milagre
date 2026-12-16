@@ -18,7 +18,7 @@ mod tests;
 use serde_json::json;
 
 pub use drive::Comments;
-pub use view::controls;
+pub use view::{controls, send_button};
 
 use super::showing;
 use crate::app::State;

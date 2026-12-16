@@ -369,6 +369,7 @@ fn docked_header(s: &State, look: Look, device: &Device) -> El {
                 .child(crate::ui::dot(dot, 6.0))
                 .child(text(state.label()).font(font(look, TEXT_11)).color(t.ink2).nowrap()),
         )
+        .children(super::comments::view::controls(s, look))
         .child(focus)
         .child(close_button(look, IconSide::S32))
 }
