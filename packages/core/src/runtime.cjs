@@ -437,7 +437,7 @@ function createRuntime(options) {
       return;
     }
     const origin = routines?.observe(chatId, event);
-    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
+    for (const watcher of [turnDigests, babysitWatch, autopilot, chatEdits, ports, mergeApproval]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),

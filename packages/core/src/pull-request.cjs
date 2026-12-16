@@ -1,6 +1,7 @@
 const { createGit, callbackExec } = require("./git/client.cjs");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { originId } = require("@milagre/shared/project-origin");
 const { scheduled } = require("./process-lanes.cjs");
 
 // createGit owns Git scheduling. Keep its executor raw; schedule only gh at the call sites below.
@@ -35,12 +36,21 @@ const execOptions = (cwd) => ({
  * Whether the checked-out branch has any PR, in any state (OPEN, CLOSED or MERGED): `known: false` when git or gh
  * failed, so a caller can tell "no PR" (`known: true, pr: null`) from "couldn't ask". Never throws.
  */
-async function readPullRequestState(cwd, exec = execFileAsync) {
+async function readPullRequestState(cwd, exec = execFileAsync, { matchOrigin = false } = {}) {
   try {
     const git = createGit({ execFile: callbackExec(exec) }).read;
     const { stdout: branchOutput } = await git.checked(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     const branch = branchOutput.trim();
     if (!branch) return { known: false, pr: null };
+    if (matchOrigin) {
+      const origin = originId((await git.checked(cwd, ["remote", "get-url", "--push", "origin"])).stdout);
+      if (!origin) return { known: false, pr: null };
+      const { stdout } = await scheduled(exec)("gh", ["repo", "view", origin, "--json", "nameWithOwner"], execOptions(cwd));
+      const repo = JSON.parse(stdout).nameWithOwner;
+      if (!repo) return { known: false, pr: null };
+      const pr = await readBranchPullRequest(cwd, branch, exec, repo);
+      return { known: true, pr: pr && new URL(pr.url).host === origin.split("/")[0] ? pr : null };
+    }
     const { stdout } = await scheduled(exec)("gh", ["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", FIELDS], execOptions(cwd));
     return { known: true, pr: JSON.parse(stdout)[0] ?? null };
   } catch {

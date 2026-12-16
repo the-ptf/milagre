@@ -1,10 +1,19 @@
 const { randomUUID } = require("node:crypto");
+const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { z } = require("zod");
 const { readPullRequestState } = require("./pull-request.cjs");
 const { mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, readyToMerge } = require("./routines/pull-request-watch.cjs");
 
-function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRequestState, read = readPullRequestSnapshot, merge = mergeWatchedPullRequest }) {
+function createMergeApproval({
+  chatWorktrees,
+  chats,
+  agents,
+  branch = (cwd) => readPullRequestState(cwd, undefined, { matchOrigin: true }),
+  read = readPullRequestSnapshot,
+  merge = mergeWatchedPullRequest,
+}) {
   const pending = new Map();
+  const stopping = new Set();
 
   async function request(chatId, url, requestId) {
     const startedAt = chats.runs[chatId]?.startedAt;
@@ -55,6 +64,7 @@ function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRe
     },
     readOnly: false,
     async run({ url }) {
+      if (stopping.has(chatId)) throw new Error("This turn is stopping. Do not merge.");
       if (pending.has(chatId)) throw new Error("This Chat already has a merge request in progress.");
       const requestId = `merge:${randomUUID()}`;
       pending.set(chatId, requestId);
@@ -68,7 +78,15 @@ function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRe
   return {
     tool,
     isRequest: (id) => typeof id === "string" && id.startsWith("merge:"),
-    cancel: (chatId) => pending.delete(chatId),
+    cancel(chatId) {
+      if (chats.runs[chatId]) stopping.add(chatId);
+      pending.delete(chatId);
+    },
+    observe(chatId, event) {
+      if (!isTurnEnd(event)) return;
+      stopping.delete(chatId);
+      pending.delete(chatId);
+    },
     respond(chatId, requestId, decision) {
       if (pending.get(chatId) !== requestId || (decision !== "approve-merge" && decision !== "deny")) return false;
       return agents.respondToPermission(chatId, requestId, decision === "approve-merge" ? "allow" : "deny");

@@ -462,3 +462,34 @@ test("a pushed branch reads as the newest PR from that repository's branch, neve
     ],
   );
 });
+
+test("merge approval matches the push origin even after a rename and ignores the same branch on a fork", async () => {
+  const lookup = (owners) =>
+    readPullRequestState(
+      "/project",
+      async (command, args) => {
+        if (command === "git") return { stdout: args.includes("get-url") ? "git@github.com:example/former-name.git" : "feature" };
+        if (args[0] === "repo") {
+          assert.equal(args[2], "github.com/example/former-name");
+          return { stdout: JSON.stringify({ nameWithOwner: "example/project" }) };
+        }
+        assert.equal(args[3], "feature");
+        return {
+          stdout: JSON.stringify(
+            owners.map((login, i) => ({
+              url: url.replace("10213", String(21 + i)),
+              number: 21 + i,
+              state: "OPEN",
+              title,
+              isDraft: false,
+              headRepository: { name: "project" },
+              headRepositoryOwner: { login },
+            })),
+          ),
+        };
+      },
+      { matchOrigin: true },
+    );
+  assert.equal((await lookup(["fork"])).pr, null);
+  assert.equal((await lookup(["fork", "example"])).pr.number, 22);
+});

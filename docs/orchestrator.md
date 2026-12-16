@@ -675,8 +675,8 @@ precedence over completion. PR merged still requires the owner's approval.
 
 When approval is the last step, a Chat calls `request_merge_approval` with the PR URL. Its ordinary pending approval
 appears in the Chat and, for an Angelo task, in Needs you. The tool waits in every permission mode. Autopilot and
-`chat_respond` cannot answer. The host checks the PR against the Chat's Worktrees and uses the same readiness check
-as Angelo's Babysit tray. Approve and merge rechecks GitHub, including review threads, before requesting a squash
+`chat_respond` cannot answer. The PR's head repository and branch must match a Chat Worktree's push URL for
+`origin` and its checked-out branch. The host uses the same readiness check as Angelo's Babysit tray. Approve and merge rechecks GitHub, including review threads, before requesting a squash
 merge pinned to the displayed commit. GitHub accepts a head condition only, so a concurrent retarget after the
 last check can still change the destination. The tool reports the result to the same turn. Only the explicit
 Approve and merge action counts. A generic Allow from an older client cannot approve it. Not now leaves the PR

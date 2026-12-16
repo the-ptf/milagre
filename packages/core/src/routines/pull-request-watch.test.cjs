@@ -418,7 +418,7 @@ function mergeChat({ decision = "approve-merge", stopDuringRead, initial = {}, l
     merge: async (target) => merges.push(target),
   });
   const tool = approval.tool("chat");
-  return { run: () => tool.run({ url: "https://github.com/o/r/pull/12" }), events, merges, versions, head };
+  return { approval, run: () => tool.run({ url: "https://github.com/o/r/pull/12" }), events, merges, versions, head };
 }
 
 test("a Chat waits even in Full and merges only the approved PR and commit, once", async () => {
@@ -473,4 +473,13 @@ test("Stop during either GitHub read prevents a merge even while the provider st
     assert.equal(chat.events.filter((event) => event.type === "permission-request").length, stopDuringRead - 1);
     assert.deepEqual(chat.merges, []);
   }
+});
+
+test("a stopping turn cannot ask again during cleanup, and a new turn can ask", async () => {
+  const chat = mergeChat();
+  chat.approval.cancel("chat");
+  await assert.rejects(chat.run(), /stopping/);
+  assert.deepEqual(chat.events, []);
+  chat.approval.observe("chat", { type: "turn-cancelled" });
+  assert.match(await chat.run(), /GitHub merged/);
 });
