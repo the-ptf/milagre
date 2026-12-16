@@ -89,7 +89,7 @@ function composerKeys(
 
 function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
   if (placement === "hidden") return "hidden";
-  return ledge || queued > 0 ? "relative -mt-3.5" : undefined;
+  return ledge || queued > 0 ? "composer-over-ledge relative -mt-3.5" : undefined;
 }
 
 function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
