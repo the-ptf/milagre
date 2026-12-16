@@ -564,8 +564,10 @@ test("background children prevent idle eviction after the parent finishes", asyn
   created[0].emit({ type: "turn-completed" });
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(created[0].closed, false);
+  assert.deepEqual(manager.busyChats(), ["1"], "a subagent still running after its turn keeps the Chat busy, so auto-update waits");
   created[0].emit({ type: "subagent-update", agent: { id: "child", status: "completed" } });
   await waitUntil(() => created[0].closed);
+  assert.deepEqual(manager.busyChats(), []);
 });
 
 test("a provider switch or a new folder never closes a process its background subagents run in (T3 #16000)", async (t) => {
