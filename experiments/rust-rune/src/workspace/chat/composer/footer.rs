@@ -1,0 +1,70 @@
+//! What sits around the composer card in `ChatComposer.tsx`: the PR pill (a `StatusPill` in the `pr-action` slot,
+//! which the [`crate::workspace::chat::pills`] row leads with) and the composer's note under the card
+//! (`ComposerFooter`, `composerBlock`) with Restore Chat for an archived Chat.
+
+use rune::{Color, El, Shadow, Tx, row, text};
+
+use crate::app::State;
+use crate::icons::{self, IconSize};
+use crate::logic::prs::blockers::BlockerTone;
+use crate::theme::Look;
+use crate::theme::elevation::with_shadows;
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
+use crate::ui::button::{Button, Variant};
+
+/// `StatusPill`: `h-7 gap-1.5 rounded-full px-2.5 text-12`.
+const PILL_HEIGHT: f32 = 28.0;
+
+fn ring(color: Color) -> Shadow {
+    Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: false }
+}
+
+/// The PR pill, when the Chat's PRs have a blocker left to act on: asks the Chat to fix it.
+pub fn pr_pill(s: &State, look: Look) -> Option<El> {
+    let t = look.t;
+    let c = &s.composer;
+    let pill = c.pr_pill()?;
+    let (tint, ink) = match pill.blocker.tone() {
+        BlockerTone::Red => (t.red, t.red_ink),
+        BlockerTone::Orange => (t.orange, t.orange_ink),
+    };
+    let disabled = c.block.is_some() || c.running;
+    let fill = t.surface.mix(tint, 0.09);
+    let highlight = if t.is_dark() { Color::WHITE.alpha(0.08) } else { Color::WHITE.alpha(0.55) };
+    let drop = if t.is_dark() { Color::BLACK.alpha(0.24) } else { t.ink.alpha(0.05) };
+    let button = row()
+        .key("composer/pr-pill")
+        .role("button")
+        .label(pill.blocker.action_label())
+        .h(PILL_HEIGHT)
+        .px(10.0)
+        .gap(6.0)
+        .items_center()
+        .shrink()
+        .radius(PILL_HEIGHT / 2.0)
+        .fill(fill)
+        .child(icons::glyph(&icons::GIT_PULL_REQUEST, IconSize::S12, ink))
+        .child(text(pill.blocker.action_label()).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap().shrink().truncate());
+    let button =
+        with_shadows(button, [ring(tint.alpha(0.25)), Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true }])
+            .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false });
+    Some(if disabled {
+        crate::ui::button::dimmed_floating(t, button, PILL_HEIGHT / 2.0)
+    } else {
+        button.hover(t.hover).on_press(|s: &mut State| s.composer_run_pr_action())
+    })
+}
+
+/// The note under a Chat that takes no messages, and Restore Chat when it is archived.
+pub fn note(s: &State, look: Look) -> Option<El> {
+    let t = look.t;
+    let block = s.composer.block?;
+    let line = text(block.note).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).wrap().mt(6.0).px(8.0);
+    let restore = block.restore.then(|| {
+        Button::new("composer/restore", "Restore Chat")
+            .variant(Variant::Ghost)
+            .on_press(|s: &mut State, _: &mut Tx| s.composer_restore())
+            .build(look)
+    });
+    Some(rune::col().key("composer/note").w_full().items_start().child(line).children(restore))
+}

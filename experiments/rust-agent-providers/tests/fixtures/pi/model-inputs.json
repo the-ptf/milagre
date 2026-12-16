@@ -1,0 +1,47 @@
+{
+  "resolve": ["pi:openrouter/z-ai/glm-4.6", "ollama:qwen3:8b", "qwen3", "pi:bad", "pi:/x", "pi:x/", "pi:a/b/c", "", null, 7],
+  "labels": ["ollama", "openrouter", "z-ai", "my-custom_provider", "x", "-a__b-", "zai", "google-vertex"],
+  "contexts": [0, -1, 1024, 1536, 32768, 65536, 131072, 999999, 1000000, 1048576, 2500000, 1e308],
+  "unlisted": ["pi:openrouter/z-ai/glm-4.6", "qwen3:8b", "pi:my-cloud/m", "pi:nope", null],
+  "hosts": [null, "", "  ", "127.0.0.1", "0.0.0.0:1234", "localhost:11434", "http://example.com", "https://example.com", "https://example.com:443", "http://example.com:80", "example.com:8080/path?q=1", "[::1]:9999", "Example.COM:0011", "user:pw@host:5000", "bad host:x", "host:99999", "host:65535", "http://h:"],
+  "ollama": {
+    "tags": {
+      "models": [
+        { "name": "llama3:8b", "modified_at": "2026-01-01T00:00:00Z", "details": { "parameter_size": "8B", "quantization_level": "Q4_K_M" } },
+        { "name": "qwen3:8b", "modified_at": "2026-03-01T00:00:00Z", "details": { "parameter_size": "8.2B", "quantization_level": "Q4_K_M" } },
+        { "name": "gemma:2b", "modified_at": "2026-02-01T00:00:00Z" },
+        { "name": "vision:7b", "modified_at": "2025-12-01T00:00:00Z", "details": { "parameter_size": "7B" } },
+        { "name": "broken" }
+      ]
+    },
+    "ps": { "models": [{ "name": "llama3:8b", "context_length": 8192 }, { "name": "gemma:2b" }] },
+    "show": {
+      "llama3:8b": { "capabilities": ["completion", "tools"], "model_info": { "llama.context_length": 131072 } },
+      "qwen3:8b": { "capabilities": ["completion", "tools", "thinking"], "parameters": "temperature 0.6\nnum_ctx 40960\nstop x", "model_info": { "qwen3.context_length": 40960 } },
+      "gemma:2b": { "capabilities": ["completion"], "model_info": { "gemma.context_length": 8192 } },
+      "vision:7b": { "capabilities": ["completion", "tools", "vision"], "model_info": { "clip.context_length": 999999 } },
+      "broken": null
+    }
+  },
+  "reported": [
+    { "provider": "openrouter", "id": "z-ai/glm-4.6", "name": "GLM 4.6", "contextWindow": 202752, "reasoning": true, "cost": { "input": 0.6, "output": 2.2 } },
+    { "provider": "anthropic", "id": "claude-x", "name": "Claude X", "contextWindow": 200000, "reasoning": true, "thinkingLevelMap": { "xhigh": "xhigh", "minimal": null }, "cost": { "input": 3, "output": 15 } },
+    { "provider": "openai-codex", "id": "gpt-5", "name": "GPT-5", "reasoning": true },
+    { "provider": "groq", "id": "llama-70b", "name": "  ", "contextWindow": "131072", "cost": { "input": 0, "output": 0 } },
+    { "provider": "openrouter", "id": "deepseek/r1:free", "reasoning": true, "thinkingLevelMap": { "max": "max" }, "cost": { "input": 12.345, "output": 0.004 } },
+    { "provider": "openrouter", "id": "z-ai/glm-4.6", "name": "Duplicate" },
+    { "provider": "ollama", "id": "qwen3:8b" },
+    { "provider": " my-cloud ", "id": " m " },
+    { "provider": "", "id": "x" }
+  ],
+  "auth": [null, { "anthropic": { "type": "oauth" } }, { "anthropic": { "type": "api_key" }, "openrouter": { "type": "api_key" } }],
+  "userModels": [null, { "providers": { "ollama": { "baseUrl": "theirs" }, "custom": { "baseUrl": "http://c", "models": [] } } }],
+  "ollamaHosts": [null, "0.0.0.0:7000"],
+  "text": [
+    { "hostedOnly": false, "preferred": null },
+    { "hostedOnly": true, "preferred": null },
+    { "hostedOnly": false, "preferred": "pi:anthropic/claude-x" },
+    { "hostedOnly": false, "preferred": "pi:anthropic/missing" },
+    { "hostedOnly": true, "preferred": null, "noReported": true }
+  ]
+}

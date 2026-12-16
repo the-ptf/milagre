@@ -1,0 +1,41 @@
+[package]
+name = "milagre-profile-owner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust owner of an isolated Milagre data directory: Node's lock, socket and reads and file-backed settings"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "profile-owner"
+path = "src/main.rs"
+
+[features]
+chat-fixture = []
+real-providers = ["dep:milagre-rust-runtime"]
+
+[dependencies]
+milagre-owner-store = { path = "../rust-owner" }
+milagre-tools = { path = "../rust-tools" }
+milagre-owner-wire = { path = "../rust-owner-wire" }
+milagre-registry = { path = "../rust-registry" }
+milagre-rust-runtime = { path = "../rust-runtime", features = ["profile-providers"], optional = true }
+serde_json = { version = "1", features = ["preserve_order"] }
+libc = "0.2"
+base64 = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+sha2 = "0.10"
+hex = "0.4"
+milagre-remote = { path = "../rust-remote" }
+rand_core = { version = "0.6", features = ["getrandom"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+milagre-daemon-client = { path = "../rust-daemon-client", features = ["installed-owner"] }
+futures = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
+
+[workspace]

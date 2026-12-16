@@ -1,0 +1,268 @@
+{
+  "catalogs": [
+    {
+      "options": [],
+      "models": null,
+      "helper": null
+    },
+    {
+      "options": [
+        {
+          "value": "opencode-go/glm-5.3",
+          "name": "GLM 5.3",
+          "efforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 200000
+        },
+        {
+          "value": "opencode-go/kimi-k3-flash",
+          "name": "Kimi K3 Flash",
+          "efforts": [
+            "minimal",
+            "none"
+          ],
+          "contextWindow": 128000
+        },
+        {
+          "value": "opencode/big-pickle",
+          "name": "Big Pickle",
+          "efforts": [],
+          "contextWindow": 100000
+        }
+      ],
+      "models": [
+        {
+          "id": "opencode:opencode-go/glm-5.3",
+          "name": "GLM 5.3",
+          "description": "",
+          "recommended": true,
+          "efforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 200000,
+          "group": "OpenCode Go",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "opencode:opencode-go/kimi-k3-flash",
+          "name": "Kimi K3 Flash",
+          "description": "",
+          "recommended": false,
+          "efforts": [
+            "minimal"
+          ],
+          "contextWindow": 128000,
+          "group": "OpenCode Go",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "opencode:opencode/big-pickle",
+          "name": "Big Pickle",
+          "description": "",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 100000,
+          "group": "OpenCode Zen",
+          "ultracode": false,
+          "fastMode": false
+        }
+      ],
+      "helper": {
+        "providerID": "opencode-go",
+        "id": "kimi-k3-flash",
+        "variant": "minimal"
+      }
+    },
+    {
+      "options": [
+        {
+          "value": "opencode/big-pickle",
+          "name": "opencode/big-pickle",
+          "efforts": [
+            "high"
+          ]
+        },
+        {
+          "value": "opencode/deepseek-v4.1-flash-free",
+          "name": "DeepSeek",
+          "efforts": [
+            "low"
+          ]
+        }
+      ],
+      "models": [
+        {
+          "id": "opencode:opencode/big-pickle",
+          "name": "opencode/big-pickle",
+          "description": "",
+          "recommended": true,
+          "efforts": [
+            "high"
+          ],
+          "group": "OpenCode Zen",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "opencode:opencode/deepseek-v4.1-flash-free",
+          "name": "DeepSeek",
+          "description": "",
+          "recommended": false,
+          "efforts": [
+            "low"
+          ],
+          "group": "OpenCode Zen",
+          "ultracode": false,
+          "fastMode": false
+        }
+      ],
+      "helper": {
+        "providerID": "opencode",
+        "id": "big-pickle"
+      }
+    },
+    {
+      "options": [],
+      "models": null,
+      "helper": null
+    }
+  ],
+  "options": [
+    [
+      {
+        "id": "opencode:opencode/big-pickle",
+        "name": "Big Pickle",
+        "description": "",
+        "recommended": true,
+        "efforts": [],
+        "contextWindow": 200000,
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "opencode:opencode/deepseek-v4.1-flash-free",
+        "name": "DeepSeek V4.1 Flash Free",
+        "description": "",
+        "recommended": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "contextWindow": 200000,
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "opencode:opencode/big-pickle",
+        "name": "opencode/big-pickle",
+        "description": "Free",
+        "recommended": true,
+        "efforts": [
+          "low",
+          "high",
+          "xhigh"
+        ],
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "opencode:opencode-go/b",
+        "name": "B",
+        "description": "",
+        "recommended": false,
+        "efforts": [
+          "max"
+        ],
+        "contextWindow": 64000,
+        "group": "OpenCode Go",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "opencode:opencode-go/glm-5.3",
+        "name": "GLM",
+        "description": "",
+        "recommended": true,
+        "efforts": [],
+        "group": "OpenCode Go",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "opencode:opencode/a",
+        "name": "A",
+        "description": "",
+        "recommended": false,
+        "efforts": [],
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "opencode:opencode/big-pickle",
+        "name": "Big Pickle",
+        "description": "",
+        "recommended": true,
+        "efforts": [],
+        "contextWindow": 200000,
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "opencode:opencode/deepseek-v4.1-flash-free",
+        "name": "DeepSeek V4.1 Flash Free",
+        "description": "",
+        "recommended": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "contextWindow": 200000,
+        "group": "OpenCode Zen",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ]
+  ],
+  "helpers": [
+    null,
+    "opencode/big-pickle",
+    "opencode-go/Kimi-FLASH",
+    "opencode/x",
+    null
+  ],
+  "efforts": [
+    [],
+    [
+      "low",
+      "high",
+      "max"
+    ],
+    []
+  ],
+  "resolved": [
+    "opencode-go/glm-5.3",
+    "opencode/big-pickle",
+    null,
+    null
+  ]
+}

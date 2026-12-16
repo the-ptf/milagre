@@ -1,0 +1,1338 @@
+{
+  "resolve": [
+    {
+      "provider": "openrouter",
+      "id": "z-ai/glm-4.6"
+    },
+    {
+      "provider": "ollama",
+      "id": "qwen3:8b"
+    },
+    {
+      "provider": "ollama",
+      "id": "qwen3"
+    },
+    null,
+    null,
+    null,
+    {
+      "provider": "a",
+      "id": "b/c"
+    },
+    null,
+    null,
+    null
+  ],
+  "labels": [
+    "Ollama",
+    "OpenRouter",
+    "Z Ai",
+    "My Custom Provider",
+    "X",
+    "A B",
+    "Z.ai",
+    "Google Vertex AI"
+  ],
+  "contexts": [
+    "",
+    "",
+    "1K",
+    "2K",
+    "32K",
+    "64K",
+    "128K",
+    "977K",
+    "1M",
+    "1M",
+    "2.5M",
+    "1e+302M"
+  ],
+  "unlisted": [
+    {
+      "id": "pi:openrouter/z-ai/glm-4.6",
+      "name": "z-ai/glm-4.6",
+      "provider": "pi",
+      "description": "OpenRouter isn't connected to Pi right now",
+      "group": "OpenRouter",
+      "efforts": [],
+      "ultracode": false,
+      "fastMode": false
+    },
+    {
+      "id": "pi:ollama/qwen3:8b",
+      "name": "qwen3:8b",
+      "provider": "pi",
+      "description": "Ollama isn't serving this model right now",
+      "group": "Ollama",
+      "local": true,
+      "efforts": [],
+      "ultracode": false,
+      "fastMode": false
+    },
+    {
+      "id": "pi:my-cloud/m",
+      "name": "m",
+      "provider": "pi",
+      "description": "My Cloud isn't connected to Pi right now",
+      "group": "My Cloud",
+      "efforts": [],
+      "ultracode": false,
+      "fastMode": false
+    },
+    null,
+    null
+  ],
+  "hosts": [
+    "http://127.0.0.1:11434",
+    "http://127.0.0.1:11434",
+    "http://127.0.0.1:11434",
+    "http://127.0.0.1:11434",
+    "http://127.0.0.1:1234",
+    "http://localhost:11434",
+    "http://example.com:11434",
+    "https://example.com:11434",
+    "https://example.com:11434",
+    "http://example.com:11434",
+    "http://example.com:8080",
+    "http://[::1]:9999",
+    "http://example.com:11",
+    "http://host:5000",
+    "http://127.0.0.1:11434",
+    "http://127.0.0.1:11434",
+    "http://host:65535",
+    "http://h:11434"
+  ],
+  "entries": [
+    {
+      "name": "qwen3:8b",
+      "parameterSize": "8.2B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "tools",
+        "thinking"
+      ],
+      "contextWindow": 40960,
+      "loaded": false
+    },
+    {
+      "name": "gemma:2b",
+      "capabilities": [
+        "completion"
+      ],
+      "contextWindow": 8192,
+      "loaded": true
+    },
+    {
+      "name": "llama3:8b",
+      "parameterSize": "8B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "tools"
+      ],
+      "contextWindow": 8192,
+      "loaded": true
+    },
+    {
+      "name": "vision:7b",
+      "parameterSize": "7B",
+      "capabilities": [
+        "completion",
+        "tools",
+        "vision"
+      ],
+      "contextWindow": 32768,
+      "loaded": false
+    },
+    {
+      "name": "broken",
+      "capabilities": [],
+      "contextWindow": 32768,
+      "loaded": false
+    }
+  ],
+  "entriesWithoutPs": [
+    {
+      "name": "qwen3:8b",
+      "parameterSize": "8.2B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "tools",
+        "thinking"
+      ],
+      "contextWindow": 40960,
+      "loaded": false
+    },
+    {
+      "name": "gemma:2b",
+      "capabilities": [
+        "completion"
+      ],
+      "contextWindow": 8192,
+      "loaded": false
+    },
+    {
+      "name": "llama3:8b",
+      "parameterSize": "8B",
+      "quantization": "Q4_K_M",
+      "capabilities": [
+        "completion",
+        "tools"
+      ],
+      "contextWindow": 32768,
+      "loaded": false
+    },
+    {
+      "name": "vision:7b",
+      "parameterSize": "7B",
+      "capabilities": [
+        "completion",
+        "tools",
+        "vision"
+      ],
+      "contextWindow": 32768,
+      "loaded": false
+    },
+    {
+      "name": "broken",
+      "capabilities": [],
+      "contextWindow": 32768,
+      "loaded": false
+    }
+  ],
+  "providers": [
+    {
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "compat": {
+        "supportsDeveloperRole": false
+      },
+      "models": [
+        {
+          "id": "qwen3:8b",
+          "name": "qwen3:8b",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 40960,
+          "maxTokens": 10240,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "llama3:8b",
+          "name": "llama3:8b",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 8192,
+          "maxTokens": 2048,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "vision:7b",
+          "name": "vision:7b",
+          "reasoning": false,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 32768,
+          "maxTokens": 8192,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    },
+    {
+      "baseUrl": "http://127.0.0.1:7000/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "compat": {
+        "supportsDeveloperRole": false
+      },
+      "models": [
+        {
+          "id": "qwen3:8b",
+          "name": "qwen3:8b",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 40960,
+          "maxTokens": 10240,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "llama3:8b",
+          "name": "llama3:8b",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 8192,
+          "maxTokens": 2048,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "vision:7b",
+          "name": "vision:7b",
+          "reasoning": false,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 32768,
+          "maxTokens": 8192,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  ],
+  "models": [
+    [
+      {
+        "id": "pi:ollama/qwen3:8b",
+        "name": "qwen3:8b",
+        "description": "8.2B · Q4_K_M · 40K context",
+        "recommended": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "low",
+        "contextWindow": 40960,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:ollama/llama3:8b",
+        "name": "llama3:8b",
+        "description": "8B · Q4_K_M · 8K context",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 8192,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:ollama/vision:7b",
+        "name": "vision:7b",
+        "description": "7B · 32K context",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 32768,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:openrouter/z-ai/glm-4.6",
+        "name": "GLM 4.6",
+        "description": "OpenRouter · 198K context · $0.6 in · $2.2 out per 1M tokens",
+        "recommended": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "medium",
+        "contextWindow": 202752,
+        "group": "OpenRouter",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:openrouter/deepseek/r1:free",
+        "name": "deepseek/r1:free",
+        "description": "OpenRouter · $12 in · $0 out per 1M tokens",
+        "recommended": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "group": "OpenRouter",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:anthropic/claude-x",
+        "name": "Claude X",
+        "description": "Anthropic · 195K context · $3 in · $15 out per 1M tokens",
+        "recommended": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "medium",
+        "contextWindow": 200000,
+        "group": "Anthropic",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:openai-codex/gpt-5",
+        "name": "GPT-5",
+        "description": "Openai Codex",
+        "recommended": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "medium",
+        "group": "Openai Codex",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:groq/llama-70b",
+        "name": "llama-70b",
+        "description": "Groq · 128K context · Free",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 131072,
+        "group": "Groq",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:my-cloud/m",
+        "name": "m",
+        "description": "My Cloud",
+        "recommended": false,
+        "efforts": [],
+        "group": "My Cloud",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "pi:openrouter/z-ai/glm-4.6",
+        "name": "GLM 4.6",
+        "description": "OpenRouter · 198K context · $0.6 in · $2.2 out per 1M tokens",
+        "recommended": true,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "medium",
+        "contextWindow": 202752,
+        "group": "OpenRouter",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:openrouter/deepseek/r1:free",
+        "name": "deepseek/r1:free",
+        "description": "OpenRouter · $12 in · $0 out per 1M tokens",
+        "recommended": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "group": "OpenRouter",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:anthropic/claude-x",
+        "name": "Claude X",
+        "description": "Anthropic · 195K context · $3 in · $15 out per 1M tokens",
+        "recommended": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "medium",
+        "contextWindow": 200000,
+        "group": "Anthropic",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:openai-codex/gpt-5",
+        "name": "GPT-5",
+        "description": "Openai Codex",
+        "recommended": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "medium",
+        "group": "Openai Codex",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:groq/llama-70b",
+        "name": "llama-70b",
+        "description": "Groq · 128K context · Free",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 131072,
+        "group": "Groq",
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:my-cloud/m",
+        "name": "m",
+        "description": "My Cloud",
+        "recommended": false,
+        "efforts": [],
+        "group": "My Cloud",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "pi:anthropic/claude-x",
+        "name": "Claude X",
+        "description": "Anthropic · 195K context · $3 in · $15 out per 1M tokens",
+        "recommended": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "medium",
+        "contextWindow": 200000,
+        "group": "Anthropic",
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    [
+      {
+        "id": "pi:ollama/qwen3:8b",
+        "name": "qwen3:8b",
+        "description": "8.2B · Q4_K_M · 40K context",
+        "recommended": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "low",
+        "contextWindow": 40960,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:ollama/llama3:8b",
+        "name": "llama3:8b",
+        "description": "8B · Q4_K_M · 8K context",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 8192,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      },
+      {
+        "id": "pi:ollama/vision:7b",
+        "name": "vision:7b",
+        "description": "7B · 32K context",
+        "recommended": false,
+        "efforts": [],
+        "contextWindow": 32768,
+        "group": "Ollama",
+        "local": true,
+        "ultracode": false,
+        "fastMode": false
+      }
+    ],
+    []
+  ],
+  "hidden": [
+    [
+      "openai-codex",
+      "google-gemini-cli",
+      "google-antigravity"
+    ],
+    [
+      "openai-codex",
+      "google-gemini-cli",
+      "google-antigravity",
+      "anthropic"
+    ],
+    [
+      "openai-codex",
+      "google-gemini-cli",
+      "google-antigravity"
+    ]
+  ],
+  "lists": [
+    {
+      "local": [
+        {
+          "name": "qwen3:8b",
+          "parameterSize": "8.2B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools",
+            "thinking"
+          ],
+          "contextWindow": 40960,
+          "loaded": false
+        },
+        {
+          "name": "gemma:2b",
+          "capabilities": [
+            "completion"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "llama3:8b",
+          "parameterSize": "8B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "vision:7b",
+          "parameterSize": "7B",
+          "capabilities": [
+            "completion",
+            "tools",
+            "vision"
+          ],
+          "contextWindow": 32768,
+          "loaded": false
+        },
+        {
+          "name": "broken",
+          "capabilities": [],
+          "contextWindow": 32768,
+          "loaded": false
+        }
+      ],
+      "reported": [
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "contextWindow": 202752,
+          "reasoning": true,
+          "cost": {
+            "input": 0.6,
+            "output": 2.2
+          }
+        },
+        {
+          "provider": "anthropic",
+          "id": "claude-x",
+          "name": "Claude X",
+          "contextWindow": 200000,
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "minimal": null
+          },
+          "cost": {
+            "input": 3,
+            "output": 15
+          }
+        },
+        {
+          "provider": "groq",
+          "id": "llama-70b",
+          "name": "  ",
+          "contextWindow": "131072",
+          "cost": {
+            "input": 0,
+            "output": 0
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "deepseek/r1:free",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "max": "max"
+          },
+          "cost": {
+            "input": 12.345,
+            "output": 0.004
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "Duplicate"
+        },
+        {
+          "provider": " my-cloud ",
+          "id": " m "
+        },
+        {
+          "provider": "",
+          "id": "x"
+        }
+      ],
+      "models": [
+        {
+          "id": "pi:ollama/qwen3:8b",
+          "name": "qwen3:8b",
+          "description": "8.2B · Q4_K_M · 40K context",
+          "recommended": true,
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "low",
+          "contextWindow": 40960,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/llama3:8b",
+          "name": "llama3:8b",
+          "description": "8B · Q4_K_M · 8K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 8192,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/vision:7b",
+          "name": "vision:7b",
+          "description": "7B · 32K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 32768,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "description": "OpenRouter · 198K context · $0.6 in · $2.2 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "medium",
+          "contextWindow": 202752,
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/deepseek/r1:free",
+          "name": "deepseek/r1:free",
+          "description": "OpenRouter · $12 in · $0 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ],
+          "defaultEffort": "medium",
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:anthropic/claude-x",
+          "name": "Claude X",
+          "description": "Anthropic · 195K context · $3 in · $15 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "defaultEffort": "medium",
+          "contextWindow": 200000,
+          "group": "Anthropic",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:groq/llama-70b",
+          "name": "llama-70b",
+          "description": "Groq · 128K context · Free",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 131072,
+          "group": "Groq",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:my-cloud/m",
+          "name": "m",
+          "description": "My Cloud",
+          "recommended": false,
+          "efforts": [],
+          "group": "My Cloud",
+          "ultracode": false,
+          "fastMode": false
+        }
+      ],
+      "hidden": [
+        "openai-codex",
+        "google-gemini-cli",
+        "google-antigravity"
+      ]
+    },
+    {
+      "local": [
+        {
+          "name": "qwen3:8b",
+          "parameterSize": "8.2B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools",
+            "thinking"
+          ],
+          "contextWindow": 40960,
+          "loaded": false
+        },
+        {
+          "name": "gemma:2b",
+          "capabilities": [
+            "completion"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "llama3:8b",
+          "parameterSize": "8B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "vision:7b",
+          "parameterSize": "7B",
+          "capabilities": [
+            "completion",
+            "tools",
+            "vision"
+          ],
+          "contextWindow": 32768,
+          "loaded": false
+        },
+        {
+          "name": "broken",
+          "capabilities": [],
+          "contextWindow": 32768,
+          "loaded": false
+        }
+      ],
+      "reported": [
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "contextWindow": 202752,
+          "reasoning": true,
+          "cost": {
+            "input": 0.6,
+            "output": 2.2
+          }
+        },
+        {
+          "provider": "groq",
+          "id": "llama-70b",
+          "name": "  ",
+          "contextWindow": "131072",
+          "cost": {
+            "input": 0,
+            "output": 0
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "deepseek/r1:free",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "max": "max"
+          },
+          "cost": {
+            "input": 12.345,
+            "output": 0.004
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "Duplicate"
+        },
+        {
+          "provider": " my-cloud ",
+          "id": " m "
+        },
+        {
+          "provider": "",
+          "id": "x"
+        }
+      ],
+      "models": [
+        {
+          "id": "pi:ollama/qwen3:8b",
+          "name": "qwen3:8b",
+          "description": "8.2B · Q4_K_M · 40K context",
+          "recommended": true,
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "low",
+          "contextWindow": 40960,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/llama3:8b",
+          "name": "llama3:8b",
+          "description": "8B · Q4_K_M · 8K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 8192,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/vision:7b",
+          "name": "vision:7b",
+          "description": "7B · 32K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 32768,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "description": "OpenRouter · 198K context · $0.6 in · $2.2 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "medium",
+          "contextWindow": 202752,
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/deepseek/r1:free",
+          "name": "deepseek/r1:free",
+          "description": "OpenRouter · $12 in · $0 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ],
+          "defaultEffort": "medium",
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:groq/llama-70b",
+          "name": "llama-70b",
+          "description": "Groq · 128K context · Free",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 131072,
+          "group": "Groq",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:my-cloud/m",
+          "name": "m",
+          "description": "My Cloud",
+          "recommended": false,
+          "efforts": [],
+          "group": "My Cloud",
+          "ultracode": false,
+          "fastMode": false
+        }
+      ],
+      "hidden": [
+        "openai-codex",
+        "google-gemini-cli",
+        "google-antigravity",
+        "anthropic"
+      ]
+    },
+    {
+      "local": [
+        {
+          "name": "qwen3:8b",
+          "parameterSize": "8.2B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools",
+            "thinking"
+          ],
+          "contextWindow": 40960,
+          "loaded": false
+        },
+        {
+          "name": "gemma:2b",
+          "capabilities": [
+            "completion"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "llama3:8b",
+          "parameterSize": "8B",
+          "quantization": "Q4_K_M",
+          "capabilities": [
+            "completion",
+            "tools"
+          ],
+          "contextWindow": 8192,
+          "loaded": true
+        },
+        {
+          "name": "vision:7b",
+          "parameterSize": "7B",
+          "capabilities": [
+            "completion",
+            "tools",
+            "vision"
+          ],
+          "contextWindow": 32768,
+          "loaded": false
+        },
+        {
+          "name": "broken",
+          "capabilities": [],
+          "contextWindow": 32768,
+          "loaded": false
+        }
+      ],
+      "reported": [
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "contextWindow": 202752,
+          "reasoning": true,
+          "cost": {
+            "input": 0.6,
+            "output": 2.2
+          }
+        },
+        {
+          "provider": "anthropic",
+          "id": "claude-x",
+          "name": "Claude X",
+          "contextWindow": 200000,
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "minimal": null
+          },
+          "cost": {
+            "input": 3,
+            "output": 15
+          }
+        },
+        {
+          "provider": "groq",
+          "id": "llama-70b",
+          "name": "  ",
+          "contextWindow": "131072",
+          "cost": {
+            "input": 0,
+            "output": 0
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "deepseek/r1:free",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "max": "max"
+          },
+          "cost": {
+            "input": 12.345,
+            "output": 0.004
+          }
+        },
+        {
+          "provider": "openrouter",
+          "id": "z-ai/glm-4.6",
+          "name": "Duplicate"
+        },
+        {
+          "provider": " my-cloud ",
+          "id": " m "
+        },
+        {
+          "provider": "",
+          "id": "x"
+        }
+      ],
+      "models": [
+        {
+          "id": "pi:ollama/qwen3:8b",
+          "name": "qwen3:8b",
+          "description": "8.2B · Q4_K_M · 40K context",
+          "recommended": true,
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "low",
+          "contextWindow": 40960,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/llama3:8b",
+          "name": "llama3:8b",
+          "description": "8B · Q4_K_M · 8K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 8192,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:ollama/vision:7b",
+          "name": "vision:7b",
+          "description": "7B · 32K context",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 32768,
+          "group": "Ollama",
+          "local": true,
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/z-ai/glm-4.6",
+          "name": "GLM 4.6",
+          "description": "OpenRouter · 198K context · $0.6 in · $2.2 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "defaultEffort": "medium",
+          "contextWindow": 202752,
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:openrouter/deepseek/r1:free",
+          "name": "deepseek/r1:free",
+          "description": "OpenRouter · $12 in · $0 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ],
+          "defaultEffort": "medium",
+          "group": "OpenRouter",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:anthropic/claude-x",
+          "name": "Claude X",
+          "description": "Anthropic · 195K context · $3 in · $15 out per 1M tokens",
+          "recommended": false,
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "defaultEffort": "medium",
+          "contextWindow": 200000,
+          "group": "Anthropic",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:groq/llama-70b",
+          "name": "llama-70b",
+          "description": "Groq · 128K context · Free",
+          "recommended": false,
+          "efforts": [],
+          "contextWindow": 131072,
+          "group": "Groq",
+          "ultracode": false,
+          "fastMode": false
+        },
+        {
+          "id": "pi:my-cloud/m",
+          "name": "m",
+          "description": "My Cloud",
+          "recommended": false,
+          "efforts": [],
+          "group": "My Cloud",
+          "ultracode": false,
+          "fastMode": false
+        }
+      ],
+      "hidden": [
+        "openai-codex",
+        "google-gemini-cli",
+        "google-antigravity"
+      ]
+    }
+  ],
+  "configs": [
+    "{\n  \"providers\": {\n    \"ollama\": {\n      \"baseUrl\": \"http://127.0.0.1:11434/v1\",\n      \"api\": \"openai-completions\",\n      \"apiKey\": \"ollama\",\n      \"compat\": {\n        \"supportsDeveloperRole\": false\n      },\n      \"models\": [\n        {\n          \"id\": \"qwen3:8b\",\n          \"name\": \"qwen3:8b\",\n          \"reasoning\": true,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 40960,\n          \"maxTokens\": 10240,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"llama3:8b\",\n          \"name\": \"llama3:8b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 8192,\n          \"maxTokens\": 2048,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"vision:7b\",\n          \"name\": \"vision:7b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\",\n            \"image\"\n          ],\n          \"contextWindow\": 32768,\n          \"maxTokens\": 8192,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        }\n      ]\n    }\n  }\n}\n",
+    "{\n  \"providers\": {}\n}\n",
+    "{\n  \"providers\": {}\n}\n",
+    "{\n  \"providers\": {\n    \"ollama\": {\n      \"baseUrl\": \"http://127.0.0.1:7000/v1\",\n      \"api\": \"openai-completions\",\n      \"apiKey\": \"ollama\",\n      \"compat\": {\n        \"supportsDeveloperRole\": false\n      },\n      \"models\": [\n        {\n          \"id\": \"qwen3:8b\",\n          \"name\": \"qwen3:8b\",\n          \"reasoning\": true,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 40960,\n          \"maxTokens\": 10240,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"llama3:8b\",\n          \"name\": \"llama3:8b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 8192,\n          \"maxTokens\": 2048,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"vision:7b\",\n          \"name\": \"vision:7b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\",\n            \"image\"\n          ],\n          \"contextWindow\": 32768,\n          \"maxTokens\": 8192,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        }\n      ]\n    }\n  }\n}\n",
+    "{\n  \"providers\": {}\n}\n",
+    "{\n  \"providers\": {}\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    },\n    \"ollama\": {\n      \"baseUrl\": \"http://127.0.0.1:11434/v1\",\n      \"api\": \"openai-completions\",\n      \"apiKey\": \"ollama\",\n      \"compat\": {\n        \"supportsDeveloperRole\": false\n      },\n      \"models\": [\n        {\n          \"id\": \"qwen3:8b\",\n          \"name\": \"qwen3:8b\",\n          \"reasoning\": true,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 40960,\n          \"maxTokens\": 10240,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"llama3:8b\",\n          \"name\": \"llama3:8b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 8192,\n          \"maxTokens\": 2048,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"vision:7b\",\n          \"name\": \"vision:7b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\",\n            \"image\"\n          ],\n          \"contextWindow\": 32768,\n          \"maxTokens\": 8192,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        }\n      ]\n    }\n  }\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    }\n  }\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    }\n  }\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    },\n    \"ollama\": {\n      \"baseUrl\": \"http://127.0.0.1:7000/v1\",\n      \"api\": \"openai-completions\",\n      \"apiKey\": \"ollama\",\n      \"compat\": {\n        \"supportsDeveloperRole\": false\n      },\n      \"models\": [\n        {\n          \"id\": \"qwen3:8b\",\n          \"name\": \"qwen3:8b\",\n          \"reasoning\": true,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 40960,\n          \"maxTokens\": 10240,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"llama3:8b\",\n          \"name\": \"llama3:8b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\"\n          ],\n          \"contextWindow\": 8192,\n          \"maxTokens\": 2048,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        },\n        {\n          \"id\": \"vision:7b\",\n          \"name\": \"vision:7b\",\n          \"reasoning\": false,\n          \"input\": [\n            \"text\",\n            \"image\"\n          ],\n          \"contextWindow\": 32768,\n          \"maxTokens\": 8192,\n          \"cost\": {\n            \"input\": 0,\n            \"output\": 0,\n            \"cacheRead\": 0,\n            \"cacheWrite\": 0\n          }\n        }\n      ]\n    }\n  }\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    }\n  }\n}\n",
+    "{\n  \"providers\": {\n    \"custom\": {\n      \"baseUrl\": \"http://c\",\n      \"models\": []\n    }\n  }\n}\n"
+  ],
+  "text": [
+    {
+      "provider": "ollama",
+      "id": "llama3:8b"
+    },
+    {
+      "provider": "openrouter",
+      "id": "z-ai/glm-4.6"
+    },
+    {
+      "provider": "anthropic",
+      "id": "claude-x"
+    },
+    {
+      "provider": "ollama",
+      "id": "llama3:8b"
+    },
+    null
+  ]
+}

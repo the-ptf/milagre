@@ -1,0 +1,677 @@
+{
+ "categories": [
+  {
+   "id": "builtin",
+   "label": "Built in"
+  },
+  {
+   "id": "team",
+   "label": "Team"
+  },
+  {
+   "id": "developer",
+   "label": "Developer"
+  },
+  {
+   "id": "observability",
+   "label": "Observability"
+  },
+  {
+   "id": "search",
+   "label": "Search and web"
+  },
+  {
+   "id": "business",
+   "label": "Business"
+  },
+  {
+   "id": "design",
+   "label": "Design"
+  },
+  {
+   "id": "email",
+   "label": "Email"
+  }
+ ],
+ "callback": "http://localhost:47616/connectors/callback",
+ "presets": [
+  {
+   "id": "email",
+   "category": "builtin",
+   "name": "Email",
+   "description": "Sign-in codes and links from your inbox, read-only.",
+   "url": "imap://",
+   "auth": "email",
+   "docsUrl": "https://milagre.dev/docs",
+   "icon": false
+  },
+  {
+   "id": "airtable",
+   "name": "Airtable",
+   "description": "Bases, tables, and records.",
+   "url": "https://mcp.airtable.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://support.airtable.com/docs/using-the-airtable-mcp-server",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "asana",
+   "name": "Asana",
+   "description": "Tasks, projects, and goals.",
+   "url": "https://mcp.asana.com/v2/mcp",
+   "auth": "app",
+   "docsUrl": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+   "category": "team",
+   "appUrl": "https://app.asana.com/0/my-apps",
+   "appSteps": "Asana's MCP server only takes apps you register. Create an app, choose MCP app, add the redirect URL below, then paste its Client ID and Client Secret.",
+   "icon": true
+  },
+  {
+   "id": "atlassian",
+   "name": "Atlassian",
+   "description": "Jira issues, Confluence pages, and Bitbucket repositories.",
+   "url": "https://mcp.atlassian.com/v2/mcp",
+   "auth": "browser",
+   "docsUrl": "https://atlassian.github.io/atlassian-mcp-server/",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "axiom",
+   "name": "Axiom",
+   "description": "Logs and traces.",
+   "url": "https://mcp.axiom.co/mcp",
+   "auth": "browser",
+   "docsUrl": "https://axiom.co/docs/console/intelligence/mcp-server",
+   "category": "observability",
+   "regions": [
+    {
+     "label": "US",
+     "url": "https://mcp.axiom.co/mcp"
+    },
+    {
+     "label": "EU",
+     "url": "https://mcp.eu.axiom.co/mcp"
+    }
+   ],
+   "icon": false
+  },
+  {
+   "id": "box",
+   "name": "Box",
+   "description": "Files, search, and Box AI answers.",
+   "url": "https://mcp.box.com",
+   "auth": "app",
+   "docsUrl": "https://developer.box.com/guides/box-mcp/remote/",
+   "category": "team",
+   "appUrl": "https://developer.box.com/guides/box-mcp/remote/",
+   "appSteps": "A Box admin creates a Box MCP server integration in the Admin Console with the redirect URL below, then shares its Client ID and Client Secret.",
+   "icon": true
+  },
+  {
+   "id": "canva",
+   "name": "Canva",
+   "description": "Designs, brand kits, and exports.",
+   "url": "https://mcp.canva.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://www.canva.com/help/mcp-agent-setup/",
+   "category": "design",
+   "icon": false
+  },
+  {
+   "id": "clickup",
+   "name": "ClickUp",
+   "description": "Tasks, docs, and spaces.",
+   "url": "https://mcp.clickup.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "close",
+   "name": "Close",
+   "description": "CRM leads and activities.",
+   "url": "https://mcp.close.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.close.com/mcp",
+   "category": "business",
+   "icon": false
+  },
+  {
+   "id": "cloudflare",
+   "name": "Cloudflare",
+   "description": "Workers, DNS, storage, and account configuration.",
+   "url": "https://mcp.cloudflare.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "cloudinary",
+   "name": "Cloudinary",
+   "description": "Images, videos, and transformations.",
+   "url": "https://asset-management.mcp.cloudinary.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://cloudinary.com/documentation/cloudinary_llm_mcp",
+   "category": "design",
+   "icon": true
+  },
+  {
+   "id": "context7",
+   "name": "Context7",
+   "description": "Current docs for any library.",
+   "url": "https://mcp.context7.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://github.com/upstash/context7",
+   "category": "developer",
+   "icon": false
+  },
+  {
+   "id": "datadog",
+   "name": "Datadog",
+   "description": "Logs, metrics, monitors, and incidents.",
+   "url": "https://mcp.datadoghq.com/v1/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.datadoghq.com/mcp_server/setup/",
+   "category": "observability",
+   "regions": [
+    {
+     "label": "US1",
+     "url": "https://mcp.datadoghq.com/v1/mcp"
+    },
+    {
+     "label": "US3",
+     "url": "https://mcp.us3.datadoghq.com/v1/mcp"
+    },
+    {
+     "label": "US5",
+     "url": "https://mcp.us5.datadoghq.com/v1/mcp"
+    },
+    {
+     "label": "EU",
+     "url": "https://mcp.datadoghq.eu/v1/mcp"
+    },
+    {
+     "label": "AP1",
+     "url": "https://mcp.ap1.datadoghq.com/v1/mcp"
+    }
+   ],
+   "icon": true
+  },
+  {
+   "id": "email_mcp",
+   "name": "Email MCP server",
+   "description": "IMAP mail tools, including waiting for a sign-in code. Read-only.",
+   "url": "command:@codefuturist/email-mcp",
+   "auth": "command",
+   "docsUrl": "https://github.com/codefuturist/email-mcp",
+   "category": "email",
+   "command": {
+    "command": "npx",
+    "args": [
+     "-y",
+     "@codefuturist/email-mcp",
+     "stdio"
+    ],
+    "env": [
+     {
+      "name": "MCP_EMAIL_ADDRESS",
+      "label": "Address",
+      "placeholder": "you@example.com"
+     },
+     {
+      "name": "MCP_EMAIL_PASSWORD",
+      "label": "App password",
+      "secret": true
+     },
+     {
+      "name": "MCP_EMAIL_IMAP_HOST",
+      "label": "IMAP server",
+      "placeholder": "imap.gmail.com"
+     },
+     {
+      "name": "MCP_EMAIL_SMTP_HOST",
+      "label": "SMTP server",
+      "placeholder": "smtp.gmail.com"
+     }
+    ],
+    "fixedEnv": {
+     "MCP_EMAIL_READ_ONLY": "true",
+     "MCP_EMAIL_VERIFICATION_AUTO_COPY": "false",
+     "MCP_EMAIL_VERIFICATION_NOTIFY": "false"
+    },
+    "note": "Runs on this computer with Node 24 or later. Milagre starts it read-only, with clipboard copying off."
+   },
+   "icon": false
+  },
+  {
+   "id": "exa",
+   "name": "Exa",
+   "description": "Web and code search.",
+   "url": "https://mcp.exa.ai/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.exa.ai/reference/exa-mcp",
+   "category": "search",
+   "icon": false
+  },
+  {
+   "id": "firecrawl",
+   "name": "Firecrawl",
+   "description": "Scrape and crawl websites.",
+   "url": "https://mcp.firecrawl.dev/v2/mcp-oauth",
+   "auth": "browser",
+   "docsUrl": "https://docs.firecrawl.dev/mcp-server",
+   "category": "search",
+   "icon": false
+  },
+  {
+   "id": "fireflies",
+   "name": "Fireflies",
+   "description": "Meeting transcripts and notes.",
+   "url": "https://api.fireflies.ai/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.fireflies.ai/getting-started/mcp-configuration",
+   "category": "team",
+   "icon": false
+  },
+  {
+   "id": "github",
+   "name": "GitHub",
+   "description": "Repositories, issues, and pull requests.",
+   "url": "https://api.githubcopilot.com/mcp/",
+   "auth": "token",
+   "docsUrl": "https://github.com/github/github-mcp-server/blob/main/docs/installation-guides/install-claude.md",
+   "tokenUrl": "https://github.com/settings/personal-access-tokens/new",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "gmail",
+   "category": "email",
+   "name": "Gmail",
+   "description": "Search, read, draft, send, and label mail.",
+   "url": "https://gmailmcp.googleapis.com/mcp/v1",
+   "auth": "app",
+   "docsUrl": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+   "appUrl": "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=desktop&isAgent=true",
+   "appLink": "Open Google's setup page",
+   "appRedirect": false,
+   "icon": true
+  },
+  {
+   "id": "granola",
+   "name": "Granola",
+   "description": "Meeting notes.",
+   "url": "https://mcp.granola.ai/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
+   "category": "team",
+   "icon": false
+  },
+  {
+   "id": "honeycomb",
+   "name": "Honeycomb",
+   "description": "Traces, queries, and boards.",
+   "url": "https://mcp.honeycomb.io/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.honeycomb.io/integrations/mcp/configuration-guide/",
+   "category": "observability",
+   "regions": [
+    {
+     "label": "US",
+     "url": "https://mcp.honeycomb.io/mcp"
+    },
+    {
+     "label": "EU",
+     "url": "https://mcp.eu1.honeycomb.io/mcp"
+    }
+   ],
+   "icon": false
+  },
+  {
+   "id": "hubspot",
+   "name": "HubSpot",
+   "description": "CRM contacts, companies, and deals.",
+   "url": "https://mcp.hubspot.com/",
+   "auth": "app",
+   "docsUrl": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server",
+   "category": "business",
+   "appUrl": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server",
+   "appSteps": "In HubSpot, open Development › MCP Connectors and create one with the redirect URL below, then paste its Client ID and Client Secret.",
+   "icon": true
+  },
+  {
+   "id": "huggingface",
+   "name": "Hugging Face",
+   "description": "Models, datasets, Spaces, and papers.",
+   "url": "https://huggingface.co/mcp",
+   "auth": "browser",
+   "docsUrl": "https://huggingface.co/docs/hub/hf-mcp-server",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "intercom",
+   "name": "Intercom (US)",
+   "description": "Support conversations and contacts in US-hosted workspaces.",
+   "url": "https://mcp.intercom.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developers.intercom.com/docs/guides/mcp",
+   "category": "business",
+   "icon": true
+  },
+  {
+   "id": "jam",
+   "name": "Jam",
+   "description": "Bug reports with console and network logs.",
+   "url": "https://mcp.jam.dev/mcp",
+   "auth": "browser",
+   "docsUrl": "https://jam.dev/docs/debug-a-jam/mcp",
+   "category": "team",
+   "icon": false
+  },
+  {
+   "id": "linear",
+   "name": "Linear",
+   "description": "Issues, projects, and team planning.",
+   "url": "https://mcp.linear.app/mcp",
+   "auth": "browser",
+   "docsUrl": "https://linear.app/docs/mcp",
+   "category": "builtin",
+   "icon": true
+  },
+  {
+   "id": "microsoft365",
+   "name": "Microsoft 365 mail",
+   "description": "Outlook and Microsoft 365 mail, read-only.",
+   "url": "command:@softeria/ms-365-mcp-server",
+   "auth": "command",
+   "docsUrl": "https://github.com/Softeria/ms-365-mcp-server",
+   "category": "email",
+   "command": {
+    "command": "npx",
+    "args": [
+     "-y",
+     "@softeria/ms-365-mcp-server",
+     "--preset",
+     "mail",
+     "--read-only"
+    ],
+    "env": [],
+    "fixedEnv": {},
+    "note": "The first time, ask an agent to sign in: it shows a Microsoft code to enter in your browser."
+   },
+   "icon": false
+  },
+  {
+   "id": "miro",
+   "name": "Miro",
+   "description": "Boards, diagrams, and team collaboration.",
+   "url": "https://mcp.miro.com/",
+   "auth": "browser",
+   "docsUrl": "https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "monday",
+   "name": "monday.com",
+   "description": "Boards, items, and updates.",
+   "url": "https://mcp.monday.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.monday.com/api-reference/docs/integrate-with-monday-mcp",
+   "category": "team",
+   "icon": false
+  },
+  {
+   "id": "neon",
+   "name": "Neon",
+   "description": "Postgres databases, branches, and SQL queries.",
+   "url": "https://mcp.neon.tech/mcp",
+   "auth": "browser",
+   "docsUrl": "https://neon.com/docs/ai/neon-mcp-server",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "netlify",
+   "name": "Netlify",
+   "description": "Sites, deploys, and logs.",
+   "url": "https://mcp.netlify.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "notion",
+   "name": "Notion",
+   "description": "Pages, databases, and workspace search.",
+   "url": "https://mcp.notion.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "pagerduty",
+   "name": "PagerDuty",
+   "description": "Incidents, services, and on-call.",
+   "url": "https://mcp.pagerduty.com/mcp",
+   "auth": "app",
+   "docsUrl": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server",
+   "category": "observability",
+   "appUrl": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server",
+   "appSteps": "Register an OAuth app in PagerDuty (Integrations › App Registration) with the redirect URL below, then paste its Client ID and Client Secret.",
+   "regions": [
+    {
+     "label": "US",
+     "url": "https://mcp.pagerduty.com/mcp"
+    },
+    {
+     "label": "EU",
+     "url": "https://mcp.eu.pagerduty.com/mcp"
+    }
+   ],
+   "icon": true
+  },
+  {
+   "id": "paypal",
+   "name": "PayPal",
+   "description": "Orders, invoices, and payments.",
+   "url": "https://mcp.paypal.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.paypal.com/docsai/developer/tools/ai/mcp-quickstart",
+   "category": "business",
+   "icon": true
+  },
+  {
+   "id": "planetscale",
+   "name": "PlanetScale",
+   "description": "Databases, branches, and insights.",
+   "url": "https://mcp.pscale.dev/mcp/planetscale",
+   "auth": "browser",
+   "docsUrl": "https://planetscale.com/docs/connect/mcp",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "postman",
+   "name": "Postman",
+   "description": "Collections, APIs, and workspaces.",
+   "url": "https://mcp.postman.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://learning.postman.com/docs/reference/postman-api/postman-mcp-server/postman-mcp-remote-server/",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "prisma",
+   "name": "Prisma",
+   "description": "Prisma Postgres databases.",
+   "url": "https://mcp.prisma.io/mcp",
+   "auth": "browser",
+   "docsUrl": "https://www.prisma.io/docs/postgres/integrations/mcp-server",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "render",
+   "name": "Render",
+   "description": "Services, databases, and logs.",
+   "url": "https://mcp.render.com/mcp",
+   "auth": "token",
+   "docsUrl": "https://render.com/docs/mcp-server",
+   "category": "developer",
+   "tokenUrl": "https://dashboard.render.com/u/settings#api-keys",
+   "icon": true
+  },
+  {
+   "id": "sanity",
+   "name": "Sanity",
+   "description": "Content, documents, and schemas.",
+   "url": "https://mcp.sanity.io",
+   "auth": "browser",
+   "docsUrl": "https://www.sanity.io/docs/ai/mcp-server",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "sentry",
+   "name": "Sentry",
+   "description": "Errors, performance, and debugging.",
+   "url": "https://mcp.sentry.dev/mcp",
+   "auth": "browser",
+   "docsUrl": "https://mcp.sentry.dev/",
+   "category": "observability",
+   "icon": true
+  },
+  {
+   "id": "slack",
+   "category": "team",
+   "name": "Slack",
+   "description": "Messages, channels, canvases, and search.",
+   "url": "https://mcp.slack.com/mcp",
+   "auth": "app",
+   "appRedirect": false,
+   "docsUrl": "https://docs.slack.dev/ai/slack-mcp-server",
+   "appUrl": "https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22Milagre%22%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22http%3A%2F%2Flocalhost%3A47616%2Fconnectors%2Fcallback%22%5D%2C%22scopes%22%3A%7B%22user%22%3A%5B%22search%3Aread.public%22%2C%22search%3Aread.private%22%2C%22search%3Aread.mpim%22%2C%22search%3Aread.im%22%2C%22search%3Aread.files%22%2C%22search%3Aread.users%22%2C%22emoji%3Aread%22%2C%22files%3Aread%22%2C%22files%3Awrite%22%2C%22chat%3Awrite%22%2C%22channels%3Ahistory%22%2C%22groups%3Ahistory%22%2C%22mpim%3Ahistory%22%2C%22im%3Ahistory%22%2C%22channels%3Aread%22%2C%22groups%3Aread%22%2C%22mpim%3Aread%22%2C%22im%3Aread%22%2C%22channels%3Awrite%22%2C%22groups%3Awrite%22%2C%22im%3Awrite%22%2C%22mpim%3Awrite%22%2C%22reactions%3Aread%22%2C%22reactions%3Awrite%22%2C%22canvases%3Aread%22%2C%22canvases%3Awrite%22%2C%22users%3Aread%22%2C%22users%3Aread.email%22%2C%22lists%3Aread%22%2C%22lists%3Awrite%22%5D%7D%2C%22pkce_enabled%22%3Atrue%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Afalse%2C%22token_rotation_enabled%22%3Atrue%2C%22is_mcp_enabled%22%3Atrue%7D%7D",
+   "appSteps": "Slack only lets its own apps use this server. Create one for your workspace with the button, check that Agents › Slack Model Context Protocol (MCP) Server is on, then paste its Client ID and Client Secret from Basic Information.",
+   "icon": true
+  },
+  {
+   "id": "square",
+   "name": "Square",
+   "description": "Payments, orders, and catalog.",
+   "url": "https://mcp.squareup.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.squareup.com/docs/mcp",
+   "category": "business",
+   "icon": true
+  },
+  {
+   "id": "stripe",
+   "name": "Stripe",
+   "description": "Payments, customers, and subscriptions.",
+   "url": "https://mcp.stripe.com",
+   "auth": "browser",
+   "docsUrl": "https://docs.stripe.com/mcp",
+   "category": "business",
+   "icon": true
+  },
+  {
+   "id": "supabase",
+   "name": "Supabase",
+   "description": "Projects, databases, and development tools.",
+   "url": "https://mcp.supabase.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://supabase.com/docs/guides/ai-tools/mcp",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "tavily",
+   "name": "Tavily",
+   "description": "Web search and page extraction.",
+   "url": "https://mcp.tavily.com/mcp/",
+   "auth": "browser",
+   "docsUrl": "https://docs.tavily.com/documentation/mcp",
+   "category": "search",
+   "icon": false
+  },
+  {
+   "id": "terraform",
+   "name": "Terraform",
+   "description": "Registry modules and HCP Terraform workspaces.",
+   "url": "https://mcp.terraform.io/mcp",
+   "auth": "token",
+   "docsUrl": "https://github.com/hashicorp/terraform-mcp-server",
+   "category": "developer",
+   "tokenUrl": "https://app.terraform.io/app/settings/tokens",
+   "icon": true
+  },
+  {
+   "id": "todoist",
+   "name": "Todoist",
+   "description": "Tasks, projects, due dates, and priorities.",
+   "url": "https://ai.todoist.net/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developer.todoist.com/",
+   "category": "team",
+   "icon": true
+  },
+  {
+   "id": "upstash",
+   "name": "Upstash",
+   "description": "Redis, queues, workflows, and vector databases.",
+   "url": "https://mcp.upstash.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://upstash.com/docs/agent-resources/mcp",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "vercel",
+   "name": "Vercel",
+   "description": "Projects, deployments, and deployment logs.",
+   "url": "https://mcp.vercel.com",
+   "auth": "browser",
+   "docsUrl": "https://vercel.com/docs/agent-resources/vercel-mcp",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "webflow",
+   "name": "Webflow",
+   "description": "Sites, CMS content, and website design.",
+   "url": "https://mcp.webflow.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://developers.webflow.com/mcp/reference/getting-started",
+   "category": "developer",
+   "icon": true
+  },
+  {
+   "id": "wix",
+   "name": "Wix",
+   "description": "Sites and business data.",
+   "url": "https://mcp.wix.com/mcp",
+   "auth": "browser",
+   "docsUrl": "https://dev.wix.com/docs/sdk/articles/use-the-wix-mcp/about-the-wix-mcp",
+   "category": "business",
+   "icon": true
+  },
+  {
+   "id": "zapier",
+   "name": "Zapier",
+   "description": "Actions across 8,000 apps.",
+   "url": "https://mcp.zapier.com/api/v1/connect",
+   "auth": "browser",
+   "docsUrl": "https://docs.zapier.com/mcp/get-started/connect/other",
+   "category": "business",
+   "icon": true
+  }
+ ]
+}
