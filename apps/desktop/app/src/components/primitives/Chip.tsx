@@ -7,7 +7,7 @@ const VARIANTS = {
   trigger: "text-ink-2 not-disabled:hover:bg-hover not-disabled:hover:text-ink aria-expanded:bg-hover-2 aria-expanded:text-ink",
   field: "bg-field text-ink-2 not-disabled:hover:text-ink aria-expanded:bg-hover-2 aria-expanded:text-ink",
   filter:
-    "bg-surface text-ink-2 shadow-btn not-disabled:hover:text-ink aria-checked:bg-ink aria-checked:font-semibold aria-checked:text-on-ink aria-checked:shadow-none",
+    "bg-surface text-ink-2 shadow-btn not-disabled:not-aria-checked:hover:text-ink aria-checked:bg-ink aria-checked:font-semibold aria-checked:text-on-ink aria-checked:shadow-none not-disabled:aria-checked:hover:bg-ink/85",
   static: "bg-field text-ink-2",
 } as const;
 export type ChipVariant = keyof typeof VARIANTS;
