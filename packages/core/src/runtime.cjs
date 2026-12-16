@@ -1082,10 +1082,8 @@ function createRuntime(options) {
     await linkedState(projectPath);
     return chatIds ? scopeStates.chatMessages(projectPath, chatIds) : scopeStates.allMessages(projectPath);
   };
-  const planTools = require("./chat-plan-tools.cjs").createChatPlanTools({
-    read: (chatId) => chats.plan(chatId),
-    update: (chatId, change) => chats.updatePlan(chatId, change),
-  });
+  const mergeApproval = require("./merge-approval.cjs").createMergeApproval({ chatWorktrees, chats, agents });
+  const planTools = require("./chat-plan-tools.cjs").chatPlans(chats);
   secrets = createSecretsWiring({ dataDir, commands, chats, scopeStates, options, mcp: () => localMcp });
   bugReports = require("./runtime/bug-reports-wiring.cjs").createBugReportsForRuntime({
     chats,
@@ -1148,6 +1146,7 @@ function createRuntime(options) {
       (await advisorStore.read(chatId)).some((record) => record.completions?.some((result) => ["pending", "sending"].includes(result.delivery))),
     extraTools: (chatId, context) => [
       ...planTools.definitions(chatId),
+      mergeApproval(chatId),
       ...validation.tools(chatId),
       ...(autopilot?.tools(chatId) ?? []),
       ...secrets.tools(chatId),

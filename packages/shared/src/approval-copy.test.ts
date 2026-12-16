@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alwaysAllowLabel, approvalKind, commandInTitle } from "./approval-copy.ts";
+import { approvalActions, alwaysAllowLabel, approvalKind, commandInTitle } from "./approval-copy.ts";
 
 test("an approval's kind is in words, never the agent's tool name", () => {
   assert.equal(approvalKind({ kind: "command", tool: "Bash" }), "Command");
@@ -15,6 +15,11 @@ test("a short one-line command in the title is not repeated in the details", () 
   const long = `echo ${"x".repeat(90)}`;
   assert.equal(commandInTitle({ command: long }, `Run \`${long}\``), false);
   assert.equal(commandInTitle({}, "Run"), false);
+});
+
+test("only a merge request offers to approve and merge", () => {
+  assert.deepEqual(approvalActions({ kind: "merge" }), { allow: "Approve and merge", deny: "Not now" });
+  assert.deepEqual(approvalActions({ kind: "command" }), { allow: "Allow once", deny: "Deny" });
 });
 
 test("Always allow names what it covers", () => {

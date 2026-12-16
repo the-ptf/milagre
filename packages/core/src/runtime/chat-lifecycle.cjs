@@ -118,14 +118,16 @@ function registerChatControls({
     await agents.interrupt(chatId);
   }
 
-  async function respondPermission({ chatId, requestId, decision }) {
+  const mergeRequest = (id) => typeof id === "string" && id.startsWith("merge:");
+  async function respondPermission({ chatId, requestId, decision }, human = false) {
+    if (mergeRequest(requestId) && (!human || decision === "allow-for-chat")) return false;
     if (typeof requestId === "string" && requestId.startsWith("setup-review-")) return setupReview.respond(chatId, requestId, decision);
     if (typeof requestId === "string" && requestId.startsWith("advisor:")) return advisors()?.respondPermission(chatId, requestId, decision) ?? false;
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
-    personAnswered(request?.chatId);
-    const accepted = await respondPermission(request);
+    if (!mergeRequest(request?.requestId)) personAnswered(request?.chatId);
+    const accepted = await respondPermission(request, true);
     if (accepted) noteHumanActed(request.chatId);
     return accepted;
   });

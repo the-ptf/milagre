@@ -378,3 +378,85 @@ test("missing or repeating review thread pages cannot authorize a merge", async 
     await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec }), /review threads/);
   }
 });
+
+function mergeChat({ decision = "allow", initial = {}, latest = {}, url = "https://github.com/o/r/pull/12" } = {}) {
+  const { createMergeApproval } = require("../merge-approval.cjs");
+  const { PendingPermissions } = require("../agents/permissions.cjs");
+  const events = [];
+  const merges = [];
+  const permissions = new PendingPermissions((event) => events.push(event));
+  permissions.setMode("full");
+  const chats = { runs: { chat: { startedAt: 1 } }, activeTurn: () => ({}) };
+  const head = "1".repeat(40);
+  const versions = [initial, latest];
+  const tool = createMergeApproval({
+    chatWorktrees: async () => [{ path: "/project" }],
+    chats,
+    agents: {
+      isTurnActive: () => true,
+      askApproval: (id, request, options) => {
+        assert.equal(id, "chat");
+        return new Promise((resolve) => {
+          permissions.add(request, resolve, options);
+          permissions.setMode("full");
+          assert.equal(merges.length, 0);
+          assert.equal(permissions.resolve(request.requestId, decision), true);
+          assert.equal(permissions.resolve(request.requestId, "allow"), false);
+        });
+      },
+    },
+    branch: async () => ({ pr: { url, state: "OPEN", isDraft: false, title: "Fix search" } }),
+    read: async (target, options) => {
+      assert.deepEqual(target, { repo: "github.com/o/r", number: 12 });
+      assert.equal(options.confirming, true);
+      return snapshot({ totalChecks: 1, headOid: head, ...versions.shift() });
+    },
+    merge: async (target) => merges.push(target),
+  })("chat");
+  return { run: () => tool.run({ url: "https://github.com/o/r/pull/12" }), events, merges, versions, head };
+}
+
+test("a Chat waits even in Full and merges only the approved PR and commit, once", async () => {
+  const chat = mergeChat();
+  const result = chat.run();
+  await assert.rejects(chat.run(), /already/);
+  assert.match(await result, /GitHub merged/);
+  assert.equal(chat.events[0].kind, "merge");
+  assert.equal(chat.events[0].allowForChat, false);
+  assert.match(chat.events[0].title, /o\/r#12 into main/);
+  assert.equal(chat.versions.length, 0);
+  assert.deepEqual(chat.merges, [{ repo: "github.com/o/r", number: 12, head: chat.head }]);
+});
+
+test("no merge on refusal or cancellation, no prompt for a different PR or one that is not ready", async () => {
+  for (const decision of ["deny", "cancelled"]) {
+    const chat = mergeChat({ decision });
+    assert.match(await chat.run(), /not approved/);
+    assert.equal(chat.versions.length, 1);
+    assert.deepEqual(chat.merges, []);
+  }
+  for (const initial of [
+    { state: "MERGED" },
+    { isDraft: true },
+    { pendingChecks: 1 },
+    { unresolvedThreads: ["t"] },
+    { mergeState: "BLOCKED" },
+    { reviewDecision: "CHANGES_REQUESTED" },
+  ]) {
+    const chat = mergeChat({ initial });
+    await assert.rejects(chat.run(), /before asking/);
+    assert.deepEqual(chat.events, []);
+    assert.deepEqual(chat.merges, []);
+  }
+  const other = mergeChat({ url: "https://github.com/o/r/pull/13" });
+  await assert.rejects(other.run(), /in this Chat/);
+  assert.deepEqual(other.events, []);
+});
+
+test("approval expires when the head, target branch or readiness changes", async () => {
+  for (const latest of [{ headOid: "2".repeat(40) }, { baseRef: "release" }, { failingChecks: ["test"] }, { state: "CLOSED" }]) {
+    const chat = mergeChat({ latest });
+    await assert.rejects(chat.run(), /fresh approval/);
+    assert.deepEqual(chat.merges, []);
+  }
+});

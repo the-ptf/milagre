@@ -210,4 +210,17 @@ async function mergeWatchedPullRequest({ repo, number, head }, { exec = defaultE
   if (response.merged !== true) throw new Error(response.message || "GitHub did not merge this PR.");
 }
 
-module.exports = { mergeStateReady, mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, isGreen, BABYSIT_MARKER };
+function readyToMerge(snapshot) {
+  return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
+}
+
+module.exports = {
+  readyToMerge,
+  mergeStateReady,
+  mergeWatchedPullRequest,
+  parsePullRequestUrl,
+  readPullRequestSnapshot,
+  diffSnapshots,
+  isGreen,
+  BABYSIT_MARKER,
+};

@@ -3,7 +3,7 @@ import type { ModelProvider } from "./model.ts";
 
 export interface PermissionRequest {
   requestId: string;
-  kind: "command" | "edit" | "other" | "delegation" | "setup";
+  kind: "command" | "edit" | "other" | "delegation" | "setup" | "merge";
   setup?: { projectPath: string; source: string; computer: string };
   tool: string;
   title: string;

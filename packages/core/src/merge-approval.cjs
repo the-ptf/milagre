@@ -1,0 +1,69 @@
+const { randomUUID } = require("node:crypto");
+const { z } = require("zod");
+const { readPullRequestState } = require("./pull-request.cjs");
+const { mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, readyToMerge } = require("./routines/pull-request-watch.cjs");
+
+function createMergeApproval({ chatWorktrees, chats, agents, branch = readPullRequestState, read = readPullRequestSnapshot, merge = mergeWatchedPullRequest }) {
+  const pending = new Set();
+
+  async function request(chatId, url) {
+    const startedAt = chats.runs[chatId]?.startedAt;
+    const active = () => startedAt != null && chats.runs[chatId]?.startedAt === startedAt && agents.isTurnActive(chatId);
+    if (!active() || chats.activeTurn(chatId)?.guard?.runner) throw new Error("Request merge approval from the active Chat working on this PR.");
+    const target = parsePullRequestUrl(url);
+    if (!target || !Number.isSafeInteger(target.number)) throw new Error("Use the full GitHub pull request URL.");
+    const roots = await chatWorktrees(chatId);
+    const matches = await Promise.all(roots.map(({ path }) => branch(path)));
+    const pr = matches.find((match) => match.pr?.url === url)?.pr;
+    if (pr?.state !== "OPEN" || pr.isDraft !== false) throw new Error("This URL must be an open, non-draft PR for a branch in this Chat.");
+    const snapshot = await read(target, { confirming: true });
+    if (!readyToMerge(snapshot)) throw new Error("Resolve pending checks, reviews and conflicts before asking to merge.");
+    if (!active()) throw new Error("The turn changed. Do not merge.");
+    const decision = await agents.askApproval(
+      chatId,
+      {
+        requestId: `merge:${randomUUID()}`,
+        kind: "merge",
+        tool: "Merge approval",
+        title: `Merge ${target.repo.replace(/^github\.com\//, "")}#${target.number} into ${snapshot.baseRef}?`,
+        description: `${pr.title} · Squash ${snapshot.headOid.slice(0, 7)}`,
+        allowForChat: false,
+      },
+      { everyMode: true },
+    );
+    if (decision !== "allow") return "Merge not approved. Leave the PR open. Do not merge or ask again unless the owner requests it.";
+    const fresh = await read(target, { confirming: true });
+    if (!readyToMerge(fresh) || fresh.headOid !== snapshot.headOid || fresh.baseRef !== snapshot.baseRef || !active())
+      throw new Error("The PR or turn changed. Do not merge. Review the PR and request fresh approval when it is ready.");
+    try {
+      await merge({ ...target, head: snapshot.headOid });
+    } catch (error) {
+      throw new Error(`Merge unconfirmed. Check GitHub before requesting a new approval. Do not retry the merge directly. ${error.message}`, { cause: error });
+    }
+    return `The owner approved and GitHub merged ${url} into ${snapshot.baseRef}. Report the result. Do not merge again.`;
+  }
+
+  return (chatId) => ({
+    name: "request_merge_approval",
+    description:
+      "Pass the full pull request link as url only when the owner's approval is the last step for this Chat's ready GitHub PR. Waits for the owner in Chat and squash merges the approved commit if still ready. Never merge separately.",
+    input: {
+      url: z
+        .string()
+        .regex(/^https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/)
+        .describe("Full GitHub PR URL, e.g. https://github.com/owner/repo/pull/42"),
+    },
+    readOnly: false,
+    async run({ url }) {
+      if (pending.has(chatId)) throw new Error("This Chat already has a merge request in progress.");
+      pending.add(chatId);
+      try {
+        return await request(chatId, url);
+      } finally {
+        pending.delete(chatId);
+      }
+    },
+  });
+}
+
+module.exports = { createMergeApproval };

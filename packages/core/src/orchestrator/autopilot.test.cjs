@@ -71,6 +71,7 @@ test("allows a reversible edit in a task Chat at once and notes it on the card",
 test("never answers an irreversible command, and leaves other Chats alone", async (t) => {
   const { pilot, calls, timers } = setup(t, { trust: { "approval:command": { answered: 9, corrected: 0 } } });
   pilot.observe(CHAT, { type: "permission-request", requestId: "r2", kind: "command", command: "gh pr merge 212 --squash" });
+  pilot.observe(CHAT, { type: "permission-request", requestId: "merge:1", kind: "merge", title: "Merge PR #42?" });
   pilot.observe("/p/app#8", { type: "permission-request", requestId: "r3", kind: "edit" });
   await settle();
   assert.equal(calls.permissions.length, 0);
