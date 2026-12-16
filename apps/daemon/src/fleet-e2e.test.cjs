@@ -208,6 +208,18 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
+test("Fleet checks all-Projects access again before delivering Today assignments", async () => {
+  const permission = { access: "full", projects: ["/shared"], allProjects: true };
+  const policy = require("./fleet-policy.cjs").createFleetPolicy(() => permission);
+  await assert.rejects(
+    policy.call("linear:issues", [{ today: true }], () => {
+      permission.allProjects = false;
+      return { issues: [{ title: "Private" }] };
+    }),
+    { status: 403 },
+  );
+});
+
 test("Fleet supplies the PR scope and rechecks it before returning a list", async () => {
   let projects = ["/shared"];
   const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects }));

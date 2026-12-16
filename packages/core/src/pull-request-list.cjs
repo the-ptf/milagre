@@ -524,7 +524,7 @@ function pullRequestTools({ read, act, host, scope, inProjectScope, caller }) {
           }))
           .filter((item) => item.projects.length)
           .toSorted((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
-        return { ...list, items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };
+        return { ...(active.projectPaths === "*" ? list : {}), items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };
       },
     ),
     act(

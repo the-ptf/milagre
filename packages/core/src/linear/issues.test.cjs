@@ -122,6 +122,29 @@ test("Today shares simultaneous reads and reconciles resumed assignments before 
   }
 });
 
+test("Today resumes verification even when Linear returns short membership pages", async () => {
+  const linear = fakeLinear({
+    answer: (document, { after }) => {
+      const index = Number(after);
+      const url = node(`ENG-${index}`).url;
+      const nodes = [document.includes("query TodayMembers") ? { url } : node(`ENG-${index}`)];
+      const pageInfo = { hasNextPage: index < 65, endCursor: String(index + 1) };
+      return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo } } };
+    },
+  });
+  const service = createLinearIssues({ linear });
+  const read = () => service.list("", { today: true });
+  for (let i = 1; i <= 4; i++) {
+    assert.equal((await read()).today, false);
+    assert.equal(linear.calls.length, 32 * i);
+  }
+  const verified = await read();
+  assert.equal(verified.today, true);
+  assert.equal(verified.issues.length, 66);
+  assert.equal(linear.calls.length, 132);
+  assert.equal(linear.calls[128].variables.after, "62");
+});
+
 test("Today isolates overlapping Linear scans when the connected account changes", async () => {
   const workspaces = [acme];
   const held = Promise.withResolvers();

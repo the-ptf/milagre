@@ -176,10 +176,17 @@ test("scoped PR reads search only shared repositories and exclude private Projec
     projects: () => projects.map((project) => project.path),
     loaded: (title) => ({ sessions: { 1: { id: 1, title, summary: { pullRequests: [pr.url] } } } }),
   };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
   const queries = [];
   const pullRequestListExec = async (_, args) => {
     if (args[0] === "auth") return { stdout: "token" };
     queries.push(args.join(" "));
+    if (args.some((arg) => arg.startsWith("q="))) {
+      started.resolve();
+      await release.promise;
+    }
     const data = args.some((arg) => arg.startsWith("q="))
       ? { search: { nodes: [{ ...pr, state: "MERGED", repository: { nameWithOwner: "example/project" } }] } }
       : { r0: { nameWithOwner: "example/project" } };
@@ -190,7 +197,11 @@ test("scoped PR reads search only shared repositories and exclude private Projec
     service.close();
     await fs.rm(dataDir, { recursive: true, force: true });
   });
-  const result = await commands.get("pull-requests:list")({}, { projectPaths: ["/shared"], state: "merged", updatedSince: Date.now() });
+  const pending = commands.get("pull-requests:list")({}, { projectPaths: ["/shared"], state: "merged", updatedSince: Date.now() });
+  await started.promise;
+  const other = commands.get("pull-requests:list")({}, { projectPaths: [], state: "merged" });
+  release.resolve();
+  const [result, empty] = await Promise.all([pending, other]);
   assert.deepEqual(result.repos, ["example/project"]);
   assert.deepEqual(
     result.items[0].projects.map((project) => project.path),
@@ -198,8 +209,11 @@ test("scoped PR reads search only shared repositories and exclude private Projec
   );
   assert.deepEqual(result.items[0].chats, [{ projectPath: "/shared", chatId: 1, title: "/shared" }]);
   assert.ok(queries.every((query) => !query.includes("private")));
-  const empty = await commands.get("pull-requests:list")({}, { projectPaths: [], state: "merged" });
   assert.deepEqual(empty.items, []);
+  const searches = () => queries.filter((query) => query.includes(" q=repo:")).length;
+  assert.equal(searches(), 1);
+  t.mock.timers.tick(60_000);
+  await waitUntil(() => searches() === 2);
 });
 
 test("the review agent's reports go through the runtime: off until switched on, then read back and triaged", async (t) => {

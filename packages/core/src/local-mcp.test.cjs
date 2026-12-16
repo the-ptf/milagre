@@ -1826,6 +1826,9 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
   Object.assign(host, {
     chats: async () => chats,
     pullRequests: async () => ({
+      pages: 42,
+      hasMore: true,
+      repos: ["private/repo"],
       items: Array.from({ length: 70 }, (_, number) => ({
         number,
         updatedAt: new Date(Date.UTC(2026, 0, 1 + ((number * 37) % 70))).toISOString(),
@@ -1863,6 +1866,7 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
 
   const prs = await run("pull_requests_list", { state: "all", limit: 20 });
   assert.deepEqual([prs.items.length, prs.more], [20, 50]);
+  assert.deepEqual(Object.keys(prs).sort(), ["items", "more"]);
   assert.deepEqual(prs.items[0].projects, [{ path: projectPath }]);
   assert.deepEqual(prs.items[0].chats, [{ projectPath, chatId: 1, title: "Shared" }]);
   assert.equal(prs.items[0].updatedAt, "2026-03-11T00:00:00.000Z", "newest first, whatever order the queries finished in");

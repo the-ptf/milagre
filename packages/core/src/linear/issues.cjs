@@ -98,20 +98,18 @@ function createTodayIssues(linear, now) {
   }
 
   async function reconcile(workspace, scan, remaining) {
-    if (remaining < TODAY_PAGES_PER_READ && remaining * TODAY_MEMBERS_PAGE < scan.issues.size) return;
-    const members = new Set();
-    const cursors = new Set();
-    let after = null;
+    const check = (scan.check ??= { members: new Set(), cursors: new Set(), after: null });
     while (remaining-- > 0) {
-      const { nodes, pageInfo } = await page(workspace, scan, TODAY_MEMBERS, after);
-      for (const node of nodes) members.add(node.url);
-      after = nextCursor(pageInfo, cursors);
-      if (after) continue;
-      for (const url of scan.issues.keys()) if (!members.has(url)) scan.issues.delete(url);
-      scan.complete = members.size === scan.issues.size;
+      const { nodes, pageInfo } = await page(workspace, scan, TODAY_MEMBERS, check.after);
+      for (const node of nodes) check.members.add(node.url);
+      check.after = nextCursor(pageInfo, check.cursors);
+      if (check.after) continue;
+      for (const url of scan.issues.keys()) if (!check.members.has(url)) scan.issues.delete(url);
+      scan.complete = check.members.size === scan.issues.size;
+      scan.check = null;
+      if (!scan.complete) scans.delete(workspace);
       break;
     }
-    if (!scan.complete) scans.delete(workspace);
   }
 
   async function advance(workspace, scan) {

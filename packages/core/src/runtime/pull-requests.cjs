@@ -90,15 +90,34 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       onChange: (state) => emit("pull-requests:list-changed", { state }),
       sweepEvery: PULL_REQUEST_SWEEP_MS,
     });
-  let scoped;
-  function listFor(paths) {
-    if (!paths) return pullRequestList;
+  const scoped = new Map();
+  async function listFor(paths, request) {
+    if (!paths) return pullRequestList.list(request);
     const key = JSON.stringify([...paths].sort());
-    if (scoped?.key !== key) {
-      scoped?.list.close();
-      scoped = { key, list: createPullRequestList({ exec: options.pullRequestListExec, onChange: (state) => emit("pull-requests:list-changed", { state }) }) };
+    let reader = scoped.get(key);
+    if (!reader) {
+      const list = createPullRequestList({
+        exec: options.pullRequestListExec,
+        onChange: (state) => emit("pull-requests:list-changed", { state }),
+        sweepEvery: PULL_REQUEST_SWEEP_MS,
+      });
+      reader = { list, active: 0, idle: null };
+      scoped.set(key, reader);
     }
-    return scoped.list;
+    clearTimeout(reader.idle);
+    reader.active++;
+    try {
+      return await reader.list.list(request);
+    } finally {
+      reader.active--;
+      if (!reader.active && scoped.get(key) === reader) {
+        reader.idle = setTimeout(() => {
+          reader.list.close();
+          scoped.delete(key);
+        }, 10 * PULL_REQUEST_SWEEP_MS);
+        reader.idle.unref?.();
+      }
+    }
   }
   function chatsByUrl(paths) {
     const byUrl = new Map();
@@ -126,7 +145,7 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     const paths = Array.isArray(request?.projectPaths) ? new Set(request.projectPaths) : null;
     const byUrl = chatsByUrl(paths);
     const projects = await pullRequestProjects(commands);
-    return listFor(paths).list({
+    return listFor(paths, {
       projects: paths ? projects.filter((project) => paths.has(project.path)) : projects,
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
@@ -194,7 +213,11 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     gitHandlers: { review, pullRequestChanged: (folder) => pullRequestWatch?.poke(folder) },
     close: () => {
       pullRequestWatch?.close();
-      scoped?.list.close();
+      for (const reader of scoped.values()) {
+        clearTimeout(reader.idle);
+        reader.list.close();
+      }
+      scoped.clear();
       pullRequestList.close?.();
       review.close?.();
     },
