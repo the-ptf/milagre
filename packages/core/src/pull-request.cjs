@@ -186,13 +186,35 @@ function fromGraphql(node) {
 }
 const PULL_REQUEST_FIELDS = "number url state title isDraft reviewDecision mergeStateStatus commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
 
+function actionsJob(check) {
+  if (!check?.workflowName || !check.name || check.status !== "COMPLETED") return null;
+  const match = /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/actions\/runs\/(\d+)\/job\/\d+$/.exec(check.detailsUrl);
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
+  return { key: JSON.stringify([match[1], check.workflowName, check.name]), run: Number(match[2]) };
+}
+
+function currentChecks(rollup) {
+  if (!Array.isArray(rollup)) return [];
+  const passed = new Map();
+  for (const check of rollup) {
+    if (check?.conclusion !== "SUCCESS") continue;
+    const job = actionsJob(check);
+    if (job) passed.set(job.key, Math.max(job.run, passed.get(job.key) ?? 0));
+  }
+  return rollup.filter((check) => {
+    if (check?.conclusion !== "CANCELLED") return true;
+    const job = actionsJob(check);
+    return !job || (passed.get(job.key) ?? 0) <= job.run;
+  });
+}
+
 function checksState(rollup) {
   if (typeof rollup === "string")
     return ROLLUP_FAILED.has(rollup) ? "failed" : RUNNING_STATES.has(rollup) ? "running" : rollup === "SUCCESS" ? "passed" : undefined;
   if (!Array.isArray(rollup)) return undefined;
   let running = false;
   let seen = false;
-  for (const check of rollup) {
+  for (const check of currentChecks(rollup)) {
     if (!check || typeof check !== "object") continue;
     const outcome = typeof check.conclusion === "string" ? check.conclusion : typeof check.state === "string" ? check.state : "";
     if (!outcome && typeof check.status !== "string") continue;
@@ -224,6 +246,7 @@ async function listOpenPullRequests(cwd, exec = execFileAsync) {
 }
 
 module.exports = {
+  currentChecks,
   listOpenPullRequests,
   readPullRequest,
   readPullRequestState,

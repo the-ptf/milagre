@@ -210,6 +210,28 @@ function fakeExec(overrides = {}) {
   return { exec, calls };
 }
 
+test("a later successful Actions run supersedes a cancellation only for the same workflow and job", async () => {
+  const job = (run, conclusion) => ({
+    name: "policy",
+    workflowName: "PR policy",
+    status: "COMPLETED",
+    conclusion,
+    detailsUrl: `https://github.com/o/r/actions/runs/${run}/job/123`,
+  });
+  const cancelled = job(2, "CANCELLED");
+  const passed = job(3, "SUCCESS");
+  const failures = async (...statusCheckRollup) => {
+    const { exec } = fakeExec({ view: { statusCheckRollup } });
+    return (await readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec })).failingChecks;
+  };
+  assert.deepEqual(await failures(passed, cancelled), []);
+  assert.deepEqual(await failures(cancelled, job(1, "SUCCESS")), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, workflowName: "Other" }), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, name: "unit" }), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, detailsUrl: undefined }), ["policy"]);
+  assert.deepEqual(await failures(job(2, "FAILURE"), passed), ["policy"]);
+});
+
 test("readPullRequestSnapshot reads the PR, its threads and its checks", async () => {
   const { exec, calls } = fakeExec();
   const result = await readPullRequestSnapshot({ repo: "ghe.example.com/o/r", number: 12 }, { exec, env: { PATH: "/bin" }, settings: settings() });
