@@ -38,7 +38,16 @@ window.milagre = {
     { path: "/work/shop", name: "shop" },
     { path: "/work/api", name: "api" },
   ],
-  listProjects: async () => [],
+  listProjects: async () => [
+    { id: "p-shop", path: "/work/shop", name: "shop" },
+    { id: "p-api", path: "/work/api", name: "api" },
+  ],
+  getLinks: async () => [...(window.links ??= [])],
+  onLinksChanged: () => () => {},
+  addLink: async (a, b) => {
+    (window.links ??= []).push({ id: "l1", a, b, created_at: "" });
+    return [...window.links];
+  },
   listNamedLinks: async () => [],
   getProjectImage: async () => null,
   listEditors: async () => [],
@@ -312,6 +321,10 @@ async function browserChecks() {
       `(() => { const r = ${row(8)}.querySelector("[data-row]").getBoundingClientRect(); ${row(8)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 })); })()`,
     );
     await waitFor(`!!document.querySelector("[data-chat-menu]")`);
+    // A running Chat's transcript follows its output; that scroll can't move the row, so the menu stays.
+    await evaluate(`document.querySelector("main").dispatchEvent(new Event("scroll"))`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(await evaluate(`!!document.querySelector("[data-chat-menu]")`), true, "A scroll elsewhere keeps the row menu open");
     // With no Project headings in One list, a row's menu is the way to its Project's Designs page.
     await evaluate(`window.addEventListener("milagre:design-library", (event) => (window.libraryOpened = event.detail), { once: true })`);
     await evaluate(`[...document.querySelectorAll("[data-chat-menu] button")].find((button) => button.textContent === "Designs").click()`);
@@ -322,6 +335,37 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector("[data-chat-menu]")`);
     await evaluate(`document.querySelector("[data-chat-menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(`!document.querySelector("[data-chat-menu]")`);
+    await evaluate(
+      `${row(8)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: ${row(8)}.getBoundingClientRect().left + 20, clientY: ${row(8)}.getBoundingClientRect().top + 10 }))`,
+    );
+    await waitFor(`!!document.querySelector("[data-chat-menu]")`);
+    await evaluate(`${row(8)}.closest("aside").dispatchEvent(new Event("scroll"))`);
+    await waitFor(`!document.querySelector("[data-chat-menu]")`);
+
+    const middle = (id) =>
+      evaluate(`(() => { const r = ${row(id)}.getBoundingClientRect(); return { x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 2) }; })()`);
+    const mouse = (type, { x, y }, down = true) =>
+      window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1, modifiers: type === "mouseMove" && down ? ["leftButtonDown"] : [] });
+    const from = await middle(8);
+    const onto = await middle(4);
+    mouse("mouseMove", from, false);
+    mouse("mouseDown", from);
+    for (let step = 1; step <= 8; step++) {
+      mouse("mouseMove", { x: from.x, y: Math.round(from.y + ((onto.y - from.y) * step) / 8) });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    await waitFor(`document.querySelector("[data-chat-list-flat] [data-drop-target]")?.dataset.dropTarget === "link"`);
+    await screenshot("link-target");
+    mouse("mouseUp", onto);
+    await waitFor(`!!document.querySelector("[data-link-popover]")`);
+    assert.equal(await evaluate(`!!document.querySelector("[data-chat-list-flat] [data-drop-target]")`), false, "The target clears on drop");
+    await evaluate(`document.querySelector("[data-link-confirm]").click()`);
+    await waitFor(`window.links?.length === 1`);
+    assert.deepEqual(
+      await evaluate(`[window.links[0].a.project_id, window.links[0].b.project_id]`),
+      ["p-shop", "p-api"],
+      "Dropping a Chat on another's middle links their Worktrees",
+    );
     assert.equal(await evaluate(`document.querySelector("[data-one-list-header]")`), null, "No All Chats header");
     assert.deepEqual(
       await evaluate(
@@ -395,7 +439,7 @@ async function browserChecks() {
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle asking to Link them), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed",
     );
     app.exit(0);
   } catch (error) {
