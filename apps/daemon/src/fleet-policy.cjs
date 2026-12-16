@@ -1,5 +1,7 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
+const { peerPolicy } = require("./peer-policy.cjs");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
   throw Object.assign(new Error("Outside this device's Fleet access."), {
@@ -21,6 +23,8 @@ const reads = new Set([
 ]);
 const owned = new Set(["browser:list", "agent:answer-question", "agent:respond-permission", "browser:open"]);
 const emptyLists = new Set(["link:list", "canvas:links", "agent:ports"]);
+const scopedRoutes = new Set(["/snapshot", "/chat-messages", "/message", "/runs", "/search", "/live"]);
+const allScopeRoutes = new Set(["/search-all", "/attention", "/inbox", "/live"]);
 const filePath = require("node:path");
 const fs = require("node:fs/promises");
 async function sharedRoots(projects, invoke) {
@@ -42,7 +46,7 @@ async function within(roots, data) {
   const canonical = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
   return canonical.some((root) => root && (data === root || data.startsWith(root + filePath.sep)));
 }
-function fleetPageLeases(grant, requireProject) {
+function fleetPageLeases(shares, requireProject) {
   const leases = new Map();
   let closed = false;
   async function open(args, invoke) {
@@ -56,7 +60,7 @@ function fleetPageLeases(grant, requireProject) {
     if (!page && !local) refused();
     const result = await invoke("browser:page-url", [{ url: target.href }]);
     const release = () => invoke("browser:release-page-url", [{ id: result.id }]);
-    if (closed || !grant()?.projects.includes(project)) {
+    if (closed || !shares(project)) {
       await release();
       refused();
     }
@@ -90,17 +94,21 @@ async function newProjectSecretOnly({ chatId, requestId, answers }, invoke) {
 function createFleetPolicy(access) {
   const viewers = new Map();
   const uploads = new Map();
-  const pages = fleetPageLeases(access, requireProject);
+  const pages = fleetPageLeases(shares, requireProject);
   function grant() {
     return access() || refused();
   }
+  function shares(scope) {
+    const permission = access();
+    return Boolean(permission) && (permission.projects.includes(scope) || (permission.access === "full" && isLinkScopeKey(scope)));
+  }
   function requireProject(path) {
-    if (!grant().projects.includes(path)) refused();
+    if (!shares(path)) refused();
   }
   function scopedRuns(value) {
     return {
       ...value,
-      runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => grant().projects.includes(projectOfKey(key)))),
+      runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => shares(projectOfKey(key)))),
     };
   }
   async function attachments(request, permission, invoke) {
@@ -133,13 +141,14 @@ function createFleetPolicy(access) {
       refused();
     const { files, images } = await attachments(request, permission, invoke);
     if (!body.trim() && !files.length && !images.length) refused();
+    if (permission.access === "full") return invoke("chat:send", [{ ...request, prompt: typeof prompt === "string" ? prompt : body, files, images }]);
     return invoke("chat:send", [
       {
         projectPath,
         sessionId,
         worktreeId,
         body,
-        prompt: permission.access === "full" && typeof prompt === "string" ? prompt : body,
+        prompt: body,
         files,
         images,
         clientMessageId,
@@ -150,6 +159,11 @@ function createFleetPolicy(access) {
         permissionMode: "ask",
       },
     ]);
+  }
+  async function confineAttachments(method, args, invoke, permission) {
+    const request = args[0] ?? {};
+    if (method === "chat:edit") requireProject(request.projectPath);
+    return invoke(method, [{ ...request, ...(await attachments(request, permission, invoke)) }, ...args.slice(1)]);
   }
   async function upload(request, invoke) {
     if (grant().access !== "full") refused();
@@ -171,46 +185,16 @@ function createFleetPolicy(access) {
   }
   async function call(method, args, invoke) {
     const permission = grant();
-    if (method.startsWith("terminal:"))
-      throw Object.assign(new Error("Terminals aren't available through Fleet. Pair this device with the computer directly to use one."), { status: 403 });
+    const full = permission.access === "full";
+    if (method.startsWith("terminal:") && !full) throw Object.assign(new Error("Terminals need full Fleet access to this computer."), { status: 403 });
     if (lists.has(method)) return (await invoke(method, [])).filter((p) => permission.projects.includes(p.path));
-    if (emptyLists.has(method)) return method === "agent:ports" ? {} : [];
-    if (method === "chats:home") return null;
-    if (method === "daemon:status")
+    if (emptyLists.has(method) && !full) return method === "agent:ports" ? {} : [];
+    if (method === "chats:home" && !full) return null;
+    if (method === "daemon:status" && !full)
       return {
         protocolVersion: 1,
         capabilities: ["desktop-peer-v1", "chat-pages-v1", "result-pages-v1", "snapshot-pages-v1"],
-        methods: [
-          ...reads,
-          ...lists,
-          "chat:send",
-          "chat:runs",
-          "daemon:snapshot",
-          "daemon:snapshot-page",
-          "daemon:result-page",
-          ...(permission.access === "full"
-            ? [
-                ...owned,
-                "project:files",
-                "attachment:preview",
-                "attachment:read",
-                "worktree:create",
-                "chat:ports",
-                "browser:page-url",
-                "browser:keep-page-url",
-                "browser:release-page-url",
-                "media:read",
-                "git:diff-file",
-                "git:diff-files",
-                "git:changes",
-                "browser:frame",
-                "browser:status",
-                "browser:input",
-                "browser:control",
-                "browser:close",
-              ]
-            : []),
-        ],
+        methods: [...reads, ...lists, "chat:send", "chat:runs", "daemon:snapshot", "daemon:snapshot-page", "daemon:result-page"],
       };
     if (method === "daemon:state-patches") return invoke(method, args);
     if (method === "chat:set-open" || method === "daemon:focus") return null;
@@ -221,7 +205,7 @@ function createFleetPolicy(access) {
       return invoke(method, method.startsWith("project:") ? [args[0]] : args);
     }
     if (method === "chat:send") return send(args, invoke, permission);
-    if (permission.access === "full") return fullControl(method, args, invoke, permission);
+    if (full) return fullControl(method, args, invoke, permission);
     return refused();
   }
   async function fullControl(method, args, invoke, permission) {
@@ -263,21 +247,23 @@ function createFleetPolicy(access) {
       if (method === "browser:list") return { ...result, others: [] };
       return result;
     }
-    throw Object.assign(new Error(method + " is unavailable with this Fleet access."), { status: 403 });
+    if (method === "chat:edit" || method === "link:send") return confineAttachments(method, args, invoke, permission);
+    return invoke(method, args);
   }
   function snapshot(value) {
-    const allowed = grant().projects;
+    const permission = grant();
+    const full = permission.access === "full";
     return {
-      projects: value.projects.filter((p) => allowed.includes(p.path)),
-      links: [],
-      ports: {},
+      projects: value.projects.filter((p) => permission.projects.includes(p.path)),
+      links: full ? value.links : [],
+      ports: full ? value.ports : {},
       runs: scopedRuns(value.runs),
       eventSeq: value.eventSeq,
     };
   }
   function route(method, url) {
-    grant();
-    if (method === "POST" && (url.pathname === "/rpc" || (url.pathname === "/attachments" && grant().access === "full"))) return;
+    const full = grant().access === "full";
+    if (method === "POST" && (url.pathname === "/rpc" || (url.pathname === "/attachments" && full))) return;
     if (method !== "GET") refused();
     if (url.pathname === "/chat-lists") {
       const paths = JSON.parse(url.searchParams.get("paths") ?? "null");
@@ -285,21 +271,24 @@ function createFleetPolicy(access) {
       for (const path of paths) requireProject(path);
       return;
     }
-    if (
-      !["/snapshot", "/chat-messages", "/message", "/runs", "/search", "/live"].includes(url.pathname) &&
-      !(url.pathname === "/media" && grant().access === "full")
-    )
-      refused();
-    requireProject(url.searchParams.get("projectPath"));
+    const scope = url.searchParams.get("projectPath");
+    const anyScope = full && allScopeRoutes.has(url.pathname);
+    if (anyScope && !scope) return;
+    if (!anyScope && !scopedRoutes.has(url.pathname) && !(full && url.pathname === "/media")) refused();
+    requireProject(scope);
   }
   function event(channel, payload) {
     const permission = access();
     if (!permission) return false;
+    const chat = typeof payload?.chatId === "string" ? projectOfKey(payload.chatId) : undefined;
+    if (permission.access === "full") {
+      const scope = chat ?? (channel === "project:state" ? payload?.path : payload?.projectPath);
+      return typeof scope !== "string" || shares(scope);
+    }
     if (channel === "project:state") return permission.projects.includes(payload?.path);
-    return (
-      ["agent:event", "chat:btw-event"].includes(channel) && typeof payload?.chatId === "string" && permission.projects.includes(projectOfKey(payload.chatId))
-    );
+    return ["agent:event", "chat:btw-event"].includes(channel) && chat !== undefined && permission.projects.includes(chat);
   }
-  return { call, upload, media, route, event, snapshot, close: pages.close, denies: () => false };
+  const streams = () => access()?.access === "full";
+  return { call, upload, media, route, event, snapshot, close: pages.close, denies: peerPolicy.denies, streams };
 }
 module.exports = { createFleetPolicy, HEADER };

@@ -65,7 +65,7 @@ function daemonStatus(request, { policy }, { runtime, desktopCommands, computers
       SUBAGENT_TAILS,
       ARCHIVED_SUMMARIES,
       DESKTOP_PEER,
-      ...(policy === peerPolicy ? [PEER_TCP, PEER_PANEL_PAGES] : []),
+      ...(policy?.streams?.() ? [PEER_TCP, PEER_PANEL_PAGES] : []),
       REMOTE_FILES,
     ],
     methods: [
