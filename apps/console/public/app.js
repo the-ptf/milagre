@@ -1,34 +1,41 @@
 import { chart } from "./chart.js";
 import { h, icon } from "./dom.js";
-import { buildTitle, duration, gigabytes, platformName, when } from "./format.js";
+import { duration, gigabytes, platformName, when } from "./format.js";
 
 const REFRESH = 10_000;
 const LOAD_STALE = 2 * 60_000;
 const GITHUB_TOKEN_HELP = "Check the GitHub token in the console's secrets.";
 const RANGES = { hour: { name: "1 hour", span: 3_600_000, start: "1 hour ago" }, day: { name: "24 hours", span: 86_400_000, start: "24 hours ago" } };
+const REPOSITORY = "the-ptf/milagre";
 const STATES = {
-  passed: { icon: "circle-check", name: "Passed", pill: "good" },
-  failed: { icon: "circle-x", name: "Failed", pill: "bad" },
-  stopped: { icon: "circle-slash", name: "Stopped", pill: "" },
-  waiting: { icon: "clock", name: "Waiting", pill: "" },
-  approval: { icon: "circle-alert", name: "Needs approval", pill: "" },
-  running: { name: "Running", pill: "" },
+  passed: { icon: "check", name: "Passed" },
+  failed: { icon: "x", name: "Failed" },
+  stopped: { icon: "minus", name: "Stopped" },
+  waiting: { name: "Waiting" },
+  approval: { name: "Needs approval" },
+  running: { name: "Running" },
+};
+const PLATFORMS = {
+  ios: { name: "iOS App Store build", icon: "apple" },
+  android: { name: "Android build", icon: "bot" },
+  both: { name: "iOS and Android build", icon: "layers" },
 };
 const PAGES = {
-  runners: { name: "Runners", icon: "server", path: () => `runners?range=${state.range}`, draw: runnersPage },
-  updates: { name: "Updates", icon: "cloud-download", path: () => "updates", draw: updatesPage },
-  builds: { name: "Builds", icon: "package", path: () => "builds", draw: buildsPage },
+  overview: { name: "Overview", section: "Project", icon: "layout-grid", load: () => overviewData(), draw: overviewPage },
+  runners: { name: "Runners", section: "Project", icon: "server", load: () => ask(`runners?range=${state.range}`), draw: runnersPage },
+  builds: { name: "Builds", section: "Phone app", icon: "package", load: () => ask("builds"), draw: buildsPage },
+  updates: { name: "Over-the-air updates", short: "Updates", section: "Phone app", icon: "cloud-download", load: () => ask("updates"), draw: updatesPage },
 };
 
-const pageNow = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "runners");
+const pageNow = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "overview");
 const dataKey = (page, range) => (page === "runners" ? `${page}-${range}` : page);
 let updateTurns = 0;
-const state = { page: pageNow(), range: "hour", platform: "all", open: new Set(), data: {}, error: "", saving: false };
+const state = { page: pageNow(), range: "hour", platform: "all", builtOn: "all", status: "all", open: new Set(), data: {}, error: "", saving: false };
 
 const mark = (name) =>
   name === "running"
     ? h("span", { class: "running", role: "img", "aria-label": "Running" })
-    : h("span", { role: "img", "aria-label": STATES[name].name }, icon(STATES[name].icon, name));
+    : h("span", { class: `dot ${name}`, role: "img", "aria-label": STATES[name].name }, STATES[name].icon && icon(STATES[name].icon));
 const link = (href, className, ...children) =>
   h("a", { href, class: className, "data-key": `${className} ${href}`, target: "_blank", rel: "noreferrer" }, ...children);
 const lines = (title, detail, className = "clip") =>
@@ -253,76 +260,239 @@ function runnersPage({ computers, runs, more, at }) {
   ];
 }
 
-function updateRows(update) {
-  const key = `update-${update.id}`;
-  const pill = update.live ? h("span", { class: "pill good" }, "Live") : !update.enabled && h("span", { class: "pill" }, "Off");
-  return [
-    expandable(
-      key,
-      lines(update.title, `${platformName(update.platform)} ${update.label ?? ""} · ${when(update.createdAt, Date.now())}`, "clip two-lines"),
-      pill,
-    ),
-    state.open.has(key) &&
+const platformOf = (job) => (/\bboth\b/i.test(job.name) ? "both" : /\bandroid\b/i.test(job.name) ? "android" : "ios");
+const meta = (...parts) => h("div", { class: "meta" }, ...parts.filter(Boolean).map((part) => (typeof part === "string" ? h("span", {}, part) : part)));
+const select = (name, options, current, choose) =>
+  h(
+    "label",
+    {},
+    name,
+    h(
+      "span",
+      { class: "pick" },
       h(
-        "div",
-        { class: "details" },
-        h(
-          "dl",
-          {},
-          ...facts({
-            "Built from": [update.branch, update.commit].filter(Boolean).join(" "),
-            Reaches: `${platformName(update.platform)} builds with native version ${update.nativeVersion}`,
-          }),
-        ),
-        update.enabled
-          ? h("button", { class: "button danger-ghost", "data-key": `${key}-off`, disabled: state.saving, onclick: () => confirmOff(update) }, "Turn off")
-          : h("button", { class: "button secondary", "data-key": `${key}-on`, disabled: state.saving, onclick: () => turn(update, true) }, "Turn on"),
+        "select",
+        { "data-key": `filter-${name}`, onchange: (event) => choose(event.target.value) },
+        Object.entries(options).map(([key, text]) => h("option", { value: key, selected: key === current }, text)),
       ),
-  ];
+      icon("chevron-down"),
+    ),
+  );
+const builtOn = (job) =>
+  h("div", { class: "who" }, h("span", { class: "tile" }, icon(job.runner ? "laptop" : "cloud")), h("span", { class: "clip" }, job.runner ?? "EAS"));
+
+function buildJobs(builds) {
+  return builds.flatMap((run) => run.jobs.map((job) => ({ ...job, run, platform: platformOf(job) })));
 }
 
-const facts = (pairs) => Object.entries(pairs).flatMap(([name, value]) => (value ? [h("dt", {}, name), h("dd", {}, value)] : []));
-
-function updatesPage({ updates }) {
-  const shown = updates.filter((update) => state.platform === "all" || update.platform === state.platform);
-  return [
+function buildRow(job, now) {
+  const { name, icon: logo } = PLATFORMS[job.platform];
+  return link(
+    job.url,
+    "trow",
     h(
       "div",
-      { class: "top" },
-      h("h1", {}, "Updates"),
-      segments("Platform", { all: "All", ios: "iOS", android: "Android" }, state.platform, (platform) => change({ platform })),
+      { class: "lead" },
+      mark(job.state),
+      h(
+        "div",
+        { class: "grow" },
+        h("div", { class: "title" }, icon(logo), h("span", {}, name)),
+        meta(when(job.startedAt ?? job.run.createdAt, now), icon("clock"), tookOf(job, now)),
+      ),
     ),
-    shown.length ? h("div", { class: "card" }, shown.flatMap(updateRows)) : empty("No updates yet."),
-  ];
+    h("div", { class: "mono clip wide-cell" }, job.run.commit),
+    h("div", { class: "meta wide-cell" }, icon("git-branch"), h("span", { class: "clip" }, job.run.branch)),
+    h("div", { class: "wide-cell" }, builtOn(job)),
+  );
 }
 
 function buildsPage({ builds }) {
   const now = Date.now();
-  const row = (run) => {
-    const runner = run.jobs.find((job) => job.runner)?.runner;
-    const first =
-      run.jobs
-        .map((job) => job.startedAt)
-        .filter(Boolean)
-        .sort()[0] ?? null;
-    const last =
-      run.jobs
-        .map((job) => job.finishedAt)
-        .filter(Boolean)
-        .sort()
-        .at(-1) ?? null;
-    const took = first ? tookOf({ startedAt: first, finishedAt: run.state === "running" ? null : last }, now) : "";
-    const { name, pill } = STATES[run.state];
-    return link(
-      run.url,
-      "row",
-      mark(run.state),
-      lines(buildTitle(run.jobs), [when(run.createdAt, now), runner ? `Built on ${runner}` : "Built on EAS", run.branch].join(" · ")),
-      h("span", { class: `pill ${pill}` }, name),
-      h("span", { class: "number wide" }, took),
+  const runners = [...new Set(buildJobs(builds).map((job) => job.runner ?? "EAS"))];
+  const shown = buildJobs(builds).filter(
+    (job) =>
+      (state.platform === "all" || job.platform === state.platform || job.platform === "both") &&
+      (state.builtOn === "all" || (job.runner ?? "EAS") === state.builtOn) &&
+      (state.status === "all" || job.state === state.status),
+  );
+  return [
+    h("div", { class: "top" }, h("h1", {}, "Builds")),
+    h(
+      "div",
+      { class: "filters" },
+      select("Platform", { all: "All", ios: "iOS", android: "Android" }, state.platform, (platform) => change({ platform })),
+      select("Built on", { all: "All", ...Object.fromEntries(runners.map((name) => [name, name])) }, state.builtOn, (value) => change({ builtOn: value })),
+      select(
+        "Status",
+        { all: "All", ...Object.fromEntries(["passed", "failed", "running", "stopped"].map((key) => [key, STATES[key].name])) },
+        state.status,
+        (status) => change({ status }),
+      ),
+    ),
+    shown.length
+      ? h(
+          "div",
+          { class: "table builds" },
+          h("div", { class: "thead" }, h("span", {}, "Build"), h("span", {}, "Commit"), h("span", {}, "Branch"), h("span", {}, "Built on")),
+          shown.map((job) => buildRow(job, now)),
+        )
+      : empty(builds.length ? "No builds match these filters." : "No builds yet."),
+  ];
+}
+
+function updateRow(update, now) {
+  const status = update.live ? h("span", { class: "pill good" }, "Live") : !update.enabled && h("span", { class: "pill" }, "Off");
+  const flip = () => (update.enabled ? confirmOff(update) : void turn(update, true));
+  return h(
+    "div",
+    { class: `trow${update.enabled ? "" : " off"}` },
+    h(
+      "div",
+      { class: "lead" },
+      mark(update.enabled ? "passed" : "stopped"),
+      h(
+        "div",
+        { class: "grow" },
+        h("div", { class: "title" }, h("span", {}, update.title), status),
+        meta(when(update.createdAt, now), update.label && "·", update.label && `Update ${update.label}`),
+      ),
+    ),
+    h("div", { class: "mono clip wide-cell" }, update.commit ?? ""),
+    h("div", { class: "meta wide-cell" }, icon("fingerprint"), h("span", { class: "clip" }, update.nativeVersion)),
+    h("div", { class: "meta wide-cell" }, icon("git-branch"), h("span", { class: "clip" }, update.branch ?? "")),
+    h("div", { class: "wide-cell", title: platformName(update.platform) }, icon(PLATFORMS[update.platform].icon)),
+    h("button", {
+      class: "switch",
+      role: "switch",
+      "aria-checked": String(update.enabled),
+      "aria-label": `${update.title}, ${update.enabled ? "on" : "off"}`,
+      "data-key": `update-${update.id}`,
+      disabled: state.saving,
+      onclick: flip,
+    }),
+  );
+}
+
+function updatesPage({ updates }) {
+  const now = Date.now();
+  const shown = updates.filter((update) => state.platform === "all" || update.platform === state.platform);
+  return [
+    h("div", { class: "top" }, h("h1", {}, "Over-the-air updates")),
+    h(
+      "div",
+      { class: "filters" },
+      select("Platform", { all: "All", ios: "iOS", android: "Android" }, state.platform, (platform) => change({ platform })),
+    ),
+    shown.length
+      ? h(
+          "div",
+          { class: "table updates" },
+          h(
+            "div",
+            { class: "thead" },
+            h("span", {}, "Update"),
+            h("span", {}, "Commit"),
+            h("span", {}, "Runtime"),
+            h("span", {}, "Branch"),
+            h("span", {}, "Platform"),
+            h("span", {}),
+          ),
+          shown.map((update) => updateRow(update, now)),
+        )
+      : empty("No updates yet."),
+  ];
+}
+
+async function overviewData() {
+  const [runners, builds, updates] = await Promise.all([ask("runners?range=hour"), ask("builds"), ask("updates")]);
+  return { runners, builds, updates };
+}
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+};
+
+function speeds(builds) {
+  const took = (job) => Date.parse(job.finishedAt) - Date.parse(job.startedAt);
+  const passed = buildJobs(builds).filter((job) => job.state === "passed" && job.startedAt && job.finishedAt && job.platform !== "both");
+  return ["ios", "android"].map((platform) => {
+    const mine = passed.filter((job) => job.platform === platform);
+    return {
+      platform,
+      local: median(mine.filter((job) => job.runner).map(took)),
+      eas: median(mine.filter((job) => !job.runner).map(took)),
+    };
+  });
+}
+
+function speedCard({ platform, local, eas }) {
+  const faster = local && eas ? `${(eas / local).toFixed(1)}× faster than EAS` : local ? "No EAS builds to compare" : "No passed build on your computers yet";
+  return h(
+    "div",
+    { class: "card stat" },
+    h("div", { class: "title" }, icon(PLATFORMS[platform].icon), h("span", {}, PLATFORMS[platform].name)),
+    h("div", { class: "value" }, local ? duration(local) : "–", h("span", { class: "small" }, local ? " on your computers" : "")),
+    h("div", { class: "small" }, eas ? `${faster} · EAS took ${duration(eas)}` : faster),
+  );
+}
+
+const overviewCard = (title, logo, page, items, none) =>
+  h(
+    "div",
+    { class: "card" },
+    h("div", { class: "card-head" }, icon(logo), h("span", {}, title), h("a", { href: `#${page}` }, "View all")),
+    items.length ? items : h("div", { class: "empty" }, none),
+  );
+
+function overviewPage({ runners, builds, updates }) {
+  const now = Date.now();
+  const computers = runners.computers.map((computer) =>
+    h(
+      "div",
+      { class: "item" },
+      h("span", { class: "tile" }, icon("laptop")),
+      lines(computer.name, computer.job ? `Running ${computer.job.run.title}` : (computer.load?.latest.chip ?? "Not sending its load yet")),
+      computer.online !== null && h("span", { class: `pill ${computer.online ? "good" : "bad"}` }, computer.online ? "Online" : "Offline"),
+    ),
+  );
+  const recent = buildJobs(builds.builds)
+    .slice(0, 3)
+    .map((job) =>
+      link(job.url, "item", mark(job.state), lines(PLATFORMS[job.platform].name, `${when(job.startedAt ?? job.run.createdAt, now)} · ${job.runner ?? "EAS"}`)),
     );
-  };
-  return [h("div", { class: "top" }, h("h1", {}, "Builds")), builds.length ? h("div", { class: "card" }, builds.map(row)) : empty("No builds yet.")];
+  const live = updates.updates
+    .filter((update) => update.enabled)
+    .slice(0, 3)
+    .map((update) =>
+      h(
+        "a",
+        { class: "item", href: "#updates" },
+        mark("passed"),
+        lines(update.title, `${platformName(update.platform)} · ${when(update.createdAt, now)}`),
+        update.live && h("span", { class: "pill good" }, "Live"),
+      ),
+    );
+  return [
+    h(
+      "div",
+      { class: "overview-head" },
+      h("img", { src: "/icon.png", alt: "" }),
+      h("div", { class: "grow" }, h("h1", {}, "milagre"), h("div", { class: "small" }, REPOSITORY)),
+      link(`https://github.com/${REPOSITORY}`, "outline", icon("workflow"), h("span", { class: "long" }, "Repository"), icon("arrow-up-right")),
+    ),
+    h("h2", { class: "heading" }, "Build & ship"),
+    h(
+      "div",
+      { class: "grid" },
+      overviewCard("Runners", "server", "runners", computers, "No computer runs jobs yet."),
+      overviewCard("Builds", "package", "builds", recent, "No builds yet."),
+      overviewCard("Updates", "cloud-download", "updates", live, "No updates turned on."),
+    ),
+    h("h2", { class: "heading" }, "Your computers vs EAS ", h("span", {}, "median of passed builds")),
+    h("div", { class: "grid" }, speeds(builds.builds).map(speedCard)),
+  ];
 }
 
 function confirmOff(update) {
@@ -379,7 +549,7 @@ async function refresh() {
   const { page, range } = state;
   const turns = updateTurns;
   try {
-    const data = await ask(PAGES[page].path());
+    const data = await PAGES[page].load();
     if (page === "updates" && turns !== updateTurns) return;
     state.data[dataKey(page, range)] = data;
     if (page === state.page) state.error = "";
@@ -409,16 +579,28 @@ function draw() {
   document
     .querySelector("nav")
     .replaceChildren(
-      h("div", { class: "brand" }, "Milagre console"),
-      ...Object.entries(PAGES).map(([key, item]) =>
+      ...[
+        h("div", { class: "brand" }, h("img", { src: "/icon.png", alt: "" }), "Milagre"),
         h(
-          "a",
-          { class: "tab", href: `#${key}`, "data-key": `tab-${key}`, "aria-current": key === state.page && "page" },
-          icon(item.icon),
-          h("span", {}, item.name),
+          "div",
+          { class: "project" },
+          h("img", { src: "/icon.png", alt: "" }),
+          h("div", { class: "grow" }, h("div", {}, "milagre"), h("div", { class: "small" }, REPOSITORY)),
         ),
-      ),
-      h("a", { class: "tab sign-out", href: "/cdn-cgi/access/logout" }, icon("log-out"), h("span", {}, "Sign out")),
+        ...Object.entries(PAGES).flatMap(([key, item], index, all) => [
+          all[index - 1]?.[1].section !== item.section && h("div", { class: "section" }, item.section),
+          h(
+            "a",
+            { class: "tab", href: `#${key}`, "data-key": `tab-${key}`, "aria-current": key === state.page && "page" },
+            icon(item.icon),
+            h("span", { class: item.short ? "long" : "" }, item.name),
+            item.short && h("span", { class: "short" }, item.short),
+          ),
+        ]),
+        h("div", { class: "section links" }, "Links"),
+        link(`https://github.com/${REPOSITORY}/actions`, "tab links", icon("workflow"), h("span", {}, "GitHub Actions"), icon("arrow-up-right", "out")),
+        h("a", { class: "tab sign-out", href: "/cdn-cgi/access/logout" }, icon("log-out"), h("span", {}, "Sign out")),
+      ].filter(Boolean),
     );
   const error = state.error && h("div", { class: "notice error", role: "alert" }, icon("circle-x", "failed"), h("div", { class: "grow" }, state.error));
   const content = data

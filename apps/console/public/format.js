@@ -21,9 +21,3 @@ export function when(time, now) {
 
 export const gigabytes = (bytes) => Math.round(bytes / GB);
 export const platformName = (platform) => (platform === "ios" ? "iOS" : "Android");
-
-export function buildTitle(jobs) {
-  const names = jobs.map((job) => job.name).join(" ");
-  const platforms = [/\b(ios|both)\b/i.test(names) && "iOS", /\b(android|both)\b/i.test(names) && "Android"].filter(Boolean);
-  return platforms.length ? `${platforms.join(" and ")} build` : "Phone build";
-}

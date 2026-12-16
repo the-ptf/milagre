@@ -59,6 +59,7 @@ const run = (id: number, extra: object = {}) => ({
   name: "CI",
   display_title: `Run ${id}`,
   head_branch: "main",
+  head_sha: "6ae483d9c0b1e2f3a4b5c6d7e8f90a1b2c3d4e5f",
   status: "in_progress",
   conclusion: null,
   created_at: "2026-12-15T11:40:00Z",
@@ -188,6 +189,7 @@ test("a cancelled build stays in Builds, without the jobs it skipped", async () 
   const { builds } = await (await call("GET", "/api/builds")).json();
   const stopped = builds.find((item: { id: number }) => item.id === 6);
   assert.deepEqual([stopped.state, stopped.jobs.map((item: { name: string }) => item.name)], ["stopped", ["Release ios"]]);
+  assert.equal(stopped.commit, "6ae483d", "a build names its commit");
 });
 
 test("open pages share one read of GitHub until it is old, and a failed read is tried again", async () => {
