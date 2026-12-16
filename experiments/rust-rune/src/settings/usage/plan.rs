@@ -134,7 +134,7 @@ pub fn controls(s: &State, look: Look, layer: &mut Layer) -> El {
     row().gap(8.0).center_y().child(pick).child(refresh)
 }
 
-fn bar(look: Look, used: f64, display: UsageDisplay, tone: Option<UsageTone>) -> El {
+pub(in crate::settings) fn bar(look: Look, used: f64, display: UsageDisplay, tone: Option<UsageTone>) -> El {
     let t = look.t;
     let fill = match tone {
         Some(UsageTone::Warning) => t.orange,
