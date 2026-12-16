@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { tap } from "./primitives/tap";
-import { recognitionVocabulary, type VocabularyCorrection, fixUpModelName, speechModelFor } from "@milagre/shared/dictation";
+import { recognitionVocabulary, type VocabularyCorrection, fixUpModelName } from "@milagre/shared/dictation";
 import {
   ERRORS,
   IDLE,
@@ -17,7 +17,7 @@ import {
 import { askForMicrophone, newVoiceTake, type VoiceTake } from "./voice-recorder";
 import { createMicrophone } from "./voice-take";
 import { getTranscriber } from "./voice-transcription";
-import { cancelWhisperModel, downloadWhisperModel, useWhisperModels } from "./voice-transcription-whisper";
+import { cancelSpeechModel, fetchSpeechModel, phoneModel, useSpeechModels } from "./voice-models";
 import {
   useDictationEnabled,
   useDictationSymbols,
@@ -46,7 +46,7 @@ const microphone = createMicrophone();
  * its optional fix-up: misheard names corrected by the Mac using the chosen model. Its promise never rejects.
  * With a `chat`, the project's words go straight to the recognizer.
  * Backgrounding the app, leaving the screen or a recorder failure throws the take away. `available` is false where the phone
- * cannot transcribe on device (a build without a usable native recognizer). A take whose Whisper model isn't on the phone
+ * cannot transcribe on device (a build without a usable native recognizer). A take whose speech model isn't on the phone
  * yet downloads it first (`downloading`) and records once it lands; `download` is how far that download is, 0..1, or null.
  * The download outlives the take and the screen: every mic shows a running one, and only cancelling it stops it.
  */
@@ -63,7 +63,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
   const [fixUpEnabled] = useDictationFixUp();
   const [symbols] = useDictationSymbols();
   const [fixModel] = useDictationFixModel();
-  const models = useWhisperModels();
+  const models = useSpeechModels();
   const fetching = useRef<{ id: number; model: string } | null>(null);
   const level = useSharedValue(0);
   const phase = useRef<Dictation>(IDLE);
@@ -78,7 +78,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
   } | null>(null);
   const counter = useRef(0);
   const meter = useRef<ReturnType<typeof setInterval> | null>(null);
-  const shownModel = downloading ?? Object.keys(models).find((id) => models[id]?.received != null) ?? speechModelFor("phone", model).id;
+  const shownModel = downloading ?? Object.keys(models).find((id) => models[id]?.received != null) ?? phoneModel(model).id;
   const received = models[shownModel]?.received ?? null;
   const deliver = useRef(onTranscript);
   const chatRef = useRef(chat);
@@ -120,7 +120,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
     const waiting = fetching.current;
     if (waiting) {
       fetching.current = null;
-      cancelWhisperModel(waiting.model);
+      cancelSpeechModel(waiting.model);
       counter.current += 1;
       release();
       setDownloading(null);
@@ -134,7 +134,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
   }, [abandon, move, release]);
 
   const cancelDownload = useCallback(() => {
-    if (received !== null) cancelWhisperModel(shownModel);
+    if (received !== null) cancelSpeechModel(shownModel);
   }, [received, shownModel]);
 
   useEffect(() => {
@@ -200,12 +200,13 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
         setDownloading(missing);
         move({ type: "download" });
         try {
-          await downloadWhisperModel(missing);
+          await fetchSpeechModel(missing);
         } catch (error) {
           if (fetching.current?.id !== id) return;
           fetching.current = null;
           setDownloading(null);
           release();
+          if (error instanceof Error && error.name === "AbortError") return move({ type: "done" });
           return move({ type: "fail", error: { kind: "failed", message: error instanceof Error && error.message ? error.message : ERRORS.failed.message } });
         }
         if (fetching.current?.id !== id) return;
@@ -303,7 +304,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
     available: transcriber !== null,
     phase: state.phase,
     error: state.error,
-    download: (state.phase === "downloading" && downloading) || received !== null ? (received ?? 0) / speechModelFor("phone", shownModel).size : null,
+    download: (state.phase === "downloading" && downloading) || received !== null ? (received ?? 0) / phoneModel(shownModel).size : null,
     partial,
     level,
     start,

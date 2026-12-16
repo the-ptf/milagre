@@ -11,7 +11,7 @@ Milagre runs Claude Code, Codex, Antigravity, Kiro, Grok, OpenCode and Pi across
 - `apps/daemon`: the host process and the `milagre` CLI.
 - `apps/desktop`: Electron. `app/` is the renderer, `electron/` is native windows, dialogs, notifications and updates.
 - `apps/mobile`: the Expo phone app. Read `apps/mobile/AGENTS.md` first.
-- `apps/relay`, `apps/site`, `apps/design-share`: phone relay, website, shared Designs.
+- `apps/relay`, `apps/site`, `apps/design-share`, `apps/console`: phone relay, website, shared Designs, the maintainer's console.
 
 `docs/` holds one doc per subject (host, chat storage, providers, links, computers, routines, secrets, designs, development, release, UI). Read the one that owns your area. If your change contradicts it, say so.
 

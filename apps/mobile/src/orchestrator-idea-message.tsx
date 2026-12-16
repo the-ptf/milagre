@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
+import { ideaLabel, type IdeaAction, type OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import type { Client } from "./client";
 import { lineHeight, space, type } from "./design-tokens";
 import { MoreHorizontalIcon } from "./icon-data";
@@ -106,7 +106,7 @@ export function IdeaMessage({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 24 }}>
         <Text numberOfLines={1} style={[footnote, { flex: 1 }]}>
-          {idea.after ? `Idea · after ${idea.after}` : "Idea"}
+          {ideaLabel(idea)}
         </Text>
         {open ? <MoreMenu busy={busy} run={run} /> : null}
       </View>

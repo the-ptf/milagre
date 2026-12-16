@@ -13,6 +13,7 @@ const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
+const { IDEA_SPOKEN } = require("@milagre/shared/orchestrator-ideas");
 const { createIdeas } = require("./ideas.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
@@ -217,8 +218,8 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
 }
 
 /** Do it on an idea: a task in the idea's Project, briefed with it and started like one the owner typed. */
-function ideaStarter({ store, settings, now, addTask, routeAndStart, learning }) {
-  return (message, { taskId: id, said, extra, sentAs }) => {
+function ideaStarter({ store, settings, now, addTask, flow, learning }) {
+  return (message, { taskId: id, said, extra, sentAs, call }) => {
     const { idea } = message;
     const prompt = [idea.title, idea.brief, extra ? `The owner added: ${extra}` : ""].filter(Boolean).join("\n\n");
     const permissionMode = taskPermissionMode(settings().permissionMode, idea.fromTaskId ? store.task(idea.fromTaskId)?.permissionMode : undefined);
@@ -231,6 +232,7 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
       replyTo: { id: message.id, text: idea.title },
       pending: true,
       ...(sentAs && { sentAs }),
+      ...(call && { call }),
     };
     addTask(prompt, permissionMode, [], settings().outcome, prompt, null, {
       id,
@@ -238,13 +240,38 @@ function ideaStarter({ store, settings, now, addTask, routeAndStart, learning })
       execution: true,
       ...(idea.projectPath && { pinnedProjectPath: idea.projectPath, executionGrant: { projectPaths: [idea.projectPath], permissionMode } }),
     });
-    void learning.after(routeAndStart(id, doIt.id), doIt);
+    if (call) flow.promise(doIt.id, { promised: IDEA_SPOKEN[settings().callLanguage === "pt" ? "pt" : "en"].yes });
+    void learning.after(flow.routeAndStart(id, doIt.id), doIt);
     return id;
   };
 }
 
-function createOrchestrator({ store, ports, now = () => Date.now() }) {
+/** The Projects Angelo may route to, and every Project as Settings lists it, each with its hints. */
+function createProjectLists({ ports, settings }) {
   const hints = new Map();
+  const hintsOf = (projectPath) => {
+    if (!hints.has(projectPath)) hints.set(projectPath, readHints(projectPath));
+    return hints.get(projectPath);
+  };
+  return {
+    async projectList() {
+      const config = settings();
+      const listed = await ports.projects();
+      return listed
+        .filter((project) => config.projects[project.path]?.included !== false)
+        .map((project) => ({ path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hintsOf(project.path) }));
+    },
+    async projects() {
+      const config = settings();
+      return (await ports.projects()).map((project) => {
+        const own = config.projects[project.path];
+        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hintsOf(project.path) };
+      });
+    },
+  };
+}
+
+function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const starting = new Set();
   const rerouting = new Set();
   const timings = createStartTimings({ now });
@@ -258,16 +285,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const accounts = createAccounts({ ports, settings, now });
 
-  async function projectList() {
-    const config = settings();
-    const listed = await ports.projects();
-    return listed
-      .filter((project) => config.projects[project.path]?.included !== false)
-      .map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        return { path: project.path, name: project.name, hints: config.projects[project.path]?.hints ?? hints.get(project.path) };
-      });
-  }
+  const { projectList, projects } = createProjectLists({ ports, settings });
 
   function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, { receipt, message, ...details } = {}) {
     const task = {
@@ -428,7 +446,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store.update((current) => ({ ...current, memory: { ...current.memory, trust: recordTrust(current.memory.trust, kind, "corrected"), updatedAt: now() } }));
   }
 
-  const startIdea = ideaStarter({ store, settings, now, addTask, routeAndStart, learning });
+  const startIdea = ideaStarter({ store, settings, now, addTask, flow, learning });
   const ideas = createIdeas({ store, settings, now, startTask: startIdea, notify });
 
   return {
@@ -436,14 +454,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     settings: () => settings(),
     memoryFor: (projectPath) => memoryForTask(store.read().memory.notes, projectPath),
     learnFromBabysitting: (text, project, source) => learning.fromBabysitting(text, project, source),
-    async projects() {
-      const config = settings();
-      return (await ports.projects()).map((project) => {
-        if (!hints.has(project.path)) hints.set(project.path, readHints(project.path));
-        const own = config.projects[project.path];
-        return { path: project.path, name: project.name, included: own?.included !== false, hints: own?.hints ?? null, defaultHints: hints.get(project.path) };
-      });
-    },
+    projects,
     computers: () => placement.computers(),
     saveSettings(patch) {
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("Orchestrator settings must be an object");
@@ -463,6 +474,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls, ideas }),
     proposeIdea: (input, origin) => ideas.propose(input, origin),
+    proposeIdeas: (entries, options) => ideas.proposeBatch(entries, options),
     ideaTitles: (projectPath) => ideas.titles(projectPath),
     resolveIdea: (messageId, action) => ideas.resolve(messageId, action),
     ideasTick: () => ideas.tick(),
@@ -494,6 +506,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     statuses: () => taskStatuses.here(),
     warmCall: (options) => flow.warmCall(callOptions(options)),
+    callBoard: () => flow.callBoard(),
+    /** A turn a realtime call answered itself: what the caller said and the answer, folded into the call's row. */
+    recordCallTurn(call, heard, said) {
+      const id = typeof call === "string" ? call.slice(0, 64) : "";
+      const words = typeof heard === "string" ? heard.trim().slice(0, 4000) : "";
+      const answer = typeof said === "string" ? said.trim().slice(0, 4000) : "";
+      if (!id || !words || !answer) return;
+      const asked = say({ role: "user", text: words, call: id });
+      if (asked) say({ role: "bot", text: answer, answers: asked.id });
+    },
     capacity: () => placement.capacity(),
     heldFiles: (request) => placement.heldFiles(request),
     startHere: (request) => placement.startHere(request),

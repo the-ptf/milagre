@@ -49,6 +49,7 @@
     "src/computer-map.ts",
     "src/fleet-devices.ts",
     "src/settings-search.ts",
+    "src/widget-snapshot.ts",
     "src/main-sync.ts",
     "src/auto-update.ts",
     "src/browser-sign-ins.ts",
@@ -189,6 +190,7 @@
     "./computer-map": "./src/computer-map.ts",
     "./fleet-devices": "./src/fleet-devices.ts",
     "./settings-search": "./src/settings-search.ts",
+    "./widget-snapshot": "./src/widget-snapshot.ts",
     "./subagent-glance": {
       "types": "./src/subagent-glance.d.mts",
       "default": "./src/subagent-glance.mjs"
@@ -282,6 +284,10 @@
     "./orchestrator-ideas": {
       "types": "./src/orchestrator-ideas.d.mts",
       "default": "./src/orchestrator-ideas.mjs"
+    },
+    "./orchestrator-today": {
+      "types": "./src/orchestrator-today.d.mts",
+      "default": "./src/orchestrator-today.mjs"
     },
     "./done": {
       "types": "./src/done.d.mts",
@@ -614,6 +620,8 @@
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
     "./glasses-mode": "./src/glasses-mode.ts",
+    "./realtime-voice": "./src/realtime-voice.ts",
+    "./idea-mentions": "./src/idea-mentions.ts",
     "./voice-speculation": "./src/voice-speculation.ts",
     "./call-mascot": "./src/call-mascot.ts",
     "./mascot-avatars": "./src/mascot-avatars.ts",
@@ -662,7 +670,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openuidev/lang-core": "^1.2.0",
+    "@openuidev/lang-core": "1.3.0",
     "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
     "qrcode": "^1.5.4",

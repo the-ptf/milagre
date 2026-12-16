@@ -4,7 +4,8 @@ import { Mic01Icon, MicOff01Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "../primitives/Icon";
 import Tooltip from "../primitives/Tooltip";
 import { Mascot } from "./Mascot";
-import type { CallPhase, useVoiceCall } from "./useVoiceCall";
+import type { CallPhase } from "./useVoiceCall";
+import type { useAngeloCall } from "./useAngeloCall";
 
 const BARS = 22;
 
@@ -26,7 +27,7 @@ function useLeaving(phase: CallPhase) {
 }
 
 /** The call, a thin pill floating at the top of the conversation: the mascot, a waveform of whoever talks, mute and end. */
-export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof useVoiceCall>; name: string; color: string }) {
+export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof useAngeloCall>; name: string; color: string }) {
   const wave = useRef<HTMLDivElement>(null);
   const { level } = call;
   const { shown: phase, leaving } = useLeaving(call.phase);

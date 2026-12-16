@@ -103,6 +103,16 @@ export function parseUsageInSidebar(value: unknown, legacyShow?: unknown): Usage
   return "button";
 }
 
+/** Whether every signed-in account was checked within `age`, by the host's clock. */
+export function usageIsFresh(snapshot: UsageSnapshot, age: number) {
+  const ready = snapshot.providers.filter((item) => !item.account?.state || item.account.state === "ready");
+  const hostNow = snapshot.generatedAt ? Date.parse(snapshot.generatedAt) : Date.now();
+  return ready.every((item) => {
+    const elapsed = hostNow - Date.parse(item.checkedAt ?? (item.status === "ok" ? item.updatedAt : ""));
+    return elapsed >= 0 && elapsed < age;
+  });
+}
+
 export function visibleProviders(snapshot: UsageSnapshot) {
   return snapshot.providers.filter((item) => item.status !== "unavailable" && item.windows.length > 0);
 }
@@ -111,7 +121,7 @@ export function usageLabel(usage: ProviderUsage, display: UsageDisplay = "used")
   const account = usage.account?.email || usage.account?.label;
   const name = `${PROVIDER_NAMES[usage.provider]}${account ? ` (${account})` : ""}`;
   if (usage.windows.length === 0) return `${name} usage unavailable`;
-  const windows = usage.windows.slice(0, 2).map((item) => `${item.label} ${formatPercent(shownPercent(item.usedPercent, display))} ${shownSuffix(display)}`);
+  const windows = usage.windows.map((item) => `${item.label} ${formatPercent(shownPercent(item.usedPercent, display))} ${shownSuffix(display)}`);
   return `${name} usage${usage.status === "error" ? ", last known" : ""}: ${windows.join(", ")}`;
 }
 

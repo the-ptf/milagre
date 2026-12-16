@@ -47,6 +47,10 @@ export interface OrchestratorSettings extends IdeaSettings {
   callSpeed: number;
   /** The one language a call is held in. */
   callLanguage: "en" | "pt";
+  /** Calls talk through an OpenAI Realtime model, with the key in REALTIME_KEY_SECRET on the host, instead of Whisper, the router and Kokoro. */
+  realtimeVoice: boolean;
+  /** Which Realtime model, an id from REALTIME_MODELS. */
+  realtimeModel: string;
   name: string;
   boardHidden: boolean;
   /** Offer independent work above the Chat composer for the owner to accept. */
@@ -103,6 +107,8 @@ export interface OrchestratorSendOptions {
   videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
+  /** The idea a call or Glasses mode just asked about: a clear yes or no in this message decides it. */
+  idea?: string;
   /** The temporary id the app showed the message under while it was on its way, kept on the saved message. */
   sentAs?: string;
   /** A call sent the words before its continuation hold ran out: what they set off waits this long, unless they are stopped. */

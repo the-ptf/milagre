@@ -78,12 +78,13 @@ export function isHiddenTaskChat(session) {
 }
 
 /**
- * The chat lists show a chat once it has a message, or while a handover prepares it; a worktree's empty starter chat stays
- * out. A hidden Run Chat stays out too, unless `waiting` says it waits on an approval or question.
+ * The chat lists show a chat once it has a message, while a handover prepares it, or when an agent made it with
+ * `chat_create` so the user can find it before its first message; a worktree's empty starter chat stays out. A hidden
+ * Run Chat stays out too, unless `waiting` says it waits on an approval or question.
  */
 export function isListedChat(session, messageCount, waiting = false) {
   if (isHiddenRunChat(session, waiting) || isHiddenTaskChat(session)) return false;
-  return messageCount > 0 || isHandoverChat(session);
+  return messageCount > 0 || isHandoverChat(session) || Boolean(session?.localMcpOperations?.length);
 }
 
 /** Sorts pinned chats first, in their manual order; 0 for two unpinned chats, so the list's own order decides those. */

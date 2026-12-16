@@ -25,10 +25,14 @@ const toOrchestrator = (routine) => routine.target.kind === "orchestrator";
 const startsChat = (routine, run) =>
   routine.flow || toOrchestrator(routine) ? true : run.event ? !isComment(run.event) && !isPullRequest(run.event) : routine.target.kind === "new-chat";
 
-/** An Orchestrator Routine's Run is done once the Orchestrator has its task; the task's own Chat does the work. */
+/**
+ * An Orchestrator Routine's Run is done once the Orchestrator has its task; the task's own Chat does the work. A
+ * Routine Angelo handles itself, like the daily scout, answers `{ status, summary }` and the Run finishes with that.
+ */
 async function orchestratorTask({ chats, store }, routine, run) {
-  const task = await chats.startOrchestratorTask({ routine, run });
-  store.finishRun(run.id, { status: "acted", taskId: task.id });
+  const result = await chats.startOrchestratorTask({ routine, run });
+  if (result.status) store.finishRun(run.id, { status: result.status, summary: result.summary });
+  else store.finishRun(run.id, { status: "acted", taskId: result.id });
 }
 
 const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;

@@ -43,9 +43,9 @@ export function BabysitSidebarRows({ settings, save }: { settings: OrchestratorS
 }
 
 /** How Angelo babysits: its own tasks' PRs, its memory, what it learns and when it tells the owner. */
-export function BabysittingGroup({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
+export function OrchestratorBabysitSettings({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
   return (
-    <Group title="Babysitting" footer="Level, interval and stop rules come from Settings › Babysit PRs.">
+    <Group footer="Level, interval and stop rules come from Settings › Babysit PRs.">
       <Row label="Babysit PRs from Angelo's tasks" description="Works even with Babysit PRs off">
         <SettingCheckbox label="Babysit PRs from Angelo's tasks" checked={settings.babysitTasks} onChange={(babysitTasks) => save({ babysitTasks })} />
       </Row>

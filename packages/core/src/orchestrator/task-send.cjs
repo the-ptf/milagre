@@ -102,11 +102,17 @@ function messageIntent(messages, options, words) {
 /** An id an app sent along, such as its call or the temporary id it showed the message under. */
 const shortId = (value) => (typeof value === "string" && value ? value.slice(0, 64) : null);
 
-/** The owner's own typed yes or no to one of Angelo's ideas; never a call's speech, an MCP send, an analysis or a message with attachments. */
+/**
+ * The owner's own yes or no to one of Angelo's ideas, typed, or said on a call right after it asked about that idea; never
+ * other speech on a call, an MCP send, an analysis or a message with attachments.
+ */
 function answerIdea(ideas, prompt, options, typed) {
   if (!ideas || !typed || typeof prompt !== "string" || !prompt.trim()) return null;
-  if (options.execution === true || options.call || options.analysis !== undefined || options.images?.length || options.videos?.length) return null;
-  return ideas.reply(prompt.trim(), options.replyTo ?? null, shortId(options.sentAs));
+  if (options.execution === true || options.analysis !== undefined || options.images?.length || options.videos?.length) return null;
+  const call = shortId(options.call);
+  const asked = call ? shortId(options.idea) : (options.replyTo ?? null);
+  if (call && !asked) return null;
+  return ideas.reply(prompt.trim(), asked, { sentAs: shortId(options.sentAs), call });
 }
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings = null, ideas = null }) {
@@ -220,6 +226,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     if (call && message) {
       callTimings?.begin(message.id, message.at);
       flow.holdEffects(message.id, options?.holdMs);
+      flow.promise(message.id, options);
     }
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);

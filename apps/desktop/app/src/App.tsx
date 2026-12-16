@@ -553,7 +553,7 @@ function App() {
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
   const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
-  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, view === "chat");
+  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, chatShown);
   const terminalChatRef = useRef(newTerminalChatId);
   terminalChatRef.current = newTerminalChatId;
   useTerminalSync(terminalChatId);
@@ -747,8 +747,7 @@ function App() {
     stackedTiles,
     shownTilesRef,
     splitOn,
-    pinnedTiles,
-    toggleGridPin,
+    gridTileControls,
     closeSplitTile,
     openBeside,
     showFamily,
@@ -2557,8 +2556,7 @@ function App() {
                     onFocus={openLinkedChat}
                     onOpenRoutine={openRoutine}
                     onDismiss={dismissTile}
-                    pinned={pinnedTiles}
-                    onTogglePin={toggleGridPin}
+                    {...gridTileControls}
                     onClose={splitOn ? closeSplitTile : undefined}
                     menu={splitOn ? tileMenu : undefined}
                     panelMenu={<PanelMenu {...panelButtons} />}

@@ -361,6 +361,7 @@ function createChatRetirement({
     computerUseScreen.forget(chatId);
     await artifacts.removeChat(chatId).catch(() => {});
     await pageComments.removeChat(chatId).catch(() => {});
+    await Promise.resolve(agents.removeScratch?.(chatId)).catch((error) => console.warn("Milagre couldn't delete a Chat's scratch folder:", error.message));
     await chatDocuments()
       ?.forget(chatId)
       .catch(() => {});

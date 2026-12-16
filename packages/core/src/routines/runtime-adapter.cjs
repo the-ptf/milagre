@@ -458,10 +458,7 @@ function createRoutines({
   const now = timers.now ?? Date.now;
   function settleWithin() {
     let timer;
-    const bound = new Promise((resolve) => {
-      timer = setTimeout(resolve, timers.stopWaitMs ?? STOP_WAIT_MS);
-      timer.unref?.();
-    });
+    const bound = new Promise((resolve) => (timer = setTimeout(resolve, timers.stopWaitMs ?? STOP_WAIT_MS)).unref?.());
     return Promise.race([Promise.all([scheduler.idle(), sweepsIdle()]), bound]).finally(() => clearTimeout(timer));
   }
   const sweeps = new Set();
@@ -488,8 +485,10 @@ function createRoutines({
     },
   });
   let poller, prPoller;
+  const watchers = new Set();
   const changed = () => {
     emit("routines:changed", {});
+    for (const watcher of watchers) watcher();
     poller?.sync();
     prPoller?.sync();
   };
@@ -736,6 +735,7 @@ function createRoutines({
       return settleWithin();
     },
     useOrchestrator: (send) => routineChatsView.useOrchestrator(send),
+    watch: (listener) => (watchers.add(listener), () => watchers.delete(listener)),
     runningCount: () => store.runningCount(),
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),

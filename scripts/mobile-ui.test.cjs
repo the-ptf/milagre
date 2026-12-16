@@ -602,7 +602,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // (header-autohide.ts) are plain logic.
       if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
-      if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
+      if (base === "split-context" && !(id in modules))
+        return { useSplitLayout: () => phoneSplit, useWidthClass: () => phoneSplit.widthClass, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {
@@ -8321,7 +8322,7 @@ test("on an iPad the PR opens in the right panel, beside Changes", () => {
   globalThis.chatPullRequest = { number: 91, title: "Fix it", url: "https://github.com/o/r/pull/91", state: "OPEN", readyToMerge: true };
   globalThis.openedPullRequests = [];
   try {
-    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194 });
+    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194, split: { ...phoneSplit, widthClass: "wide" } });
     screen.params.id = "42";
     screen.session.snapshot.project.state.sessions[42] = { id: 42, provider: "codex", worktree_id: 1 };
     find(screen.render(), (node) => node.type === "PullRequestMerge").props.onOpen();
@@ -10080,7 +10081,7 @@ function updatesHost(storage = new Map()) {
       getItem: (key) => storage.get(key) ?? null,
       setItemAsync: async (key, value) => storage.set(key, value),
     },
-    "expo-updates": {},
+    "./hot-updater": { updatesEnabled: false, hotUpdater: {} },
     "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
@@ -10171,8 +10172,7 @@ test("a check started from Settings finds and downloads an update without openin
   const { createUpdateController } = load("update-controller.ts", {});
   const controller = createUpdateController({
     enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
-    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    check: async () => ({ id: next, download: async () => true }),
     reload: async () => {},
   });
   const seen = [];
@@ -10256,11 +10256,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
 
 test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
   const disk = new Map();
-  const { undatedRollbackId } = load("update-controller.ts", {});
   const first = updatesHost(disk);
-  first.set("ready", "", undatedRollbackId);
-  assert.equal(first.render().presented, false);
-  assert.ok(first.render().badge);
   first.set("ready", "", "v1");
   first.render().dismiss();
   first.cleanup();
@@ -10285,13 +10281,13 @@ test("the global update modal survives navigation and dismisses to the current p
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
+      "./hot-updater": { updatesEnabled: true, hotUpdater: { getBundleId: () => "built-in", checkForUpdate: async () => null, reload: async () => {} } },
       "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
           created++;
-          return { subscribe() {}, get: () => state, install() {}, check() {}, syncNative() {} };
+          return { subscribe() {}, get: () => state, install() {}, check() {} };
         },
       },
       "./theme": { colors: {} },
@@ -16305,7 +16301,7 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
   assert.equal(hook.restarting, false);
 });
 
-function settingsCardHost(pages, width = 820, isPad = true) {
+function settingsCardHost(pages, width = 820) {
   const navigated = [];
   const nested = {
     key: "settings-stack",
@@ -16321,11 +16317,10 @@ function settingsCardHost(pages, width = 820, isPad = true) {
       View: "View",
       Text: "Text",
       ScrollView: "ScrollView",
-      Platform: { OS: "ios", isPad },
       StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-      useWindowDimensions: () => ({ width, height: 1180 }),
     },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
+    "./split-context": { useSplitLayout: () => ({ widthClass: require("../apps/mobile/src/split-width.ts").widthClass(width) }) },
     "expo-router": { router: { navigate: (href) => navigated.push(href) } },
     "./app/(tabs)/(settings)/settings": { SettingsView: "SettingsView" },
     "./theme": { useTheme: () => ({ colors: {} }) },
@@ -16353,9 +16348,17 @@ test("a narrow iPad window keeps the native Settings stack with no list beside i
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
-test("phones keep the native Settings stack without an iPad list", () => {
-  const host = settingsCardHost(["settings", "voice", "dictation-model"], 390, false);
-  assert.equal(host.sidebar, undefined);
+test("phones and the folded iPhone Duo keep the native Settings stack without an iPad list", () => {
+  for (const width of [390, 405]) {
+    const host = settingsCardHost(["settings", "voice", "dictation-model"], width);
+    assert.equal(host.sidebar, undefined);
+    assert.ok(find(host.card, (node) => node.type === "Pages"));
+  }
+});
+
+test("the unfolded iPhone Duo shows the Settings list beside the stack, as an iPad does", () => {
+  const host = settingsCardHost(["appearance"], 867);
+  assert.ok(find(host.sidebar, (node) => node.type === "SettingsView"));
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
@@ -24447,7 +24450,6 @@ test("phone dictation language opens a checked list and saves the chosen languag
 test("iPhone automatic detection routes to Whisper and individual languages still use Apple", async () => {
   const calls = [];
   const native = {
-    isAvailable: () => true,
     prepare: async (language) => calls.push(["apple", language]),
   };
   const whisper = {
@@ -24458,11 +24460,11 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
     },
   };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: () => native } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: () => native } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": { getTranscriber: () => whisper },
+    "./voice-models": { getTranscriber: () => whisper },
   });
   const transcriber = getTranscriber();
   await transcriber.prepare("auto");
@@ -24479,34 +24481,29 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
 
 test("older iPhones and iPads can use Whisper without an available Apple recognizer", async () => {
   const whisper = { prepare() {}, transcribe() {} };
-  for (const apple of [
-    null,
-    { isAvailable: () => false },
-    {
-      isAvailable() {
-        throw new Error("Unavailable");
-      },
-    },
+  for (const [apple, version] of [
+    [null, "26.0"],
+    [{ prepare() {} }, "18.6"],
   ]) {
     const { getTranscriber } = load("voice-transcription.ios.ts", {
-      "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
+      "react-native": { Platform: { Version: version }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
       "@react-native-ai/apple/src/NativeAppleTranscription": { default: apple },
       "@milagre/shared/dictation": require("@milagre/shared/dictation"),
       "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-      "./voice-transcription-whisper": { getTranscriber: () => whisper },
+      "./voice-models": { getTranscriber: () => whisper },
     });
     assert.equal(getTranscriber(), whisper);
   }
 });
 
 test("a build without Whisper still offers Apple languages and explains why auto detection is unavailable", async () => {
-  const native = { isAvailable: () => true, prepare: async () => {} };
+  const native = { prepare: async () => {} };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": {
+    "./voice-models": {
       getTranscriber: () => {
         throw new Error("Must not load Whisper");
       },
@@ -24517,24 +24514,27 @@ test("a build without Whisper still offers Apple languages and explains why auto
   await assert.rejects(transcriber.prepare("auto"), /Choose a language or update Milagre/);
 });
 
-test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+function speechModels({ os = "android", free = 10e9, network = "WIFI", answer = "Download", parakeet = null, whisper = null } = {}) {
   const files = new Map();
+  const directories = new Set();
   const shared = require("@milagre/shared/dictation");
-  const small = shared.speechModelFor("phone", "small");
-  const english = shared.speechModelFor("phone", "small-en");
-  let directoryReady = false;
-  let downloads = 0;
-  let options;
-  let releases = 0;
-  let hold = null;
+  const world = { downloads: 0, hold: null, alerts: [], appState: {}, timers: [], files };
   class Directory {
-    uri = "file:///documents/whisper";
+    constructor(parent, name) {
+      this.uri = `${parent.uri}/${name}`;
+    }
     get exists() {
-      return directoryReady;
+      return directories.has(this.uri);
     }
     async create() {
       await Promise.resolve();
-      directoryReady = true;
+      for (let at = this.uri.indexOf("/", "file:///".length); at > 0; at = this.uri.indexOf("/", at + 1)) directories.add(this.uri.slice(0, at));
+      directories.add(this.uri);
+    }
+    async delete() {
+      await Promise.resolve();
+      for (const uri of directories) if (uri === this.uri || uri.startsWith(`${this.uri}/`)) directories.delete(uri);
+      for (const uri of files.keys()) if (uri.startsWith(`${this.uri}/`)) files.delete(uri);
     }
   }
   class File {
@@ -24559,67 +24559,149 @@ test("the phone awaits model installation and keeps the moved model for later di
       this.uri = destination.uri; // Expo updates the source object's URI after moving it.
     }
     static async downloadFileAsync(url, destination, { signal, onProgress }) {
-      assert.equal(directoryReady, true, "the destination directory must exist before downloading");
-      downloads++;
-      const model = shared.SPEECH_MODELS.phone.find((item) => url.endsWith(item.file));
-      onProgress({ bytesWritten: model.size / 2 });
-      if (hold) await hold;
+      assert.ok(directories.has(destination.uri.slice(0, destination.uri.lastIndexOf("/"))), "the destination directory must exist before downloading");
+      world.downloads++;
+      const file = shared
+        .phoneSpeechModels(os)
+        .flatMap((model) => model.files)
+        .find((item) => item.url === url);
+      onProgress({ bytesWritten: file.size / 2 });
+      if (world.hold) await world.hold;
       if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      files.set(destination.uri, model.size);
+      files.set(destination.uri, file.size);
       return destination;
     }
   }
-  const { getTranscriber, downloadWhisperModel, cancelWhisperModel, deleteWhisperModel } = load("voice-transcription-whisper.ts", {
-    react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
-    "expo-file-system": { Directory, File, Paths: { document: {} } },
-    "@milagre/shared/dictation": shared,
-    "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "whisper.rn/index": {
-      initWhisper: async ({ filePath }) => {
-        assert.equal(files.has(filePath), true, "the installed model survives cleanup");
-        return {
-          transcribeData: (_audio, opts) => {
-            options = opts;
-            return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+  const module = load(
+    "voice-models.ts",
+    {
+      react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
+      "react-native": {
+        Platform: { OS: os },
+        AppState: { addEventListener: (type, listener) => (world.appState[type] = listener) },
+        Alert: {
+          alert: (title, message, buttons) => {
+            world.alerts.push([title, message]);
+            buttons.find((button) => button.text === answer).onPress();
           },
-          release: async () => {
-            releases++;
-          },
-        };
+        },
       },
+      "expo-file-system": { Directory, File, Paths: { document: { uri: "file:///documents" }, availableDiskSpace: free } },
+      "expo-network": { getNetworkStateAsync: async () => ({ type: network }), NetworkStateType: { CELLULAR: "CELLULAR" } },
+      "@milagre/shared/dictation": shared,
+      "./voice-transcription-queue": { serializeTranscription: (work) => work() },
+      "./voice-parakeet": { parakeetAvailable: !!parakeet, openParakeet: async (directory) => parakeet.open(directory) },
+      "whisper.rn/index": { initWhisper: async (options) => whisper.open(options) },
     },
-  });
+    "",
+    new Map(),
+  );
+  return { ...module, world, shared };
+}
+
+test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+  let options;
+  let releases = 0;
+  const whisper = {
+    open: ({ filePath }) => {
+      assert.equal(phone.world.files.has(filePath), true, "the installed model survives cleanup");
+      return {
+        transcribeData: (_audio, opts) => {
+          options = opts;
+          return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+        },
+        release: async () => {
+          releases++;
+        },
+      };
+    },
+  };
+  const phone = speechModels({ whisper });
+  const { getTranscriber, fetchSpeechModel, cancelSpeechModel, deleteSpeechModel, world, shared } = phone;
+  const small = shared.speechModelFor("phone", "small");
+  const english = shared.speechModelFor("phone", "small-en");
   const transcriber = getTranscriber();
   assert.equal(transcriber.missingModel("auto", "small"), "small", "a model that isn't on the phone has to download first");
+  await assert.rejects(transcriber.prepare("auto", "small"), /Download Whisper Small in Settings/, "only someone picking a model downloads it");
+  assert.equal(world.downloads, 0);
+  await fetchSpeechModel("small");
   await transcriber.prepare("auto", "small");
-  await transcriber.prepare("auto", "small");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(transcriber.missingModel("auto", "small"), null);
   const audio = new Int16Array(3200).fill(3000).buffer;
   assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["Milagre"], model: "small" }), "Olá, please review the code.");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(options.language, "auto");
   assert.equal(options.translate, false);
   assert.match(options.prompt, /switch languages/);
 
   // A cancelled download leaves nothing behind; an English-only model always listens for English.
   let open;
-  hold = new Promise((resolve) => {
+  world.hold = new Promise((resolve) => {
     open = resolve;
   });
-  const running = downloadWhisperModel(english.id);
-  await Promise.resolve();
-  cancelWhisperModel(english.id);
+  const running = fetchSpeechModel(english.id);
+  await new Promise((resolve) => setImmediate(resolve));
+  cancelSpeechModel(english.id);
   open();
   await assert.rejects(running, (error) => error.name === "AbortError");
   assert.equal(transcriber.missingModel("pt", english.id), english.id);
-  hold = null;
+  world.hold = null;
+  await fetchSpeechModel(english.id);
   await transcriber.transcribe(audio, { language: "pt", terms: [], model: english.id });
   assert.equal(options.language, "en");
   assert.equal(releases, 1, "switching models frees the last one");
 
-  await deleteWhisperModel(small.id);
+  world.appState.memoryWarning();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(releases, 2, "a memory warning gives the loaded model's memory back");
+
+  await deleteSpeechModel(small.id);
   assert.equal(transcriber.missingModel("auto", small.id), small.id, "a deleted model downloads again on its next take");
+});
+
+test("Parakeet runs on the phone from its own files, and asks before cellular data or a full disk", async () => {
+  const loaded = [];
+  let unloads = 0;
+  const parakeet = {
+    open: (directory) => {
+      loaded.push(directory);
+      return { transcribe: async () => "Review voice-models.ts please", release: async () => unloads++ };
+    },
+  };
+  for (const [os, folder, count] of [
+    ["ios", "parakeet-tdt-0.6b-v3-coreml", 21],
+    ["android", "parakeet-tdt-0.6b-v3", 4],
+  ]) {
+    const { getTranscriber, fetchSpeechModel, deleteSpeechModel, PHONE_MODELS, world } = speechModels({ os, parakeet });
+    assert.ok(PHONE_MODELS.some((model) => model.id === "parakeet-v3"));
+    await fetchSpeechModel("parakeet-v3");
+    assert.equal(world.downloads, count, `${os} downloads every file of its runtime`);
+    const transcriber = getTranscriber();
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), null);
+    const audio = new Int16Array(3200).fill(3000).buffer;
+    assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["voice-models.ts"], model: "parakeet-v3" }), "Review voice-models.ts please");
+    assert.equal(loaded.at(-1), `file:///documents/whisper/${folder}`);
+    await deleteSpeechModel("parakeet-v3");
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), "parakeet-v3", "deleting removes the whole model folder");
+    assert.equal(world.files.size, 0);
+  }
+  assert.equal(unloads, 2, "deleting a loaded model unloads it first");
+
+  const declined = speechModels({ parakeet, network: "CELLULAR", answer: "Cancel" });
+  await assert.rejects(declined.fetchSpeechModel("parakeet-v3"), (error) => error.name === "AbortError");
+  assert.deepEqual(declined.world.alerts, [["Download on cellular data?", "Parakeet TDT 0.6B v3 is 671 MB. Wi-Fi keeps it off your data plan."]]);
+  assert.equal(declined.world.downloads, 0);
+  const accepted = speechModels({ parakeet, network: "CELLULAR" });
+  await accepted.fetchSpeechModel("parakeet-v3");
+  assert.equal(accepted.world.downloads, 4);
+
+  const full = speechModels({ parakeet, free: 500e6 });
+  await assert.rejects(full.fetchSpeechModel("parakeet-v3"), /needs 871 MB free\. This phone has 500 MB/);
+  assert.equal(full.world.downloads, 0);
+
+  const old = speechModels({ parakeet: null });
+  assert.ok(!old.PHONE_MODELS.some((model) => model.id === "parakeet-v3"), "a build without the native module doesn't offer Parakeet");
 });
 
 test("secret form masks input, preserves bytes, clears drafts and declines without a summary", () => {
@@ -25553,6 +25635,150 @@ test("an iPad dictation shortcut reaches one focused composer and ignores unavai
   available = true;
   toggleDictationShortcut();
   assert.equal(calls.length, 2, "a route that lost focus no longer receives shortcuts");
+});
+
+test("a widget's call starts once on Angelo's page, and a link to the page never starts one", async () => {
+  const react = hookHost();
+  const waiting = load("call-when-ready.ts", { react, "expo-router": { useFocusEffect: react.effect } });
+  let calls = 0;
+  const start = () => calls++;
+  const focusPage = (ready) => {
+    react.cleanup();
+    react.begin();
+    waiting.useWaitingCall(ready, start);
+    react.flush();
+  };
+  let saved = "milagre://call-angelo";
+  let routeSaved;
+  const opened = [];
+  const widgetReact = { ...hookHost({ effects: true }), createContext: () => ({ Provider: "Provider" }), useContext() {} };
+  const AppState = { currentState: "background", addEventListener: () => ({ remove() {} }) };
+  const { WidgetsProvider } = load("widgets.tsx", {
+    react: widgetReact,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { AppState, Linking: { openURL: async (url) => opened.push(url) } },
+    "expo-secure-store": { getItemAsync: () => new Promise(() => {}) },
+    "@milagre/shared/widget-snapshot": {},
+    "./all-computers": {},
+    "./angelo-widget-look": { AngeloWidgetLook: "AngeloWidgetLook" },
+    "./call-when-ready": waiting,
+    "./live-activity-native": {
+      nativeActivity: {
+        addListener: (event, listener) => {
+          if (event === "widgetRoute") routeSaved = listener;
+          return { remove() {} };
+        },
+        takeWidgetRouteAsync: async () => {
+          const route = saved;
+          saved = null;
+          return route;
+        },
+      },
+    },
+    "./session": { useSession: () => ({ hosts: [] }) },
+    "./theme-store": {},
+    "./widget-usage-native": {},
+  });
+  widgetReact.begin();
+  WidgetsProvider({ children: null });
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, [], "the route waits until the app is in front");
+  AppState.currentState = "active";
+  routeSaved();
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, ["milagre://call-angelo"]);
+  focusPage(false);
+  assert.equal(calls, 0, "the call waits for the computer");
+  focusPage(true);
+  focusPage(true);
+  assert.equal(calls, 1);
+  waiting.callWhenReady(Date.now() - 31_000);
+  focusPage(true);
+  assert.equal(calls, 1, "a request from too long ago is dropped");
+  react.cleanup();
+});
+
+test("calling Angelo from a closed app takes over the launch, and returns to Angelo's page when it is open", async () => {
+  const open = async ({ client = null, hosts = [{ id: "studio" }, { id: "mac" }], routes = [], restore = async () => {} }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const { default: CallAngelo } = load("app/call-angelo.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { router: { dismissTo: (href) => went.push(`back:${href}`) }, useNavigation: () => ({ getState: () => ({ routes }) }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../session": {
+        useSession: () => ({
+          booted: true,
+          client,
+          hosts,
+          lastLocation: { hostId: "mac" },
+          cancelNavigation: () => went.push("cancel"),
+          restoreHost: async (host) => {
+            went.push(`restore:${host.id}`);
+            await restore();
+          },
+        }),
+      },
+      "../tab-navigation": { openChat: (href) => went.push(`open:${href}`) },
+    });
+    react.begin();
+    CallAngelo();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: CallAngelo().props.error };
+  };
+  assert.deepEqual((await open({})).went, ["cancel", "restore:mac", "open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {} })).went, ["open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {}, routes: [{ name: "orchestrator" }, { name: "call-angelo" }] })).went, ["back:/orchestrator"]);
+  assert.match((await open({ hosts: [] })).error, /Pair a computer/);
+  const offline = await open({
+    restore: async () => {
+      throw new Error("Your computer didn't answer.");
+    },
+  });
+  assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
+});
+
+test("the Usage widget opens Usage on the computer it shows", async () => {
+  const open = async ({ computer, show, current = null, forgotten = false, connect = async () => true }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const hosts = { savedHosts: { list: async () => [{ id: "studio" }, { id: "mac" }] } };
+    const push = { pushStore: { read: async () => ({ pending: forgotten ? [{ id: computer, forgotten }] : [] }) } };
+    const session = {
+      booted: true,
+      client: current && { url: current },
+      connect: async (host) => {
+        went.push(`connect:${host.id}`);
+        return connect();
+      },
+    };
+    const { default: PlanUsage } = load("app/plan-usage.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { useLocalSearchParams: () => ({ computer, show }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../linked-computer": load("linked-computer.ts", { "./hosts-native": hosts, "./push-native": push }),
+      "../session": { useSession: () => session },
+      "../tab-navigation": { openSettingsPage: (href) => went.push(href) },
+    });
+    react.begin();
+    PlanUsage();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: PlanUsage().props.error };
+  };
+  assert.deepEqual(await open({ computer: "mac", current: "mac" }), { went: ["/usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "mac", show: "tokens" }), { went: ["/token-usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "studio" }), { went: ["connect:mac", "/usage"], error: "" });
+  assert.deepEqual((await open({ computer: "mac", connect: async () => false })).went, ["connect:mac"], "something else was opened meanwhile");
+  assert.match((await open({ computer: "gone" })).error, /no longer paired/);
+  assert.match((await open({ computer: "mac", forgotten: true })).error, /no longer paired/);
+  const offline = async () => {
+    throw new Error("Your computer didn't answer.");
+  };
+  assert.deepEqual(await open({ computer: "mac", connect: offline }), { went: ["connect:mac"], error: "Your computer didn't answer." });
 });
 
 test("flow drafts serialize edits before Publish and keep failed saves available for retry", async () => {
@@ -27336,4 +27562,133 @@ test("phone storage migrates an active Changes tab without leaving an unusable r
   await new Promise(setImmediate);
   assert.deepEqual(Array.from(restored("work").tabs, tabId), ["chat:4", "diff", "chat:7"]);
   assert.equal(restored("work").active, "diff");
+});
+
+test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, Start now starts the task and Answer opens its question", async () => {
+  const react = hookHost();
+  const sent = [];
+  const pushed = [];
+  const written = [];
+  const client = {
+    call: async (method, args) => {
+      sent.push([method, args]);
+      return null;
+    },
+    live: () => ({ close() {} }),
+  };
+  const { createOrchestratorStore } = require("../apps/mobile/src/orchestrator-store.ts");
+  const store = createOrchestratorStore(client, { subscribe: () => () => {} });
+  const give = { kind: "give", label: "Give to Angelo", url: "https://linear.app/x/RD-1", prompt: "Work on Linear issue RD-1: Fix\nhttps://linear.app/x/RD-1" };
+  const row = (key, extra = {}) => ({ key, projectPath: null, title: key, meta: "meta", ...extra });
+  const today = {
+    needs: [
+      row("task:t3", { taskId: "t3", action: { kind: "answer", label: "Answer", taskId: "t3" } }),
+      row("task:t4", { taskId: "t4", action: { kind: "start", label: "Start now", taskId: "t4" } }),
+    ],
+    queue: [row("linear:RD-1", { source: "linear", action: give })],
+    working: [row("task:t1", { taskId: "t1" })],
+    done: [{ key: "task:t2", projectPath: null, title: "Shipped", at: 1 }],
+  };
+  const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
+  const actions = load("use-today-actions.ts", {
+    react,
+    "react-native": { Linking: { openURL: async () => {} } },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
+    "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
+    "./pr-nav": { openPullRequest() {} },
+    "./pr-store": {
+      writePr: async (...args) => {
+        written.push(args);
+        return { ok: true };
+      },
+    },
+    "./session": { useSession: () => ({ client }) },
+  });
+  const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
+    "expo-router": { Stack: { Screen: "StackScreen" } },
+    "expo-router/react-navigation": { useHeaderHeight: () => 106 },
+    "./bottom-fade": { EdgeFade: "EdgeFade" },
+    "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
+    "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
+    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-today-actions": actions,
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PageScroll: "PageScroll" },
+  });
+  react.begin();
+  const tree = OrchestratorTodayScreen();
+  const sections = findAll(tree, (node) => typeof node.type === "function" && node.type.name === "Section");
+  assert.deepEqual(
+    sections.map((node) => node.props.title),
+    ["Needs you", "Your queue", "Angelo is on it", "Done today"],
+  );
+  const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  await queue.props.perform(queue.props.item.action);
+  assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
+  for (const kind of ["start", "answer"]) {
+    const need = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === kind);
+    await need.props.perform(need.props.item.action);
+  }
+  assert.equal(sent.find(([method]) => method === "orchestrator:task:start")?.[1][0], "t4");
+  await queue.props.perform({ kind: "merge", label: "Merge", url: "https://github.com/x/y/pull/3", number: 3, cwd: "/p/y", head: "a".repeat(40) });
+  assert.deepEqual(JSON.parse(JSON.stringify(written[0].slice(2))), [3, "pr:merge", { method: "squash", head: "a".repeat(40) }]);
+  assert.deepEqual(
+    pushed.map((route) => `${route.pathname}?id=${route.params.id}`),
+    ["/orchestrator-waiting?id=t3"],
+  );
+});
+
+test("Angelo's Today shows each feed as it arrives, keeps a feed's last good read, and drops the old computer's rows", async () => {
+  const react = hookHost({ effects: true });
+  const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
+  const forever = new Promise(() => {});
+  const clientFor = (answers) => ({
+    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    live: () => ({ close() {} }),
+  });
+  const home = { client: null, hostId: "mac", recent: [] };
+  let listChanged = () => {};
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
+  home.client = first;
+  const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
+    react,
+    "expo-router": { useFocusEffect() {} },
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./orchestrator-today.ts": { todayTasks: () => [] },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: null, confirmed: true, store: null }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [] }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => home },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: () => [{ path: "/p", name: "p" }] },
+    "./orchestrator-thread": { useTicker: () => 0 },
+    "./pr-status": {
+      onPullRequestListChanged: (_client, callback) => {
+        listChanged = callback;
+        return () => {};
+      },
+    },
+  });
+  const render = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    react.begin();
+    return useOrchestratorToday().today.queue.map((item) => item.title);
+  };
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  linear = () => Promise.reject(new Error("offline"));
+  listChanged();
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
+  react.begin();
+  assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");
+  react.unmount();
 });

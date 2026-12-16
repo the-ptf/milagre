@@ -28,7 +28,7 @@ function wav(pcm: Uint8Array, sampleRate: number) {
   return bytes;
 }
 
-async function soundFile(pcm: Uint8Array, sampleRate: number) {
+export async function soundFile(pcm: Uint8Array, sampleRate: number) {
   if (!folder.exists) folder.create({ intermediates: true });
   const file = new File(folder, `line-${(made += 1)}.wav`);
   if (file.exists) file.delete();
@@ -38,7 +38,7 @@ async function soundFile(pcm: Uint8Array, sampleRate: number) {
 }
 
 /** The RMS of each 50 ms of a line: the waveform follows it, and the call compares the microphone against it. */
-function envelope(pcm: Int16Array, sampleRate: number) {
+export function envelope(pcm: Int16Array, sampleRate: number) {
   const step = Math.round(sampleRate / 20);
   const out: number[] = [];
   for (let start = 0; start < pcm.length; start += step) {
@@ -67,6 +67,7 @@ export function createPhoneSpeaker({
   onSkipped,
   onDone,
   onIdle,
+  onStopped,
   level,
 }: {
   synthesize: (line: string) => Promise<Line>;
@@ -75,6 +76,7 @@ export function createPhoneSpeaker({
   onSkipped?: () => void;
   onDone: () => void;
   onIdle?: () => void;
+  onStopped?: () => void;
   level: { current: number };
 }) {
   let chain = Promise.resolve();
@@ -213,6 +215,7 @@ export function createPhoneSpeaker({
 
   function stop() {
     speaker.stopped = true;
+    onStopped?.();
     player?.pause();
     if (ended) ended();
     else player?.remove();
@@ -263,14 +266,16 @@ export async function openCallMic(onFrame: (frame: Float32Array) => void) {
   return { close };
 }
 
-let chimes: Partial<Record<"start" | "end", File>> = {};
+let chimes: Partial<Record<"tap" | "start" | "end", File>> = {};
 
 /** Two soft notes when a call connects (rising) or hangs up (falling), written once as a little WAV. Resolves once played. */
-export async function playCallChime(kind: "start" | "end") {
+const CHIME_NOTES = { tap: [880], start: [587.33, 880], end: [659.25, 440] } as const;
+
+export async function playCallChime(kind: keyof typeof CHIME_NOTES) {
   if (!chimes[kind]?.exists) {
     const rate = 24_000;
-    const notes = kind === "start" ? [587.33, 880] : [659.25, 440];
-    const pcm = new Int16Array(Math.round(rate * 0.48));
+    const notes = CHIME_NOTES[kind];
+    const pcm = new Int16Array(Math.round(rate * (kind === "tap" ? 0.2 : 0.48)));
     notes.forEach((frequency, note) => {
       const from = Math.round(note * 0.13 * rate);
       for (let index = 0; index < Math.round(0.32 * rate) && from + index < pcm.length; index += 1) {
@@ -325,6 +330,25 @@ export async function playThinkingCue(signal: AbortSignal) {
     stop();
     throw error;
   }
+}
+
+let silenceFile: File | null = null;
+
+/**
+ * expo-audio deactivates the shared audio session 100 ms after any of its players finishes or a stream stops, unless
+ * one of its players is still playing. Deactivating stops every other player and drops the Bluetooth route. A silent
+ * loop holds the session until the returned release is called.
+ */
+export async function holdAudioSession() {
+  if (!silenceFile?.exists) silenceFile = await soundFile(new Uint8Array(16_000), 8_000);
+  const player = createAudioPlayer({ uri: silenceFile.uri }, { keepAudioSessionActive: true });
+  player.loop = true;
+  player.volume = 0;
+  player.play();
+  return () => {
+    player.pause();
+    player.remove();
+  };
 }
 
 export type CallMic = Awaited<ReturnType<typeof openCallMic>>;

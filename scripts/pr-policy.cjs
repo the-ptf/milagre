@@ -7,6 +7,7 @@ const IMAGE_FOLDERS = [
   "apps/mobile/assets/",
   "apps/site/public/",
   "apps/design-share/assets/",
+  "apps/console/public/",
   "scripts/fixtures/",
   "scripts/site-demo/",
 ];

@@ -19,6 +19,13 @@ function isInstallOffer(args) {
   return args.length === 2 || (args.length === 3 && typeof requestId === "string" && /^[a-f0-9-]{36}$/i.test(requestId));
 }
 
+/** What the person typed as an answer (a secret included) reaches the computer exactly as typed, even if it contains a computer mark. */
+function withAnswers(method, sent, bare) {
+  const answer = Array.isArray(sent) ? sent[0] : null;
+  if (method !== "agent:answer-question" || !answer?.answers) return bare;
+  return [{ ...bare[0], answers: answer.answers }, ...bare.slice(1)];
+}
+
 function readOffline(cache, id, method, args) {
   if (KEPT_LISTS[method]) return cache.get(id, KEPT_LISTS[method], "") ?? [];
   if (KEPT_OBJECTS[method]) return cache.get(id, KEPT_OBJECTS[method], "") ?? null;
@@ -123,7 +130,7 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
     const name = String(channel);
     if (isLocalOnly(name)) throw new Error(NOT_REMOTE);
     const method = ALIASES[name] ?? name;
-    const bare = stripComputer(computerId, Array.isArray(args) ? args : []);
+    const bare = withAnswers(method, args, stripComputer(computerId, Array.isArray(args) ? args : []));
     const computer = computers.list().find((item) => item.id === computerId);
     const blip = computer?.state === "connecting" || computer?.state === "reconnecting";
     if (computer && computer.state !== "online") {

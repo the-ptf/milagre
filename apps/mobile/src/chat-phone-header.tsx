@@ -11,6 +11,7 @@ import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./cha
 
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
+import { phoneLayout, type WidthClass } from "./split-width";
 import { Icon, type IconData } from "./icons";
 import { HEADER_MORE_ICON, HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useTheme } from "./theme";
@@ -18,8 +19,8 @@ import { PullDown, type MenuSection } from "./ui";
 import { TabCountAction, type Where } from "./workspace-tabs-panel";
 
 /** The phone's own header, not the iPad's or a split pane's. */
-export function isPhoneHeader(widthClass: string, paired: boolean) {
-  return !paired && widthClass === "compact" && !(Platform.OS === "ios" && Platform.isPad);
+export function isPhoneHeader(widthClass: WidthClass, paired: boolean) {
+  return !paired && phoneLayout(widthClass, Platform.OS === "ios" && Platform.isPad);
 }
 
 const SLOT_ICONS: Record<Exclude<Slot, typeof OPEN_TABS>, IconData> = {

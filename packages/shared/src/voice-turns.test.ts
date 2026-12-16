@@ -555,12 +555,12 @@ test("a question that stands gets a short word at once, made at setup, unless it
   const made = synthesized.length;
   const turn = voiceTiming("phone", 0);
   const holds: (number | undefined)[] = [];
-  again().send("o que está rodando?", turn, [], async (_text, _call, holdMs) => void holds.push(holdMs));
+  again().send("o que está rodando?", turn, [], async (_text, _call, { holdMs }) => void holds.push(holdMs));
   assert.deepEqual(spoken, ["Tá."]);
   assert.deepEqual(await speakers[0]!.synthesize("Tá."), { audio: "pcm", sampleRate: 24000 });
   assert.equal(synthesized.length, made);
   refs.playback.current = null;
-  again().send("e agora?", turn, [], async (_text, _call, holdMs) => void holds.push(holdMs), 450);
+  again().send("e agora?", turn, [], async (_text, _call, { holdMs }) => void holds.push(holdMs), 450);
   assert.deepEqual(spoken, ["Tá."]);
   assert.deepEqual(holds, [undefined, 450]);
   refs.waiting.current = { after: new Set(), spoken: "Duas tarefas," };
@@ -821,4 +821,59 @@ test("a stop outlives its temporary row, since a send that failed on the phone m
   assert.deepEqual(dueStops([], refs), [], "the phone dropped the row when the send failed");
   assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), [], "same words, another send");
   assert.deepEqual(dueStops([{ id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-a.1-1" }], refs), ["u1"]);
+});
+
+test("a quiet call asks about an idea after its first answer, and only the caller's next words carry that idea", () => {
+  const { refs, response, spoken, speakers } = callWithVoice();
+  refs.askedIdea = { current: null };
+  refs.live.current = "listening";
+  refs.waiting.current = null;
+  const idea = { id: "voice-turns-idea", line: "I have an idea. Want me to do it?" };
+  const asked = { id: "u1", role: "user", text: "how is the PR?", call: "call-1" };
+  const answered = [asked, { id: "b1", role: "bot", text: "It merged.", answers: "u1" }];
+  const quiet = () => true;
+  assert.equal(response.mention([], idea, quiet), null, "the caller speaks first");
+  assert.equal(response.mention([asked], idea, quiet), null, "and gets an answer");
+  assert.equal(
+    response.mention(answered, idea, () => false),
+    "busy",
+  );
+  assert.equal(response.mention(answered, idea, quiet), "said");
+  assert.deepEqual(spoken, [idea.line]);
+  assert.equal(refs.askedIdea.current, null, "the question is still playing");
+  speakers.at(-1)!.onDone();
+  const sent: (string | undefined)[] = [];
+  const send = async (_text: string, _call: string, options: { idea?: string }) => void sent.push(options.idea);
+  response.send("yes", voiceTiming("desktop", 0), answered, send);
+  response.send("and the tests?", voiceTiming("desktop", 0), answered, send);
+  assert.deepEqual(sent, [idea.id, undefined]);
+  refs.live.current = "listening";
+  refs.waiting.current = null;
+  refs.playback.current = null;
+  assert.equal(response.mention(answered, idea, quiet), null, "each idea is asked once");
+});
+
+test("a yes after a question that failed, or was talked over, starts nothing, and the idea can be asked another time", () => {
+  const asked = { id: "u1", role: "user", text: "how is the PR?", call: "call-1" };
+  const answered = [asked, { id: "b1", role: "bot", text: "It merged.", answers: "u1" }];
+  const idea = { id: "unheard-idea", line: "I have an idea. Want me to do it?" };
+  const unheard = {
+    "speech failed": (speaker: SpeakerOptions<{ audio: string; sampleRate: number }>) => (speaker.onSkipped(), speaker.onDone()),
+    "talked over": (speaker: SpeakerOptions<{ audio: string; sampleRate: number }>) => speaker.onStopped?.(),
+  };
+  for (const [name, end] of Object.entries(unheard)) {
+    const { refs, response, speakers } = callWithVoice();
+    refs.askedIdea = { current: null };
+    refs.live.current = "listening";
+    refs.waiting.current = null;
+    assert.equal(
+      response.mention(answered, idea, () => true),
+      "said",
+      name,
+    );
+    end(speakers.at(-1)!);
+    const sent: (string | undefined)[] = [];
+    response.send("yes", voiceTiming("desktop", 0), answered, async (_text, _call, options) => void sent.push(options.idea));
+    assert.deepEqual(sent, [undefined], name);
+  }
 });

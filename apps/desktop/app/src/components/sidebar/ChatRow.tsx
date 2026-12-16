@@ -82,6 +82,7 @@ export type ChatRowActions = {
   onOpenInEditor?: (id: string) => void;
   remote?: boolean;
   gitless?: boolean;
+  allowDeleteBeforeDone?: boolean;
   /** `together`: the Chats deleted with this one (a folded row's tabs), which don't keep its Worktree. */
   onArchiveCheck?: (id: string, together?: string[]) => Promise<ArchivePlan>;
   onArchive?: (id: string, mode: ArchiveMode, plan: ArchivePlan, together?: string[]) => Promise<unknown> | void;

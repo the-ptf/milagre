@@ -14,10 +14,12 @@
         "expo-build-properties",
         {
           "ios": {
-            "buildReactNativeFromSource": true
+            "buildReactNativeFromSource": true,
+            "deploymentTarget": "17.0"
           },
           "android": {
             "usesCleartextTraffic": true,
+            "packagingOptions": { "exclude": ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so"] },
             "extraProguardRules": "-keepnames class com.swmansion.rnscreens.Screen\n-keepnames class com.facebook.react.ReactRootView"
           }
         }
@@ -39,7 +41,7 @@
         "expo-camera",
         {
           "cameraPermission": "Milagre uses the camera to scan your computer's pairing code and to take photos for a Chat.",
-          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre listens when you dictate a message, call Angelo or use glasses mode. Your voice is turned into text on this device, unless you turn on Realtime voice, which sends your calls to OpenAI.",
           "recordAudioAndroid": false
         }
       ],
@@ -71,13 +73,15 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Milagre uses the microphone when you dictate a message or use glasses mode hands-free. Your voice is turned into text on this device.",
+          "microphonePermission": "Milagre listens when you dictate a message, call Angelo or use glasses mode. Your voice is turned into text on this device, unless you turn on Realtime voice, which sends your calls to OpenAI.",
           "recordAudioAndroid": true,
           "enableBackgroundPlayback": true,
           "enableBackgroundRecording": true
         }
       ],
       "./plugins/with-live-activity.cjs",
+      "./plugins/with-parakeet.cjs",
+      "./plugins/with-abi-split-apks.cjs",
       "expo-font",
       "expo-status-bar",
       [
@@ -140,7 +144,8 @@
             }
           }
         ]
-      ]
+      ],
+      ["@hot-updater/expo", { "channel": "testflight", "publicKeyPath": "./keys/hot-updater-public-key.txt" }]
     ],
     "ios": {
       "supportsTablet": true,
@@ -148,7 +153,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "Milagre connects to your computer directly when you are on the same network.",
-        "NSSpeechRecognitionUsageDescription": "Milagre turns your dictated message into text on this device. Your voice never leaves it."
+        "NSSpeechRecognitionUsageDescription": "Milagre turns your speech into text on this device with Apple's speech recognition."
       }
     },
     "android": {
@@ -167,11 +172,6 @@
       }
     },
     "owner": "the-ptf",
-    "updates": {
-      "url": "https://u.expo.dev/53a87eea-769e-4d7c-a818-b9e2440cc065"
-    },
-    "runtimeVersion": {
-      "policy": "fingerprint"
-    }
+    "updates": { "enabled": false }
   }
 }

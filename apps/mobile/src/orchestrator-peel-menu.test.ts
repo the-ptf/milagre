@@ -7,12 +7,12 @@ const ids = (sections: ReturnType<typeof peelSections>) => sections.map((section
 
 test("the Peel lists desktop's Angelo menu with Chat as the checked view", () => {
   const sections = peelSections({ name: "Angelo", needs: 0, projects: 3, board: true });
-  assert.deepEqual(ids(sections), [["profile"], ["chat", "board", "routines"], ["assistant", "settings"]]);
+  assert.deepEqual(ids(sections), [["profile"], ["chat", "today", "board", "routines"], ["assistant", "settings"]]);
   assert.equal(profile(sections), "3 Projects");
   assert.equal(sections[1]?.title, "View");
   assert.deepEqual(
     sections[1]?.items.map((item) => item.checked),
-    [true, false, false],
+    [true, false, false, false],
   );
   assert.deepEqual(
     sections[2]?.items.map((item) => item.title),
@@ -24,7 +24,7 @@ test("a hidden board drops Board, and waiting work adds its count and a way to i
   const sections = peelSections({ name: "Nina", needs: 2, projects: 1, board: false });
   assert.deepEqual(ids(sections), [
     ["profile", "waiting"],
-    ["chat", "routines"],
+    ["chat", "today", "routines"],
     ["assistant", "settings"],
   ]);
   assert.equal(profile(sections), "1 Project · 2 waiting for you");

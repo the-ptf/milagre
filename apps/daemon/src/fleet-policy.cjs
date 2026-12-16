@@ -77,6 +77,16 @@ function fleetPageLeases(grant, requireProject) {
   }
   return { open, change, close };
 }
+async function newProjectSecretOnly({ chatId, requestId, answers }, invoke) {
+  const save = answers?.save?.[0] ?? "none";
+  if (save === "none") return;
+  const asked = (await invoke("chat:runs", [])).runs?.[chatId]?.questions?.find((question) => question.requestId === requestId);
+  const offer = asked?.secretRequest?.saveAs;
+  if (save === "project" && offer?.project && !offer.replaces) return;
+  throw Object.assign(new Error("Through Fleet a secret can only be saved as a new secret for this Project. Choose Don't save, or save it on that computer."), {
+    status: 403,
+  });
+}
 function createFleetPolicy(access) {
   const viewers = new Map();
   const uploads = new Map();
@@ -241,10 +251,14 @@ function createFleetPolicy(access) {
       return invoke(method, args);
     }
     if (owned.has(method)) {
-      requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
-      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) refused();
+      const owner = projectOfKey(String(args[0]?.chatId ?? ""));
+      requireProject(owner);
+      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) {
+        await newProjectSecretOnly(args[0], invoke);
+        if (grant().access !== "full") refused();
+        requireProject(owner);
+      }
       const result = await invoke(method, args);
-      const owner = projectOfKey(args[0].chatId);
       if (method === "browser:open") viewers.set(result.viewerId, owner);
       if (method === "browser:list") return { ...result, others: [] };
       return result;

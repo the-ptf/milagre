@@ -16,6 +16,7 @@ export function peelSections({ name, needs, projects, board }: { name: string; n
       title: "View",
       items: [
         { id: "chat", title: "Chat", systemImage: "bubble.left", checked: true },
+        { id: "today", title: "Today", systemImage: "sun.max", checked: false },
         ...(board ? [{ id: "board", title: "Board", systemImage: "rectangle.split.3x1", checked: false }] : []),
         { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath", checked: false },
       ],

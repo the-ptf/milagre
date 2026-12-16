@@ -16,6 +16,7 @@ const { createTaskImages } = require("../orchestrator/images.cjs");
 const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { wireScout } = require("./scout-wiring.cjs");
 const { createIdeaFollowUps } = require("../orchestrator/idea-follow-ups.cjs");
 const { IDEA_ACTIONS } = require("@milagre/shared/orchestrator-ideas");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
@@ -25,6 +26,8 @@ const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { TRIAGE_SCHEMA, triageModel } = require("../orchestrator/call-triage.cjs");
 const { readBoard } = require("../orchestrator/call-board.cjs");
+const { createRealtimeTools, realtimeSession, startRealtime } = require("../orchestrator/realtime.cjs");
+const { REALTIME_KEY_SECRET } = require("@milagre/shared/orchestrator-voice");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 const { pullRequestUrls } = require("../merged-work.cjs");
@@ -237,10 +240,10 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
-function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates }) {
+function wireRoutines({ routines, orchestrator, scout, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates }) {
   routines?.useOrchestrator?.(
     routineRuns(
-      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      (prompt, run) => (scout.owns(run.routineId) ? scout.run(prompt, run) : orchestrator.sendFromRoutine(prompt, run)),
       executionScopeForChat,
       async (chatId) => (await scopeStates.loadWithMembers(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
     ),
@@ -278,8 +281,18 @@ function angeloNotice(message, { source = null, urgent = false, title = null } =
   return { chatId: ANGELO_NOTICE_CHAT, requestId: `${ANGELO_NOTICE_PREFIX}${message.id}`, title: title ?? name, body: message.text, ...(source && { source }) };
 }
 
+/** The rules lane of a task's checks: it reads the task behind a Chat, messages it, and blocks it when a rule fails. */
+function rulesLane({ store, orchestrator, updateProject }) {
+  return createRulesLane({
+    store,
+    taskFor: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
+    messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
+    block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
+  });
+}
+
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation, secrets },
   {
     projectRegistry,
     projectName,
@@ -298,12 +311,14 @@ function registerOrchestrator(
   { heldState, scopeStates, executionScopeForChat, aside },
 ) {
   let memorySync = null;
+  let scout = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
   const store = createOrchestratorStore({
     file: path.join(dataDir, "orchestrator.json"),
     emit: (channel, value) => {
       emit(channel, value);
       memorySync?.changed();
+      scout?.storeChanged();
     },
   });
   memorySync = createMemorySync({ store, remote, schedule: (run, ms) => setTimeout(run, ms).unref() });
@@ -453,8 +468,10 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates });
+  scout = wireScout({ store, orchestrator, routines, commands, agents, routing, accounts, pullRequests, shutdown });
+  wireRoutines({ routines, orchestrator, scout, commands, answerQuestion, stopChat, executionScopeForChat, scopeStates });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
+  registerRealtimeCommands(commands, orchestrator, store, secrets);
   const taskSweep = createTaskSweep({
     store,
     ports: {
@@ -512,14 +529,7 @@ function registerOrchestrator(
     tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
-  validation?.useTaskChecks(
-    createRulesLane({
-      store,
-      taskFor: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
-      messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
-      block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
-    }),
-  );
+  validation?.useTaskChecks(rulesLane({ store, orchestrator, updateProject }));
   return {
     isTaskChat: (projectPath, session, taskId) => isTaskChat(store, projectPath, session, taskId),
     taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }),
@@ -540,6 +550,30 @@ module.exports = {
   signedInAccountUsage,
   withTaskChat,
 };
+
+/** A realtime call's three commands: start it (a client secret, or the answer to a desktop's WebRTC offer), run its tools, and keep its turns. */
+function registerRealtimeCommands(commands, orchestrator, store, secrets) {
+  const askedFor = (taskId) => store.read().messages.findLast((message) => message.role === "user" && message.taskId === taskId)?.id ?? null;
+  const tools = createRealtimeTools({
+    context: () => orchestrator.callBoard(),
+    send: async (text, options) => ({ messageId: askedFor((await orchestrator.send(text, options))?.id) }),
+    answerIdea: (messageId, action) => {
+      const idea = orchestrator.resolveIdea(messageId, action);
+      return { status: idea?.status ?? null, messageId: idea?.taskId ? askedFor(idea.taskId) : null };
+    },
+  });
+  commands.handle("orchestrator:realtime:start", async (_event, options) => {
+    const settings = orchestrator.settings();
+    if (!settings.enabled || !settings.realtimeVoice) throw new Error("Realtime voice is off in Settings › Angelo › Voice calls.");
+    const sdp = typeof options?.sdp === "string" && options.sdp ? options.sdp : null;
+    const [key, context] = await Promise.all([secrets?.vault.hostValue(REALTIME_KEY_SECRET, "realtime voice call") ?? null, orchestrator.callBoard()]);
+    return startRealtime({ key, sdp, session: realtimeSession({ settings, context, transport: sdp ? "webrtc" : "websocket" }) });
+  });
+  commands.handle("orchestrator:realtime:tool", (_event, call, name, args) =>
+    tools(String(call ?? ""), String(name ?? ""), args && typeof args === "object" && !Array.isArray(args) ? args : {}),
+  );
+  commands.handle("orchestrator:realtime:turn", (_event, call, heard, said) => orchestrator.recordCallTurn(call, heard, said));
+}
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {

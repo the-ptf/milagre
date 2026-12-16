@@ -133,6 +133,7 @@ export { default as MinusSignIcon } from "@hugeicons/core-free-icons/MinusSignIc
 export { default as Moon02Icon } from "@hugeicons/core-free-icons/Moon02Icon";
 export { default as MoreHorizontalIcon } from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 export { default as MoreVerticalIcon } from "@hugeicons/core-free-icons/MoreVerticalIcon";
+export { default as MusicNote01Icon } from "@hugeicons/core-free-icons/MusicNote01Icon";
 export { default as NextIcon } from "@hugeicons/core-free-icons/NextIcon";
 export { default as Notification01Icon } from "@hugeicons/core-free-icons/Notification01Icon";
 export { default as PaintBoardIcon } from "@hugeicons/core-free-icons/PaintBoardIcon";

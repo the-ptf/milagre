@@ -30,6 +30,16 @@ export function activeChatKeys(runs: RunStatuses, work: LinkedWork, states: Reco
   );
 }
 
+/**
+ * The minimized tiles still in the grid. A Chat that leaves the grid forgets it was minimized, so its next run shows its
+ * tile again, and the focused Chat is never minimized: focusing one, from its chip or the sidebar, brings its tile back.
+ * Returns `minimized` itself when nothing changed.
+ */
+export function keptMinimized(minimized: readonly string[], tiles: readonly string[], focused: string | null): readonly string[] {
+  const next = minimized.filter((key) => key !== focused && tiles.includes(key));
+  return next.length === minimized.length ? minimized : next;
+}
+
 export const draftTileKey = (projectPath: string) => `${projectPath}#0`;
 export const isDraftTileKey = (key: string) => key.endsWith("#0");
 

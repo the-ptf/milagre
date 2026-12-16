@@ -43,6 +43,8 @@ export interface OrchestratorIdeas {
   /** Ideas waiting for quiet hours to end or for tomorrow, and the ones the owner put off until tomorrow. */
   held: HeldIdea[];
   recent: RecentIdea[];
+  /** The "Daily scout" Routine the ideasScout setting keeps, or null. */
+  scoutRoutineId: string | null;
 }
 
 export interface IdeaQuietHours {
@@ -53,16 +55,21 @@ export interface IdeaQuietHours {
 export interface IdeaSettings {
   /** After a task's turn ends, it looks once for related work and proposes it as an idea. */
   ideasFollowUps: boolean;
+  /** Every morning a read-only scout of the owner's Projects proposes up to three ideas, through a Routine named "Daily scout". */
+  ideasScout: boolean;
   /** At most this many new ideas a day; past it they wait for tomorrow. */
   ideasPerDay: number;
   /** Local hours, from and to, when ideas wait and nothing notifies; null when off. */
   ideasQuiet: IdeaQuietHours | null;
   ideasNotify: boolean;
+  /** Calls and Glasses mode bring up an open idea once nothing else waits on the owner. */
+  ideasVoice: boolean;
 }
 
 export const IDEA_STATUSES: readonly IdeaStatus[];
 export const IDEA_SOURCES: readonly IdeaSource[];
 export const IDEA_ACTIONS: readonly IdeaAction[];
+export const IDEA_SPOKEN: Readonly<Record<"en" | "pt", Readonly<{ yes: string; no: string }>>>;
 export const IDEAS_PER_DAY: readonly number[];
 export const IDEA_TOOL: "orchestrator_propose_idea";
 /** New ideas wait in line up to this many; past it Angelo turns new ones away. */
@@ -73,6 +80,8 @@ export function normalizeIdea(raw: unknown): OrchestratorIdea | null;
 export function normalizeHeldIdea(raw: unknown): HeldIdea | null;
 export function normalizeOrchestratorIdeas(raw: unknown): OrchestratorIdeas;
 export function normalizeIdeaSettings(value: Record<string, unknown>): IdeaSettings;
+/** What the label above an idea reads: "Idea · from the morning scout", "Idea · after #1702" or "Idea". */
+export function ideaLabel(idea: Pick<OrchestratorIdea, "source" | "after">): string;
 export function inQuietHours(quiet: IdeaQuietHours | null, at: number): boolean;
 export function ideaShowAt(quiet: IdeaQuietHours | null, at: number): number;
 export function ideaTomorrow(quiet: IdeaQuietHours | null, at: number): number;

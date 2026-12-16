@@ -250,6 +250,12 @@ async function browserChecks() {
     await returnFromWorktree();
     assert.ok(await evaluate(`!!document.querySelector('[data-orchestrator-thread]')`), "choosing Chat replaces the remembered Board");
     console.log("PASS: Angelo restores the filtered Board and then Chat after a Worktree switch");
+    await pickView("Today");
+    await waitFor(`!!document.querySelector('[data-orchestrator-today] h2')`);
+    assert.equal(await evaluate(`document.querySelector('[data-orchestrator-today] h2').textContent`), "Today");
+    assert.equal(await evaluate(`document.querySelector('[data-angelo-pill]').textContent.includes('Today')`), true, "the pill reads Angelo Today");
+    await pickView("Chat");
+    await waitFor(`!!document.querySelector('[data-orchestrator-thread]')`);
     await pickView("Routines");
     await waitFor(`!!document.querySelector('[data-orchestrator-routines]')`);
     await pickView("Chat");
