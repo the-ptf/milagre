@@ -82,16 +82,18 @@ export function BrowserPages() {
 export function BrowserPanel({
   chatKey,
   viewerChatId,
+  standalone = false,
   ports,
   onSendComments,
 }: {
   chatKey: string;
   viewerChatId?: string;
+  standalone?: boolean;
   ports: AgentPort[];
   onSendComments?: SendPageComments;
 }) {
   const chat = useChatBrowser(chatKey);
-  const tabsOn = useWorkspaceTabsOn();
+  const tabsOn = useWorkspaceTabsOn() && !standalone;
   const stage = useStage();
   const staged = tabsOn && stage?.tab.kind === "browser" && stage.chatKey === chatKey ? stage : null;
   const stagedId = staged?.tab.kind === "browser" ? staged.tab.pageId : null;

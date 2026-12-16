@@ -27580,12 +27580,18 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
   };
   const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
   const actions = load("use-today-actions.ts", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./browser-link": { openBrowserLink: (...args) => opened.push(args) },
     react,
     "react-native": { Linking: { openURL: async () => {} } },
     "expo-router": { router: { push: (route) => pushed.push(route) } },
     "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
     "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
-    "./pr-nav": { openPullRequest() {} },
+    "./pr-nav": {
+      openPullRequest(route) {
+        opened.push(route);
+      },
+    },
     "./pr-store": {
       writePr: async (...args) => {
         written.push(args);
@@ -27594,7 +27600,10 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     },
     "./session": { useSession: () => ({ client }) },
   });
+  const opened = [];
   const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    "./icon-data": {},
+    "./running-logo": { ShimmerText: "ShimmerText" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
@@ -27605,7 +27614,7 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
     "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
     "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
-    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, loading: {}, openOnGithub: false, refresh() {} }) },
     "./use-today-actions": actions,
     "./theme": themeHooks,
     "./ui": { ...uiHooks, PageScroll: "PageScroll" },
@@ -27618,6 +27627,10 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     ["Needs you", "Your queue", "Angelo is on it", "Done today"],
   );
   const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  queue.props.onOpen({ ...queue.props.item, url: give.url });
+  const pr = { url: "https://github.com/x/y/pull/3", number: 3, projects: [{ cwd: "/p/y" }] };
+  find(tree, (node) => node.type === "DoneRow").props.onOpen({ pr, url: pr.url });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [["mac", "angelo:today", give.url], { host: "mac", cwd: "/p/y", number: "3" }]);
   await queue.props.perform(queue.props.item.action);
   assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
   for (const kind of ["start", "answer"]) {

@@ -26,8 +26,16 @@ function Neutral({ item }: { item: TodayItem }) {
   );
 }
 
+function projectName(item: TodayItem | TodayDone, names: ReadonlyMap<string, string>) {
+  return (
+    item.projectName ||
+    (item.projectPath && (names.get(item.projectPath) || item.projectPath.split(/[\\/]/).pop())) ||
+    ("idle" in item && item.idle ? "Angelo" : "No Project")
+  );
+}
+
 function RowIcon({ item, client, names }: { item: TodayItem; client: Client | null; names: ReadonlyMap<string, string> }) {
-  return item.projectPath ? <ProjectIcon client={client} path={item.projectPath} name={names.get(item.projectPath)} size={TILE} /> : <Neutral item={item} />;
+  return item.projectPath ? <ProjectIcon client={client} path={item.projectPath} name={projectName(item, names)} size={TILE} /> : <Neutral item={item} />;
 }
 
 function ActionButton({ action, primary, perform }: { action: TodayAction; primary: boolean; perform: (action: TodayAction) => Promise<void> }) {
@@ -82,7 +90,7 @@ export function TodayRow({
     <View style={{ flexDirection: "row", alignItems: "center", minHeight: 60, paddingVertical: space.md, paddingHorizontal: space.lg, gap: space.lg }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[item.title, item.meta, item.tag].filter(Boolean).join(", ")}
+        accessibilityLabel={[item.title, projectName(item, names), item.meta, item.tag].filter(Boolean).join(", ")}
         onPress={() => onOpen(item)}
         style={({ pressed }) => [{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.lg }, pressStyle({ pressed })]}
       >
@@ -95,7 +103,7 @@ export function TodayRow({
             {item.title}
           </Text>
           <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
-            {item.meta}
+            <Text style={{ color: colors.ink2 }}>{projectName(item, names)}</Text> · {item.meta}
             {item.tag ? <Text style={{ color: colors.redInk }}>{` · ${item.tag}`}</Text> : null}
           </Text>
         </View>
@@ -113,24 +121,38 @@ export function TodayRow({
   );
 }
 
-export function DoneRow({ item, onOpen }: { item: TodayDone; onOpen: (item: TodayDone) => void }) {
+export function DoneRow({
+  item,
+  onOpen,
+  client,
+  names,
+}: {
+  item: TodayDone;
+  client: Client | null;
+  names: ReadonlyMap<string, string>;
+  onOpen: (item: TodayDone) => void;
+}) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}, done`}
+      accessibilityLabel={`${item.title}, ${projectName(item, names)}, done`}
       onPress={() => onOpen(item)}
       style={({ pressed }) => [
         { flexDirection: "row", alignItems: "center", minHeight: 44, paddingHorizontal: space.lg, gap: space.lg },
         pressStyle({ pressed }),
       ]}
     >
-      <View style={{ width: TILE, alignItems: "center" }}>
-        <Icon icon={Tick02Icon} color={colors.greenInk} size={18} />
+      {item.projectPath && <ProjectIcon client={client} path={item.projectPath} name={projectName(item, names)} size={TILE} />}
+      <View style={{ flex: 1, paddingVertical: space.md }}>
+        <Text numberOfLines={2} style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+          {item.title}
+        </Text>
+        <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+          {projectName(item, names)}
+        </Text>
       </View>
-      <Text numberOfLines={2} style={{ flex: 1, color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-        {item.title}
-      </Text>
+      <Icon icon={Tick02Icon} color={colors.greenInk} size={18} />
     </Pressable>
   );
 }

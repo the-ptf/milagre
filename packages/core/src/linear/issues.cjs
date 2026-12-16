@@ -10,6 +10,12 @@ const NOT_CONNECTED_CODES = new Set(["not-connected", "revoked"]);
 const ASSIGNED = `query Assigned {
   viewer { assignedIssues(first: 50, orderBy: updatedAt, filter: { state: { type: { in: ["started", "unstarted"] } } }) { nodes { ${ISSUE_FIELDS} } } }
 }`;
+const TODAY = `query Today($after: String) {
+  viewer { assignedIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
+    nodes { identifier title url priority state { name type color } project { name } team { name } }
+    pageInfo { hasNextPage endCursor }
+  } }
+}`;
 const SEARCH = `query Search($q: String!) { searchIssues(term: $q, first: 25) { nodes { ${ISSUE_FIELDS} } } }`;
 const ONE = `query One($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`;
 const TEAMS = "query Teams { teams(first: 100) { nodes { key } } }";
@@ -163,7 +169,25 @@ function createLinearIssues({ linear, now = Date.now }) {
     return null;
   }
 
-  async function list(query, { fresh = false, workspace } = {}) {
+  async function todayIssues(workspace) {
+    const issues = new Map();
+    const cursors = new Set();
+    let after = null;
+    for (;;) {
+      const data = await linear.query(workspace, TODAY, { after });
+      const { nodes, pageInfo } = data.viewer.assignedIssues;
+      for (const node of nodes) {
+        const issue = fromWorkspace(workspace, node);
+        if (issue) issues.set(issue.url, { ...issue, projectName: node.project?.name || node.team?.name });
+      }
+      if (!pageInfo.hasNextPage) return [...issues.values()];
+      after = pageInfo.endCursor;
+      if (!after || cursors.has(after)) throw new Error("Linear didn't return the next page of issues.");
+      cursors.add(after);
+    }
+  }
+
+  async function list(query, { fresh = false, workspace, today = false } = {}) {
     const unready = unavailable();
     if (unready) return unready;
     const connected = linear.workspaces();
@@ -173,11 +197,13 @@ function createLinearIssues({ linear, now = Date.now }) {
     try {
       if (!text) {
         const account = chosen.viewer?.email ?? "";
-        const hit = assigned.get(chosen.id);
+        const key = today ? `today:${chosen.id}` : chosen.id;
+        const hit = assigned.get(key);
         if (!fresh && hit?.account === account && now() - hit.at < ISSUE_TTL_MS) return { issues: hit.issues, ...named };
-        const data = await linear.query(chosen.id, ASSIGNED);
-        const issues = (data?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
-        assigned.set(chosen.id, { at: now(), account, issues });
+        const issues = today
+          ? await todayIssues(chosen.id)
+          : ((await linear.query(chosen.id, ASSIGNED))?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
+        assigned.set(key, { at: now(), account, issues });
         return { issues, ...named };
       }
       const exact = isIssueKey(text) ? await fetchOne(chosen.id, text.toUpperCase()) : null;

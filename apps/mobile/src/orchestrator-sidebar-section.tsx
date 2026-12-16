@@ -23,6 +23,14 @@ export function SidebarSection({ settings, save }: { settings: OrchestratorSetti
         <Text style={styles.caption}>Move one there from its card or its Subchat.</Text>
       </View>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
+        <Toggle
+          title="Open Today links on GitHub"
+          selected={settings.todayOpenOnGithub}
+          onPress={() => save({ todayOpenOnGithub: !settings.todayOpenOnGithub })}
+        />
+        <Text style={styles.caption}>Open pull requests and GitHub issues in your default browser.</Text>
+      </View>
+      <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Show the board" selected={!settings.boardHidden} onPress={() => save({ boardHidden: !settings.boardHidden })} />
         <Text style={styles.caption}>{"Adds Board to Angelo's ⋯ menu."}</Text>
       </View>

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextRunText, todayActionKey, readTodayLinear, todayAgo, todayAsk, todayGithub, todaySections } from "./orchestrator-today.mjs";
+import {
+  todayDestination,
+  todayLoading,
+  nextRunText,
+  todayActionKey,
+  readTodayLinear,
+  todayAgo,
+  todayAsk,
+  todayGithub,
+  todaySections,
+} from "./orchestrator-today.mjs";
 
 const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const NOW = at(15, 10);
@@ -313,4 +323,34 @@ test("an action's key tells one action from another in the same row", () => {
   const merge = { kind: "merge", label: "Merge", url: pr(1).url, number: 1, cwd: "/p", head: "a" };
   assert.notEqual(todayActionKey(merge), todayActionKey({ ...merge, head: "b" }));
   assert.notEqual(todayActionKey(merge), todayActionKey({ kind: "open-pr", label: "Open", url: pr(1).url, number: 1, cwd: "/p" }));
+});
+
+test("Today keeps Project names and routes links in every section, including merged and watched PRs", () => {
+  const watched = pr(3);
+  const issue = { projectPath: GYM.path, projectName: GYM.name, number: 4, url: "https://github.com/x/y/issues/4", title: "Issue" };
+  const linear = { key: "A-1", title: "Ticket", url: "https://linear.app/x/issue/A-1", projectName: "Website" };
+  const today = todaySections({
+    now: NOW,
+    github: [issue],
+    linear: [linear],
+    pullRequests: [pr(1), pr(2, { authored: false, reviewRequested: true }), watched, pr(4, { state: "MERGED", mergedAt: new Date(NOW).toISOString() })],
+    routines: [{ id: "r", trigger: { kind: "pull-request", url: watched.url, number: 3 }, angelo: true }],
+  });
+  for (const row of [today.needs[0], today.queue[2], today.working[0], today.done[0]]) {
+    assert.equal(row.projectName, "milagre");
+    assert.equal(todayDestination(row, false).pr.url, row.url);
+    assert.deepEqual(todayDestination(row, true), { kind: "external", url: row.url });
+  }
+  assert.equal(today.queue[0].projectName, "Website");
+  assert.equal(today.queue[1].projectName, "happiergym");
+  assert.equal(todayDestination(today.queue[0], true).kind, "browser");
+  assert.equal(todayDestination(today.queue[1], false).kind, "browser");
+  assert.equal(todayDestination(today.queue[1], true).kind, "external");
+  assert.deepEqual(todayDestination({ taskId: "ask" }, false), { kind: "task", id: "ask" });
+  assert.deepEqual(todayLoading({ pullRequests: false, github: true, linear: false, routines: false }), {
+    needs: false,
+    queue: true,
+    working: false,
+    done: false,
+  });
 });

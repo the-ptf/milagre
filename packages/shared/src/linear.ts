@@ -48,6 +48,7 @@ export type LinearIssueState = { name: string; type: "triage" | "backlog" | "uns
 /** `workspace` is the workspace the issue was read from; a Mac that predates workspaces sends none. */
 /** `priority` is Linear's: 1 urgent, 2 high, 3 medium, 4 low; absent for none. */
 export type LinearIssue = {
+  projectName?: string;
   key: string;
   title: string;
   url: string;

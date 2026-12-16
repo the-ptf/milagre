@@ -63,6 +63,7 @@ const plainTitle = (title) => title.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, "");
 const sentence = (title) => title.charAt(0).toUpperCase() + title.slice(1);
 const prTitle = (pr) => sentence(plainTitle(pr.title));
 const prProject = (pr) => pr.projects?.[0] ?? null;
+const prFields = (pr) => ({ projectPath: prProject(pr)?.path ?? null, projectName: prProject(pr)?.name || pr.repo, pr, url: pr.url });
 const prAction = (pr, kind, label) => ({ kind, label, url: pr.url, number: pr.number, cwd: prProject(pr)?.cwd ?? null });
 const mergeAction = (pr) => (pr.headRefOid ? { ...prAction(pr, "merge", "Merge"), head: pr.headRefOid } : prAction(pr, "open-pr", "Open"));
 const angeloWatch = (routine) => routine.trigger?.kind === "pull-request" && routine.angelo && !routine.completedAt && routine.enabled !== false;
@@ -104,7 +105,7 @@ function taskNeed(task, now) {
 }
 
 function pullRequestNeed(pr) {
-  const base = { key: `pr:${pr.url}`, projectPath: prProject(pr)?.path ?? null, title: prTitle(pr), at: Date.parse(pr.updatedAt) || 0, url: pr.url };
+  const base = { key: `pr:${pr.url}`, ...prFields(pr), title: prTitle(pr), at: Date.parse(pr.updatedAt) || 0 };
   const number = `#${pr.number}`;
   if (pr.mergeable === "CONFLICTING") return { ...base, meta: `${number} · has conflicts`, action: prAction(pr, "open-pr", "Open") };
   if (pr.reviewDecision === "CHANGES_REQUESTED") return { ...base, meta: `${number} · changes requested`, action: prAction(pr, "open-pr", "Open") };
@@ -130,6 +131,7 @@ function queueItems({ linear, github, reviews, requests }) {
     .map((issue) => ({
       key: `linear:${issue.url}`,
       projectPath: null,
+      projectName: issue.projectName || issue.key.split("-")[0],
       source: "linear",
       title: issue.title,
       meta: `${issue.key} · Linear`,
@@ -142,6 +144,7 @@ function queueItems({ linear, github, reviews, requests }) {
     .map((issue) => ({
       key: `github:${issue.url}`,
       projectPath: issue.projectPath,
+      projectName: issue.projectName,
       source: "github",
       title: issue.title,
       meta: `#${issue.number} · GitHub`,
@@ -155,10 +158,9 @@ function queueItems({ linear, github, reviews, requests }) {
     }));
   const asked = reviews.map((pr) => ({
     key: `review:${pr.url}`,
-    projectPath: prProject(pr)?.path ?? null,
+    ...prFields(pr),
     title: prTitle(pr),
     meta: `#${pr.number}${pr.author?.login ? ` · from ${pr.author.login}` : ""}`,
-    url: pr.url,
     action: prAction(pr, "open-pr", "Review"),
   }));
   return [...issues, ...tickets, ...asked];
@@ -186,7 +188,7 @@ function workingItems({ tasks, routines, pullRequests, now }) {
           : "Waiting for review";
     return {
       key: `watch:${routine.id}`,
-      projectPath: (pr && prProject(pr)?.path) ?? null,
+      ...(pr ? prFields(pr) : { projectPath: null }),
       title: `Watching #${routine.trigger.number} until it merges`,
       meta: left,
       url: routine.trigger.url,
@@ -215,9 +217,8 @@ function doneItems({ tasks, merged, now }) {
     .filter((pr) => sameDay(Date.parse(pr.mergedAt), now))
     .map((pr) => ({
       key: `pr:${pr.url}`,
-      projectPath: prProject(pr)?.path ?? null,
+      ...prFields(pr),
       title: `Merged ${plainTitle(pr.title)}, #${pr.number}`,
-      url: pr.url,
       at: Date.parse(pr.mergedAt),
     }));
   return [...finished, ...prs].sort((a, b) => b.at - a.at);
@@ -263,7 +264,7 @@ export async function readTodayLinear(read) {
   return lists
     .flatMap((list) => list?.issues ?? [])
     .filter(({ state }) => !CLOSED_LINEAR.has(state?.type))
-    .map(({ key, title, url, priority }) => ({ key, title, url, ...(priority ? { priority } : {}) }));
+    .map(({ key, title, url, priority, projectName }) => ({ key, title, url, ...(projectName ? { projectName } : {}), ...(priority ? { priority } : {}) }));
 }
 
 /** One Project's open GitHub issues assigned to the owner, from `github:issues`. */
@@ -272,4 +273,16 @@ export function todayGithub(result, { path, name }) {
   return result.issues
     .filter(({ state }) => !state || state === "open")
     .map(({ number, title, url }) => ({ projectPath: path, projectName: name ?? path.split("/").pop() ?? path, number, title, url }));
+}
+
+export function todayDestination(item, openOnGithub) {
+  if (item.taskId) return { kind: "task", id: item.taskId };
+  if (!item.url || !/^https?:\/\//i.test(item.url)) return null;
+  if (openOnGithub && /^https:\/\/github\.com\//i.test(item.url)) return { kind: "external", url: item.url };
+  if (item.pr) return { kind: "pr", pr: item.pr };
+  return { kind: "browser", url: item.url };
+}
+
+export function todayLoading({ pullRequests, github, linear, routines }) {
+  return { needs: pullRequests || routines, queue: pullRequests || github || linear, working: pullRequests || routines, done: pullRequests };
 }

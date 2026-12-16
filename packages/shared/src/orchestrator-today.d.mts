@@ -22,7 +22,7 @@ export type TodayTask = {
   doneAt?: number | null;
 };
 
-export type TodayLinearIssue = { key: string; title: string; url: string; priority?: number };
+export type TodayLinearIssue = { projectName?: string; key: string; title: string; url: string; priority?: number };
 export type TodayGithubIssue = { projectPath: string; projectName: string; number: number; title: string; url: string };
 
 /** A Routine as `routines:list` returns it, Angelo's PR watches (`trigger.kind: "pull-request"`, `angelo: true`) included. */
@@ -45,6 +45,8 @@ export type TodayAction =
   | { kind: "give"; label: string; url: string; prompt: string };
 
 export type TodayItem = {
+  projectName?: string;
+  pr?: PullRequestListItem;
   key: string;
   projectPath: string | null;
   title: string;
@@ -58,7 +60,16 @@ export type TodayItem = {
   idle?: boolean;
 };
 
-export type TodayDone = { key: string; projectPath: string | null; title: string; taskId?: string; url?: string; at: number };
+export type TodayDone = {
+  projectName?: string;
+  pr?: PullRequestListItem;
+  key: string;
+  projectPath: string | null;
+  title: string;
+  taskId?: string;
+  url?: string;
+  at: number;
+};
 
 export type TodaySections = { needs: TodayItem[]; queue: TodayItem[]; working: TodayItem[]; done: TodayDone[] };
 
@@ -84,3 +95,9 @@ export function todayGithub(
   result: { issues?: { number: number; title: string; url: string; state?: string }[] } | { error: string } | null | undefined,
   project: { path: string; name?: string },
 ): TodayGithubIssue[];
+
+export function todayDestination(
+  item: TodayItem | TodayDone,
+  openOnGithub: boolean,
+): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
+export function todayLoading(feeds: { pullRequests: boolean; github: boolean; linear: boolean; routines: boolean }): Record<keyof TodaySections, boolean>;

@@ -63,6 +63,24 @@ test("with no query the list is the issues assigned to me, started or unstarted,
   assert.match(linear.calls[0].document, /type: \{ in: \["started", "unstarted"\] \}/);
 });
 
+test("Today follows every open assignment page, deduplicates across pages and leaves the picker alone", async () => {
+  const linear = fakeLinear({
+    answer: (document, { after }) => {
+      if (!document.includes("query Today")) return { viewer: { assignedIssues: { nodes: [node("ENG-2")] } } };
+      assert.match(document, /"triage", "backlog", "unstarted", "started"/);
+      const nodes = Array.from({ length: 50 }, (_, i) => node(`ENG-${Number(after) + i}`, { project: { name: "Milagre" } }));
+      return { viewer: { assignedIssues: { nodes, pageInfo: { hasNextPage: after !== "98", endCursor: String(Number(after) + 49) } } } };
+    },
+  });
+  const service = createLinearIssues({ linear });
+  const { issues } = await service.list("", { today: true });
+  assert.equal(issues.length, 148);
+  assert.equal(issues.at(-1).projectName, "Milagre");
+  assert.equal((await service.list()).issues.length, 1);
+  assert.equal((await service.list("", { today: true })).issues.length, 148);
+  assert.equal(linear.calls.length, 4);
+});
+
 test("the assigned list is kept for a minute, and fresh reads it again", async () => {
   let clock = 0;
   const linear = fakeLinear({ answer: () => ({ viewer: { assignedIssues: { nodes: [node("ENG-1")] } } }) });

@@ -10,7 +10,9 @@ import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-li
 import { useOrchestratorToday } from "./use-orchestrator-today";
 import { useTodayActions } from "./use-today-actions";
 import { useTheme } from "./theme";
-import { PageScroll, useStyles } from "./ui";
+import { Clock01Icon, GitMergeIcon, Tick02Icon } from "./icon-data";
+import { ShimmerText } from "./running-logo";
+import { EmptyState, PageScroll, useStyles } from "./ui";
 
 function TodayTitle({ date }: { date: string }) {
   const { colors } = useTheme();
@@ -22,35 +24,67 @@ function TodayTitle({ date }: { date: string }) {
   );
 }
 
-function Section({ title, count, dot = false, children }: { title: string; count: number; dot?: boolean; children: ReactNode }) {
+function Section({
+  title,
+  count,
+  loading,
+  empty,
+  dot = false,
+  children,
+}: {
+  title: string;
+  loading: boolean;
+  empty: string;
+  count: number;
+  dot?: boolean;
+  children: ReactNode;
+}) {
   const { colors } = useTheme();
+  const status = count ? "Refreshing…" : "Loading…";
   return (
     <View>
       <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", height: 32, paddingHorizontal: space.lg, gap: space.sm }}>
         {dot && count > 0 ? <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.orange }} /> : null}
         <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}>
           {title}
-          <Text style={{ color: colors.ink3, fontWeight: "400", fontVariant: ["tabular-nums"] }}>{`  ${count}`}</Text>
+          <Text style={{ color: colors.ink3, fontWeight: "400", fontVariant: ["tabular-nums"] }}>{loading && !count ? "" : `  ${count}`}</Text>
         </Text>
-      </View>
-      <View
-        style={{
-          backgroundColor: colors.surface,
-          boxShadow: colors.shadowCard,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          paddingVertical: space.xs,
-          marginBottom: space.xl,
-        }}
-      >
-        {count ? (
-          children
-        ) : (
-          <Text style={{ color: colors.ink3, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center", padding: space.lg }}>
-            Nothing here.
-          </Text>
+        {loading && (
+          <ShimmerText settledChildren={status} style={{ fontSize: type.footnote, color: colors.ink3 }}>
+            {status}
+          </ShimmerText>
         )}
       </View>
+      {!count && !loading ? (
+        <EmptyState title={empty} preview={{ icons: [GitMergeIcon, Clock01Icon, Tick02Icon], tone: "ink3" }} />
+      ) : (
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            boxShadow: colors.shadowCard,
+            borderRadius: radius.card,
+            borderCurve: "continuous",
+            paddingVertical: space.xs,
+            marginBottom: space.xl,
+          }}
+        >
+          {count ? (
+            <PageScroll
+              style={{ maxHeight: 360, flexGrow: 0 }}
+              contentContainerStyle={{ padding: 0, paddingBottom: 0, gap: 0 }}
+              contentInsetAdjustmentBehavior="never"
+            >
+              {children}
+            </PageScroll>
+          ) : (
+            <View style={{ padding: space.lg, gap: space.md }}>
+              {[0, 1, 2].map((i) => (
+                <View key={i} style={{ height: 16, borderRadius: radius.chip, backgroundColor: colors.field, width: i === 1 ? "60%" : "80%" }} />
+              ))}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -66,22 +100,22 @@ function todayHeader(date: string) {
 export function OrchestratorTodayScreen() {
   const styles = useStyles();
   const headerHeight = useHeaderHeight();
-  const { today, now, items, home, store, refresh } = useOrchestratorToday();
+  const { today, now, items, home, store, refresh, loading, openOnGithub } = useOrchestratorToday();
   const listed = useOrchestratorProjects(home.client);
   const names = new Map(routableProjects(listed, home.recent).flatMap((project) => (project.name ? [[project.path, project.name] as const] : [])));
-  const { perform, openRow } = useTodayActions({ items, home, store, refresh });
+  const { perform, openRow } = useTodayActions({ items, home, store, refresh, openOnGithub });
   return (
     <View style={styles.screen}>
       <Stack.Screen options={todayHeader(todayDate(now))} />
       <PageScroll>
         {(
           [
-            ["Needs you", "needs", today.needs],
-            ["Your queue", "queue", today.queue],
-            ["Angelo is on it", "working", today.working],
+            ["Needs you", "needs", today.needs, "Nothing needs you right now"],
+            ["Your queue", "queue", today.queue, "Your queue is clear"],
+            ["Angelo is on it", "working", today.working, "No work in progress"],
           ] as const
-        ).map(([title, role, rows]) => (
-          <Section key={role} title={title} count={rows.length} dot={role === "needs"}>
+        ).map(([title, role, rows, empty]) => (
+          <Section key={role} loading={loading[role]} empty={empty} title={title} count={rows.length} dot={role === "needs"}>
             {rows.map((item, index) => (
               <TodayRow
                 key={item.key}
@@ -96,9 +130,9 @@ export function OrchestratorTodayScreen() {
             ))}
           </Section>
         ))}
-        <Section title="Done today" count={today.done.length}>
+        <Section title="Done today" loading={loading.done} empty="Nothing finished today yet" count={today.done.length}>
           {today.done.map((item) => (
-            <DoneRow key={item.key} item={item} onOpen={openRow} />
+            <DoneRow client={home.client} names={names} key={item.key} item={item} onOpen={openRow} />
           ))}
         </Section>
       </PageScroll>

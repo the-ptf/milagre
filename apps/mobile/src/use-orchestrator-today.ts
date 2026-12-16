@@ -5,6 +5,7 @@ import type { LinearIssuesResult } from "@milagre/shared/linear";
 import {
   readTodayLinear,
   todayGithub,
+  todayLoading,
   todaySections,
   type TodayGithubIssue,
   type TodayLinearIssue,
@@ -61,7 +62,9 @@ async function readGithub(client: Client, projects: readonly { path: string; nam
 }
 
 const readLinear = (client: Client) =>
-  readTodayLinear((workspace) => client.call<LinearIssuesResult>("linear:issues", [{ query: "", ...(workspace ? { workspace } : {}) }]));
+  readTodayLinear((workspace) =>
+    client.call<LinearIssuesResult>("linear:issues", [{ query: "", today: true, fresh: false, ...(workspace ? { workspace } : {}) }]),
+  );
 
 /**
  * Angelo's Today on its home computer: Board tasks, PRs, assigned issues and Routines, read again when the screen focuses,
@@ -74,11 +77,15 @@ export function useOrchestratorToday() {
   const projects = routableProjects(listed, home.recent);
   const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   const now = useTicker(60_000);
+  const [finished, setFinished] = useState<Partial<Record<keyof Feeds, object>>>({});
   const [held, setHeld] = useState<{ client: Client | null; feeds: Feeds }>({ client: null, feeds: NO_FEEDS });
   const { client } = home;
   const feeds = held.client === client ? held.feeds : NO_FEEDS;
   const projectKey = projects.map((project) => `${project.path}\t${project.name ?? ""}`).join("\n");
   const [tick, setTick] = useState(0);
+  const batch = useMemo(() => ({ client, projectKey, tick }), [client, projectKey, tick]);
+  const pending = (key: keyof Feeds) => !!client && finished[key] !== batch;
+  const loading = todayLoading({ pullRequests: pending("pullRequests"), linear: pending("linear"), routines: pending("routines"), github: pending("github") });
   useFocusEffect(
     useCallback(() => {
       setTick((count) => count + 1);
@@ -103,6 +110,7 @@ export function useOrchestratorToday() {
       const value = await read;
       if (reads.current !== mine || order < mine.applied[feed]) return true;
       mine.applied[feed] = order;
+      if (order === mine.started[feed]) setFinished((last) => ({ ...last, [feed]: batch }));
       if (value) setHeld((last) => ({ client, feeds: { ...(last.client === client ? last.feeds : NO_FEEDS), [feed]: value } }));
       return Boolean(value);
     }
@@ -113,8 +121,7 @@ export function useOrchestratorToday() {
     void publish("routines", readRoutines(client));
     void publish("github", readGithub(client, paths));
     return onPullRequestListChanged(client, () => setTick((count) => count + 1));
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `tick` is the re-read signal
-  }, [client, projectKey, tick]);
+  }, [client, projectKey, batch]);
   useEffect(
     () => () => {
       clearTimeout(reads.current?.retry);
@@ -137,5 +144,5 @@ export function useOrchestratorToday() {
       }),
     [items, feeds, snapshot, now],
   );
-  return { today, now, items, home, store, refresh };
+  return { today, now, items, home, store, refresh, openOnGithub: snapshot?.settings.todayOpenOnGithub === true, loading };
 }

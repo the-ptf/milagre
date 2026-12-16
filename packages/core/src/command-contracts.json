@@ -6460,6 +6460,9 @@
         "boardHidden": {
           "enum": [false, true]
         },
+        "todayOpenOnGithub": {
+          "enum": [false, true]
+        },
         "suggestSeparateWorkInChats": {
           "enum": [false, true],
           "description": "Offer independent work above the Chat composer for the owner to accept."
@@ -7614,6 +7617,9 @@
       "properties": {
         "query": {
           "type": "string"
+        },
+        "today": {
+          "enum": [false, true]
         },
         "fresh": {
           "enum": [false, true]
