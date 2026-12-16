@@ -66,6 +66,7 @@ pub enum DividerKind {
     Babysit,
     Fork,
     Edit,
+    Document,
 }
 
 /// One piece of a divider's line, in the order it reads.

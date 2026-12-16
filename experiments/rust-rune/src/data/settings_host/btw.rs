@@ -54,7 +54,9 @@ impl Handler for Host {
                     self.chats.remove(&id);
                     return Some(Ok(Value::Null));
                 }
+                let asked = args.get(1).and_then(|options| options["requestId"].as_str()).map(str::to_owned);
                 match self.chats.get_mut(&id) {
+                    Some(state) if asked.as_deref().is_some_and(|asked| state["requestId"] != asked) => state.clone(),
                     Some(state) if state["status"] == "running" => {
                         state["status"] = json!("cancelled");
                         state.clone()

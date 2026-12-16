@@ -658,3 +658,20 @@ fn a_typed_answer_shows_its_computer_and_project_mentions_as_chips() {
         "each mention is a chip"
     );
 }
+
+#[test]
+fn a_document_change_is_a_divider_in_the_transcript() {
+    use super::{Card, DividerKind};
+    use crate::data::ChatContext;
+    use serde_json::json;
+    let note = |change: &str, title: &str| ChatContext::Other {
+        kind: "documents".into(),
+        raw: json!({ "kind": "documents", "change": change, "url": "https://notion.so/a", "title": title }),
+    };
+    let Some(Card::Divider { kind, text, .. }) = super::dividers::divider(&note("attached", "Spec")) else {
+        panic!("a Documents note is a divider");
+    };
+    assert_eq!((kind, text.as_str()), (DividerKind::Document, "Document attached: Spec"));
+    let Some(Card::Divider { text, .. }) = super::dividers::divider(&note("detached", "")) else { panic!() };
+    assert_eq!(text, "Document detached: https://notion.so/a");
+}

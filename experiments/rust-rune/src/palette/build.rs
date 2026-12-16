@@ -210,6 +210,11 @@ fn current_chat_items(s: &State, row: &Row) -> Vec<Item> {
             .hint(RELOAD_HINT)
             .words("restart agent mcp skills login refresh"),
     );
+    items.push(
+        Item::new("attach-document", "Attach Document", group, Glyph::Add, Action::AttachDocument(key.clone()))
+            .hint("Attach a Notion page the agent should know about")
+            .words("notion page link doc document connector reference"),
+    );
     if let Some(linear) = &row.linear {
         items.push(
             Item::new("unlink-issue", format!("Unlink {linear}"), group, Glyph::Link, Action::UnlinkIssue(key.clone()))

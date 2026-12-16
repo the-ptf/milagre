@@ -112,7 +112,9 @@ fn escape_dismisses_and_stops_it_and_an_empty_ask_from_the_palette_shows_it_agai
     press(&mut rt, Key::Escape);
     rt.frame(1.0);
     assert!(rt.presented(OVERLAY).is_none(), "Escape dismisses it");
-    assert_eq!(fixture.settings_host().calls_of("chat:btw-stop").last().map(|call| call.args.clone()), Some(json!([key])));
+    let stop = fixture.settings_host().calls_of("chat:btw-stop").last().map(|call| call.args.clone()).unwrap();
+    assert_eq!(stop[0], json!(key));
+    assert!(stop[1]["requestId"].is_string(), "the stop names the answer it dismisses");
     rt.update(|s, _| s.composer_btw_ask(""));
     rt.frame(1.0 / 60.0);
     assert!(rt.presented(OVERLAY).is_some(), "asking again with nothing typed shows the dismissed one");

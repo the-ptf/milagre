@@ -507,6 +507,7 @@ pub fn overlay(s: &State, look: Look, column: f32, bottom: f32) -> Option<El> {
         Panel::Tasks => (tasks(s, look), TASKS_WIDTH),
         Panel::Agents => (agents_panel(s, look), AGENTS_WIDTH),
         Panel::Undo => (undo_panel(s, look), column),
+        Panel::Documents => (super::documents::panel(s, look), super::documents::WIDTH),
     };
     Some(
         col().key("pills/overlay").absolute(0.0, 0.0).w_full().h_full().items_center().justify_end().pb(bottom).child(

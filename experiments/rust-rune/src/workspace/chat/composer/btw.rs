@@ -158,7 +158,11 @@ impl State {
     /// Stop: `chat:btw-stop`; the host's push says when it stopped.
     pub fn composer_btw_stop(&mut self) {
         let Some(key) = self.composer.btw.chat.clone() else { return };
-        self.settings_request(STOP_CALL, computer_of_key(&key), "chat:btw-stop", json!([key]), |_, _: anyhow::Result<Value>| {});
+        let args = match self.composer.btw.state.as_ref().map(|state| state.request_id.clone()) {
+            Some(request_id) => json!([key, { "requestId": request_id }]),
+            None => json!([key]),
+        };
+        self.settings_request(STOP_CALL, computer_of_key(&key), "chat:btw-stop", args, |_, _: anyhow::Result<Value>| {});
     }
 
     /// Dismiss: hides the answer, stops it, and gives the prompt the keyboard.

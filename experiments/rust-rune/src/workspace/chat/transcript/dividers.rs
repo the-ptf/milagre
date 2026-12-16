@@ -1,8 +1,8 @@
 //! The words and pieces of each divider a message can be: a handoff, a compaction, a reload, an account switch, a
-//! limit reset, a Routine's Run, a Link, a restore, an edit, a fork and a stopped babysitter. Sources:
+//! limit reset, a Routine's Run, a Link, a restore, an edit, a fork, a stopped babysitter and an attached Document. Sources:
 //! `Handover.tsx` (`HandoffDivider`), `CompactionDivider.tsx`, `ChatReloadDivider.tsx`, `AccountSwitchDivider.tsx`,
 //! `RoutineRunDivider.tsx`, `WorktreeLinkDivider.tsx`, `CheckpointRestoreDivider.tsx`, `MessageEditDivider.tsx`,
-//! `BabysitStoppedDivider.tsx` in `apps/desktop/app/src/components/`, and their texts in `packages/shared/src/`.
+//! `BabysitStoppedDivider.tsx`, `documents/DocumentsDivider.tsx` in `apps/desktop/app/src/components/`, and their texts in `packages/shared/src/`.
 
 use serde_json::Value;
 
@@ -148,6 +148,10 @@ fn other(kind: &str, raw: &Value) -> Option<Card> {
         "chat-fork" => {
             let line = format!("Forked from {}", text("title"));
             card(DividerKind::Fork, line.clone(), vec![Plain(line)])
+        }
+        "documents" => {
+            let line = crate::logic::documents::divider_text(&text("change"), &text("title"), &text("url"));
+            card(DividerKind::Document, line.clone(), vec![Plain(line)])
         }
         "babysit-stopped" => {
             let pr = raw.get("pr").and_then(Value::as_u64).unwrap_or(0);

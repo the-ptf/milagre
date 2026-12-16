@@ -172,6 +172,7 @@ impl State {
             self.composer_attach(content.files().to_vec());
             return true;
         }
+        self.documents_saw_paste(content.text());
         let c = &mut self.composer;
         let text = content.text();
         let chips = prompt::edit_from(text, c.known()).pills().count();
