@@ -70,7 +70,7 @@ test("a local build needs Hot Updater, the platform's committed fingerprint and 
   assert.throws(
     () => hotUpdaterFingerprint({ packageJson: { dependencies: { "expo-updates": "~58.0.23" } }, fingerprint, platform: "ios", env }),
     /@hot-updater\/react-native/,
-    "main, still on expo-updates, never builds locally",
+    "an app without Hot Updater never builds",
   );
   assert.throws(() => hotUpdaterFingerprint({ packageJson, fingerprint: null, platform: "ios", env }), /fingerprint\.json has no ios hash/);
   assert.throws(() => hotUpdaterFingerprint({ packageJson, fingerprint: { ios: { hash: "aaa" } }, platform: "android", env }), /no android hash/);

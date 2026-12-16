@@ -15,7 +15,7 @@ Run titles come from anyone who opens a pull request. The page builds its elemen
 - **Runners and runs:** the GitHub API, read at most every 20 seconds (builds every 60) however many pages are open, because one Durable Object holds the last answer.
 - **Load:** GitHub doesn't know it. Each computer runs `agent/report-load.mjs` every 30 seconds. The Durable Object keeps every report for an hour and 15-minute averages for a day.
 - **Updates:** the `milagre-updates` D1 database and R2 bucket that `updates.milagre.cloud` serves from.
-- **Builds:** runs of the Mobile release workflows only. A build started by hand with the EAS CLI doesn't appear.
+- **Builds:** runs of the Mobile release workflow only. A build made by hand on a computer doesn't appear.
 
 ## Setup
 
