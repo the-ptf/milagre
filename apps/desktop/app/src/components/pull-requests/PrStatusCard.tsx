@@ -154,12 +154,12 @@ function ChecksRow({ pr, row }: { pr: PullRequestDetail; row?: PullRequestRow })
   const status = checksRow(pr.checks);
   const [runs, setRuns] = useState<Runs>({ status: "idle" });
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const read = () => {
     if (!row || runs.status === "loading") return;
     setRuns({ status: "loading" });
@@ -209,7 +209,11 @@ function ChecksRow({ pr, row }: { pr: PullRequestDetail; row?: PullRequestRow })
             {check.workflow && <span className="text-ink-3">{check.workflow} / </span>}
             {check.name}
           </span>
-          {runs.status === "loading" ? <SpinnerRing size={12} /> : <span className="shrink-0 text-11 text-ink-3 tabular-nums">{checkDuration(check)}</span>}
+          {runs.status === "loading" && check.state !== "running" ? (
+            <SpinnerRing size={12} />
+          ) : (
+            <span className="shrink-0 text-11 text-ink-3 tabular-nums">{checkDuration(check)}</span>
+          )}
         </button>
       ))}
       {checks.length === 0 && <p className="text-12 text-ink-3">No checks on the head commit.</p>}
