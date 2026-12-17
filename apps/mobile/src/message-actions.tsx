@@ -39,7 +39,7 @@ const NativeSelectableText =
 
 export type SelectionSwap = (formatted: React.ReactNode) => React.ReactNode;
 
-type Selection = { text: string; markdown: boolean; from: QuoteFrom; start?: { x: number; y: number } };
+type Selection = { text: string; markdown: boolean; paragraphs: SelectionParagraph[]; from: QuoteFrom; start?: { x: number; y: number } };
 
 /**
  * A long press selects a message in place, as in the system's own apps: the word under the finger, with handles that run
@@ -56,26 +56,34 @@ type Selection = { text: string; markdown: boolean; from: QuoteFrom; start?: { x
 export function MessageActions({
   text,
   markdown = false,
+  selectionParagraphs,
   from = "assistant",
   onPress,
   children,
 }: {
   text: string;
   markdown?: boolean;
+  selectionParagraphs?: () => SelectionParagraph[];
   from?: QuoteFrom;
   onPress?: () => void;
   children: (open: ((event?: GestureResponderEvent) => void) | undefined, swap: SelectionSwap) => React.ReactNode;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
-  const latest = useRef({ text, markdown, from });
+  const latest = useRef({ text, markdown, from, selectionParagraphs });
   useEffect(() => {
-    latest.current = { text, markdown, from };
+    latest.current = { text, markdown, from, selectionParagraphs };
   });
   const open = useCallback((event?: GestureResponderEvent) => {
     tap();
-    const { text: current, markdown: isMarkdown, from: author } = latest.current;
+    const current = latest.current;
     const touch = event?.nativeEvent;
-    setSelection({ text: current, markdown: isMarkdown, from: author, start: touch ? { x: touch.pageX, y: touch.pageY } : undefined });
+    setSelection({
+      text: current.text,
+      markdown: current.markdown,
+      from: current.from,
+      paragraphs: current.selectionParagraphs?.() ?? (current.markdown ? markdownSelection(current.text) : plainSelection(current.text)),
+      start: touch ? { x: touch.pageX, y: touch.pageY } : undefined,
+    });
   }, []);
   const close = useCallback(() => setSelection(null), []);
   if (Platform.OS !== "ios" || !text.trim()) return children(undefined, (formatted) => formatted);
@@ -99,7 +107,6 @@ function SelectionSlot({ selection, onClose, children }: { selection: Selection 
   // The native view's height, for the selection it was measured for; a new selection measures again.
   const [measured, setMeasured] = useState<{ selection: Selection; height: number } | null>(null);
   const height = selection && measured?.selection === selection ? measured.height : null;
-  const paragraphs = useMemo(() => (!selection ? [] : selection.markdown ? markdownSelection(selection.text) : plainSelection(selection.text)), [selection]);
   const look = useMemo(
     () => ({
       fontSize: textPx,
@@ -132,7 +139,7 @@ function SelectionSlot({ selection, onClose, children }: { selection: Selection 
         (NativeSelectableText ? (
           <NativeSelectableText
             style={height === null ? StyleSheet.absoluteFill : { position: "absolute", top: 0, left: 0, right: 0, height }}
-            paragraphs={paragraphs}
+            paragraphs={selection.paragraphs}
             look={look}
             start={selection.start}
             askTitle={ask ? "Quote" : ""}
