@@ -8,7 +8,7 @@ The `website-production` GitHub environment allows deployments from `main` and h
 
 ## Phone app
 
-The phone app ships two ways. **Mobile OTA** (`.github/workflows/mobile-ota.yml`) publishes a [Hot Updater](https://hot-updater.dev) bundle on channel `testflight`. **Mobile release** (`.github/workflows/mobile-release.yml`) builds a new native app on one of our build computers ([Native builds](#native-builds)): iOS to TestFlight, Android as APKs on the newest GitHub release. Both are dispatched by hand. Mobile release waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch either one, and never start an EAS build.
+The phone app ships two ways. **Mobile OTA** (`.github/workflows/mobile-ota.yml`) publishes a [Hot Updater](https://hot-updater.dev) bundle on channel `testflight` (or `dev` for [Milagre Dev](#milagre-dev)). **Mobile release** (`.github/workflows/mobile-release.yml`) builds a new native app on one of our build computers ([Native builds](#native-builds)): iOS to TestFlight, Android as APKs on the newest GitHub release. Both are dispatched by hand. Mobile release waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch either one, and never start an EAS build.
 
 The Android build splits per ABI (`plugins/with-abi-split-apks.cjs`), because the on-phone speech runtimes ship native libraries for every ABI and a universal APK would carry all of them. Mobile release attaches three APKs: `Milagre-<version>-android[-beta].apk` (arm64-v8a, every current phone, and the one `/download/android` serves), `Milagre-<version>-armeabi-v7a[-beta].apk` for old 32-bit phones and `Milagre-<version>-x86_64[-beta].apk` for emulators. The other two leave `android` out of their names so the site's pattern never serves them. There is no universal APK. The app bundle for Google Play is unaffected: Play already splits it per ABI.
 
@@ -30,6 +30,14 @@ Native work waits on a `release/native-N` branch so `main` keeps shipping OTA up
 Between building from the release branch and merging it back, don't run Mobile release from `main`: its Android APK would replace the release branch's on the same GitHub release, and the site serves whichever was uploaded last.
 
 `npm run update:testflight -- --platform ios --message "<what changed>"` in `apps/mobile` is the local fallback. It deploys the checked-out tree with the maintainer's credentials.
+
+### Milagre Dev
+
+Milagre Dev is the internal copy of the phone app, installed next to the App Store one, so a version in App Store review never gets OTA updates meant for testing. `APP_VARIANT=dev` turns `apps/mobile/app.json` into it through `apps/mobile/app.config.ts`: name Milagre Dev, bundle id and Android package `com.victorlucas.milagre.dev`, URL scheme `milagre-dev` and Hot Updater channel `dev`. Without the variable the config is the production app's, unchanged. The variant changes nothing Hot Updater fingerprints, so both apps share a fingerprint and only the channel keeps their updates apart.
+
+- **Build**: Mobile release with app **Milagre Dev**, iOS only. It numbers the build after the Milagre Dev app's own builds on App Store Connect, looked up by bundle id; the App Store Connect app has to exist first (Apps › New App, bundle id `com.victorlucas.milagre.dev`).
+- **Update**: Mobile OTA with channel **dev**, from the same branches as `testflight`, or `npm run update:dev -- --platform ios --message "<what changed>"` in `apps/mobile` to try a branch from a maintainer's checkout. Updates on `testflight` never reach Milagre Dev, and updates on `dev` never reach Milagre.
+- **Known gaps**: push notifications need Expo push credentials for the dev bundle id (`npx eas-cli@latest credentials`, iOS, reuse the team's APNs key). The Live Activity's Call Angelo button opens `milagre://`, so on a phone with both apps it opens the App Store one.
 
 ### Signed updates
 

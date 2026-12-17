@@ -2,11 +2,17 @@
 # TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. It builds only a
 # branch whose app takes Hot Updater bundles and whose apps/mobile/fingerprint.json is current, so "Mobile OTA" reaches
 # the build, and waits for Victor's approval on the mobile-release environment. Releases share one concurrency group, so
-# two never pick the same build number. A Mac joins with npm run runner:join (scripts/runner-join).
+# two never pick the same build number. A Mac joins with npm run runner:join (scripts/runner-join). App "Milagre Dev"
+# builds the internal app (APP_VARIANT=dev in apps/mobile/app.config.ts) for iOS; it takes OTA channel dev.
 name: Mobile release
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: App to build
+        type: choice
+        options: [Milagre, Milagre Dev]
+        default: Milagre
       platform:
         description: Platform to build
         type: choice
@@ -23,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    name: Release ${{ inputs.platform }}
+    name: Release ${{ inputs.app }} ${{ inputs.platform }}
     runs-on: [self-hosted, macOS, milagre-build]
     timeout-minutes: 180
     environment: mobile-release
@@ -32,6 +38,7 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
+      APP_VARIANT: ${{ inputs.app == 'Milagre Dev' && 'dev' || '' }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
@@ -39,6 +46,11 @@ jobs:
         if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
         run: |
           echo "::error::Phone releases build from main or a release/native-* branch only. Pick one under \"Use workflow from\"."
+          exit 1
+      - name: Milagre Dev builds iOS only
+        if: inputs.app == 'Milagre Dev' && inputs.platform != 'ios'
+        run: |
+          echo "::error::Milagre Dev builds for iOS only."
           exit 1
       - name: Check credentials
         env:

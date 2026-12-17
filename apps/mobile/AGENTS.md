@@ -29,7 +29,7 @@ Run lint and typecheck before declaring any task done.
 
 ## Shipping: OTA updates, native changes on a release branch
 
-Changes ship as [Hot Updater](https://hot-updater.dev) bundles on channel `testflight` to the build people already have, served from `updates.milagre.cloud`. The update strategy is `fingerprint`: a bundle only reaches builds whose native fingerprint matches the committed `fingerprint.json`. The whole flow, release branches and bundle signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
+Changes ship as [Hot Updater](https://hot-updater.dev) bundles on channel `testflight` to the build people already have, served from `updates.milagre.cloud`. Milagre Dev, the internal app (`APP_VARIANT=dev`, `app.config.ts`), takes channel `dev` instead. The update strategy is `fingerprint`: a bundle only reaches builds whose native fingerprint matches the committed `fingerprint.json`. The whole flow, release branches and bundle signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
 
 Before you write a change, and again before you publish:
 
