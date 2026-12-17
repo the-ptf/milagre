@@ -115,23 +115,38 @@ function rewindPreview(items, ids, result, token) {
     excluded: result.excluded,
   };
 }
+/** Captures run side by side; every other operation waits for the running captures and runs alone. */
+function checkpointQueue() {
+  let queue = Promise.resolve();
+  const captures = new Set();
+  return {
+    serial: (work) => {
+      const next = Promise.all([queue, ...captures]).then(work);
+      queue = next.catch(() => {});
+      return next;
+    },
+    capture: (work) => {
+      const next = queue.then(work);
+      const settled = next.catch(() => {});
+      captures.add(settled);
+      void settled.then(() => captures.delete(settled));
+      return next;
+    },
+  };
+}
 function createCheckpoints({
   directory,
   budget = 100 * 1024 * 1024,
   assertIdle = async () => {},
   validateRoots = async () => {},
   assertWritable = async () => {},
+  scan = fileOperation,
 }) {
   const running = new Map(),
     previews = new Map(),
     stamps = new Map();
   const stampsKey = (id) => JSON.stringify([id.root, id.dev, id.ino, id.gitDir]);
-  let queue = Promise.resolve();
-  const serial = (work) => {
-    const next = queue.then(work);
-    queue = next.catch(() => {});
-    return next;
-  };
+  const { serial, capture } = checkpointQueue();
   const manifestPath = (id) => {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid checkpoint");
     return path.join(directory, id, "manifest.json");
@@ -150,7 +165,7 @@ function createCheckpoints({
     for (const [index, root] of roots.entries()) {
       const id = await identity(root);
       const key = stampsKey(id);
-      const captured = await fileOperation({
+      const captured = await scan({
         op: "scan",
         root,
         identity: id,
@@ -229,7 +244,7 @@ function createCheckpoints({
   const remember = (chatId, ids, digest) => rememberPreview(previews, chatId, ids, digest);
   return {
     begin: (request) =>
-      serial(async () => {
+      capture(async () => {
         if (running.has(request.chatId)) return summary(await load(request.chatId, running.get(request.chatId).id));
         const roots = [...new Set(request.roots)],
           captured = await snapshot(roots);
@@ -258,7 +273,7 @@ function createCheckpoints({
         return true;
       }),
     finish: (chatId) =>
-      serial(async () => {
+      capture(async () => {
         const task = running.get(chatId);
         if (!task) return;
         try {
@@ -374,4 +389,4 @@ function createCheckpoints({
       }),
   };
 }
-module.exports = { createCheckpoints };
+module.exports = { createCheckpoints, fileOperation };

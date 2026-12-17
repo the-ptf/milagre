@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { createCheckpoints } = require("./checkpoints.cjs");
+const { createCheckpoints, fileOperation } = require("./checkpoints.cjs");
 async function fixture(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoints-")));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -477,4 +477,27 @@ test("rewinding to a message undoes every later task, each file to before the fi
   const redo = await f.store.preview(f.chatId, result.recoveryId);
   await f.store.restore(f.chatId, { token: redo.token, decisions: decisions(redo), approved: true });
   assert.equal(await f.read("a.txt"), "second edit\n");
+});
+test("one Chat's capture never waits on another Chat's, and a preview waits for both", async (t) => {
+  const held = await fixture(t);
+  const other = await fixture(t);
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const scan = async (request) => {
+    if (request.root === held.root) await gate;
+    return fileOperation(request);
+  };
+  const store = createCheckpoints({ ...held.options, scan });
+  let heldDone = false;
+  const holding = store.begin({ chatId: held.chatId, roots: [held.root] }).finally(() => (heldDone = true));
+  const first = await store.begin({ chatId: other.chatId, roots: [other.root] });
+  await store.finish(other.chatId);
+  assert.equal(heldDone, false);
+  let previewed = false;
+  const preview = store.preview(other.chatId, first.id).then(() => (previewed = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(previewed, false);
+  open();
+  await holding;
+  await preview;
 });
