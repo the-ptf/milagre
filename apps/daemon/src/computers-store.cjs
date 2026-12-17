@@ -76,6 +76,7 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
       return list();
     },
     list,
+    readable: () => !unreadable,
     get(id) {
       const computer = find(id);
       return computer ? copy(computer) : null;

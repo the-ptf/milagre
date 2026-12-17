@@ -1945,30 +1945,6 @@ function App() {
       : (statesRef.current[scopeKey] ?? scopeStates[scopeKey] ?? cachedScopeState(scopeKey) ?? cachedProjectCopy(scopeKey)?.state);
     prefetchLeanChat(scopeKey, Number(id), state);
   });
-  const askLinkedChat = useEvent(async (scopeKey: string, id: string, message: { body: string; prompt: string }) => {
-    const sessionId = Number(id);
-    const state = statesRef.current[scopeKey] ?? (await bridgeForKey(scopeKey).readProject(scopeKey)).state;
-    const session = state.sessions[sessionId];
-    if (!session || session.archived) throw new Error("That chat is no longer in its Project.");
-    const fallback = resolveModel(models, defaultModelId, providerForId(defaultModelId));
-    const own = state.messages.filter((item) => item.session_id === sessionId);
-    const model = modelForOpenChat(chatModels.current[chatKey(scopeKey, sessionId)], session.provider, own, models, fallback);
-    await agentRuns.send({
-      projectPath: scopeKey,
-      sessionId,
-      worktreeId: session.worktree_id,
-      body: message.body,
-      images: [],
-      files: [],
-      prompt: message.prompt,
-      provider: model.provider,
-      model: model.id,
-      permissionMode: getSettings().defaultPermissionMode,
-      effort: effortFor(capabilityFor(model, capabilities), effort),
-      replies: getSettings().claudeReplies,
-    });
-    void openCanvasChat(scopeKey, sessionId);
-  });
   const showView = useEvent((next: AppView) => {
     changes.closeDiff();
     setView(next);
@@ -2453,7 +2429,6 @@ function App() {
                   onScopeArchive={scopeArchive.archive}
                   archivingChats={archivingChats}
                   onHoverChat={hoverChat}
-                  onAskChat={askLinkedChat}
                   orchestrator={orchestratorRow}
                 />
               </PullRequestOpenContext.Provider>

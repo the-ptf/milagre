@@ -8,7 +8,7 @@ export const CHAT_MODE_COPY = {
 };
 
 export function endpointCovers(endpoint, worktree) {
-  if (!endpoint || !worktree || endpoint.project_id !== worktree.project_id) return false;
+  if (!endpoint || !worktree || endpoint.project_id !== worktree.project_id || endpoint.host !== worktree.host) return false;
   return endpoint.worktree_path === undefined || endpoint.worktree_path === worktree.worktree_path;
 }
 
@@ -28,32 +28,35 @@ export function linkedEnds(links, worktree) {
 }
 
 export function canLinkProjects(a, b) {
-  return Boolean(a?.project_id && b?.project_id && a.project_id !== b.project_id);
+  return Boolean(a?.project_id && b?.project_id && (a.project_id !== b.project_id || a.host !== b.host));
 }
+
+const withHost = (host, end) => (host === undefined ? end : { host, ...end });
 
 export function linkEndpoints(a, b, scope = "worktrees") {
-  if (scope === "projects" && canLinkProjects(a, b)) return [{ project_id: a.project_id }, { project_id: b.project_id }];
-  return [
-    { project_id: a.project_id, worktree_path: a.worktree_path },
-    { project_id: b.project_id, worktree_path: b.worktree_path },
-  ];
+  const whole = scope === "projects" && canLinkProjects(a, b);
+  return [a, b].map(({ host, project_id, worktree_path }) => withHost(host, whole ? { project_id } : { project_id, worktree_path }));
 }
 
-const same = (x, y) => x.project_id === y.project_id && x.worktree_path === y.worktree_path;
+const same = (x, y) => x.project_id === y.project_id && x.worktree_path === y.worktree_path && x.host === y.host;
 
 export function findLink(links, a, b) {
   return links.find((link) => (same(link.a, a) && same(link.b, b)) || (same(link.a, b) && same(link.b, a)));
 }
 
 export function linkProblem(links, source, target) {
-  if (source.project_id === target.project_id && source.worktree_path === target.worktree_path) return "same-worktree";
+  if (same(source, target)) return "same-worktree";
   return linkBetween(links, source, target) ? "linked" : null;
 }
 
 export const LINK_PROBLEM_LABEL = { "same-worktree": "Same worktree", linked: "Already linked" };
 
-export function linkedEndLabel(end, { project, branch } = {}) {
-  const name = project || "Unavailable Project";
+export function linkedEndLabel(end, { project, branch, computer } = {}) {
+  const label = endLabel(end, project || "Unavailable Project", branch);
+  return computer ? `${label} on ${computer}` : label;
+}
+
+function endLabel(end, name, branch) {
   if (end.worktree_path === undefined) return `All of ${name}`;
   return `${name} / ${
     branch ||
@@ -65,14 +68,10 @@ export function linkedEndLabel(end, { project, branch } = {}) {
   }`;
 }
 
-export function linkAskMessage(text, target) {
-  const where = [target.projectName, target.branch].filter(Boolean).join(" / ");
-  const body = `${text.trim()}\n\nDestination: “${target.label}”${where ? ` (${where})` : ""}, in a linked Worktree.`;
-  const prompt = `${body}\n\nThat Chat is ${target.chatRef} in the linked Worktree ${target.worktreePath}. If this needs changes there, make a Delegation to it with your Link tools (a Negotiation if the two sides must agree first); otherwise answer here.`;
-  return { body, prompt };
-}
+export const hasRemoteEnd = (link) => Boolean(link?.a.host || link?.b.host);
 
 export function sharedChatEligibility(link, projects) {
+  if (hasRemoteEnd(link)) return "Shared Chat needs both Worktrees on this computer.";
   if (!link?.a.worktree_path || !link.b.worktree_path) return "Choose a Link between two Worktrees.";
   if (link.a.project_id === link.b.project_id) return "Shared Chat needs Worktrees from different Projects.";
   for (const end of [link.a, link.b]) {

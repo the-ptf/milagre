@@ -21,7 +21,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 488,
+            "max": 483,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -118,7 +118,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 275,
+            "max": 271,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2783,
+            "max": 2758,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,7 +145,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2567,
+            "max": 2542,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -430,7 +430,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1284,
+            "max": 1280,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -438,12 +438,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1089,
+            "max": 1085,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 79]
+        "complexity": ["error", 77]
       }
     },
     {
@@ -670,7 +670,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 410,
+            "max": 401,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -954,7 +954,7 @@
         "max-lines": [
           "error",
           {
-            "max": 970,
+            "max": 939,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -980,7 +980,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 341,
+            "max": 313,
             "skipBlankLines": true,
             "skipComments": true
           }

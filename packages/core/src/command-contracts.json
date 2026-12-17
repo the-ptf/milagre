@@ -3973,7 +3973,7 @@
           "name": "position",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T254"
+            "$ref": "#/$defs/T253"
           }
         }
       ]
@@ -4048,7 +4048,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T255"
+            "$ref": "#/$defs/T254"
           }
         }
       ]
@@ -4059,7 +4059,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T256"
+            "$ref": "#/$defs/T255"
           }
         }
       ]
@@ -4249,7 +4249,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T259"
+            "$ref": "#/$defs/T258"
           }
         }
       ]
@@ -4410,7 +4410,7 @@
           "name": "options",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T260"
+            "$ref": "#/$defs/T259"
           }
         }
       ]
@@ -4550,7 +4550,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T261"
+            "$ref": "#/$defs/T260"
           }
         }
       ]
@@ -4561,7 +4561,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T262"
+            "$ref": "#/$defs/T261"
           }
         }
       ]
@@ -4572,7 +4572,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T263"
+            "$ref": "#/$defs/T262"
           }
         }
       ]
@@ -4583,7 +4583,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T264"
+            "$ref": "#/$defs/T263"
           }
         }
       ]
@@ -4797,7 +4797,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T265"
+            "$ref": "#/$defs/T264"
           }
         }
       ]
@@ -4835,7 +4835,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/$defs/T267"
+                "$ref": "#/$defs/T266"
               }
             ]
           }
@@ -4859,7 +4859,7 @@
           "name": "state",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T268"
+            "$ref": "#/$defs/T267"
           }
         }
       ]
@@ -5027,7 +5027,7 @@
           "name": "notice",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T269"
+            "$ref": "#/$defs/T268"
           }
         }
       ]
@@ -5038,7 +5038,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T270"
+            "$ref": "#/$defs/T269"
           }
         }
       ]
@@ -5099,7 +5099,7 @@
           "name": "options",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T271"
+            "$ref": "#/$defs/T270"
           }
         }
       ]
@@ -5173,10 +5173,10 @@
           "schema": {
             "anyOf": [
               {
-                "$ref": "#/$defs/T272"
+                "$ref": "#/$defs/T271"
               },
               {
-                "$ref": "#/$defs/T273"
+                "$ref": "#/$defs/T272"
               }
             ]
           }
@@ -5196,7 +5196,7 @@
           "name": "entry",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T275"
+            "$ref": "#/$defs/T274"
           }
         }
       ]
@@ -5225,7 +5225,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T276"
+            "$ref": "#/$defs/T275"
           }
         }
       ]
@@ -5283,7 +5283,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T277"
+            "$ref": "#/$defs/T276"
           }
         }
       ]
@@ -5302,7 +5302,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T283"
+              "$ref": "#/$defs/T282"
             }
           }
         }
@@ -5317,7 +5317,7 @@
           "name": "audio",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T283"
+            "$ref": "#/$defs/T282"
           }
         }
       ]
@@ -5330,7 +5330,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T319"
+              "$ref": "#/$defs/T318"
             }
           }
         }
@@ -5349,7 +5349,7 @@
           "name": "rect",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T320"
+            "$ref": "#/$defs/T319"
           }
         }
       ]
@@ -5496,7 +5496,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T321"
+            "$ref": "#/$defs/T320"
           }
         }
       ]
@@ -10647,6 +10647,9 @@
         },
         "worktree_path": {
           "type": "string"
+        },
+        "host": {
+          "type": "string"
         }
       },
       "required": ["project_id"],
@@ -10659,16 +10662,16 @@
           "type": "string"
         },
         "a": {
-          "$ref": "#/$defs/T252"
+          "$ref": "#/$defs/T250"
         },
         "b": {
-          "$ref": "#/$defs/T252"
+          "$ref": "#/$defs/T250"
         },
         "created_at": {
           "type": "string"
         },
         "sharedChat": {
-          "$ref": "#/$defs/T253"
+          "$ref": "#/$defs/T252"
         },
         "chatModeTransition": {
           "enum": ["separate", "shared"]
@@ -10678,19 +10681,6 @@
       "additionalProperties": false
     },
     "T252": {
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": "string"
-        },
-        "worktree_path": {
-          "type": "string"
-        }
-      },
-      "required": ["project_id"],
-      "additionalProperties": false
-    },
-    "T253": {
       "type": "object",
       "properties": {
         "linkId": {
@@ -10703,7 +10693,7 @@
       "required": ["linkId", "sessionId"],
       "additionalProperties": false
     },
-    "T254": {
+    "T253": {
       "type": "object",
       "properties": {
         "x": {
@@ -10716,7 +10706,7 @@
       "required": ["x", "y"],
       "additionalProperties": false
     },
-    "T255": {
+    "T254": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -10814,7 +10804,7 @@
       "required": ["projectPath", "sessionId", "worktreeId", "body", "images", "files", "prompt", "provider", "model", "permissionMode"],
       "additionalProperties": false
     },
-    "T256": {
+    "T255": {
       "type": "object",
       "properties": {
         "sessionId": {
@@ -10829,7 +10819,7 @@
               "type": "null"
             },
             {
-              "$ref": "#/$defs/T257"
+              "$ref": "#/$defs/T256"
             }
           ],
           "description": "Also put back the files the removed turns changed. Files without a decision are undone, except ones edited after those turns, which are kept."
@@ -10902,26 +10892,26 @@
       "required": ["sessionId", "messageId", "permissionMode", "prompt", "provider", "model", "projectPath", "worktreeId", "body", "images", "files"],
       "additionalProperties": false
     },
-    "T257": {
+    "T256": {
       "type": "object",
       "properties": {
         "revision": {
           "type": "string"
         },
         "decisions": {
-          "$ref": "#/$defs/T258"
+          "$ref": "#/$defs/T257"
         }
       },
       "additionalProperties": false
     },
-    "T258": {
+    "T257": {
       "type": "object",
       "properties": {},
       "additionalProperties": {
         "enum": ["keep", "restore"]
       }
     },
-    "T259": {
+    "T258": {
       "type": "object",
       "properties": {
         "title": {
@@ -10966,7 +10956,7 @@
       },
       "additionalProperties": false
     },
-    "T260": {
+    "T259": {
       "type": "object",
       "properties": {
         "before": {
@@ -10981,7 +10971,7 @@
       },
       "additionalProperties": false
     },
-    "T261": {
+    "T260": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10997,7 +10987,7 @@
       "required": ["chatId", "requestId", "decision"],
       "additionalProperties": false
     },
-    "T262": {
+    "T261": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -11029,7 +11019,7 @@
       "required": ["chatId", "requestId", "answers"],
       "additionalProperties": false
     },
-    "T263": {
+    "T262": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -11042,7 +11032,7 @@
       "required": ["chatId", "id"],
       "additionalProperties": false
     },
-    "T264": {
+    "T263": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -11055,7 +11045,7 @@
       "required": ["chatId", "mode"],
       "additionalProperties": false
     },
-    "T265": {
+    "T264": {
       "type": "object",
       "properties": {
         "range": {
@@ -11066,14 +11056,14 @@
           "description": "IANA time zone the days are cut in; the host's own when absent or unknown."
         },
         "days": {
-          "$ref": "#/$defs/T266",
+          "$ref": "#/$defs/T265",
           "description": "Days picked on the calendar (\"2026-10-16\"), both included; they replace `range`. One day reads by the hour."
         }
       },
       "required": ["range"],
       "additionalProperties": false
     },
-    "T266": {
+    "T265": {
       "type": "object",
       "properties": {
         "from": {
@@ -11086,7 +11076,7 @@
       "required": ["from", "to"],
       "additionalProperties": false
     },
-    "T267": {
+    "T266": {
       "type": "object",
       "properties": {
         "days": {
@@ -11108,7 +11098,7 @@
       "required": ["days", "start", "end", "timeZone"],
       "additionalProperties": false
     },
-    "T268": {
+    "T267": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -11151,7 +11141,7 @@
       "required": ["projectPath", "activeChatId", "unread", "notifyOnCompletion", "showDockBadge"],
       "additionalProperties": false
     },
-    "T269": {
+    "T268": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -11164,7 +11154,7 @@
       "required": ["chatId", "title"],
       "additionalProperties": false
     },
-    "T270": {
+    "T269": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -11192,7 +11182,7 @@
       "required": ["projectPath"],
       "additionalProperties": false
     },
-    "T271": {
+    "T270": {
       "type": "object",
       "properties": {
         "name": {
@@ -11201,7 +11191,7 @@
       },
       "additionalProperties": false
     },
-    "T272": {
+    "T271": {
       "type": "object",
       "properties": {
         "kind": {
@@ -11215,7 +11205,7 @@
       "required": ["kind", "scope", "state"],
       "additionalProperties": false
     },
-    "T273": {
+    "T272": {
       "type": "object",
       "properties": {
         "kind": {
@@ -11228,13 +11218,13 @@
           "type": "number"
         },
         "window": {
-          "$ref": "#/$defs/T274"
+          "$ref": "#/$defs/T273"
         }
       },
       "required": ["kind", "scope", "chatId", "window"],
       "additionalProperties": false
     },
-    "T274": {
+    "T273": {
       "type": "object",
       "properties": {
         "messages": {
@@ -11251,7 +11241,7 @@
       "required": ["messages", "hasMore", "total"],
       "additionalProperties": false
     },
-    "T275": {
+    "T274": {
       "type": "object",
       "properties": {
         "kind": {
@@ -11267,7 +11257,7 @@
       "required": ["kind", "scope", "chatId"],
       "additionalProperties": false
     },
-    "T276": {
+    "T275": {
       "type": "object",
       "properties": {
         "path": {
@@ -11280,11 +11270,11 @@
       "required": ["path", "sessionId"],
       "additionalProperties": false
     },
-    "T277": {
+    "T276": {
       "type": "object",
       "properties": {
         "audio": {
-          "$ref": "#/$defs/T278"
+          "$ref": "#/$defs/T277"
         },
         "language": {
           "type": "string"
@@ -11299,7 +11289,7 @@
       "required": ["audio", "language", "prompt", "model"],
       "additionalProperties": false
     },
-    "T278": {
+    "T277": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -11307,7 +11297,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T279",
+          "$ref": "#/$defs/T278",
           "description": "Returns a section of an ArrayBuffer."
         },
         "maxByteLength": {
@@ -11319,7 +11309,7 @@
           "description": "Returns true if this ArrayBuffer can be resized.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resizable)"
         },
         "resize": {
-          "$ref": "#/$defs/T280",
+          "$ref": "#/$defs/T279",
           "description": "Resizes the ArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resize)"
         },
         "detached": {
@@ -11327,15 +11317,20 @@
           "description": "Returns a boolean indicating whether or not this buffer has been detached (transferred).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/detached)"
         },
         "transfer": {
-          "$ref": "#/$defs/T281",
+          "$ref": "#/$defs/T280",
           "description": "Creates a new ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transfer)"
         },
         "transferToFixedLength": {
-          "$ref": "#/$defs/T282",
+          "$ref": "#/$defs/T281",
           "description": "Creates a new non-resizable ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transferToFixedLength)"
         }
       },
       "required": ["byteLength", "slice", "maxByteLength", "resizable", "resize", "detached", "transfer", "transferToFixedLength"],
+      "additionalProperties": false
+    },
+    "T278": {
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "T279": {
@@ -11355,11 +11350,6 @@
     },
     "T282": {
       "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T283": {
-      "type": "object",
       "properties": {
         "BYTES_PER_ELEMENT": {
           "type": "number",
@@ -11368,10 +11358,10 @@
         "buffer": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T278"
+              "$ref": "#/$defs/T277"
             },
             {
-              "$ref": "#/$defs/T284"
+              "$ref": "#/$defs/T283"
             }
           ],
           "description": "The ArrayBuffer instance referenced by the array."
@@ -11385,43 +11375,43 @@
           "description": "The offset in bytes of the array."
         },
         "copyWithin": {
-          "$ref": "#/$defs/T287",
+          "$ref": "#/$defs/T286",
           "description": "Returns the this object after copying a section of the array identified by start and end\nto the same array starting at position target"
         },
         "every": {
-          "$ref": "#/$defs/T288",
+          "$ref": "#/$defs/T287",
           "description": "Determines whether all the members of an array satisfy the specified test."
         },
         "fill": {
-          "$ref": "#/$defs/T289",
+          "$ref": "#/$defs/T288",
           "description": "Changes all array elements from `start` to `end` index to a static `value` and returns the modified array"
         },
         "filter": {
-          "$ref": "#/$defs/T290",
+          "$ref": "#/$defs/T289",
           "description": "Returns the elements of an array that meet the condition specified in a callback function."
         },
         "find": {
-          "$ref": "#/$defs/T291",
+          "$ref": "#/$defs/T290",
           "description": "Returns the value of the first element in the array where predicate is true, and undefined\notherwise."
         },
         "findIndex": {
-          "$ref": "#/$defs/T292",
+          "$ref": "#/$defs/T291",
           "description": "Returns the index of the first element in the array where predicate is true, and -1\notherwise."
         },
         "forEach": {
-          "$ref": "#/$defs/T293",
+          "$ref": "#/$defs/T292",
           "description": "Performs the specified action for each element in an array."
         },
         "indexOf": {
-          "$ref": "#/$defs/T294",
+          "$ref": "#/$defs/T293",
           "description": "Returns the index of the first occurrence of a value in an array, or -1 if it is not present."
         },
         "join": {
-          "$ref": "#/$defs/T295",
+          "$ref": "#/$defs/T294",
           "description": "Adds all the elements of an array separated by the specified separator string."
         },
         "lastIndexOf": {
-          "$ref": "#/$defs/T296",
+          "$ref": "#/$defs/T295",
           "description": "Returns the index of the last occurrence of a value in an array, or -1 if it is not present."
         },
         "length": {
@@ -11429,91 +11419,91 @@
           "description": "The length of the array."
         },
         "map": {
-          "$ref": "#/$defs/T297",
+          "$ref": "#/$defs/T296",
           "description": "Calls a defined callback function on each element of an array, and returns an array that\ncontains the results."
         },
         "reduce": {
-          "$ref": "#/$defs/T298",
+          "$ref": "#/$defs/T297",
           "description": "Calls the specified callback function for all the elements in an array. The return value of\nthe callback function is the accumulated result, and is provided as an argument in the next\ncall to the callback function."
         },
         "reduceRight": {
-          "$ref": "#/$defs/T299",
+          "$ref": "#/$defs/T298",
           "description": "Calls the specified callback function for all the elements in an array, in descending order.\nThe return value of the callback function is the accumulated result, and is provided as an\nargument in the next call to the callback function."
         },
         "reverse": {
-          "$ref": "#/$defs/T300",
+          "$ref": "#/$defs/T299",
           "description": "Reverses the elements in an Array."
         },
         "set": {
-          "$ref": "#/$defs/T301",
+          "$ref": "#/$defs/T300",
           "description": "Sets a value or an array of values."
         },
         "slice": {
-          "$ref": "#/$defs/T302",
+          "$ref": "#/$defs/T301",
           "description": "Returns a section of an array."
         },
         "some": {
-          "$ref": "#/$defs/T303",
+          "$ref": "#/$defs/T302",
           "description": "Determines whether the specified callback function returns true for any element of an array."
         },
         "sort": {
-          "$ref": "#/$defs/T304",
+          "$ref": "#/$defs/T303",
           "description": "Sorts an array."
         },
         "subarray": {
-          "$ref": "#/$defs/T305",
+          "$ref": "#/$defs/T304",
           "description": "Gets a new Float32Array view of the ArrayBuffer store for this array, referencing the elements\nat begin, inclusive, up to end, exclusive."
         },
         "toLocaleString": {
-          "$ref": "#/$defs/T306",
+          "$ref": "#/$defs/T305",
           "description": "Converts a number to a string by using the current locale."
         },
         "toString": {
-          "$ref": "#/$defs/T307",
+          "$ref": "#/$defs/T306",
           "description": "Returns a string representation of an array."
         },
         "valueOf": {
-          "$ref": "#/$defs/T308",
+          "$ref": "#/$defs/T307",
           "description": "Returns the primitive value of the specified object."
         },
         "entries": {
-          "$ref": "#/$defs/T309",
+          "$ref": "#/$defs/T308",
           "description": "Returns an array of key, value pairs for every entry in the array"
         },
         "keys": {
-          "$ref": "#/$defs/T310",
+          "$ref": "#/$defs/T309",
           "description": "Returns an list of keys in the array"
         },
         "values": {
-          "$ref": "#/$defs/T311",
+          "$ref": "#/$defs/T310",
           "description": "Returns an list of values in the array"
         },
         "includes": {
-          "$ref": "#/$defs/T312",
+          "$ref": "#/$defs/T311",
           "description": "Determines whether an array includes a certain element, returning true or false as appropriate."
         },
         "at": {
-          "$ref": "#/$defs/T313",
+          "$ref": "#/$defs/T312",
           "description": "Returns the item located at the specified index."
         },
         "findLast": {
-          "$ref": "#/$defs/T314",
+          "$ref": "#/$defs/T313",
           "description": "Returns the value of the last element in the array where predicate is true, and undefined\notherwise."
         },
         "findLastIndex": {
-          "$ref": "#/$defs/T315",
+          "$ref": "#/$defs/T314",
           "description": "Returns the index of the last element in the array where predicate is true, and -1\notherwise."
         },
         "toReversed": {
-          "$ref": "#/$defs/T316",
+          "$ref": "#/$defs/T315",
           "description": "Copies the array and returns the copy with the elements in reverse order."
         },
         "toSorted": {
-          "$ref": "#/$defs/T317",
+          "$ref": "#/$defs/T316",
           "description": "Copies and sorts the array."
         },
         "with": {
-          "$ref": "#/$defs/T318",
+          "$ref": "#/$defs/T317",
           "description": "Copies the array and inserts the given number at the provided index."
         }
       },
@@ -11558,7 +11548,7 @@
       ],
       "additionalProperties": false
     },
-    "T284": {
+    "T283": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -11566,7 +11556,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T285",
+          "$ref": "#/$defs/T284",
           "description": "Returns a section of an SharedArrayBuffer."
         },
         "growable": {
@@ -11578,11 +11568,16 @@
           "description": "If this SharedArrayBuffer is growable, returns the maximum byte length given during construction; returns the byte length if not.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/maxByteLength)"
         },
         "grow": {
-          "$ref": "#/$defs/T286",
+          "$ref": "#/$defs/T285",
           "description": "Grows the SharedArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/grow)"
         }
       },
       "required": ["byteLength", "slice", "growable", "maxByteLength", "grow"],
+      "additionalProperties": false
+    },
+    "T284": {
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "T285": {
@@ -11752,11 +11747,6 @@
     },
     "T318": {
       "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T319": {
-      "type": "object",
       "properties": {
         "contentsId": {
           "type": "number"
@@ -11768,7 +11758,7 @@
       "required": ["contentsId", "chatKey"],
       "additionalProperties": false
     },
-    "T320": {
+    "T319": {
       "type": "object",
       "properties": {
         "x": {
@@ -11787,7 +11777,7 @@
       "required": ["x", "y", "width", "height"],
       "additionalProperties": false
     },
-    "T321": {
+    "T320": {
       "type": "object",
       "properties": {
         "root": {

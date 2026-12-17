@@ -30,7 +30,18 @@ const states = {
     ...(new URLSearchParams(location.search).has("long") ? Array.from({ length: 300 }, (_, index) => session(100 + index, \`Long list chat \${index}\`, 1000 + index)) : []),
   ]),
 };
+const remoteState = (id, body, path) => ({ ...state([session(id, body, id - 19)]), worktrees: { 1: { id: 1, name: path.split("/").pop(), path } } });
+const atlasStates = { "c-atlas|/work/cart": remoteState(21, "Cart totals", "/work/cart/.w/totals"), "c-atlas|/work/docs": remoteState(22, "Docs guide", "/work/docs/.w/guide") };
+const atlas = new Proxy({
+  listRecentProjects: async () => [{ path: "c-atlas|/work/cart", name: "cart" }, { path: "c-atlas|/work/docs", name: "docs" }],
+  listProjects: async () => [{ id: "s-cart", path: "c-atlas|/work/cart", name: "cart" }, { id: "s-docs", path: "c-atlas|/work/docs", name: "docs" }],
+  listNamedLinks: async () => [],
+  readProject: async (path) => ({ path, name: path.split("/").pop(), state: atlasStates[path] }),
+}, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
+const remote = new URLSearchParams(location.search).has("remote");
+const atlasView = { id: "c-atlas", name: "atlas", hostId: "atlas-host", relayHost: "relay.milagre.cloud", state: "online", route: "lan", lastSeen: Date.now(), addedAt: 1, message: null, lan: true, lanRoutes: [] };
 window.milagre = {
+  ...(remote ? { on: () => atlas, computers: { list: async () => ({ thisMac: "victor-mbp", computers: [atlasView] }) }, onComputersChanged: () => () => {} } : {}),
   fleetSetting: async () => false,
   onFleetSetting: () => () => {},
   listRecentProjects: async () => [
@@ -38,7 +49,19 @@ window.milagre = {
     { path: "/work/shop", name: "shop" },
     { path: "/work/api", name: "api" },
   ],
-  listProjects: async () => [],
+  listProjects: async () => [
+    { id: "p-shop", path: "/work/shop", name: "shop" },
+    { id: "p-api", path: "/work/api", name: "api" },
+  ],
+  getLinks: async () => [...(window.links ??= [])],
+  onLinksChanged: () => () => {},
+  addLink: async (a, b) => {
+    (window.links ??= []).push({ id: "l1", a, b, created_at: "" });
+    return [...window.links];
+  },
+  grantDelegations: async (chatId, linkId) => {
+    (window.grants ??= []).push([chatId, linkId]);
+  },
   listNamedLinks: async () => [],
   getProjectImage: async () => null,
   listEditors: async () => [],
@@ -52,7 +75,7 @@ window.milagre = {
 localStorage.removeItem("milagre.sidebarClosedScopes");
 localStorage.removeItem("milagre-settings");
 // Branch on: the One list's rows still never show it.
-updateSettings({ chatRowShow: { ...DESKTOP_CHAT_ROW_SHOW, branch: true, lastActivity: true } });
+updateSettings({ chatRowShow: { ...DESKTOP_CHAT_ROW_SHOW, branch: true, lastActivity: true }, otherComputers: remote });
 updateSettings({ snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] });
 window.updateSettings = updateSettings;
 function Fixture() {
@@ -312,6 +335,10 @@ async function browserChecks() {
       `(() => { const r = ${row(8)}.querySelector("[data-row]").getBoundingClientRect(); ${row(8)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 })); })()`,
     );
     await waitFor(`!!document.querySelector("[data-chat-menu]")`);
+    // A running Chat's transcript follows its output; that scroll can't move the row, so the menu stays.
+    await evaluate(`document.querySelector("main").dispatchEvent(new Event("scroll"))`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(await evaluate(`!!document.querySelector("[data-chat-menu]")`), true, "A scroll elsewhere keeps the row menu open");
     // With no Project headings in One list, a row's menu is the way to its Project's Designs page.
     await evaluate(`window.addEventListener("milagre:design-library", (event) => (window.libraryOpened = event.detail), { once: true })`);
     await evaluate(`[...document.querySelectorAll("[data-chat-menu] button")].find((button) => button.textContent === "Designs").click()`);
@@ -322,6 +349,37 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector("[data-chat-menu]")`);
     await evaluate(`document.querySelector("[data-chat-menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(`!document.querySelector("[data-chat-menu]")`);
+    await evaluate(
+      `${row(8)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: ${row(8)}.getBoundingClientRect().left + 20, clientY: ${row(8)}.getBoundingClientRect().top + 10 }))`,
+    );
+    await waitFor(`!!document.querySelector("[data-chat-menu]")`);
+    await evaluate(`${row(8)}.closest("aside").dispatchEvent(new Event("scroll"))`);
+    await waitFor(`!document.querySelector("[data-chat-menu]")`);
+
+    const middle = (id) =>
+      evaluate(`(() => { const r = ${row(id)}.getBoundingClientRect(); return { x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 2) }; })()`);
+    const mouse = (type, { x, y }, down = true) =>
+      window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1, modifiers: type === "mouseMove" && down ? ["leftButtonDown"] : [] });
+    const from = await middle(8);
+    const onto = await middle(4);
+    mouse("mouseMove", from, false);
+    mouse("mouseDown", from);
+    for (let step = 1; step <= 8; step++) {
+      mouse("mouseMove", { x: from.x, y: Math.round(from.y + ((onto.y - from.y) * step) / 8) });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    await waitFor(`document.querySelector("[data-chat-list-flat] [data-drop-target]")?.dataset.dropTarget === "link"`);
+    await screenshot("link-target");
+    mouse("mouseUp", onto);
+    await waitFor(`window.links?.length === 1`);
+    assert.equal(await evaluate(`!!document.querySelector("[data-chat-list-flat] [data-drop-target]")`), false, "The target clears on drop");
+    await waitFor(`/^Linked “/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")`);
+    assert.equal(await evaluate(`window.grants.length`), 2, "Delegations are always allowed for both Chats");
+    assert.deepEqual(
+      await evaluate(`[window.links[0].a.project_id, window.links[0].b.project_id]`),
+      ["p-shop", "p-api"],
+      "Dropping a Chat on another's middle links their Worktrees",
+    );
     assert.equal(await evaluate(`document.querySelector("[data-one-list-header]")`), null, "No All Chats header");
     assert.deepEqual(
       await evaluate(
@@ -393,9 +451,44 @@ async function browserChecks() {
     await evaluate(`${row(first)}.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(`${row(first)}.hasAttribute("data-row-placeholder")`);
 
+    await window.loadURL(`${process.argv[2]}?remote`);
+    await waitFor(`!!${row(21)} && !!${row(22)} && !!${row(8)}`);
+    const dragOnto = async (sourceId, targetId) => {
+      const start = await middle(sourceId);
+      const end = await middle(targetId);
+      mouse("mouseMove", start, false);
+      mouse("mouseDown", start);
+      for (let step = 1; step <= 8; step++) {
+        mouse("mouseMove", { x: start.x, y: Math.round(start.y + ((end.y - start.y) * step) / 8) });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      return end;
+    };
+    const flatTarget = `document.querySelector("[data-chat-list-flat] [data-drop-target]")`;
+    mouse("mouseUp", await dragOnto(8, 21));
+    await waitFor(`window.links?.length === 1`);
+    assert.equal(await evaluate(`window.grants.length`), 1, "Only the Chat on this computer gets a grant");
+    assert.deepEqual(
+      await evaluate(`window.links[0]`),
+      {
+        id: "l1",
+        a: { project_id: "p-shop", worktree_path: "/work/x" },
+        b: { host: "atlas-host", project_id: "s-cart", worktree_path: "/work/cart/.w/totals" },
+        created_at: "",
+      },
+      "A Chat on this computer dropped on one on another computer Links its Worktree there",
+    );
+    const remoteDrop = await dragOnto(21, 22);
+    await waitFor(`${flatTarget}?.dataset.dropTarget === "invalid"`);
+    assert.match(await evaluate(`${flatTarget}.textContent`), /Link a Chat on this computer/);
+    await screenshot("remote-to-remote");
+    mouse("mouseUp", remoteDrop);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(await evaluate(`window.links.length`), 1);
+
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle Linking them at once), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed; a Chat on this computer Links with one on another computer, and two on another computer can't",
     );
     app.exit(0);
   } catch (error) {

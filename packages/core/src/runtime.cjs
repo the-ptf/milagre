@@ -1050,8 +1050,8 @@ function createRuntime(options) {
     (registryStore ??= createProjectRegistry(path.join(dataDir, "project-registry.json"), options.registryRoots ? { roots: options.registryRoots } : {}));
   const projectWorktreePaths = async (project) => [project.id, (await registeredWorktrees(project)).map((worktree) => worktree.path)];
   const canvasActiveWorktrees = async () => Object.fromEntries(await Promise.all((await projectRegistry().list()).map(projectWorktreePaths)));
-  async function pruneLinks(active) {
-    const removed = await projectRegistry().pruneLinks(active ?? (await canvasActiveWorktrees()));
+  async function pruneLinks(active, { drop } = {}) {
+    const removed = drop ? await drop(projectRegistry()) : await projectRegistry().pruneLinks(active ?? (await canvasActiveWorktrees()));
     for (const link of removed) await linked.linkRemoved(link.id);
     if (removed.length) await linksChanged();
   }
@@ -1281,7 +1281,7 @@ function createRuntime(options) {
   commands.handle("delegation:receive", (_event, request) => linked.hosted.receive(request));
   commands.handle("delegation:reports", (_event, request) => linked.hosted.reports(request));
   commands.handle("delegation:collected", (_event, request) => linked.hosted.collected(request));
-  require("./runtime/remote-delegation.cjs").followRemoteDelegations(remoteComputers, linked);
+  require("./runtime/remote-delegation.cjs").followRemoteDelegations(remoteComputers, linked, (drop) => pruneLinks(undefined, { drop }));
   commands.handle("chat:detach", (_event, projectPath, sessionId) => {
     if (typeof projectPath !== "string" || !Number.isSafeInteger(sessionId)) throw new Error("Choose a Chat to detach.");
     return linked.detach(`${projectPath}#${sessionId}`);
