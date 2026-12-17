@@ -428,7 +428,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   {
     page: "accounts",
     title: "Add account",
-    keywords: "sign in login provider claude codex antigravity",
+    keywords: "sign in login provider claude codex antigravity kiro grok opencode pi cli terminal command",
   },
   { page: "accounts", title: "Usage limits" },
   {
@@ -444,11 +444,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Usage limits",
     description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "resume rate limit wait",
-  },
-  {
-    page: "accounts",
-    title: "Signed in from a terminal",
-    keywords: "kiro grok opencode pi cli login terminal command",
   },
   {
     page: "accounts",
