@@ -336,7 +336,7 @@ test("mobile fingerprint check watches the native inputs, needs the approval lab
   assert.ok(steps.find((step) => step.name === "Compare").run.includes("Could not read a fingerprint hash"));
 });
 
-test("phone builds and OTA updates run only from main or a native release branch, and every OTA is signed", () => {
+test("phone builds and OTA updates, Milagre Dev's included, run only from main or a native release branch, and every OTA is signed", () => {
   const guard = "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')";
   for (const [name, job] of [
     ["mobile-release.yml", "release"],
@@ -354,7 +354,13 @@ test("phone builds and OTA updates run only from main or a native release branch
   assert.match(steps.find((step) => step.name === "Check fingerprint.json is current").run, /git diff --quiet -- fingerprint.json/);
   const publish = steps.find((step) => step.name === "Publish");
   assert.equal(publish.env.HOT_UPDATER_BUNDLE_SIGNING_KEY, "${{ secrets.HOT_UPDATER_BUNDLE_SIGNING_KEY }}");
-  assert.match(publish.run, /hot-updater deploy --platform "\$PLATFORM" --channel testflight/);
+  assert.match(publish.run, /hot-updater deploy --platform "\$PLATFORM" --channel "\$CHANNEL"/);
+  const ota = read("mobile-ota.yml");
+  assert.deepEqual(ota.on.workflow_dispatch.inputs.channel.options, ["testflight", "dev"], "dev reaches only Milagre Dev");
+  assert.equal(ota.jobs.update.env.CHANNEL, "${{ inputs.channel }}");
+  const release = read("mobile-release.yml");
+  assert.deepEqual(release.on.workflow_dispatch.inputs.app.options, ["Milagre", "Milagre Dev"]);
+  assert.equal(release.jobs.release.env.APP_VARIANT, "${{ inputs.app == 'Milagre Dev' && 'dev' || '' }}");
   assert.match(publish.run, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
   for (const step of steps.filter((step) => step !== credentials && step !== publish)) {
     assert.equal(step.env?.HOT_UPDATER_BUNDLE_SIGNING_KEY, undefined, `${step.name ?? step.uses ?? step.run} never sees the signing key`);
