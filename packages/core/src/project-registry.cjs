@@ -94,10 +94,20 @@ function validEntry(entry) {
   return entry && typeof entry.id === "string" && path.isAbsolute(entry.id) && typeof entry.path === "string" && path.isAbsolute(entry.path);
 }
 
+const remoteLink = (link) => link?.a?.host !== undefined || link?.b?.host !== undefined;
+
+/** Links with an end on another computer are written to `remoteLinks`, which a Milagre from before them never reads. */
+function stored(data) {
+  const { links = [], ...rest } = data;
+  const remote = links.filter(remoteLink);
+  return { ...rest, links: links.filter((link) => !remoteLink(link)), ...(remote.length ? { remoteLinks: remote } : {}) };
+}
+
 function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Date(), resolve = resolveProject } = {}) {
   const present = createIdentityCheck(resolve);
   let queue = Promise.resolve();
   let counter = 0;
+  const misplaced = new WeakSet();
 
   async function read() {
     let data;
@@ -114,20 +124,24 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
       seen.add(entry.id);
       return true;
     });
-    return {
+    const links = Array.isArray(data.links) ? data.links : [];
+    const remote = Array.isArray(data.remoteLinks) ? data.remoteLinks.filter(remoteLink) : [];
+    const registry = {
       scanned: data.scanned === true,
       projects,
-      links: Array.isArray(data.links) ? data.links : [],
+      links: [...links, ...remote.filter((link) => !links.some((item) => item.id === link.id))],
       projectGroups: Array.isArray(data.projectGroups) ? data.projectGroups.filter(validProjectGroup) : [],
       worktreePositions: data.worktreePositions && typeof data.worktreePositions === "object" ? data.worktreePositions : {},
     };
+    if (links.some(remoteLink)) misplaced.add(registry);
+    return registry;
   }
 
   async function write(data) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const temporary = `${file}.${process.pid}.${++counter}.tmp`;
     try {
-      await fs.writeFile(temporary, JSON.stringify(data, null, 2));
+      await fs.writeFile(temporary, JSON.stringify(stored(data), null, 2));
       await fs.rename(temporary, file);
     } catch (error) {
       await fs.rm(temporary, { force: true });
@@ -144,7 +158,7 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
         const current = { ...previous, projects, worktreePositions: structuredClone(previous.worktreePositions) };
         current.links = current.links.filter((link) => link.sharedChat || (endKept(link.a, projects) && endKept(link.b, projects)));
         const result = await change(current);
-        if (JSON.stringify(result) !== JSON.stringify(previous)) await write(result);
+        if (misplaced.has(previous) || JSON.stringify(result) !== JSON.stringify(previous)) await write(result);
         return result.projects;
       });
     queue = next;
