@@ -99,6 +99,8 @@ function prebuild(platform) {
   run("npx", ["expo", "prebuild", "--clean", "--no-install", "--platform", platform]);
 }
 
+const appleTools = { env: { ...process.env, PATH: `/usr/bin:${process.env.PATH}` } };
+
 function buildIos({ number, version, work, out, credentials }) {
   const ios = join(mobile, "ios");
   run("pod", ["install"], { cwd: ios });
@@ -118,29 +120,33 @@ function buildIos({ number, version, work, out, credentials }) {
       ]
     : ["-allowProvisioningUpdates"];
   const archive = join(work, `${scheme}.xcarchive`);
-  run("xcodebuild", [
-    "-workspace",
-    join(ios, workspace),
-    "-scheme",
-    scheme,
-    "-configuration",
-    "Release",
-    "-destination",
-    "generic/platform=iOS",
-    "-archivePath",
-    archive,
-    "-derivedDataPath",
-    join(work, "DerivedData"),
-    ...authentication,
-    `DEVELOPMENT_TEAM=${TEAM_ID}`,
-    `CURRENT_PROJECT_VERSION=${number}`,
-    `MARKETING_VERSION=${version}`,
-    "archive",
-  ]);
+  run(
+    "xcodebuild",
+    [
+      "-workspace",
+      join(ios, workspace),
+      "-scheme",
+      scheme,
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=iOS",
+      "-archivePath",
+      archive,
+      "-derivedDataPath",
+      join(work, "DerivedData"),
+      ...authentication,
+      `DEVELOPMENT_TEAM=${TEAM_ID}`,
+      `CURRENT_PROJECT_VERSION=${number}`,
+      `MARKETING_VERSION=${version}`,
+      "archive",
+    ],
+    appleTools,
+  );
   const options = join(work, "ExportOptions.plist");
   writeFileSync(options, exportOptionsPlist());
   const exported = join(work, "export");
-  run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportPath", exported, "-exportOptionsPlist", options, ...authentication]);
+  run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportPath", exported, "-exportOptionsPlist", options, ...authentication], appleTools);
   const ipa = readdirSync(exported).find((name) => name.endsWith(".ipa"));
   if (!ipa) stop(`xcodebuild -exportArchive wrote no IPA to ${exported}.`);
   const file = join(out, `Milagre-${version}-${number}.ipa`);
