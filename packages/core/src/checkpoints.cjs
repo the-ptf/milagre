@@ -115,10 +115,17 @@ function rewindPreview(items, ids, result, token) {
     excluded: result.excluded,
   };
 }
+const overlaps = (a, b) => {
+  const inside = (child, parent) => {
+    const relative = path.relative(parent, child);
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  };
+  return inside(a, b) || inside(b, a);
+};
 /**
- * Captures of different Worktrees run side by side, captures sharing a Worktree in the order they were asked for (so one
- * Chat's end-of-task capture never records another Chat's later edits), and every other operation waits for the running
- * captures and runs alone.
+ * Captures of unrelated Worktrees run side by side; captures whose Worktrees are the same or nest run in the order they
+ * were asked for, so a closing capture queued before another Chat's opening capture reads the files first. Every other
+ * operation waits for the running captures and runs alone.
  */
 function checkpointQueue() {
   let queue = Promise.resolve();
@@ -131,7 +138,8 @@ function checkpointQueue() {
       return next;
     },
     capture: (roots, work) => {
-      const next = Promise.all([queue, ...roots.map((root) => lastByRoot.get(root))]).then(work);
+      const earlier = [...lastByRoot].filter(([root]) => roots.some((own) => overlaps(own, root))).map(([, last]) => last);
+      const next = Promise.all([queue, ...earlier]).then(work);
       const settled = next.catch(() => {});
       captures.add(settled);
       for (const root of roots) lastByRoot.set(root, settled);

@@ -478,31 +478,38 @@ test("rewinding to a message undoes every later task, each file to before the fi
   await f.store.restore(f.chatId, { token: redo.token, decisions: decisions(redo), approved: true });
   assert.equal(await f.read("a.txt"), "second edit\n");
 });
-test("a capture waits only on earlier captures of its own Worktree, and a preview waits for every capture", async (t) => {
+test("a capture waits only on earlier captures of its own or a nested Worktree, and a preview waits for every capture", async (t) => {
   const held = await fixture(t);
   const other = await fixture(t);
+  const nested = path.join(held.root, "nested");
+  await fs.mkdir(nested);
+  execFileSync("git", ["init", "-q", nested]);
+  await fs.appendFile(path.join(held.root, ".git", "info", "exclude"), "nested/\n");
   let open;
   const gate = new Promise((resolve) => (open = resolve));
-  let heldScans = 0;
+  const scanned = [];
   const scan = async (request) => {
-    if (request.root === held.root && heldScans++ === 0) await gate;
+    scanned.push(request.root);
+    if (request.root === held.root && scanned.filter((root) => root === held.root).length === 1) await gate;
     return fileOperation(request);
   };
   const store = createCheckpoints({ ...held.options, scan });
   let heldDone = false;
   const holding = store.begin({ chatId: held.chatId, roots: [held.root] }).finally(() => (heldDone = true));
-  let sameDone = false;
-  const sameWorktree = store.begin({ chatId: `${held.root}#2`, roots: [held.root] }).finally(() => (sameDone = true));
+  const later = [store.begin({ chatId: `${held.root}#2`, roots: [held.root] }), store.begin({ chatId: `${nested}#1`, roots: [nested] })];
   const first = await store.begin({ chatId: other.chatId, roots: [other.root] });
   await store.finish(other.chatId);
   assert.equal(heldDone, false);
-  assert.equal(sameDone, false);
+  assert.deepEqual(
+    scanned.filter((root) => root !== other.root),
+    [held.root],
+  );
   let previewed = false;
   const preview = store.preview(other.chatId, first.id).then(() => (previewed = true));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(previewed, false);
   open();
   await holding;
-  await sameWorktree;
+  await Promise.all(later);
   await preview;
 });
