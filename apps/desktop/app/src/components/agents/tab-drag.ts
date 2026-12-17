@@ -32,7 +32,8 @@ export type TabDrag = {
 /**
  * Drags one Workspace tab along its strip: the tab follows the pointer, the tabs it passes slide aside to open its
  * place, and the new order is stored once, when it lands. Tabs are measured once, at pickup, in the strip's scrolled
- * coordinates, so a move reads no layout; holding the pointer near an edge keeps scrolling. Escape puts it back.
+ * coordinates, so a move reads no layout; holding the pointer near an edge keeps scrolling. Escape puts it back. A Force
+ * Touch trackpad taps each time the tab passes another and when it lands somewhere new.
  */
 export function startTabDrag({ scroller, tabs, dragged, pressX, onLift, onDrop, onEnd }: TabDrag) {
   const from = tabs.indexOf(dragged);
@@ -113,6 +114,7 @@ export function startTabDrag({ scroller, tabs, dragged, pressX, onLift, onDrop, 
     if (at !== target) {
       target = at;
       place(at, slideMs());
+      window.milagreHaptics?.tap();
     }
     if (step) frame = requestAnimationFrame(tick);
   };
@@ -138,7 +140,10 @@ export function startTabDrag({ scroller, tabs, dragged, pressX, onLift, onDrop, 
     dragged.style.transition = ms ? `transform ${ms}ms ${EASE}` : "none";
     dragged.style.transform = `translateX(${landing - self.left}px)`;
     window.setTimeout(() => {
-      if (at !== from) flushSync(() => onDrop(at));
+      if (at !== from) {
+        flushSync(() => onDrop(at));
+        window.milagreHaptics?.tap();
+      }
       clear();
       onEnd();
     }, ms);
