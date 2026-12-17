@@ -59,6 +59,9 @@ window.milagre = {
     (window.links ??= []).push({ id: "l1", a, b, created_at: "" });
     return [...window.links];
   },
+  grantDelegations: async (chatId, linkId) => {
+    (window.grants ??= []).push([chatId, linkId]);
+  },
   listNamedLinks: async () => [],
   getProjectImage: async () => null,
   listEditors: async () => [],
@@ -368,10 +371,10 @@ async function browserChecks() {
     await waitFor(`document.querySelector("[data-chat-list-flat] [data-drop-target]")?.dataset.dropTarget === "link"`);
     await screenshot("link-target");
     mouse("mouseUp", onto);
-    await waitFor(`!!document.querySelector("[data-link-popover]")`);
-    assert.equal(await evaluate(`!!document.querySelector("[data-chat-list-flat] [data-drop-target]")`), false, "The target clears on drop");
-    await evaluate(`document.querySelector("[data-link-confirm]").click()`);
     await waitFor(`window.links?.length === 1`);
+    assert.equal(await evaluate(`!!document.querySelector("[data-chat-list-flat] [data-drop-target]")`), false, "The target clears on drop");
+    await waitFor(`/^Linked “/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")`);
+    assert.equal(await evaluate(`window.grants.length`), 2, "Delegations are always allowed for both Chats");
     assert.deepEqual(
       await evaluate(`[window.links[0].a.project_id, window.links[0].b.project_id]`),
       ["p-shop", "p-api"],
@@ -463,9 +466,8 @@ async function browserChecks() {
     };
     const flatTarget = `document.querySelector("[data-chat-list-flat] [data-drop-target]")`;
     mouse("mouseUp", await dragOnto(8, 21));
-    await waitFor(`!!document.querySelector("[data-link-popover]")`);
-    await evaluate(`document.querySelector("[data-link-confirm]").click()`);
     await waitFor(`window.links?.length === 1`);
+    assert.equal(await evaluate(`window.grants.length`), 1, "Only the Chat on this computer gets a grant");
     assert.deepEqual(
       await evaluate(`window.links[0]`),
       {
@@ -482,12 +484,11 @@ async function browserChecks() {
     await screenshot("remote-to-remote");
     mouse("mouseUp", remoteDrop);
     await new Promise((resolve) => setTimeout(resolve, 250));
-    assert.equal(await evaluate(`!!document.querySelector("[data-link-popover]")`), false, "Two Chats on another computer can't be Linked");
     assert.equal(await evaluate(`window.links.length`), 1);
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle asking to Link them), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed; a Chat on this computer Links with one on another computer, and two on another computer can't",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10 that a scroll elsewhere leaves open, opening the Chat's Project Designs page, and a Chat dropped on another's middle Linking them at once), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view, mounts a row scrolled to and keeps a row being renamed; a Chat on this computer Links with one on another computer, and two on another computer can't",
     );
     app.exit(0);
   } catch (error) {

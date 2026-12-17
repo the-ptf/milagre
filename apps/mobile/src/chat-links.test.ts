@@ -3,21 +3,17 @@ import test from "node:test";
 import type { CanvasLink } from "@milagre/shared/chat-links";
 import {
   createChatLink,
-  createLinkTitle,
   endNamer,
   fleetLinkHosts,
   linkMenuSection,
   linkNoticeIsProblem,
   linkPickerChat,
   linkPickerItems,
-  linkSummary,
   linkedAccessibilityLabel,
   linkedLabels,
-  projectsScopeSubtitle,
   removeChatLink,
   type LinkChat,
 } from "./chat-links.ts";
-import { askLinkChoice, currentLinkQuestion, setLinkPresenter } from "./link-chat-store.ts";
 
 const login: LinkChat = {
   projectPath: "/web",
@@ -154,22 +150,11 @@ test("a Chat on another computer is a separate candidate, named with that comput
     [false, true],
     "the Link to Studio's Worktree doesn't cover this computer's copy of it",
   );
-  assert.equal(linkSummary(login, remoteApi), "login-form ⇄ auth on Studio");
-  assert.equal(projectsScopeSubtitle(login, remoteApi), "Every Worktree of web and api on Studio, new ones too");
 });
 
-test("the confirmation's copy names both Chats and reads Create Link and ask once there is text", () => {
-  assert.equal(linkSummary(login, docs), "login-form ⇄ Docs");
-  assert.equal(linkSummary(login, api, "projects"), "web ⇄ api");
-  assert.equal(projectsScopeSubtitle(login, api), "Every Worktree of web and api, new ones too");
-  assert.equal(createLinkTitle("  "), "Create Link");
-  assert.equal(createLinkTitle("Add the endpoint"), "Create Link and ask");
-});
-
-test("Create Link adds the Link, grants Delegations ahead and asks the source Chat, in that order", async () => {
+test("Linking adds the Link between the two Worktrees and always allows Delegations from every local Chat", async () => {
   const calls: unknown[][] = [];
-  const sent: { body: string; prompt: string }[] = [];
-  const made = link("9", { project_id: "w" }, { project_id: "a" });
+  const made = link("9", { project_id: "w", worktree_path: "/wt/login" }, { project_id: "a", worktree_path: "/wt/auth" });
   const result = await createChatLink({
     call: async <T>(method: string, args: unknown[]) => {
       calls.push([method, ...args]);
@@ -177,23 +162,19 @@ test("Create Link adds the Link, grants Delegations ahead and asks the source Ch
     },
     source: login,
     target: api,
-    choice: { scope: "projects", grant: true, text: " Add the login endpoint " },
-    send: async (message) => {
-      calls.push(["send"]);
-      sent.push(message);
-    },
   });
-  assert.deepEqual(calls, [["canvas:link-add", { project_id: "w" }, { project_id: "a" }], ["linked:grant", "/web#1", "9"], ["send"]]);
-  assert.ok(sent[0] !== undefined);
-  assert.match(sent[0].body, /^Add the login endpoint\n\nDestination: “Auth endpoint” \(api \/ auth\), in a linked Worktree\.$/);
-  assert.match(sent[0].prompt, /That Chat is \/api#7 in the linked Worktree \/wt\/auth\./);
-  assert.equal(result.notice, "Link created. Asked “Login form”.");
+  assert.deepEqual(calls, [
+    ["canvas:link-add", { project_id: "w", worktree_path: "/wt/login" }, { project_id: "a", worktree_path: "/wt/auth" }],
+    ["linked:grant", "/web#1", "9"],
+    ["linked:grant", "/api#7", "9"],
+  ]);
+  assert.equal(result.link, made);
+  assert.equal(result.notice, "Linked “Login form” and “Auth endpoint”");
   assert.equal(result.links?.length, 2);
 });
 
-test("Create Link to another computer's Chat sends its host and asks with the key an agent delegates to", async () => {
+test("Linking to another computer's Chat sends its host and grants only this computer's side", async () => {
   const calls: unknown[][] = [];
-  const sent: { body: string; prompt: string }[] = [];
   const result = await createChatLink({
     call: async <T>(method: string, args: unknown[]) => {
       calls.push([method, ...args]);
@@ -201,59 +182,33 @@ test("Create Link to another computer's Chat sends its host and asks with the ke
     },
     source: login,
     target: remoteApi,
-    choice: { scope: "worktrees", grant: true, text: "Add the endpoint" },
-    send: async (message) => {
-      sent.push(message);
-    },
   });
   assert.deepEqual(calls, [
     ["canvas:link-add", { project_id: "w", worktree_path: "/wt/login" }, { host: "host-studio", project_id: "a", worktree_path: "/wt/auth" }],
     ["linked:grant", "/web#1", "6"],
   ]);
-  assert.match(sent[0]?.prompt ?? "", /That Chat is c-studio\|\/api#7 in the linked Worktree c-studio\|\/wt\/auth\./);
-  assert.equal(result.notice, "Link created. Asked “Login form”.");
+  assert.equal(result.link?.id, "6");
 });
 
-test("Create Link between Worktrees of one Project links the Worktrees, and skips the grant and the ask when not chosen", async () => {
-  const calls: unknown[][] = [];
-  const other: LinkChat = { ...sameTree, chatId: 5, worktreePath: "/wt/other", branch: "other" };
-  const result = await createChatLink({
-    call: async <T>(method: string, args: unknown[]) => {
-      calls.push([method, ...args]);
-      return [link("4", args[0] as CanvasLink["a"], args[1] as CanvasLink["b"])] as T;
-    },
-    source: login,
-    target: other,
-    choice: { scope: "projects", grant: false, text: "" },
-    send: async () => assert.fail("nothing to ask"),
-  });
-  assert.deepEqual(calls, [["canvas:link-add", { project_id: "w", worktree_path: "/wt/login" }, { project_id: "w", worktree_path: "/wt/other" }]]);
-  assert.equal(result.notice, "Link created");
-});
-
-test("Create Link says what failed, and keeps a Link that was made", async () => {
+test("Linking says what failed, and keeps a Link that was made", async () => {
   const failed = await createChatLink({
     call: async () => {
       throw new Error("Worktree is gone");
     },
     source: login,
     target: api,
-    choice: { scope: "worktrees", grant: true, text: "Ask" },
-    send: async () => {},
   });
   assert.deepEqual(failed, { links: null, notice: "Could not create the Link: Worktree is gone" });
-  const asked = await createChatLink({
-    call: async <T>(_method: string, args: unknown[]) => [link("5", args[0] as CanvasLink["a"], args[1] as CanvasLink["b"])] as T,
+  const ungranted = await createChatLink({
+    call: async <T>(method: string, args: unknown[]) => {
+      if (method === "linked:grant") throw new Error("Connection lost");
+      return [link("5", args[0] as CanvasLink["a"], args[1] as CanvasLink["b"])] as T;
+    },
     source: login,
     target: api,
-    choice: { scope: "worktrees", grant: false, text: "Ask" },
-    send: async () => {
-      throw new Error("Connection lost");
-    },
   });
-  assert.ok(asked.links?.[0]);
-  assert.equal(asked.links[0].id, "5");
-  assert.equal(asked.notice, "Link created. Could not ask “Login form”: Connection lost");
+  assert.equal(ungranted.link?.id, "5");
+  assert.equal(ungranted.notice, "Linked. Could not always allow Delegations: Connection lost");
 });
 
 test("Remove Link removes it by id and reports the list or the failure", async () => {
@@ -272,23 +227,8 @@ test("Remove Link removes it by id and reports the list or the failure", async (
 
 test("only notices that say something didn't happen are shown", () => {
   assert.equal(linkNoticeIsProblem("Link created"), false);
-  assert.equal(linkNoticeIsProblem("Link created. Asked “Login form”."), false);
+  assert.equal(linkNoticeIsProblem("Linked “Login form” and “Auth endpoint”"), false);
   assert.equal(linkNoticeIsProblem("Link removed"), false);
-  assert.equal(linkNoticeIsProblem("Link created. Could not ask “Login form”: Connection lost"), true);
+  assert.equal(linkNoticeIsProblem("Linked. Could not always allow Delegations: Connection lost"), true);
   assert.equal(linkNoticeIsProblem("Could not remove the Link: No such Link"), true);
-});
-
-test("the confirmation question resolves once, and a newer one dismisses an older one", async () => {
-  let shown = 0;
-  setLinkPresenter(() => {
-    shown++;
-  });
-  const first = askLinkChoice(login, api);
-  const second = askLinkChoice(login, docs);
-  assert.equal(await first, null);
-  assert.equal(currentLinkQuestion()?.target, docs);
-  currentLinkQuestion()!.choose({ scope: "worktrees", grant: false, text: "" });
-  assert.deepEqual(await second, { scope: "worktrees", grant: false, text: "" });
-  assert.equal(currentLinkQuestion(), null);
-  assert.equal(shown, 2);
 });

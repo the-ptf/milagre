@@ -27,10 +27,6 @@ export function linkProblem(links: readonly CanvasLink[], source: LinkWorktree, 
 export const LINK_PROBLEM_LABEL: Readonly<Record<LinkProblem, string>>;
 /** `computer` names the other computer of an end with `host`: the label ends with "on <computer>". */
 export function linkedEndLabel(end: LinkEnd, names?: { project?: string; branch?: string; computer?: string }): string;
-export function linkAskMessage(
-  text: string,
-  target: { label: string; chatRef: string; worktreePath: string; projectName?: string; branch?: string },
-): { body: string; prompt: string };
 
 /** Whether one end of the Link is on another computer. Canvas and Shared Chat leave such Links out. */
 export function hasRemoteEnd(link: CanvasLink | undefined): boolean;

@@ -68,13 +68,6 @@ function endLabel(end, name, branch) {
   }`;
 }
 
-export function linkAskMessage(text, target) {
-  const where = [target.projectName, target.branch].filter(Boolean).join(" / ");
-  const body = `${text.trim()}\n\nDestination: “${target.label}”${where ? ` (${where})` : ""}, in a linked Worktree.`;
-  const prompt = `${body}\n\nThat Chat is ${target.chatRef} in the linked Worktree ${target.worktreePath}. If this needs changes there, make a Delegation to it with your Link tools (a Negotiation if the two sides must agree first); otherwise answer here.`;
-  return { body, prompt };
-}
-
 export const hasRemoteEnd = (link) => Boolean(link?.a.host || link?.b.host);
 
 export function sharedChatEligibility(link, projects) {

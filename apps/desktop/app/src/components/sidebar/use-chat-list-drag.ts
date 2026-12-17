@@ -293,11 +293,6 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     return sidebarLinks.register(handle);
   }, [scopeKey, linkProjectId]);
 
-  const anchorAt = (top: number) => {
-    const aside = listRef.current?.closest("aside")?.getBoundingClientRect();
-    return { top: Math.max(8, top), left: (aside?.right ?? 0) + 8 };
-  };
-
   const readLive = useEvent(() => live.current);
   const rowActions = useMemo(() => chatRowActions(actions, linkProjectId, scopeKey, readLive), [actions, linkProjectId, scopeKey, readLive]);
 
@@ -399,9 +394,7 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     } else if (intent === "link" && current.target) {
       const source = byId(current.id)!;
       const { onto } = targetChat(current.target);
-      const scope = current.target.scope ?? scopeKey;
-      const element = current.target.scope === undefined ? rowElement(onto!.id) : rowIn(otherList(scope)?.containers() ?? [], onto!.id);
-      sidebarLinks.ask({ scopeKey, item: source }, { scopeKey: scope, item: onto! }, anchorAt(element?.getBoundingClientRect().top ?? 8));
+      sidebarLinks.link({ scopeKey, item: source }, { scopeKey: current.target.scope ?? scopeKey, item: onto! });
     }
   }
 

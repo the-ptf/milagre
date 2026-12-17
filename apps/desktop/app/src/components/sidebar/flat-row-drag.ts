@@ -30,7 +30,7 @@ type FlatDragContext = {
   free: boolean;
   rows: () => FlatRow[];
   linkDrop: (source: string, target: string) => FlatLinkDrop | null;
-  onLink: (source: string, target: string, row: HTMLElement) => void;
+  onLink: (source: string, target: string) => void;
   setLine: (top: number | null) => void;
   setLinkMark: (mark: FlatLinkMark | null) => void;
 };
@@ -109,8 +109,7 @@ export function flatRowDrag(source: string, { list, free, rows, linkDrop, onLink
       if (target.zone === "on") {
         motion?.release();
         motion = null;
-        const row = rowOf(target.key);
-        if (row && linkDrop(source, target.key) === "link") onLink(source, target.key, row);
+        if (rowOf(target.key) && linkDrop(source, target.key) === "link") onLink(source, target.key);
         return;
       }
       const saved = getFreeOrder();

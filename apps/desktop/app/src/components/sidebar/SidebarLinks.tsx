@@ -1,21 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Link04Icon, Tick02Icon, Unlink04Icon } from "@hugeicons/core-free-icons";
+import { Link04Icon, Unlink04Icon } from "@hugeicons/core-free-icons";
 import {
-  canLinkProjects,
   findLink,
   LINK_PROBLEM_LABEL,
-  linkAskMessage,
   linkedEndLabel,
   linkedEnds,
   linkEndpoints,
   linkProblem,
   type LinkProblem,
-  type LinkScope,
   type LinkWorktree,
 } from "@milagre/shared/chat-links";
-import { computerOfKey, qualifyKey, unqualifyKey } from "@milagre/shared/chat-scopes";
+import { unqualifyKey } from "@milagre/shared/chat-scopes";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { ProjectLink } from "@/electron";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -23,7 +20,6 @@ import { useDismiss } from "../../lib/use-dismiss";
 import { undoHistory, type UndoAction } from "../../lib/undo-history";
 import type { SidebarRecent } from "./ChatRow";
 
-const POPOVER_WIDTH = 320;
 const PICKER_WIDTH = 300;
 
 export type LinkedEnd = { linkId: string; label: string };
@@ -39,7 +35,7 @@ type SidebarLinksValue = {
   problem: (a: LinkWorktree, b: LinkWorktree) => LinkDropProblem | null;
   endsFor: (scopeKey: string, item: SidebarRecent) => LinkedEnd[];
   refresh: () => void;
-  ask: (source: LinkChat, target: LinkChat, anchor: Anchor) => void;
+  link: (source: LinkChat, target: LinkChat) => void;
   pick: (source: LinkChat, anchor: Anchor, mode: "link" | "remove") => void;
   toast: (text: string, options?: ToastOptions) => void;
   register: (handle: LinkListHandle) => () => void;
@@ -56,7 +52,7 @@ const SidebarLinksContext = createContext<SidebarLinksValue>({
   problem: () => null,
   endsFor: () => NO_ENDS,
   refresh: () => {},
-  ask: () => {},
+  link: () => {},
   pick: () => {},
   toast: () => {},
   register: () => () => {},
@@ -71,7 +67,6 @@ const worktreeOf = (scope: LinkScopeChats | undefined, item: SidebarRecent): Lin
     : null;
 const dropProblem = (links: ProjectLink[], a: LinkWorktree, b: LinkWorktree): LinkDropProblem | null =>
   a.host && b.host ? "both-remote" : linkProblem(links, a, b);
-const sideName = (item: SidebarRecent) => item.details?.branch ?? item.label;
 
 function HugeIcon({ icon, size = 16 }: { icon: Parameters<typeof HugeiconsIcon>[0]["icon"]; size?: number }) {
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} color="currentColor" />;
@@ -81,21 +76,16 @@ export function SidebarLinksProvider({
   scopes,
   projects,
   computers = NO_COMPUTERS,
-  onAskChat,
   children,
 }: {
   scopes: LinkScopeChats[];
   projects: ReadonlyArray<{ id: string; name: string; host?: string }>;
   computers?: ReadonlyArray<{ hostId: string; name: string }>;
-  onAskChat?: (scopeKey: string, id: string, message: { body: string; prompt: string }) => Promise<unknown>;
   children: ReactNode;
 }) {
   const [links, setLinks] = useState<ProjectLink[]>([]);
-  const [asking, setAsking] = useState<{ source: LinkChat; target: LinkChat; anchor: Anchor } | null>(null);
   const [picking, setPicking] = useState<{ source: LinkChat; anchor: Anchor; mode: "link" | "remove" } | null>(null);
   const handles = useRef(new Set<LinkListHandle>());
-  const latest = useRef({ scopes, projects, onAskChat });
-  latest.current = { scopes, projects, onAskChat };
 
   const read = useCallback(async () => {
     const bridge = window.milagre;
@@ -171,13 +161,12 @@ export function SidebarLinksProvider({
     [links, scopeOf, projectName, branchAt, computerName],
   );
 
-  async function create(ask: { source: LinkChat; target: LinkChat }, choice: { scope: LinkScope; allow: boolean; text: string }) {
+  async function create(source: LinkChat, target: LinkChat) {
     const bridge = window.milagre;
-    const targetScope = scopeOf(ask.target.scopeKey);
-    const a = worktreeOf(scopeOf(ask.source.scopeKey), ask.source.item);
-    const b = worktreeOf(targetScope, ask.target.item);
+    const a = worktreeOf(scopeOf(source.scopeKey), source.item);
+    const b = worktreeOf(scopeOf(target.scopeKey), target.item);
     if (!bridge || !a || !b || (a.host && b.host)) return;
-    const [first, second] = linkEndpoints(a, b, choice.scope);
+    const [first, second] = linkEndpoints(a, b, "worktrees");
     let created: ProjectLink | undefined;
     try {
       const next = await bridge.addLink(first, second);
@@ -187,32 +176,16 @@ export function SidebarLinksProvider({
       showToast(`Could not create the Link: ${ipcErrorMessage(error)}`);
       return;
     }
-    const undo = created && (() => void remove(created!, false));
-    const undone = { undoneText: "Link removed" };
-    if (choice.allow && created && !a.host) {
-      try {
-        await bridge.grantDelegations?.(`${ask.source.scopeKey}#${ask.source.item.id}`, created.id);
-      } catch (error) {
-        showToast(`Link created. Could not always allow Delegations: ${ipcErrorMessage(error)}`, { undo, ...undone });
-        return;
-      }
-    }
-    const text = choice.text.trim();
-    if (!text || !latest.current.onAskChat || a.host || !b.worktree_path) return showToast("Link created", { undo, ...undone });
-    const message = linkAskMessage(text, {
-      label: ask.target.item.label,
-      chatRef: `${ask.target.scopeKey}#${ask.target.item.id}`,
-      worktreePath: b.host ? qualifyKey(computerOfKey(ask.target.scopeKey), b.worktree_path) : b.worktree_path,
-      projectName: targetScope?.projectName,
-      branch: ask.target.item.details?.branch,
-    });
+    if (!created) return showToast("Link created");
+    const link = created;
+    const options = { undo: () => void remove(link, false), undoneText: "Link removed" };
     try {
-      await latest.current.onAskChat(ask.source.scopeKey, ask.source.item.id, message);
+      const local = [a.host ? null : source, b.host ? null : target].filter((chat) => chat !== null);
+      for (const chat of local) await bridge.grantDelegations?.(`${chat.scopeKey}#${chat.item.id}`, link.id);
     } catch (error) {
-      showToast(`Link created. Could not ask “${ask.source.item.label}”: ${ipcErrorMessage(error)}`, { undo, ...undone });
-      return;
+      return showToast(`Linked. Could not always allow Delegations: ${ipcErrorMessage(error)}`, options);
     }
-    showToast(`Link created. Asked “${ask.source.item.label}”.`, { undo, ...undone });
+    showToast(`Linked “${source.item.label}” and “${target.item.label}”`, options);
   }
 
   async function remove(link: ProjectLink, offerUndo = true) {
@@ -240,12 +213,11 @@ export function SidebarLinksProvider({
       problem: (a, b) => dropProblem(links, a, b),
       endsFor,
       refresh: () => void read(),
-      ask: (source, target, anchor) => {
+      link: (source, target) => {
         setPicking(null);
-        setAsking({ source, target, anchor });
+        void create(source, target);
       },
       pick: (source, anchor, mode) => {
-        setAsking(null);
         setPicking({ source, anchor, mode });
       },
       toast: showToast,
@@ -258,41 +230,12 @@ export function SidebarLinksProvider({
     [links, scopeOf, endsFor, read, showToast],
   );
 
-  const sideProject = (chat: LinkChat) => {
-    const scope = scopeOf(chat.scopeKey);
-    return scope ? [scope.projectName, scope.computer].filter(Boolean).join(" on ") : "";
-  };
-  const askingFrom = asking && worktreeOf(scopeOf(asking.source.scopeKey), asking.source.item);
-  const askingTo = asking && worktreeOf(scopeOf(asking.target.scopeKey), asking.target.item);
-
   const focusRow = (chat: LinkChat) =>
     document.querySelector<HTMLElement>(`[data-chat-scope="${CSS.escape(chat.scopeKey)}"] [data-chat-id="${CSS.escape(chat.item.id)}"] [data-row]`)?.focus();
 
   return (
     <SidebarLinksContext.Provider value={value}>
       {children}
-      {asking && (
-        <LinkPopover
-          source={asking.source}
-          target={asking.target}
-          anchor={asking.anchor}
-          sourceProject={sideProject(asking.source)}
-          targetProject={sideProject(asking.target)}
-          projects={Boolean(askingFrom && askingTo && canLinkProjects(askingFrom, askingTo))}
-          local={!askingFrom?.host}
-          canAsk={Boolean(onAskChat) && !askingFrom?.host}
-          onConfirm={(choice) => {
-            const ask = asking;
-            setAsking(null);
-            focusRow(ask.source);
-            void create(ask, choice);
-          }}
-          onCancel={() => {
-            setAsking(null);
-            focusRow(asking.source);
-          }}
-        />
-      )}
       {picking && (
         <LinkPicker
           mode={picking.mode}
@@ -304,7 +247,7 @@ export function SidebarLinksProvider({
               : linkCandidates(scopes, links, picking.source)
           }
           onPick={(key) => {
-            const { source, anchor, mode } = picking;
+            const { source, mode } = picking;
             setPicking(null);
             if (mode === "remove") {
               const link = links.find((item) => item.id === key);
@@ -314,7 +257,8 @@ export function SidebarLinksProvider({
             }
             const [scopeKey, id] = splitKey(key);
             const item = scopeOf(scopeKey)?.rows.find((row) => row.id === id);
-            if (item) setAsking({ source, target: { scopeKey, item }, anchor });
+            if (item) void create(source, { scopeKey, item });
+            focusRow(source);
           }}
           onClose={() => {
             setPicking(null);
@@ -355,147 +299,6 @@ function linkCandidates(scopes: LinkScopeChats[], links: ProjectLink[], source: 
         },
       ];
     }),
-  );
-}
-
-function LinkPopover({
-  source,
-  target,
-  anchor,
-  sourceProject,
-  targetProject,
-  projects,
-  local,
-  canAsk,
-  onConfirm,
-  onCancel,
-}: {
-  source: LinkChat;
-  target: LinkChat;
-  anchor: Anchor;
-  sourceProject: string;
-  targetProject: string;
-  projects: boolean;
-  local: boolean;
-  canAsk: boolean;
-  onConfirm: (choice: { scope: LinkScope; allow: boolean; text: string }) => void;
-  onCancel: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [scope, setScope] = useState<LinkScope>("worktrees");
-  const [allow, setAllow] = useState(false);
-  const [text, setText] = useState("");
-  const [top, setTop] = useState(anchor.top);
-  useLayoutEffect(() => {
-    ref.current?.querySelector<HTMLElement>("[data-link-confirm]")?.focus();
-  }, []);
-  // height is offsetHeight: the pop-in animation scales the box, which getBoundingClientRect would measure.
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const place = () => setTop(Math.max(8, Math.min(anchor.top, window.innerHeight - element.offsetHeight - 8)));
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [anchor.top]);
-  useDismiss(true, onCancel, (element) => !!ref.current?.contains(element));
-  const confirm = () => onConfirm({ scope, allow: local && allow, text: canAsk ? text : "" });
-  const wholeProjects = scope === "projects";
-  const choices: Array<{ key: LinkScope; label: string; detail: string }> = [
-    { key: "worktrees", label: "Only these Worktrees", detail: `${sideName(source.item)} and ${sideName(target.item)}` },
-    { key: "projects", label: "The whole Projects", detail: `Every Worktree of ${sourceProject} and ${targetProject}, new ones too` },
-  ];
-  return createPortal(
-    <div
-      ref={ref}
-      role="dialog"
-      aria-label="Create Link"
-      data-link-popover
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onCancel();
-        } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-          event.preventDefault();
-          confirm();
-        }
-      }}
-      className="fixed z-[70] rounded-card bg-surface p-3 shadow-overlay"
-      style={{
-        top,
-        left: Math.min(anchor.left, window.innerWidth - POPOVER_WIDTH - 8),
-        width: POPOVER_WIDTH,
-        animation: "pop-in 160ms cubic-bezier(0.23,1,0.32,1) backwards",
-        transformOrigin: "top left",
-      }}
-    >
-      <p className="text-13 font-semibold text-ink">{wholeProjects ? "Link these Projects?" : "Link these Worktrees?"}</p>
-      <p data-link-sides className="mt-1.5 flex min-w-0 items-center gap-1.5 text-12 text-ink-2">
-        <span className="truncate">{wholeProjects ? sourceProject : sideName(source.item)}</span>
-        <span className="shrink-0 text-ink-3">
-          <HugeIcon icon={Link04Icon} size={13} />
-        </span>
-        <span className="truncate">{wholeProjects ? targetProject : sideName(target.item)}</span>
-      </p>
-      {projects && (
-        <div role="radiogroup" aria-label="What the Link joins" data-link-scope className="mt-2.5 flex flex-col gap-px">
-          {choices.map((choice) => (
-            <button
-              key={choice.key}
-              type="button"
-              role="radio"
-              aria-checked={scope === choice.key}
-              data-link-scope-choice={choice.key}
-              onClick={() => setScope(choice.key)}
-              className={`flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left outline-none focus-visible:bg-hover-2 ${scope === choice.key ? "bg-hover-2" : "hover:bg-hover"}`}
-            >
-              <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center ${scope === choice.key ? "text-ink" : "text-transparent"}`}>
-                <HugeIcon icon={Tick02Icon} size={14} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-13 text-ink">{choice.label}</span>
-                <span className="block text-11 leading-snug text-ink-3">{choice.detail}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="mt-2 text-12 leading-snug text-ink-3">
-        Every Chat on either side can read the other side and make Delegations to it, so “{source.item.label}” can ask “{target.item.label}” for changes.
-      </p>
-      {local && (
-        <label data-link-always-allow className="mt-2.5 flex cursor-pointer items-start gap-2 text-13 text-ink">
-          <input type="checkbox" checked={allow} onChange={(event) => setAllow(event.target.checked)} className="mt-0.5 accent-ink" />
-          <span className="min-w-0">
-            <span className="block">Always allow Delegations from “{source.item.label}”</span>
-            <span className="block text-11 leading-snug text-ink-3">Same as “Always allow for this Link in this chat” on the approval card.</span>
-          </span>
-        </label>
-      )}
-      {canAsk && (
-        <label className="mt-2.5 block">
-          <span className="block text-12 font-medium text-ink-2">Ask “{source.item.label}” (optional)</span>
-          <textarea
-            data-link-ask
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            rows={3}
-            placeholder={`What should it ask “${target.item.label}” to do?`}
-            className="mt-1 block max-h-40 w-full resize-none rounded-control border border-line bg-field px-2 py-1.5 text-13 text-ink outline-none placeholder:text-ink-3"
-          />
-        </label>
-      )}
-      <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="rounded-control px-3 py-1.5 text-13 text-ink-2 hover:bg-hover-2">
-          Cancel
-        </button>
-        <button type="button" data-link-confirm onClick={confirm} className="rounded-control bg-ink px-3 py-1.5 text-13 font-medium text-surface">
-          {text.trim() && canAsk ? "Create Link and ask" : "Create Link"}
-        </button>
-      </div>
-    </div>,
-    document.body,
   );
 }
 

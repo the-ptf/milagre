@@ -163,16 +163,20 @@ async function browserChecks() {
     await drag(await box(rowSelector("/work/api", "2")), rowSelector("/work/api", "1"), { release: false });
     await waitFor('document.querySelector("[data-drop-target]")?.dataset.dropTarget === "link"');
     mouse("mouseUp", 0, 0);
-    await waitFor('!!document.querySelector("[data-link-popover]")');
-    assert.equal(await evaluate('!!document.querySelector("[data-link-scope]")'), false, "one Project: no scope choice");
-    await clickSelector("[data-link-confirm]");
-    await waitFor('/Link created/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    await waitFor('/Linked “Bravo endpoint” and “Alpha login fix”/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
     assert.deepEqual((await calls()).added[0], [
       { project_id: "p-api", worktree_path: "/work/api/.w/bravo" },
       { project_id: "p-api", worktree_path: "/work/api/.w/alpha" },
     ]);
-    assert.deepEqual((await calls()).grants, [], "Always allow is off unless checked");
-    assert.deepEqual((await calls()).asked, [], "nothing is sent without a message");
+    assert.deepEqual(
+      (await calls()).grants,
+      [
+        ["/work/api#2", "l1"],
+        ["/work/api#1", "l1"],
+      ],
+      "Delegations are always allowed for the dragged Chat, then the one it landed on",
+    );
+    assert.equal((await calls()).asked.length, 0, "nothing is sent to the Chat");
 
     await waitFor('document.querySelectorAll("[data-chat-linked]").length === 2');
     assert.match(
@@ -195,33 +199,19 @@ async function browserChecks() {
     await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "link"');
     await screenshot("cross-project-target");
     mouse("mouseUp", 0, 0);
-    await waitFor('!!document.querySelector("[data-link-popover] [data-link-scope]")');
-    assert.equal(
-      await evaluate('document.querySelector("[data-link-scope-choice=worktrees]").getAttribute("aria-checked")'),
-      "true",
-      "Only these Worktrees by default",
-    );
-    await clickSelector("[data-link-scope-choice=projects]");
-    await waitFor('/Link these Projects/.test(document.querySelector("[data-link-popover]").textContent)');
-    await clickSelector("[data-link-always-allow] input");
-    await evaluate(`(() => {
-      const field = document.querySelector("[data-link-ask]");
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "Wire the new endpoint into the login form");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    await waitFor('document.querySelector("[data-link-confirm]").textContent === "Create Link and ask"');
-    await screenshot("popover");
-    await clickSelector("[data-link-confirm]");
-    await waitFor('/Asked “Charlie flaky test”/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    await waitFor('/Linked “Charlie flaky test” and “Web login form”/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
     const after = await calls();
-    assert.deepEqual(after.added[1], [{ project_id: "p-api" }, { project_id: "p-web" }], "the whole Projects");
-    assert.deepEqual(after.grants, [["/work/api#3", "l2"]], "Always allow is granted for the dropped chat and the new Link");
-    assert.equal(after.asked.length, 1);
-    assert.equal(after.asked[0][0], "/work/api");
-    assert.equal(after.asked[0][1], "3", "the message goes to the dropped chat");
-    assert.match(after.asked[0][2].body, /^Wire the new endpoint into the login form\n\nDestination: “Web login form” \(web \/ form\)/);
-    assert.match(after.asked[0][2].prompt, /\/work\/web#7/);
-    await waitFor(`!!document.querySelector('${rowSelector("/work/web", "8")} [data-chat-linked]')`);
+    assert.deepEqual(after.added[1], [
+      { project_id: "p-api", worktree_path: "/work/api/.w/charlie" },
+      { project_id: "p-web", worktree_path: "/work/web/.w/form" },
+    ]);
+    assert.deepEqual(after.grants.slice(2), [
+      ["/work/api#3", "l2"],
+      ["/work/web#7", "l2"],
+    ]);
+    assert.equal(after.asked.length, 0);
+    await waitFor(`!!document.querySelector('${rowSelector("/work/web", "7")} [data-chat-linked]')`);
+    assert.equal(await evaluate(`!!document.querySelector('${rowSelector("/work/web", "8")} [data-chat-linked]')`), false, "only the two Worktrees are Linked");
 
     await openMenu("/work/api", "1");
     await screenshot("menu");
@@ -231,13 +221,9 @@ async function browserChecks() {
     await waitFor('!!document.querySelector("[data-link-picker=link]")');
     assert.equal(await evaluate("document.activeElement?.matches('[data-link-search]')"), true, "the filter has focus");
     assert.match(await text('[data-link-entry="/work/api#2"]'), /Already linked/);
-    assert.match(await text('[data-link-entry="/work/web#7"]'), /Already linked/);
-    assert.match(await text('[data-link-entry="/work/web#8"]'), /Already linked/, "linked through the whole Projects");
-    assert.equal(
-      await evaluate("document.querySelector('[data-link-entry=\"/work/api#3\"]').disabled"),
-      false,
-      "the Projects' Link doesn't join two Worktrees of one Project",
-    );
+    assert.doesNotMatch(await text('[data-link-entry="/work/web#7"]'), /Already linked/);
+    assert.equal(await evaluate("document.querySelector('[data-link-entry=\"/work/web#8\"]').disabled"), false);
+    assert.equal(await evaluate("document.querySelector('[data-link-entry=\"/work/api#3\"]').disabled"), false);
     await evaluate(`(() => {
       const field = document.querySelector("[data-link-search]");
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "header");
@@ -245,14 +231,14 @@ async function browserChecks() {
     })()`);
     await waitFor('document.querySelectorAll("[data-link-entry]").length === 1');
     await screenshot("link-with");
-    assert.equal(await evaluate('document.querySelector("[data-link-entry]").disabled'), true);
+    assert.equal(await evaluate('document.querySelector("[data-link-entry]").disabled'), false);
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor('!document.querySelector("[data-link-picker]")');
 
     await openMenu("/work/api", "3");
     await evaluate(`${menuItem("Remove Link with…")}.click()`);
     await waitFor('!!document.querySelector("[data-link-picker=remove]")');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-link-entry]")].map((node) => node.textContent.trim())'), ["All of web"]);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-link-entry]")].map((node) => node.textContent.trim())'), ["web / form"]);
     await screenshot("remove-link");
     await clickSelector('[data-link-entry="l2"]');
     await waitFor('/Link removed/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
@@ -274,21 +260,26 @@ async function browserChecks() {
     })()`);
     await waitFor('document.querySelectorAll("[data-link-entry]").length === 1 && !document.querySelector("[data-link-entry]").disabled');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
-    await waitFor('!!document.querySelector("[data-link-popover]")');
-    assert.match(await text("[data-link-sides]"), /alpha.*charlie/);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-    await waitFor('!document.querySelector("[data-link-popover]")');
-    assert.equal((await calls()).added.length, 2, "Escape creates nothing");
+    await waitFor("window.calls.added.length === 3");
+    await waitFor('/Linked “Alpha login fix” and “Charlie flaky test”/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    assert.deepEqual((await calls()).grants.slice(4), [
+      ["/work/api#1", "l3"],
+      ["/work/api#3", "l3"],
+    ]);
+    await evaluate(`(() => {
+      const mac = /Mac/.test(navigator.userAgent);
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('/Link removed/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    assert.equal((await calls()).removed.at(-1), "l3", "⌘Z removes the Link just made");
 
     for (let i = 0; i < 40 && (await evaluate('!!document.querySelector("[data-chat-toast]")')); i++) await delay(250);
     await drag(await box(rowSelector("/work/api", "3")), rowSelector("c-atlas|/work/shop", "11"), { release: false });
     await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "link"');
     mouse("mouseUp", 0, 0);
-    await waitFor('!!document.querySelector("[data-link-popover] [data-link-always-allow]")');
-    assert.match(await text("[data-link-popover]"), /shop on atlas/, "the whole-Projects choice names the other computer");
-    await clickSelector("[data-link-confirm]");
-    await waitFor("window.calls.added.length === 3");
-    assert.deepEqual((await calls()).added[2], [
+    await waitFor("window.calls.added.length === 4");
+    await waitFor('/Linked “Charlie flaky test” and “/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    assert.deepEqual((await calls()).added[3], [
       { project_id: "p-api", worktree_path: "/work/api/.w/charlie" },
       { host: "atlas-host", project_id: "s-shop", worktree_path: "/work/shop/.w/cart" },
     ]);
@@ -310,21 +301,25 @@ async function browserChecks() {
     await screenshot("remote-to-remote");
     mouse("mouseUp", 0, 0);
     await delay(250);
-    assert.equal(await evaluate('!!document.querySelector("[data-link-popover]")'), false, "two remote Chats can't be Linked");
-    assert.equal((await calls()).added.length, 3);
+    assert.equal((await calls()).added.length, 4, "two remote Chats can't be Linked");
 
     await drag(await box(rowSelector("c-atlas|/work/shop", "11")), rowSelector("/work/web", "8"), { release: false });
     await waitFor('document.querySelector("[data-drop-target][data-drop-scope]")?.dataset.dropTarget === "link"');
     mouse("mouseUp", 0, 0);
-    await waitFor('!!document.querySelector("[data-link-popover]")');
-    assert.equal(await evaluate('!!document.querySelector("[data-link-always-allow]")'), false, "Always allow is only for a Chat on this computer");
-    await clickSelector("[data-link-confirm]");
-    await waitFor("window.calls.added.length === 4");
-    assert.deepEqual((await calls()).added[3], [
+    await waitFor("window.calls.added.length === 5");
+    assert.deepEqual((await calls()).added[4], [
       { host: "atlas-host", project_id: "s-shop", worktree_path: "/work/shop/.w/cart" },
       { project_id: "p-web", worktree_path: "/work/web/.w/header" },
     ]);
-    assert.equal((await calls()).grants.length, 1, "no grant for a Chat on another computer");
+    await waitFor("window.calls.grants.length === 8");
+    assert.deepEqual(
+      (await calls()).grants.slice(6),
+      [
+        ["/work/api#3", "l4"],
+        ["/work/web#8", "l5"],
+      ],
+      "no grant for a Chat on another computer",
+    );
 
     for (let i = 0; i < 40 && (await evaluate('!!document.querySelector("[data-chat-toast]")')); i++) await delay(250);
     await openMenu("c-atlas|/work/shop", "11");
@@ -346,7 +341,7 @@ async function browserChecks() {
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: sidebar Links: scope choice, Always allow, Link and ask, row icons, hover card, Link with…, Remove Link with… and Links with another computer",
+      "PASS: sidebar Links: Link on drop, Always allow Delegations, undo, row icons, hover card, Link with…, Remove Link with… and Links with another computer",
     );
     await reset();
     app.exit(0);

@@ -7,19 +7,7 @@ import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
-import {
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ReactElement,
-} from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
 import { setUnreadRuns } from "./tab-badges";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { ArrowLeft01Icon } from "./icon-data";
@@ -30,7 +18,7 @@ import { unreadRunRoutines } from "@milagre/shared/routines";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client, Snapshot } from "./client";
 import { ALL_CHATS_LABEL } from "@milagre/shared/chats-home";
-import { useComposer, useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
+import { useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
 import { savedChatPins } from "./hosts-native";
 import { useLinks } from "./use-links";
 import { linkedLabels } from "./chat-links";
@@ -144,19 +132,13 @@ export function ProjectNavigation(props: NavigationProps) {
   const session = useSession();
   const snapshot = useListSnapshot();
   const { pendingChats } = usePendingChats();
-  const composer = useComposer();
-  const latestComposer = useRef(composer);
-  useLayoutEffect(() => {
-    latestComposer.current = composer;
-  }, [composer]);
-  const readComposer = useCallback(() => latestComposer.current, []);
   const [held] = useState(() => new Held<Watched>());
   const watched = held.pick(true, {
     session,
     snapshot,
     pendingChats,
   });
-  return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} readComposer={readComposer} />;
+  return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} />;
 }
 
 function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
@@ -166,7 +148,7 @@ function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
   return unreadRunRoutines(states).size > 0;
 }
 
-type BodyProps = NavigationProps & Watched & { readComposer: () => ReturnType<typeof useComposer> };
+type BodyProps = NavigationProps & Watched;
 function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   return {
     ...session,
@@ -182,7 +164,7 @@ const noComputers = (fleet: FleetMembership) =>
   fleet === "none"
     ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
     : "Open Settings → Computers to see the computers your Fleet shares with this phone.";
-const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats, readComposer }: BodyProps) {
+const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats }: BodyProps) {
   const query = search?.query ?? "";
   const visible = true;
   const { colors } = useTheme();
@@ -418,7 +400,6 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     worktreeForLinks,
     endNames,
     builds,
-    readComposer,
     load,
     views,
     addHostId,

@@ -150,16 +150,10 @@ export function FlatChatList({
     const onto = worktreeAt(target);
     return from && onto ? (sidebarLinks.problem(from, onto) ?? "link") : null;
   };
-  const onLink = (source: string, target: string, row: HTMLElement) => {
+  const onLink = (source: string, target: string) => {
     const from = chatAt(source);
     const onto = chatAt(target);
-    if (!from || !onto) return;
-    const aside = row.closest("aside")?.getBoundingClientRect();
-    sidebarLinks.ask(
-      { scopeKey: from.scopeKey, item: from.row },
-      { scopeKey: onto.scopeKey, item: onto.row },
-      { top: Math.max(8, row.getBoundingClientRect().top), left: (aside?.right ?? 0) + 8 },
-    );
+    if (from && onto) sidebarLinks.link({ scopeKey: from.scopeKey, item: from.row }, { scopeKey: onto.scopeKey, item: onto.row });
   };
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

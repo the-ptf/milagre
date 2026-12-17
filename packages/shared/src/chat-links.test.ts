@@ -6,7 +6,6 @@ import {
   findLink,
   hasRemoteEnd,
   LINK_PROBLEM_LABEL,
-  linkAskMessage,
   linkBetween,
   linkedEndLabel,
   linkedEnds,
@@ -106,21 +105,6 @@ test("an end on another computer counts its host: the same Project id and path t
   assert.equal(linkedEndLabel({ project_id: "p2", host: "studio-host" }, { project: "web", computer: "studio" }), "All of web on studio");
   assert.equal(hasRemoteEnd(studioWeb), true);
   assert.equal(hasRemoteEnd(links[0]), false);
-});
-
-test("linkAskMessage names the destination in the body and gives the agent its Chat ref and Worktree", () => {
-  const { body, prompt } = linkAskMessage("  Wire the new endpoint into the form \n", {
-    label: "Login form",
-    chatRef: "/p2#4",
-    worktreePath: "/p2/web",
-    projectName: "web",
-    branch: "login-form",
-  });
-  assert.equal(body, "Wire the new endpoint into the form\n\nDestination: “Login form” (web / login-form), in a linked Worktree.");
-  assert.ok(prompt.startsWith(body));
-  assert.match(prompt, /\/p2#4/);
-  assert.match(prompt, /\/p2\/web/);
-  assert.match(prompt, /Delegation/);
 });
 
 test("Chat mode actions enforce isolated cross-Project eligibility, labels, and explicit recovery", async () => {

@@ -128,7 +128,6 @@ type SidebarNavProps = {
   onScopeArchive?: (scopeKey: string, id: string, mode: ArchiveMode, plan: ArchivePlan, together?: string[]) => Promise<unknown>;
   archivingChats?: ReadonlySet<string>;
   onHoverChat?: (scopeKey: string, id: string) => void;
-  onAskChat?: (scopeKey: string, id: string, message: { body: string; prompt: string }) => Promise<unknown>;
 };
 
 const NO_CHAT_ACTIONS: ChatRowActions = {};
@@ -250,7 +249,6 @@ export default memo(function SidebarNav({
   archivingChats,
   onHoverChat,
   onNewChatInScope,
-  onAskChat,
 }: SidebarNavProps) {
   const keys = useSidebarKeys();
   const currentKey = selectedLink ? `milagre-link:${selectedLink.id}` : (projectPath ?? "");
@@ -1160,7 +1158,7 @@ export default memo(function SidebarNav({
             }}
             className="sidebar-scroll scroll-fade-painted flex-1 overflow-x-hidden"
           >
-            <SidebarLinksProvider scopes={linkScopes} projects={linkProjects.projects} computers={linkProjects.computers} onAskChat={onAskChat}>
+            <SidebarLinksProvider scopes={linkScopes} projects={linkProjects.projects} computers={linkProjects.computers}>
               {showAll ? (
                 <>
                   <PinnedArea anyPinned={anyPinned} label={!oneList}>

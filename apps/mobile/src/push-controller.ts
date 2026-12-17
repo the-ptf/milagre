@@ -37,7 +37,6 @@ export const SHEETS_OVER_CHAT = new Set([
   "chime-sheet",
   "add-computer",
   "link-projects",
-  "link-chat",
   "choose-projects",
   "context-sheet",
   "permission-sheet",
