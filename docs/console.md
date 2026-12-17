@@ -6,7 +6,7 @@
 
 Cloudflare Access sits in front of the whole hostname, and the Worker checks Access's signature again on every request, so a route that reaches the Worker around Access still answers 403. A signature with an email is a person, who can use everything. A signature from the one service token named in `LOAD_CLIENT_ID` is a computer, which can only `POST /api/load`. Any other service token is refused.
 
-The console changes two things: whether a phone update is on, and which computers may run builds (Add computer and Remove). It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Approving or rerunning a build opens GitHub: the console's GitHub token can read Actions and manage runners, nothing else.
+The console changes two things: whether a phone update is on, and which computers may run builds (Add computer and Remove). It does that through Hot Updater's own server library, with the revision the page last read, so it can't overwrite a switch made by Hot Updater's CLI. Rerunning a build opens GitHub: the console's GitHub token can read Actions and manage runners, nothing else.
 
 Run titles come from anyone who opens a pull request. The page builds its elements from text (`public/dom.js`), never from HTML strings, and the content policy allows only its own files.
 
@@ -33,7 +33,7 @@ The Access application needs two policies: Allow for the maintainer's email, and
 
 ## Build computers
 
-A build computer is a Mac with Apple silicon that runs GitHub's runner with the label `milagre-build`, which is the only label Mobile release asks for, so any free one takes the next release. The runner runs straight on the Mac, as a LaunchAgent of the logged-in user so the login keychain is unlocked for signing. Tools that give every job a fresh macOS VM (Tart, Tartelet, Cilicon) fit runners that take strangers' pull requests; ours only takes releases a maintainer dispatches and approves, so a VM would only add an image to keep current, and macOS allows two VMs per Mac. The repository is public, so no workflow that runs on a pull request may ask for `milagre-build`.
+A build computer is a Mac with Apple silicon that runs GitHub's runner with the label `milagre-build`, which is the only label Mobile release asks for, so any free one takes the next release. The runner runs straight on the Mac, as a LaunchAgent of the logged-in user so the login keychain is unlocked for signing. Tools that give every job a fresh macOS VM (Tart, Tartelet, Cilicon) fit runners that take strangers' pull requests; ours only takes releases a maintainer dispatches from `main` or `release/native-*`, so a VM would only add an image to keep current, and macOS allows two VMs per Mac. The repository is public, so no workflow that runs on a pull request may ask for `milagre-build`.
 
 To add one:
 

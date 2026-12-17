@@ -8,7 +8,7 @@ The `website-production` GitHub environment allows deployments from `main` and h
 
 ## Phone app
 
-The phone app ships two ways. **Mobile OTA** (`.github/workflows/mobile-ota.yml`) publishes a [Hot Updater](https://hot-updater.dev) bundle on channel `testflight` (or `dev` for [Milagre Dev](#milagre-dev)). **Mobile release** (`.github/workflows/mobile-release.yml`) builds a new native app on one of our build computers ([Native builds](#native-builds)): iOS to TestFlight, Android as APKs on the newest GitHub release. Both are dispatched by hand. Mobile release waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch either one, and never start an EAS build.
+The phone app ships two ways. **Mobile OTA** (`.github/workflows/mobile-ota.yml`) publishes a [Hot Updater](https://hot-updater.dev) bundle on channel `testflight` (or `dev` for [Milagre Dev](#milagre-dev)). **Mobile release** (`.github/workflows/mobile-release.yml`) builds a new native app on one of our build computers ([Native builds](#native-builds)): iOS to TestFlight, Android as APKs on the newest GitHub release. Both are dispatched by hand and start at once: the `mobile-release` environment only limits runs to `main` and `release/native-*`, with no reviewers, since its builds run on our own Macs. Agents never dispatch either one without the maintainer's go-ahead, and never start an EAS build.
 
 The Android build splits per ABI (`plugins/with-abi-split-apks.cjs`), because the on-phone speech runtimes ship native libraries for every ABI and a universal APK would carry all of them. Mobile release attaches three APKs: `Milagre-<version>-android[-beta].apk` (arm64-v8a, every current phone, and the one `/download/android` serves), `Milagre-<version>-armeabi-v7a[-beta].apk` for old 32-bit phones and `Milagre-<version>-x86_64[-beta].apk` for emulators. The other two leave `android` out of their names so the site's pattern never serves them. There is no universal APK. The app bundle for Google Play is unaffected: Play already splits it per ABI.
 
@@ -57,7 +57,7 @@ Never commit a private key. `apps/mobile/.gitignore` ignores `*.pem`, and EAS le
 
 ### Native builds
 
-Mobile release builds on our own Macs, not on EAS's servers: EAS signing for OTA updates needs a paid plan, and a Mac builds for free. It is dispatched by hand from `main` or a `release/native-*` branch and waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch it and never run its script against production.
+Mobile release builds on our own Macs, not on EAS's servers: EAS signing for OTA updates needs a paid plan, and a Mac builds for free. It is dispatched by hand from `main` or a `release/native-*` branch, the only branches the `mobile-release` environment allows, and starts without an approval step. Agents never dispatch it without the maintainer's go-ahead and never run its script against production.
 
 It fails before installing anything when `apps/mobile` doesn't depend on `@hot-updater/react-native`, and after `npm ci` when `npx hot-updater fingerprint create` changes the committed `apps/mobile/fingerprint.json`, because OTA bundles target that file's hash.
 

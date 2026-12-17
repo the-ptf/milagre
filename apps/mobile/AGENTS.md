@@ -39,7 +39,7 @@ Before you write a change, and again before you publish:
 
 Config plugins are not in Hot Updater's fingerprint. A change to a plugin or a native `app.json` field still needs a new build, even when `fingerprint.json` stays the same.
 
-A new native build ships through the **Mobile release** GitHub Action, built on one of our build computers, from `main` or a `release/native-*` branch (iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release, arm64-v8a served by the site). Every run waits for a maintainer's approval on the `mobile-release` environment; never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
+A new native build ships through the **Mobile release** GitHub Action, built on one of our build computers, from `main` or a `release/native-*` branch (iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release, arm64-v8a served by the site). It starts as soon as it is dispatched, with no approval step, so never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
 
 `npm run update:testflight -- --platform ios --message "<what changed>"` from a clean checkout is the local fallback. It signs the bundle with the key in `~/.private_keys/hot-updater/` and reads the Cloudflare credentials from `~/.private_keys/hot-updater.env`. In CI both are secrets on the `mobile-ota` environment. Never read, print or commit them.
 
