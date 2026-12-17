@@ -478,26 +478,31 @@ test("rewinding to a message undoes every later task, each file to before the fi
   await f.store.restore(f.chatId, { token: redo.token, decisions: decisions(redo), approved: true });
   assert.equal(await f.read("a.txt"), "second edit\n");
 });
-test("one Chat's capture never waits on another Chat's, and a preview waits for both", async (t) => {
+test("a capture waits only on earlier captures of its own Worktree, and a preview waits for every capture", async (t) => {
   const held = await fixture(t);
   const other = await fixture(t);
   let open;
   const gate = new Promise((resolve) => (open = resolve));
+  let heldScans = 0;
   const scan = async (request) => {
-    if (request.root === held.root) await gate;
+    if (request.root === held.root && heldScans++ === 0) await gate;
     return fileOperation(request);
   };
   const store = createCheckpoints({ ...held.options, scan });
   let heldDone = false;
   const holding = store.begin({ chatId: held.chatId, roots: [held.root] }).finally(() => (heldDone = true));
+  let sameDone = false;
+  const sameWorktree = store.begin({ chatId: `${held.root}#2`, roots: [held.root] }).finally(() => (sameDone = true));
   const first = await store.begin({ chatId: other.chatId, roots: [other.root] });
   await store.finish(other.chatId);
   assert.equal(heldDone, false);
+  assert.equal(sameDone, false);
   let previewed = false;
   const preview = store.preview(other.chatId, first.id).then(() => (previewed = true));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(previewed, false);
   open();
   await holding;
+  await sameWorktree;
   await preview;
 });

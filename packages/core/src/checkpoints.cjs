@@ -115,21 +115,30 @@ function rewindPreview(items, ids, result, token) {
     excluded: result.excluded,
   };
 }
-/** Captures run side by side; every other operation waits for the running captures and runs alone. */
+/**
+ * Captures of different Worktrees run side by side, captures sharing a Worktree in the order they were asked for (so one
+ * Chat's end-of-task capture never records another Chat's later edits), and every other operation waits for the running
+ * captures and runs alone.
+ */
 function checkpointQueue() {
   let queue = Promise.resolve();
   const captures = new Set();
+  const lastByRoot = new Map();
   return {
     serial: (work) => {
       const next = Promise.all([queue, ...captures]).then(work);
       queue = next.catch(() => {});
       return next;
     },
-    capture: (work) => {
-      const next = queue.then(work);
+    capture: (roots, work) => {
+      const next = Promise.all([queue, ...roots.map((root) => lastByRoot.get(root))]).then(work);
       const settled = next.catch(() => {});
       captures.add(settled);
-      void settled.then(() => captures.delete(settled));
+      for (const root of roots) lastByRoot.set(root, settled);
+      void settled.then(() => {
+        captures.delete(settled);
+        for (const root of roots) if (lastByRoot.get(root) === settled) lastByRoot.delete(root);
+      });
       return next;
     },
   };
@@ -244,7 +253,7 @@ function createCheckpoints({
   const remember = (chatId, ids, digest) => rememberPreview(previews, chatId, ids, digest);
   return {
     begin: (request) =>
-      capture(async () => {
+      capture(request.roots, async () => {
         if (running.has(request.chatId)) return summary(await load(request.chatId, running.get(request.chatId).id));
         const roots = [...new Set(request.roots)],
           captured = await snapshot(roots);
@@ -273,7 +282,7 @@ function createCheckpoints({
         return true;
       }),
     finish: (chatId) =>
-      capture(async () => {
+      capture(running.get(chatId)?.roots ?? [], async () => {
         const task = running.get(chatId);
         if (!task) return;
         try {
