@@ -464,8 +464,8 @@ class Delegations {
     return this.askOnce(fromChat, `${fromChat}\0${linkIds[0]}`, card);
   }
 
-  async remoteApproval(fromChat, computer, delegation, { worktree }) {
-    const linkIds = (await this.ports.remoteLinkIds?.(fromChat, computer.id, worktree)) ?? [];
+  async remoteApproval(fromChat, computer, delegation, { worktree, newWorktree }) {
+    const linkIds = newWorktree ? [] : ((await this.ports.remoteLinkIds?.(fromChat, computer.id, worktree)) ?? []);
     if (linkIds.some((id) => this.data.grants.includes(`${fromChat}\0${id}`))) return "allow";
     return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation }, true);
   }

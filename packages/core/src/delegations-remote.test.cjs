@@ -280,6 +280,9 @@ test("a Chat Linked to a Worktree on another computer delegates there without as
   assert.equal(fake.delivered.length, 2);
   await assert.rejects(fake.desk.delegate("/api#2", { worktree: `${STUDIO}|/web`, chat: "new", message: "Another Chat" }), /denied/);
   assert.equal(fake.approvals.length, 1, "the grant belongs to the Chat that holds it");
+  await assert.rejects(send(fake, { newWorktree: true }), /denied/);
+  assert.equal(fake.approvals.length, 2, "a Link to one Worktree doesn't allow making another there");
+  assert.equal(fake.made.length, 0);
   fake.net.enabled = false;
   await assert.rejects(send(fake), /Delegating to another computer is off/);
 });

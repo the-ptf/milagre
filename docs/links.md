@@ -22,7 +22,7 @@ A canvas Link may join a Worktree here with a Worktree, or a whole Project, on a
 
 - At least one end is on the computer that stores the Link, and only that computer has it: the other computer doesn't learn about it. `canvas:link-add` and `canvas:link-restore` refuse a `host` that isn't a paired computer. Removing the computer drops its Links.
 - The remote end can't be checked here, so pruning and the registry keep it while the local end stays valid. The same `project_id` on two computers is two Projects.
-- The agent sees the remote side in `linked_overview` and `<linked_worktrees>` as `<folder> on <computer>` with its qualified Worktree key. Reads of it (`read_linked_file`, `linked_git`, `search_linked_files`, `read_linked_chat`) are refused with that key: work there goes through `delegate`, which routes it to the other computer. Always allow on the Link lets the Chat holding it delegate there without the per-computer approval card; Delegating to other computers must still be on.
+- The agent sees the remote side in `linked_overview` and `<linked_worktrees>` as `<folder> on <computer>` with its qualified Worktree key. Reads of it (`read_linked_file`, `linked_git`, `search_linked_files`, `read_linked_chat`) are refused with that key: work there goes through `delegate`, which routes it to the other computer. Always allow on the Link lets the Chat holding it delegate to that Worktree without the per-computer approval card (a new Worktree there still asks); Delegating to other computers must still be on.
 - The canvas and Shared Chat leave these Links out: a shared Chat adopts Worktrees on one computer.
 
 ## Named Links
