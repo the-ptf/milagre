@@ -386,6 +386,7 @@ const NO_QUOTES: ComposerQuote[] = [];
 /** The compact row's height with an empty prompt, shared by every Chat; 0 until one has been laid out empty. */
 let oneRowHeight = 0;
 const NO_ATTACHMENTS: Attachment[] = [];
+const NO_CHATS: ReadonlySet<string> = new Set();
 
 function DraftComposer(props: DraftComposerProps) {
   const { colors, settings } = useTheme();
@@ -405,9 +406,16 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
-  const [grownFor, setGrownFor] = useState<string>();
-  const grown = grownFor === chatId;
-  if (grown && !draft) setGrownFor(undefined);
+  const [grownChats, setGrownChats] = useState<ReadonlySet<string>>(NO_CHATS);
+  const grown = grownChats.has(chatId);
+  const setGrown = (open: boolean) =>
+    setGrownChats((current) => {
+      const next = new Set(current);
+      if (open) next.add(chatId);
+      else next.delete(chatId);
+      return next;
+    });
+  if (grown && !draft) setGrown(false);
   const compact = settings.composer === "compact";
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
@@ -493,7 +501,7 @@ function DraftComposer(props: DraftComposerProps) {
               stacked: grown,
               onRowHeight: (height) => {
                 if (!draft) oneRowHeight = height;
-                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrownFor(chatId);
+                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrown(true);
               },
             }
           : undefined
