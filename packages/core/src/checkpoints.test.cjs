@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { createCheckpoints, fileOperation } = require("./checkpoints.cjs");
+const { createCheckpoints, fileOperation, CAPTURE_WORKERS } = require("./checkpoints.cjs");
 async function fixture(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoints-")));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -517,4 +517,29 @@ test("a capture waits only on earlier captures of its own or a nested Worktree, 
   await holding;
   await Promise.all(later);
   await preview;
+});
+test("at most CAPTURE_WORKERS captures run at once, and the next starts once one ends", async (t) => {
+  const repos = [];
+  for (let i = 0; i <= CAPTURE_WORKERS; i++) repos.push(await fixture(t));
+  const gates = new Map(repos.map((repo) => [repo.root, Promise.withResolvers()]));
+  const entered = new Map(repos.map((repo) => [repo.root, Promise.withResolvers()]));
+  const busy = Promise.withResolvers();
+  const scanning = [];
+  const finished = [];
+  const scan = async (request) => {
+    scanning.push(request.root);
+    entered.get(request.root).resolve([...finished]);
+    if (scanning.length === CAPTURE_WORKERS) busy.resolve();
+    await gates.get(request.root).promise;
+    return fileOperation(request);
+  };
+  const store = createCheckpoints({ ...repos[0].options, scan });
+  const begun = repos.map((repo) => store.begin({ chatId: repo.chatId, roots: [repo.root] }).then(() => finished.push(repo.root)));
+  await busy.promise;
+  const [first] = scanning;
+  const last = repos.find((repo) => !scanning.includes(repo.root)).root;
+  gates.get(first).resolve();
+  assert.deepEqual(await entered.get(last).promise, [first]);
+  for (const gate of gates.values()) gate.resolve();
+  await Promise.all(begun);
 });

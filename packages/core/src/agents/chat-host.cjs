@@ -179,7 +179,7 @@ class ChatHost {
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
-    this.turnHolds = createTurnHolds(this.pendingSends);
+    this.turnHolds = createTurnHolds(this.pendingSends, (request) => this.beforeTask(request));
     this.queueWaiters = new Map();
     this.pendingRemovals = new Map();
     this.sendNext = new Map();
@@ -994,7 +994,7 @@ class ChatHost {
     }
     try {
       await this.states.flush(projectPath);
-      if (newTask && !compaction) toolGate = (await this.beforeTask({ ...request, ...target, messageId: pendingId }))?.toolGate ?? null;
+      ({ toolGate } = await this.turnHolds.taskGate(newTask && !compaction, { ...request, ...target, messageId: pendingId }));
       if (request.limitResumeId) assertLimitResume(this, request, originalSession);
       admitted = !request.canStart || request.canStart(preparation);
       if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId, request);
