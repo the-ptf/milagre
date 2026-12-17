@@ -6,6 +6,7 @@ import {
   LOAD_AGENT,
   leavePaths,
   registeredName,
+  serviceLogs,
   checkDownload,
   consoleEnv,
   decodeJoinCode,
@@ -100,13 +101,20 @@ test("the load reporter is a LaunchAgent every 30 seconds with the console's ser
   assert.doesNotMatch(plist, /secret/i);
 });
 
-test("leaving removes the runner folder, the load reporter and its key, and names the runner to remove in the console", () => {
+test("leaving removes the runner folder, the load reporter, its key and every log, and names the runner to remove in the console", () => {
   assert.deepEqual(leavePaths("/Users/mini"), {
     runner: "/Users/mini/actions-runner-milagre",
     loadAgent: `/Users/mini/Library/LaunchAgents/${LOAD_AGENT}.plist`,
-    loadScript: "/Users/mini/.milagre-console-agent/report-load.mjs",
+    loadAgentDir: "/Users/mini/.milagre-console-agent",
+    loadLog: "/Users/mini/Library/Logs/milagre-console-load.log",
     consoleEnv: "/Users/mini/.private_keys/milagre-console.env",
   });
+  assert.equal(
+    serviceLogs("/Users/mini/Library/LaunchAgents/actions.runner.the-ptf-milagre.mac-mini.plist\n", "/Users/mini"),
+    "/Users/mini/Library/Logs/actions.runner.the-ptf-milagre.mac-mini",
+  );
+  assert.equal(serviceLogs("/Users/mini/Library/LaunchAgents/com.example.plist", "/Users/mini"), null);
+  assert.equal(serviceLogs("", "/Users/mini"), null);
   assert.equal(registeredName('\uFEFF{"agentId":3,"agentName":"mac-mini"}'), "mac-mini");
   assert.equal(registeredName("not json"), null);
 });

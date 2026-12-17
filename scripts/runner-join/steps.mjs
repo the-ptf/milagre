@@ -112,9 +112,15 @@ export function leavePaths(home) {
   return {
     runner: `${home}/actions-runner-milagre`,
     loadAgent: `${home}/Library/LaunchAgents/${LOAD_AGENT}.plist`,
-    loadScript: `${home}/.milagre-console-agent/report-load.mjs`,
+    loadAgentDir: `${home}/.milagre-console-agent`,
+    loadLog: `${home}/Library/Logs/milagre-console-load.log`,
     consoleEnv: `${home}/.private_keys/milagre-console.env`,
   };
+}
+
+export function serviceLogs(serviceFile, home) {
+  const service = /([^/]+)\.plist\s*$/.exec(serviceFile)?.[1];
+  return service?.startsWith("actions.runner.") ? `${home}/Library/Logs/${service}` : null;
 }
 
 export function registeredName(runnerFile) {
