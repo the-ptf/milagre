@@ -122,15 +122,32 @@ const overlaps = (a, b) => {
   };
   return inside(a, b) || inside(b, a);
 };
+const CAPTURE_WORKERS = 4;
+function workerLimit(size) {
+  let active = 0;
+  const waiting = [];
+  return async (work) => {
+    if (active < size) active++;
+    else await new Promise((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
 /**
- * Captures of unrelated Worktrees run side by side; captures whose Worktrees are the same or nest run in the order they
- * were asked for, so a closing capture queued before another Chat's opening capture reads the files first. Every other
- * operation waits for the running captures and runs alone.
+ * Captures of unrelated Worktrees run side by side, at most CAPTURE_WORKERS at once; captures whose Worktrees are the
+ * same or nest run in the order they were asked for, so a closing capture queued before another Chat's opening capture
+ * reads the files first. Every other operation waits for the running captures and runs alone.
  */
 function checkpointQueue() {
   let queue = Promise.resolve();
   const captures = new Set();
   const lastByRoot = new Map();
+  const limit = workerLimit(CAPTURE_WORKERS);
   return {
     serial: (work) => {
       const next = Promise.all([queue, ...captures]).then(work);
@@ -139,7 +156,7 @@ function checkpointQueue() {
     },
     capture: (roots, work) => {
       const earlier = [...lastByRoot].filter(([root]) => roots.some((own) => overlaps(own, root))).map(([, last]) => last);
-      const next = Promise.all([queue, ...earlier]).then(work);
+      const next = Promise.all([queue, ...earlier]).then(() => limit(work));
       const settled = next.catch(() => {});
       captures.add(settled);
       for (const root of roots) lastByRoot.set(root, settled);
@@ -406,4 +423,4 @@ function createCheckpoints({
       }),
   };
 }
-module.exports = { createCheckpoints, fileOperation };
+module.exports = { createCheckpoints, fileOperation, CAPTURE_WORKERS };

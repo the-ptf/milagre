@@ -746,7 +746,7 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
-test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls", async (t) => {
+test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls, steering included", async (t) => {
   const captures = [];
   const capture = new Promise(() => {});
   const h = harness({
@@ -764,9 +764,13 @@ test("a new task starts its turn before its undo capture ends, and hands the cap
     starts.push(request);
     return start(request);
   };
-  await h.host.send(message(ALPHA, "fix the bug"));
+  const chat = await h.host.send(message(ALPHA, "fix the bug"));
   await waitUntil(() => starts.length === 1);
   assert.equal(starts[0].toolGate, capture);
+  assert.deepEqual(captures, ["fix the bug"]);
+  await h.host.send(message(ALPHA, "and the test", { sessionId: chat.sessionId }));
+  await waitUntil(() => starts.length === 2);
+  assert.equal(starts[1].toolGate, capture);
   assert.deepEqual(captures, ["fix the bug"]);
 });
 
