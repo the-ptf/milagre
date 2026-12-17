@@ -151,6 +151,16 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
     return next;
   }
 
+  async function removeLinksWhere(drop) {
+    let removed = [];
+    await update(async (data) => {
+      removed = data.links.filter(drop);
+      data.links = data.links.filter((link) => !removed.includes(link));
+      return data;
+    });
+    return removed;
+  }
+
   return {
     createWorktreeGroup: async (linkId) => {
       let group;
@@ -295,14 +305,10 @@ function createProjectRegistry(file, { roots = DEFAULT_ROOTS, now = () => new Da
         data.links = data.links.filter((link) => link.id !== id);
         return data;
       }),
-    removeHostLinks: async (host) => {
-      let removed = [];
-      await update(async (data) => {
-        removed = data.links.filter((link) => link.a.host === host || link.b.host === host);
-        data.links = data.links.filter((link) => !removed.includes(link));
-        return data;
-      });
-      return removed;
+    removeHostLinks: (host) => removeLinksWhere((link) => link.a.host === host || link.b.host === host),
+    keepHostLinks: (hosts) => {
+      const paired = new Set(hosts);
+      return removeLinksWhere((link) => [link.a, link.b].some((end) => end.host !== undefined && !paired.has(end.host)));
     },
     pruneLinks: async (active) => {
       let removed = [];

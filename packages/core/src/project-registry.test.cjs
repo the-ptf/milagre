@@ -183,10 +183,18 @@ test("Links and Worktree positions survive restart and removed Worktrees lose th
     "the other computer's end can't be checked here, so its Link stays",
   );
   assert.equal((await reopened.snapshot()).worktreePositions[a.id][first.linked], undefined);
+  assert.deepEqual(await reopened.keepHostLinks(["studio-host"]), [], "a Link to a computer still paired stays");
   assert.deepEqual((await reopened.removeHostLinks("other-host")).length, 0);
   assert.deepEqual(
     (await reopened.removeHostLinks("studio-host")).map((link) => link.b.host),
     ["studio-host"],
+  );
+  assert.deepEqual((await reopened.snapshot()).links, []);
+  await reopened.addLink({ project_id: b.id, worktree_path: second.main }, studio, active);
+  assert.deepEqual(
+    (await reopened.keepHostLinks(["laptop-host"])).map((link) => link.b.host),
+    ["studio-host"],
+    "a Link to a computer no longer paired goes",
   );
   assert.deepEqual((await reopened.snapshot()).links, []);
 });

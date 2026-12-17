@@ -528,6 +528,7 @@ test("two runtimes: a Link reaches studio's Worktree, linked_overview lists it, 
   };
   const listeners = new Set();
   const removedListeners = new Set();
+  const pairedListeners = new Set();
   const base = (name, extra) => ({
     dataDir: path.join(dir, `${name}-profile`),
     chatsHome: path.join(dir, "chats"),
@@ -559,6 +560,7 @@ test("two runtimes: a Link reaches studio's Worktree, linked_overview lists it, 
         onEvent: (listener) => listeners.add(listener),
         onOnline: () => () => {},
         onRemoved: (listener) => removedListeners.add(listener),
+        onPaired: (listener) => pairedListeners.add(listener),
       },
     }),
   );
@@ -616,6 +618,12 @@ test("two runtimes: a Link reaches studio's Worktree, linked_overview lists it, 
   );
   assert.equal(note.body, "Linked to web main on studio");
   for (const listener of removedListeners) listener(STUDIO, "studio-host");
+  await waitFor(async () => (await desk.invoke("canvas:links", [])).length === 0);
+
+  await desk.invoke("canvas:link-add", [apiEnd, studioEnd]);
+  for (const listener of pairedListeners) listener(["studio-host"]);
+  assert.equal((await desk.invoke("canvas:links", [])).length, 1, "a Link to a paired computer stays, online or not");
+  for (const listener of pairedListeners) listener([]);
   await waitFor(async () => (await desk.invoke("canvas:links", [])).length === 0);
 });
 

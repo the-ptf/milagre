@@ -235,6 +235,10 @@ function subscribe(set, listener) {
   return () => set.delete(listener);
 }
 
+function remoteListenerSets() {
+  return { event: new Set(), online: new Set(), removed: new Set(), paired: { set: new Set(), hosts: null } };
+}
+
 /** Other computers as the runtime sees them, plus this computer's vault key for its secrets. */
 function remoteComputersPort(computers, listeners, thisMac) {
   return {
@@ -244,6 +248,10 @@ function remoteComputersPort(computers, listeners, thisMac) {
     onEvent: (listener) => subscribe(listeners.event, listener),
     onOnline: (listener) => subscribe(listeners.online, listener),
     onRemoved: (listener) => subscribe(listeners.removed, listener),
+    onPaired: (listener) => {
+      if (listeners.paired.hosts) listener(listeners.paired.hosts);
+      return subscribe(listeners.paired.set, listener);
+    },
     masterKey: () => computers().masterKey(),
   };
 }
@@ -279,6 +287,10 @@ function daemonComputers(dataDir, computerOptions, broadcast, remoteListeners) {
     },
     onRemoved: (id, hostId) => {
       for (const listener of remoteListeners.removed) listener(id, hostId);
+    },
+    onPaired: (hosts) => {
+      remoteListeners.paired.hosts = hosts;
+      for (const listener of remoteListeners.paired.set) listener(hosts);
     },
   });
 }
@@ -400,11 +412,7 @@ async function startDaemon({
     onError,
     runtime: () => runtime,
   });
-  const remoteListeners = {
-    event: new Set(),
-    online: new Set(),
-    removed: new Set(),
-  };
+  const remoteListeners = remoteListenerSets();
   let macName;
   const remoteComputers = remoteComputersPort(
     () => computers,

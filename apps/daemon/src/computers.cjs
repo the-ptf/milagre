@@ -146,6 +146,17 @@ async function probeHello(fetch, endpoint, hostId) {
   }
 }
 
+/** Every paired computer's hostId, Fleet members a paused Fleet hides included; null when computers.json couldn't be read. */
+const pairedHostsOf = (store) => (store.readable() ? store.list().map((computer) => computer.hostId) : null);
+
+async function forgetComputer({ entries, store, keys }, id) {
+  const entry = entries.get(id);
+  entries.delete(id);
+  if (entry) await stop(entry);
+  await store.remove(id);
+  await keys.forget(id).catch(() => {});
+}
+
 function fleetGate(context, fleetEnabled) {
   let live = false;
   const set = (value) => {
@@ -353,6 +364,7 @@ function createComputers({
   let networkTimer = /** @type {any} */ (null);
   const socketOption = { ...(createSocket ? { createSocket } : {}), ...(acceptStream ? { acceptStream } : {}) };
 
+  const removeComputer = (id) => forgetComputer({ entries, store, keys }, id);
   const fleet = fleetGate({ ready, store, keys, entries, removeComputer, start, entryFor, changed }, fleetEnabled);
   const view = (computer) => computerView(computer, entries.get(computer.id), enabled);
   const list = () => store.list().filter(fleet.shows).map(view);
@@ -662,17 +674,10 @@ function createComputers({
     return { pairing, relay, replaces: existing?.id ?? null };
   }
 
-  async function removeComputer(id) {
-    const entry = entries.get(id);
-    entries.delete(id);
-    if (entry) await stop(entry);
-    await store.remove(id);
-    await keys.forget(id).catch(() => {});
-  }
-
   return {
     loaded: ready.then(() => undefined),
     list,
+    pairedHosts: () => pairedHostsOf(store),
     syncFleet: (members) => fleet.sync(members, enabled),
     async preview(link) {
       await ready;
