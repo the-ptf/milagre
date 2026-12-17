@@ -154,6 +154,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
   {
     page: "appearance",
+    title: "Composer",
+    group: "Layout",
+    description: "Compact keeps the prompt on one row until it wraps.",
+    keywords: "prompt input compact expanded one row",
+  },
+  {
+    page: "appearance",
     title: "Provider icons",
     group: "Layout",
     description: "Original colors, or black and white to match the mode.",

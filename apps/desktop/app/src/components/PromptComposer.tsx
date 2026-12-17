@@ -36,6 +36,8 @@ import { useChatMentions, useMentionComputers } from "./ChatMentions";
 import { offlinePlaceholder, reconnectingPlaceholder } from "../lib/computers";
 import Tooltip from "./primitives/Tooltip";
 import { useDictationTake } from "./composer/use-dictation-take";
+import { useCompactComposer } from "./composer/use-compact-composer";
+import { ComposerStatus } from "./composer/ComposerStatus";
 
 type IconData = ComponentProps<typeof HugeiconsIcon>["icon"];
 
@@ -172,7 +174,7 @@ export function PromptComposer({
   const mentionComputers = useMentionComputers();
   const [dismissed, setDismissed] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay } = useSettings();
+  const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay, appearance } = useSettings();
   const { settings: contextSettings } = useContextSettings();
   const { delivery, queuesFollowUp } = followUpSend(contextSettings.followUps, { steers, compacting, provider: runningProvider ?? selectedModel.provider });
   const quiet = contextSettings.autoCompact && Boolean(onCompact);
@@ -411,6 +413,7 @@ export function PromptComposer({
   }
 
   const draftLatest = useRef(draft);
+  const layout = useCompactComposer(appearance.composer, draft, inputRef);
   draftLatest.current = draft;
   useEffect(() => {
     const pending = dictatedSend.current;
@@ -636,7 +639,8 @@ export function PromptComposer({
 
         <div
           data-ultracode={ultracodeOn || undefined}
-          className={`promptbar-surface relative isolate flex flex-col overflow-visible border border-line transition-[border-color,border-radius] duration-fast gap-2 rounded-window p-3`}
+          data-compact={layout.compact || undefined}
+          className={`promptbar-surface relative isolate flex flex-col overflow-visible border border-line transition-[border-color,border-radius] duration-fast gap-2 rounded-window ${layout.surface}`}
         >
           {header}
           <input
@@ -672,18 +676,10 @@ export function PromptComposer({
               {imageDraft.error}
             </div>
           )}
-          {dictation.phase === "preparing" || dictation.phase === "transcribing" ? (
-            <p role="status" data-dictation-status className="sr-only">
-              {dictation.phase === "preparing" ? "Preparing the microphone…" : "Finishing the last words…"}
-            </p>
-          ) : fixing !== null ? (
-            <span role="status" className="sr-only">
-              {fixing ? `Correcting names · ${fixing}` : "Correcting names…"}
-            </span>
-          ) : null}
+          <ComposerStatus phase={dictation.phase} fixing={fixing} />
 
-          <div className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] items-end gap-x-1 gap-y-1.5">
-            <div className="relative col-span-full row-start-1 min-w-0">
+          <div className={`grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] gap-x-1 gap-y-1.5 ${layout.grid}`}>
+            <div className={`relative row-start-1 min-w-0 ${layout.prompt}`}>
               <PromptEditor
                 ref={inputRef}
                 resetKey={imageDraft.scope}
@@ -712,7 +708,7 @@ export function PromptComposer({
                 maxHeight={100}
                 suggestion={visibleSuggestion}
                 placeholder={promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder })}
-                className="min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5"
+                className={`${layout.editor} text-[length:calc(var(--chat-size)+1px)] leading-5`}
               />
             </div>
             <Tooltip label="Attach files" asChild>
@@ -723,7 +719,7 @@ export function PromptComposer({
                   setModelOpen(false);
                   fileInputRef.current?.click();
                 }}
-                className="col-start-1 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                className={`col-start-1 ${layout.controls} flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
               >
                 <Icon icon={Attachment01Icon} size={16} />
               </button>
@@ -739,7 +735,7 @@ export function PromptComposer({
                 anchorTo(event.currentTarget, 360);
                 setModelOpen((current) => !current);
               }}
-              className="col-start-3 row-start-2 flex h-7 min-w-0 items-center gap-1 justify-self-end rounded-control px-1.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+              className={`col-start-3 ${layout.controls} flex h-7 min-w-0 items-center gap-1 justify-self-end rounded-control px-1.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
             >
               <ProviderLogo provider={selectedModel.provider} size={14} optical />
               <span data-model-name className="min-w-0 max-w-28 truncate">
@@ -757,7 +753,7 @@ export function PromptComposer({
                 </span>
               )}
             </button>
-            <div className="col-start-4 row-start-2 flex shrink-0 items-center gap-1.5">
+            <div className={`col-start-4 ${layout.controls} flex shrink-0 items-center gap-1.5`}>
               {!quiet && compactionFeedback ? (
                 <span role="status" className="flex h-7 items-center gap-1 rounded-control bg-green/10 px-2 text-12 text-green-ink">
                   ✓ {compactionFeedback.percent}%<span className="@max-[700px]:hidden"> · {compactionFeedback.freed} freed</span>
