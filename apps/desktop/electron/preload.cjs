@@ -16,10 +16,7 @@ const ipcRenderer = {
   /** @type {typeof electronIpc.invoke} */
   invoke: (channel, ...args) => (hostConnected ? electronIpc.invoke(channel, ...args) : hostReady.then(() => electronIpc.invoke(channel, ...args))),
   /** @type {typeof electronIpc.send} */
-  send: (channel, ...args) => {
-    if (hostConnected) electronIpc.send(channel, ...args);
-    else void hostReady.then(() => electronIpc.send(channel, ...args));
-  },
+  send: (channel, ...args) => void (hostConnected ? electronIpc.send(channel, ...args) : hostReady.then(() => electronIpc.send(channel, ...args))),
 };
 
 const NOT_REMOTE = "Not available on a remote computer";
@@ -926,6 +923,8 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   /** @param {"full-disk-access" | "files-and-folders"} pane */
   openPrivacySettings: (pane) => windowOnly("browser-panel:open-privacy-settings", pane),
 });
+
+contextBridge.exposeInMainWorld("milagreHaptics", { tap: () => electronIpc.send("haptics:tap") });
 
 contextBridge.exposeInMainWorld("milagrePreferences", {
   get: (key) => ipcRenderer.sendSync("preferences:storage", "get", key),

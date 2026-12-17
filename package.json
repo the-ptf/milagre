@@ -14,7 +14,7 @@
   "main": "apps/desktop/electron/main.cjs",
   "scripts": {
     "dev": "npm run dev --workspace milagre",
-    "build": "node scripts/prepare-simulator-helper.cjs && node scripts/prepare-node-pty.cjs && npm run typecheck --workspace @milagre/shared && npm run build --workspace milagre",
+    "build": "node scripts/prepare-simulator-helper.cjs && node scripts/prepare-node-pty.cjs && node scripts/prepare-haptics.cjs && npm run typecheck --workspace @milagre/shared && npm run build --workspace milagre",
     "start": "npm run start --workspace milagre",
     "typecheck": "npm run typecheck --workspace @milagre/shared && npm run typecheck --workspace milagre",
     "test": "node scripts/test.cjs",
@@ -117,7 +117,8 @@
       "node_modules/@resvg/resvg-wasm/**/*",
       "node_modules/harfbuzzjs/**/*",
       "node_modules/@fugood/**/*",
-      "node_modules/sherpa-onnx-*/**/*"
+      "node_modules/sherpa-onnx-*/**/*",
+      "electron/native/*.node"
     ],
     "files": [
       "dist/**/*",

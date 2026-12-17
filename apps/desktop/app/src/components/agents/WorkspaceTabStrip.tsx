@@ -37,6 +37,7 @@ import { closeBrowserTab } from "../../lib/browser-panel";
 import { isModalOpen } from "../../lib/modal";
 import { setTabChatAside } from "../../lib/tab-close";
 import { NewTabPage, newTabLaunches } from "./NewTabPage";
+import { startTabDrag } from "./tab-drag";
 import { pageIcon, pageLabel, useWorkspaceTabSources, type TabPanels, type TabSession } from "./use-workspace-tab-sources";
 import { setBookmarkReserve } from "../../lib/bookmark-reserve";
 import { shortcutModifier } from "../../lib/shortcut-hints";
@@ -53,7 +54,6 @@ import { HOVER_CARD_WIDTH } from "../sidebar/chat-row-parts";
 
 const HOVER_DELAY = 500;
 const HOVER_GRACE = 250;
-const DRAG_SLOP = 5;
 const DRAFT = "draft";
 const WORKING = new Set<string>(["running", "question", "waiting", "delegated"]);
 
@@ -508,7 +508,11 @@ function Tab({
         onMenu(event.clientX, event.clientY);
       }}
       className={`group flex h-7 max-w-[200px] shrink-0 items-center gap-1.5 rounded-control pr-1 pl-2.5 text-12 font-medium transition-colors focus-visible:outline-offset-[-2px] ${
-        dragging ? "z-10 bg-hover-2 text-ink shadow-raised" : active ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover hover:text-ink-2"
+        dragging
+          ? "relative bg-surface bg-[linear-gradient(var(--hover-2),var(--hover-2))] text-ink shadow-raised"
+          : active
+            ? "bg-hover-2 text-ink"
+            : "text-ink-3 hover:bg-hover hover:text-ink-2"
       }`}
     >
       {subchat && <Icon icon={CornerDownRightIcon} size={12} className="shrink-0 text-ink-4" />}
@@ -534,36 +538,23 @@ function Tab({
 
 function useTabDrag(workspace: string, scroller: React.RefObject<HTMLDivElement | null>, setDragging: (id: string | null) => void, onStart: () => void) {
   return (id: string, event: React.PointerEvent) => {
-    if (id === DRAFT) return;
-    const startX = event.clientX;
-    let moving = false;
-    const move = (next: PointerEvent) => {
-      if (!moving && Math.abs(next.clientX - startX) < DRAG_SLOP) return;
-      const element = scroller.current;
-      if (!element) return;
-      if (!moving) {
-        moving = true;
+    const element = scroller.current;
+    if (id === DRAFT || !element) return;
+    const tabs = [...element.querySelectorAll<HTMLElement>("[data-workspace-tab]")].filter((tab) => tab.dataset.workspaceTab !== DRAFT);
+    const dragged = tabs.find((tab) => tab.dataset.workspaceTab === id);
+    if (!dragged) return;
+    startTabDrag({
+      scroller: element,
+      tabs,
+      dragged,
+      pressX: event.clientX,
+      onLift: () => {
         setDragging(id);
         onStart();
-      }
-      const box = element.getBoundingClientRect();
-      if (next.clientX < box.left + 32) element.scrollLeft -= 10;
-      else if (next.clientX > box.right - 32) element.scrollLeft += 10;
-      const centers = [...element.querySelectorAll<HTMLElement>("[data-workspace-tab]")]
-        .filter((tab) => tab.dataset.workspaceTab !== id && tab.dataset.workspaceTab !== DRAFT)
-        .map((tab) => {
-          const rect = tab.getBoundingClientRect();
-          return rect.left + rect.width / 2;
-        });
-      updateTabSet(workspace, (current) => moveTab(current, id, centers.filter((center) => center < next.clientX).length));
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      setDragging(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+      },
+      onDrop: (index) => updateTabSet(workspace, (current) => moveTab(current, id, index)),
+      onEnd: () => setDragging(null),
+    });
   };
 }
 

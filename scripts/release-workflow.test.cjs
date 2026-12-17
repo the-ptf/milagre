@@ -91,6 +91,7 @@ test("candidate push paths watch packaging inputs and the tests installers exerc
   for (const input of [
     "scripts/prepare-simulator-helper.cjs",
     "scripts/prepare-node-pty.cjs",
+    "scripts/prepare-haptics.cjs",
     "scripts/package-cloudflared.cjs",
     "scripts/linux-runtime.Dockerfile",
     "apps/desktop/electron/main.cjs",
