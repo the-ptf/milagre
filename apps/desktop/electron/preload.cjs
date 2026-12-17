@@ -16,10 +16,7 @@ const ipcRenderer = {
   /** @type {typeof electronIpc.invoke} */
   invoke: (channel, ...args) => (hostConnected ? electronIpc.invoke(channel, ...args) : hostReady.then(() => electronIpc.invoke(channel, ...args))),
   /** @type {typeof electronIpc.send} */
-  send: (channel, ...args) => {
-    if (hostConnected) electronIpc.send(channel, ...args);
-    else void hostReady.then(() => electronIpc.send(channel, ...args));
-  },
+  send: (channel, ...args) => void (hostConnected ? electronIpc.send(channel, ...args) : hostReady.then(() => electronIpc.send(channel, ...args))),
 };
 
 const NOT_REMOTE = "Not available on a remote computer";
@@ -178,7 +175,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "startRealtimeCall" | "runRealtimeTool" | "recordRealtimeTurn" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator" | "resolveIdea">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "startRealtimeCall" | "runRealtimeTool" | "recordRealtimeTurn" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "reactToOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator" | "resolveIdea">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -225,6 +222,7 @@ function hostSettingsBridge(invoke, listen) {
     messageOrchestratorTask: (taskId, text) => invoke("orchestrator:task:message", taskId, text),
     readOrchestratorMessageImages: (messageId) => invoke("orchestrator:message:images", messageId),
     stopOrchestratorMessage: (messageId) => invoke("orchestrator:message:stop", messageId),
+    reactToOrchestratorMessage: (messageId, emoji) => invoke("orchestrator:message:react", messageId, emoji),
     importOrchestratorMemory: () => invoke("orchestrator:memory:import"),
     saveOrchestratorMemory: (notes) => invoke("orchestrator:memory:save", notes),
     forgetOrchestratorMemory: () => invoke("orchestrator:memory:forget"),

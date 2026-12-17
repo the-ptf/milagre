@@ -146,6 +146,13 @@ export const sendCallTurn = (text: string, call: string, turn: { holdMs?: number
 /** Stops what Angelo is doing for a message of the owner's: no late reply to it lands. */
 export const stopOrchestratorMessage = (messageId: string) => window.milagre.stopOrchestratorMessage(messageId);
 
+/** Puts the owner's emoji on a message in Angelo's conversation, replacing theirs; null takes it off. */
+export async function reactToMessage(messageId: string, emoji: string | null) {
+  const message = await window.milagre.reactToOrchestratorMessage(messageId, emoji);
+  snapshot = { ...snapshot, messages: snapshot.messages.map((entry) => (entry.id === message.id ? message : entry)) };
+  listeners.forEach((notify) => notify());
+}
+
 export const wasSentHere = (taskId: string) => sentHere.has(taskId);
 
 export async function pickTaskProject(taskId: string, projectPath: string) {

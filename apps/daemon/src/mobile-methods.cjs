@@ -106,6 +106,7 @@ const METHODS = new Set([
   "orchestrator:task:checks",
   "orchestrator:message:images",
   "orchestrator:message:stop",
+  "orchestrator:message:react",
   "orchestrator:memory:import",
   "orchestrator:memory:save",
   "orchestrator:memory:forget",

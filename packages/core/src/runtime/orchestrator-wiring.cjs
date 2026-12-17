@@ -606,6 +606,7 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
   commands.handle("orchestrator:message:stop", (_event, messageId) => orchestrator.stopMessage(String(messageId)));
   commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
+  commands.handle("orchestrator:message:react", (_event, messageId, emoji) => orchestrator.react(String(messageId), typeof emoji === "string" ? emoji : null));
   commands.handle("orchestrator:cancel-handoff", (_event, request) => orchestrator.cancelHandoff(request ?? {}));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));

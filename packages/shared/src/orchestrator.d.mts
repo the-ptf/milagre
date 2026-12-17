@@ -2,6 +2,7 @@ import type { DesignOption } from "./design-choice.d.mts";
 export type { DesignOption };
 import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
 import type { IdeaSettings, OrchestratorIdea, OrchestratorIdeas } from "./orchestrator-ideas.mjs";
+import type { MessageReaction } from "./orchestrator-reactions.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
 export type TaskOutcome = "pull-request" | "merged" | "reply";
@@ -269,6 +270,8 @@ export interface OrchestratorMessage {
   routine?: OrchestratorRoutineRef | null;
   /** On an idea Angelo proposed: what it would do and what the owner said to it. */
   idea?: OrchestratorIdea | null;
+  /** Emoji the owner and Angelo put on the message, at most one each. */
+  reactions?: MessageReaction[];
 }
 
 export interface OrchestratorMemoryNote {

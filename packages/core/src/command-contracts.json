@@ -1121,6 +1121,31 @@
         }
       ]
     },
+    "orchestrator:message:react": {
+      "parameters": [
+        {
+          "name": "messageId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "emoji",
+          "optional": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },

@@ -171,6 +171,8 @@ export { default as SlidersHorizontalIcon } from "@hugeicons/core-free-icons/Sli
 export { default as SmartPhone01Icon } from "@hugeicons/core-free-icons/SmartPhone01Icon";
 export { default as SmartphoneIcon } from "@hugeicons/core-free-icons/SmartphoneIcon";
 export { default as SmartWatch01Icon } from "@hugeicons/core-free-icons/SmartWatch01Icon";
+export { default as SmileIcon } from "@hugeicons/core-free-icons/SmileIcon";
+export { default as SmilePlusIcon } from "@hugeicons/core-free-icons/SmilePlusIcon";
 export { default as SourceCodeIcon } from "@hugeicons/core-free-icons/SourceCodeIcon";
 export { default as SparklesIcon } from "@hugeicons/core-free-icons/SparklesIcon";
 export { default as SplitIcon } from "@hugeicons/core-free-icons/SplitIcon";
