@@ -6,9 +6,11 @@ import {
   LOAD_AGENT,
   leavePaths,
   registeredName,
+  serviceLogs,
   checkDownload,
   consoleEnv,
   decodeJoinCode,
+  fetchOk,
   loadAgentPlist,
   missingTools,
   runnerAsset,
@@ -75,6 +77,21 @@ test("the runner download is GitHub's macOS arm64 build and must match its check
   assert.throws(() => checkDownload(Buffer.from("other"), sha256), /doesn't match/);
 });
 
+test("a refused GitHub request says what GitHub answered instead of reading the error as a release", async () => {
+  const answer = (status, body) => async () => new Response(JSON.stringify(body), { status });
+  const ok = await fetchOk("u", "the runner lookup", { fetcher: answer(200, { tag_name: "v2.339.1" }) });
+  assert.equal((await ok.json()).tag_name, "v2.339.1");
+  await assert.rejects(fetchOk("u", "the runner lookup", { fetcher: answer(403, { message: "API rate limit exceeded for 1.2.3.4." }) }), {
+    message: "GitHub refused the runner lookup (403: API rate limit exceeded for 1.2.3.4.). Try again in a few minutes.",
+  });
+  await assert.rejects(fetchOk("u", "the download", { fetcher: async () => new Response("<html>", { status: 502 }) }), {
+    message: "GitHub refused the download (502).",
+  });
+  let sent;
+  await fetchOk("u", "x", { headers: { authorization: "Bearer t" }, fetcher: async (_url, init) => ((sent = init), new Response("{}")) });
+  assert.equal(sent.headers.authorization, "Bearer t");
+});
+
 test("the load reporter is a LaunchAgent every 30 seconds with the console's service token in a private file", () => {
   assert.equal(consoleEnv({ computer: "mini", clientId: "id", clientSecret: "s" }), "CONSOLE_COMPUTER=mini\nCONSOLE_CLIENT_ID=id\nCONSOLE_CLIENT_SECRET=s\n");
   const plist = loadAgentPlist({ nodePath: "/n/node", script: "/a & b/report-load.mjs", log: "/log" });
@@ -84,13 +101,20 @@ test("the load reporter is a LaunchAgent every 30 seconds with the console's ser
   assert.doesNotMatch(plist, /secret/i);
 });
 
-test("leaving removes the runner folder, the load reporter and its key, and names the runner to remove in the console", () => {
+test("leaving removes the runner folder, the load reporter, its key and every log, and names the runner to remove in the console", () => {
   assert.deepEqual(leavePaths("/Users/mini"), {
     runner: "/Users/mini/actions-runner-milagre",
     loadAgent: `/Users/mini/Library/LaunchAgents/${LOAD_AGENT}.plist`,
-    loadScript: "/Users/mini/.milagre-console-agent/report-load.mjs",
+    loadAgentDir: "/Users/mini/.milagre-console-agent",
+    loadLog: "/Users/mini/Library/Logs/milagre-console-load.log",
     consoleEnv: "/Users/mini/.private_keys/milagre-console.env",
   });
+  assert.equal(
+    serviceLogs("/Users/mini/Library/LaunchAgents/actions.runner.the-ptf-milagre.mac-mini.plist\n", "/Users/mini"),
+    "/Users/mini/Library/Logs/actions.runner.the-ptf-milagre.mac-mini",
+  );
+  assert.equal(serviceLogs("/Users/mini/Library/LaunchAgents/com.example.plist", "/Users/mini"), null);
+  assert.equal(serviceLogs("", "/Users/mini"), null);
   assert.equal(registeredName('\uFEFF{"agentId":3,"agentName":"mac-mini"}'), "mac-mini");
   assert.equal(registeredName("not json"), null);
 });

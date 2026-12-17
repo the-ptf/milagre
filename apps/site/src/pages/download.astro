@@ -23,7 +23,20 @@ type Build = {
 type Platform = { os: string; name: string; builds: Build[]; note?: string };
 
 const OS_ICON = { apple: 18, windows: 17, linux: 20, android: 20 } as const;
-const BREW = "brew install --cask the-ptf/tap/milagre";
+const COMMANDS = [
+  {
+    id: "homebrew",
+    name: "Homebrew",
+    command: "brew install --cask the-ptf/tap/milagre",
+    note: "macOS only. Homebrew installs the stable release, and Milagre updates itself from there.",
+  },
+  {
+    id: "npm",
+    name: "CLI",
+    command: "npm install --global milagre",
+    note: "Runs Milagre on a server without the desktop app. Needs Node.js 24. It ships with every stable release, at the same version.",
+  },
+];
 const PLATFORMS: Platform[] = [
   {
     os: "mac",
@@ -137,19 +150,23 @@ const description = "Download Milagre, the free and open-source app that runs Cl
           ))
         }
 
-        <section class="platform platform-terminal" data-os="terminal" aria-labelledby="os-terminal">
-          <div class="platform-head">
-            <h2 id="os-terminal">Homebrew</h2>
-          </div>
-          <div class="command app-scope">
-            <code><span class="prompt" aria-hidden="true">$</span>{BREW}</code>
-            <button type="button" class="copy" data-copy={BREW} aria-label="Copy the Homebrew command">
-              <span class="copy-idle"><Fragment set:html={icon(Copy01Icon, 15)} /></span>
-              <span class="copy-done"><Fragment set:html={icon(Tick02Icon, 15)} /></span>
-            </button>
-          </div>
-          <p class="note">macOS only. Homebrew installs the stable release, and Milagre updates itself from there.</p>
-        </section>
+        {
+          COMMANDS.map((item) => (
+            <section class="platform platform-terminal" data-os="terminal" aria-labelledby={`os-${item.id}`}>
+              <div class="platform-head">
+                <h2 id={`os-${item.id}`}>{item.name}</h2>
+              </div>
+              <div class="command app-scope">
+                <code><span class="prompt" aria-hidden="true">$</span>{item.command}</code>
+                <button type="button" class="copy" data-copy={item.command} aria-label={`Copy the ${item.name} command`}>
+                  <span class="copy-idle"><Fragment set:html={icon(Copy01Icon, 15)} /></span>
+                  <span class="copy-done"><Fragment set:html={icon(Tick02Icon, 15)} /></span>
+                </button>
+              </div>
+              <p class="note">{item.note}</p>
+            </section>
+          ))
+        }
       </div>
 
 

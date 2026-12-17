@@ -54,7 +54,7 @@ async function packageCli({ outDir = path.join(root, "release", "cli") } = {}) {
     }
     const manifest = {
       name: "milagre",
-      version: daemon.cliVersion ?? daemon.version,
+      version: daemon.version,
       description: "Run Milagre agents on a computer without a desktop UI",
       license: "MIT",
       repository: { type: "git", url: `${repository}.git`, directory: "apps/daemon" },

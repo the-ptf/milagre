@@ -8,7 +8,7 @@ struct GlassesLinkError: LocalizedError {
 /// The two Bluetooth links of the glasses: the media link, where a temple tap is play/pause, and the hands-free link,
 /// which carries their microphone.
 enum GlassesLink {
-  private static let log = Logger(subsystem: "com.victorlucas.milagre", category: "glasses")
+  private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.victorlucas.milagre", category: "glasses")
   private static let routeDeadline: TimeInterval = 6
   private static let routePoll: TimeInterval = 0.05
 

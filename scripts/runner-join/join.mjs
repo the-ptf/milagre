@@ -12,6 +12,7 @@ import {
   checkDownload,
   consoleEnv,
   decodeJoinCode,
+  fetchOk,
   loadAgentPlist,
   missingTools,
   runnerAsset,
@@ -19,16 +20,17 @@ import {
   runnerName,
 } from "./steps.mjs";
 
-const HELP = `npm run runner:join [-- --name <runner name>] [-- --replace]
+const HELP = `npm run runner:join -- [--name <runner name>] [--replace]
 
 Makes this Mac a build computer for Milagre's phone releases. Make a join code in the console
 (Runners › Add computer) and paste it when asked. It checks the build tools, installs GitHub's runner in
 ~/actions-runner-milagre with the label ${RUNNER_LABEL} as a LaunchAgent of this user, and reports this Mac's
-load to the console every 30 seconds.`;
+load to the console every 30 seconds. To stop being a build computer, run npm run runner:leave.`;
 
 const home = os.homedir();
 const RUNNER_DIR = join(home, "actions-runner-milagre");
 const AGENTS = join(home, "Library", "LaunchAgents");
+const RELEASE = "https://api.github.com/repos/actions/runner/releases/latest";
 
 const stop = (message) => {
   console.error(`\n${message}`);
@@ -65,14 +67,14 @@ function tools() {
 
 async function installRunner(code, name, environment, replace) {
   if (existsSync(join(RUNNER_DIR, ".runner")) && !replace) stop(`${RUNNER_DIR} already holds a runner. Run again with -- --replace to set it up anew.`);
-  mkdirSync(RUNNER_DIR, { recursive: true });
-  const release = await (
-    await fetch("https://api.github.com/repos/actions/runner/releases/latest", { headers: { accept: "application/vnd.github+json" } })
-  ).json();
+  const token = process.env.GITHUB_TOKEN || output("gh", ["auth", "token"]);
+  const headers = token ? { accept: "application/vnd.github+json", authorization: `Bearer ${token}` } : { accept: "application/vnd.github+json" };
+  const release = await (await fetchOk(RELEASE, "the runner lookup", { headers })).json();
   const asset = runnerAsset(release);
   say(`Downloading ${asset.name}`);
-  const bytes = Buffer.from(await (await fetch(asset.url)).arrayBuffer());
+  const bytes = Buffer.from(await (await fetchOk(asset.url, `the ${asset.name} download`)).arrayBuffer());
   checkDownload(bytes, asset.sha256);
+  mkdirSync(RUNNER_DIR, { recursive: true });
   const archive = join(os.tmpdir(), asset.name);
   writeFileSync(archive, bytes);
   run("tar", ["-xzf", archive, "-C", RUNNER_DIR]);
@@ -127,8 +129,9 @@ async function main() {
   const found = tools();
   const missing = missingTools(found);
   if (missing.length) stop(`Install these first, then run npm run runner:join again:\n${missing.map((line) => `  - ${line}`).join("\n")}`);
-  say(`${found.xcode}, Node ${found.node}, CocoaPods ${found.pod}, Android SDK at ${found.androidHome}`);
-  process.stdout.write("Paste the join code from the console (Runners › Add computer), then press Return: ");
+  say(`${found.xcode}, Node ${found.node}, CocoaPods ${found.pod}, Java at ${found.javaHome}, Android SDK at ${found.androidHome}`);
+  if (!process.stdin.isTTY) stop("The build tools are ready. Run npm run runner:join in Terminal to paste the join code.");
+  process.stdout.write("Paste the join code from the console (Runners › Add computer). It won't show as you paste; press Return once: ");
   const prompt = createInterface({ input: process.stdin, output: new Writable({ write: (_chunk, _encoding, done) => done() }), terminal: true });
   const text = await prompt.question("");
   prompt.close();
@@ -149,4 +152,4 @@ Distribution certificate in this user's login keychain, or a cloud-managed one w
 Admin key: import the certificate first if the key isn't.`);
 }
 
-await main();
+await main().catch((error) => stop(error.message));

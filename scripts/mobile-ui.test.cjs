@@ -2931,6 +2931,8 @@ function markdownHost({
       "@hugeicons/core-free-icons": { Copy01Icon: "copy", Tick02Icon: "tick" },
       "./icons": { Icon: "Icon" },
       "expo-haptics": { selectionAsync: async () => haptic() },
+      "./selection-document": require("../apps/mobile/src/selection-document.ts"),
+      "./message-actions": { MessageActions: (props) => jsx("CellSelection", { ...props, children: messageActionsStub(props) }) },
       "./markdown-table": require("../apps/mobile/src/markdown-table.ts"),
       "./markdown-list": require("../apps/mobile/src/markdown-list.ts"),
       "./theme": { useTheme: () => ({ ...themeHooks.useTheme(), textPx, codeSize }) },
@@ -2959,9 +2961,9 @@ function markdownHost({
     return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
   }
   return {
-    render(text, streaming = false) {
+    render(text, streaming = false, selectable = true) {
       react.begin();
-      return expand(Markdown({ text, streaming, media, remote, basePath }));
+      return expand(Markdown({ text, streaming, media, remote, basePath, selectable }));
     },
     routes,
     links,
@@ -3141,6 +3143,21 @@ test("Markdown tables align header/body columns, fill short tables and preserve 
     link.props.onPress();
     await Promise.resolve();
     assert.deepEqual(screen.links, ["https://example.org"]);
+    assert.equal(
+      find(scroll, (node) => node.type === "CellSelection"),
+      undefined,
+    );
+    const ios = screen.render(source, false, false);
+    const selected = allNodes(ios, (node) => node.type === "CellSelection");
+    assert.deepEqual(
+      selected.map((cell) => cell.props.text),
+      ["Name", "Value", "bold", "short", "code", "final"],
+    );
+    const spans = selected.map((cell) => cell.props.selectionParagraphs()[0].spans[0]);
+    assert.equal(spans[0].bold, true);
+    assert.equal(spans[2].bold, true);
+    assert.equal(spans[3].link, true);
+    assert.equal(spans[4].code, true);
     screen.unmount();
   }
 });

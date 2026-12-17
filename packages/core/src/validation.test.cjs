@@ -6,7 +6,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
 const { createGit } = require("./git/client.cjs");
-const { waitUntil } = require("./agents/test-helpers.cjs");
+const { waitUntil, pollUntil } = require("./agents/test-helpers.cjs");
 const { changedFiles, codeState, createValidationStore } = require("./validation-state.cjs");
 const { createValidations } = require("./validation.cjs");
 
@@ -291,8 +291,14 @@ test("a finished task that changed files is validated in its Worktree, by exit c
   const validation = () => messages().findLast((message) => message.context?.kind === "validation")?.context;
   const turn = async (body, mode, work) => {
     const before = state.started;
+    const captured = (await runtime.invoke("checkpoint:list", [{ chatId }])).length;
     await runtime.invoke("chat:send", [{ projectPath: project, sessionId: id, body, provider: "codex", model: "test", permissionMode: mode }]);
     await waitUntil(() => state.started === before + 1);
+    await pollUntil(async () => (await runtime.invoke("checkpoint:list", [{ chatId }])).length > captured, {
+      tries: 300,
+      delayMs: 10,
+      message: "No checkpoint",
+    });
     await work?.();
     state.session.turnActive = false;
     state.emit({ type: "turn-completed" });

@@ -3,7 +3,6 @@ import { ArrowRight02Icon, CommandLineIcon, LaptopPhoneSyncIcon, PaintBoardIcon 
 import Base from "../../layouts/Base.astro";
 import Nav from "../../components/Nav.astro";
 import { icon } from "../../hugeicon";
-import { CLI_VERSION } from "../../cli-reference";
 
 const description = "Milagre documentation: the desktop and phone app, the milagre CLI for running agents on a computer without the desktop, and the design system.";
 ---
@@ -24,7 +23,7 @@ const description = "Milagre documentation: the desktop and phone app, the milag
 
       <a class="choice" href="/docs/cli">
         <span class="choice-icon" set:html={icon(CommandLineIcon, 22)} />
-        <h2 id="cli-title">CLI <span class="version">{CLI_VERSION}</span></h2>
+        <h2 id="cli-title">CLI</h2>
         <p>Run agents on a server without the desktop, pair devices from a terminal, script every Chat and connect MCP clients.</p>
         <code>npx milagre serve</code>
         <span class="go">Read the CLI docs <span set:html={icon(ArrowRight02Icon, 16)} /></span>
@@ -52,7 +51,6 @@ const description = "Milagre documentation: the desktop and phone app, the milag
   .choice-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-tint); color: var(--accent-ink); }
   h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 22px; }
   .choice p { color: var(--ink-2); line-height: 1.6; }
-  .version { color: var(--ink-3); font: 500 14px var(--font-mono); letter-spacing: 0; }
   .badge { padding: 2px 8px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-btn); color: var(--ink-2); font-size: 12px; font-weight: 600; letter-spacing: 0; }
   code { padding: 4px 8px; border-radius: 6px; background: var(--surface); font-size: 13.5px; }
   .go { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 8px; color: var(--accent-ink); font-weight: 600; font-size: 15px; }

@@ -1,10 +1,12 @@
 import {
+  COMPOSER_IDS,
   DIFF_COLOR_IDS,
   DOT_IDS,
   MOTION_IDS,
   PHONE_CODE_SIZES,
   PHONE_TEXT_SIZES,
   PROVIDER_ICON_IDS,
+  type ComposerStyle,
   type DiffColors,
   type DotsMode,
   type MotionSpeed,
@@ -24,6 +26,7 @@ export type PhoneThemeSettings = {
   motion: MotionSpeed;
   providerIcons: ProviderIconStyle;
   dots: DotsMode;
+  composer: ComposerStyle;
 };
 
 type PhoneTextSize = "small" | "default" | "large" | "larger";
@@ -42,6 +45,7 @@ export const DEFAULT_PHONE_THEME: PhoneThemeSettings = {
   motion: "normal",
   providerIcons: "original",
   dots: "on",
+  composer: "expanded",
 };
 
 function oneOf<T extends string>(list: readonly T[], value: unknown, fallback: T): T {
@@ -73,6 +77,7 @@ export function parsePhoneThemeSettings(raw: string | null): PhoneThemeSettings 
     motion: oneOf(MOTION_IDS, saved.motion, "normal"),
     providerIcons: oneOf(PROVIDER_ICON_IDS, saved.providerIcons, "original"),
     dots: oneOf(DOT_IDS, saved.dots, "on"),
+    composer: oneOf(COMPOSER_IDS, saved.composer, "expanded"),
   };
 }
 

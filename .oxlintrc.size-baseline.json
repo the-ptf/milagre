@@ -342,12 +342,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 648,
+            "max": 642,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 99]
+        "complexity": ["error", 95]
       }
     },
     {
@@ -933,19 +933,6 @@
       "files": ["packages/core/src/checkpoint-files.cjs"],
       "rules": {
         "complexity": ["error", 54]
-      }
-    },
-    {
-      "files": ["packages/core/src/checkpoints.cjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 254,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
       }
     },
     {
