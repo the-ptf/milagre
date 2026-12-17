@@ -1,9 +1,10 @@
-# Builds a new native phone app on one of our build computers (scripts/mobile-build-local.mjs): iOS to
-# TestFlight, Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. It builds only a
-# branch whose app takes Hot Updater bundles and whose apps/mobile/fingerprint.json is current, so "Mobile OTA" reaches
-# the build, and waits for Victor's approval on the mobile-release environment. Releases share one concurrency group, so
-# two never pick the same build number. A Mac joins with npm run runner:join (scripts/runner-join). App "Milagre Dev"
-# builds the internal app (APP_VARIANT=dev in apps/mobile/app.config.ts) for iOS; it takes OTA channel dev.
+# Builds a new native phone app on one of our build computers (scripts/mobile-build-local.mjs): iOS to TestFlight,
+# Android as per-ABI APKs on the newest GitHub release plus an AAB kept as a run artifact. It builds only a branch whose
+# app takes Hot Updater bundles and whose apps/mobile/fingerprint.json is current, so "Mobile OTA" reaches the build. The
+# mobile-release environment allows only main and release/native-*, with no reviewers: a run starts when it's dispatched.
+# Releases share one concurrency group, so two never pick the same build number. A Mac joins with npm run runner:join
+# (scripts/runner-join). App "Milagre Dev" builds the internal app (APP_VARIANT=dev in apps/mobile/app.config.ts) for
+# iOS; it takes OTA channel dev.
 name: Mobile release
 on:
   workflow_dispatch:
