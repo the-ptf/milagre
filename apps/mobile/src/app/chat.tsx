@@ -1500,7 +1500,7 @@ function ChatPane({
   const tabs = !!shownTabs && !tabsInHeader;
   const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
-  const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
+  const info = chatInfoSection({ phone, chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
   const header = tabsInHeader ? (
     <WorkspaceTabStrip where={shownTabs} activeChatId={chat?.id} actionCount={actionCount} actions={tabActions} />

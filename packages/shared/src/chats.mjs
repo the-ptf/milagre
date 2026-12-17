@@ -10,6 +10,7 @@ export {
   mergesCheckedOutBranch,
 } from "./chat-pull-requests.mjs";
 import { chatSummary, summarizeChat } from "./chat-summary.mjs";
+import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
 import { promptTitle } from "./prompt-parts.mjs";
 
 export function chatMarkTone(mark) {
@@ -54,6 +55,7 @@ export function fullChatTitle(session, messages = []) {
 }
 
 function titleOf(session, messages, shorten) {
+  if (isBrainChat(session)) return "Brain";
   if (session.title?.trim()) return session.title.trim();
   if (session.generatedTitle?.trim()) return session.generatedTitle.trim();
   const first = session.summary ? undefined : messages.find((message) => message.role !== "assistant" && message.body.trim());
@@ -70,6 +72,10 @@ export function isHandoverChat(session) {
 
 export function isHiddenRunChat(session, waiting = false) {
   return session?.routine?.hidden === true && !waiting;
+}
+
+export function isBrainChat(session) {
+  return isHiddenTaskChat(session) && session.orchestrator.taskId === ASSISTANT_TASK_ID;
 }
 
 /** An Orchestrator task's Chat lives on the Orchestrator board until the user moves it to the sidebar. */
