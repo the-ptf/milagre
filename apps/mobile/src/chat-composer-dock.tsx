@@ -243,8 +243,8 @@ type ComposerControlsProps = {
   canCompact: boolean;
   threshold: number;
   onContext?: () => void;
-  /** The compact composer's pieces: the attach menu before the prompt, the model and context controls after it. */
-  part?: "attach" | "trailing";
+  /** The compact composer's pieces: the attach menu before the prompt, the model after it, and the context controls once it opens. */
+  part?: "attach" | "model" | "trailing";
 };
 
 function ComposerControls(props: ComposerControlsProps) {
@@ -275,7 +275,7 @@ function ComposerControls(props: ComposerControlsProps) {
   );
   const model = (
     <AgentControls
-      compact={Boolean(compactButton) || props.part === "trailing"}
+      compact={Boolean(compactButton) || Boolean(props.part)}
       model={props.model}
       effort={props.preferences.effort}
       fastMode={props.preferences.fastMode}
@@ -284,6 +284,7 @@ function ComposerControls(props: ComposerControlsProps) {
     />
   );
   if (props.part === "attach") return attach;
+  if (props.part === "model") return model;
   const context =
     !quietContext && compactionFeedback ? (
       <Text
@@ -377,7 +378,7 @@ type DraftComposerProps = {
   onBlur: () => void;
   onTouchStart: () => void;
   controls: ReactNode;
-  compactControls: { attach: ReactNode; trailing: ReactNode };
+  compactControls: { attach: ReactNode; model: ReactNode; trailing: ReactNode };
   documentChat?: { archived?: boolean; readOnlyReason?: string } | null;
 };
 
@@ -404,8 +405,9 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
-  const [grown, setGrown] = useState(false);
-  if (grown && !draft) setGrown(false);
+  const [grownFor, setGrownFor] = useState<string>();
+  const grown = grownFor === chatId;
+  if (grown && !draft) setGrownFor(undefined);
   const compact = settings.composer === "compact";
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
@@ -487,11 +489,11 @@ function DraftComposer(props: DraftComposerProps) {
         compact
           ? {
               leading: props.compactControls.attach,
-              renderTrailing: (mic) => actions(props.compactControls.trailing, mic),
+              renderTrailing: (mic) => actions(grown ? props.compactControls.trailing : props.compactControls.model, mic),
               stacked: grown,
               onRowHeight: (height) => {
                 if (!draft) oneRowHeight = height;
-                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrown(true);
+                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrownFor(chatId);
               },
             }
           : undefined
@@ -717,6 +719,7 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
                   controls={<ComposerControls {...props.controls} />}
                   compactControls={{
                     attach: <ComposerControls {...props.controls} part="attach" />,
+                    model: <ComposerControls {...props.controls} part="model" />,
                     trailing: <ComposerControls {...props.controls} part="trailing" />,
                   }}
                   documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
