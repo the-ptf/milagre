@@ -180,11 +180,30 @@ async function browserChecks() {
 
     const left = await evaluate(`document.querySelector('[data-workspace-tab="chat:3"]').getBoundingClientRect().left`);
     const right = await evaluate(`document.querySelector('[data-workspace-tab="chat:2"]').getBoundingClientRect().right`);
+    const shifted = (id) => `new DOMMatrix(getComputedStyle(document.querySelector('[data-workspace-tab="${id}"]')).transform).m41`;
+    await pointer('[data-workspace-tab="chat:3"]', "pointerdown", left + 8);
+    await pointer("window", "pointermove", left + 30);
+    await pointer("window", "pointermove", right + 20);
+    await waitFor(`${shifted("chat:3")} > 20 && document.querySelector('[data-workspace-tab="chat:1"]').style.transform.includes("-")`);
+    assert.deepEqual(
+      await tabs(),
+      ["chat:3*", "chat:1", "chat:2"],
+      "a drag stores no order until the tab lands; the tab follows the pointer and the tabs it passes slide aside",
+    );
+    await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(`!document.documentElement.hasAttribute("data-chat-drag") && !document.querySelector('[data-workspace-tab="chat:3"]').style.transform`);
+    await pointer("window", "pointerup", right + 20);
+    await expectTabs(["chat:3*", "chat:1", "chat:2"], "Escape puts a dragged tab back where it was");
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown", left + 8);
     await pointer("window", "pointermove", left + 30);
     await pointer("window", "pointermove", right + 20);
     await pointer("window", "pointerup", right + 20);
     await expectTabs(["chat:1", "chat:2", "chat:3*"], "a dragged tab drops where it is let go");
+    assert.equal(
+      await evaluate(`[...document.querySelectorAll("[data-workspace-tab]")].some((tab) => tab.style.transform)`),
+      false,
+      "a landed tab leaves no slide behind",
+    );
     await evaluate(`window.show(1)`);
 
     await pointer('[data-workspace-tab="chat:2"]', "pointerdown", undefined, 1);
