@@ -481,16 +481,20 @@ test("rewinding to a message undoes every later task, each file to before the fi
 test("a capture waits only on earlier captures of its own or a nested Worktree, and a preview waits for every capture", async (t) => {
   const held = await fixture(t);
   const other = await fixture(t);
-  const nested = path.join(held.root, "nested");
+  const nested = path.join(held.root, "..nested");
   await fs.mkdir(nested);
   execFileSync("git", ["init", "-q", nested]);
-  await fs.appendFile(path.join(held.root, ".git", "info", "exclude"), "nested/\n");
-  let open;
+  await fs.appendFile(path.join(held.root, ".git", "info", "exclude"), "..nested/\n");
+  let open, entered;
   const gate = new Promise((resolve) => (open = resolve));
+  const heldScanning = new Promise((resolve) => (entered = resolve));
   const scanned = [];
   const scan = async (request) => {
     scanned.push(request.root);
-    if (request.root === held.root && scanned.filter((root) => root === held.root).length === 1) await gate;
+    if (request.root === held.root && scanned.filter((root) => root === held.root).length === 1) {
+      entered();
+      await gate;
+    }
     return fileOperation(request);
   };
   const store = createCheckpoints({ ...held.options, scan });
@@ -499,6 +503,7 @@ test("a capture waits only on earlier captures of its own or a nested Worktree, 
   const later = [store.begin({ chatId: `${held.root}#2`, roots: [held.root] }), store.begin({ chatId: `${nested}#1`, roots: [nested] })];
   const first = await store.begin({ chatId: other.chatId, roots: [other.root] });
   await store.finish(other.chatId);
+  await heldScanning;
   assert.equal(heldDone, false);
   assert.deepEqual(
     scanned.filter((root) => root !== other.root),

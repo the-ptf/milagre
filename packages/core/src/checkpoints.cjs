@@ -118,7 +118,7 @@ function rewindPreview(items, ids, result, token) {
 const overlaps = (a, b) => {
   const inside = (child, parent) => {
     const relative = path.relative(parent, child);
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
   };
   return inside(a, b) || inside(b, a);
 };
