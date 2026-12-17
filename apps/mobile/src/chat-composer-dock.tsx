@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useReducer, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -283,48 +283,53 @@ function ComposerControls(props: ComposerControlsProps) {
     />
   );
   if (props.part === "attach") return attach;
-  if (props.part === "model") return model;
-  const context =
-    !quietContext && compactionFeedback ? (
-      <Text
-        accessibilityRole="text"
-        accessibilityLiveRegion="polite"
-        style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
-      >
-        ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
-      </Text>
-    ) : (
-      !quietContext &&
-      (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          {props.compactWarning && (
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: "50%",
-                height: 34,
-                transform: [{ translateY: -17 }],
-                borderRadius: radius.full,
-                backgroundColor: colors.orangeTint,
-              }}
-            />
-          )}
-          {compactButton}
-          {contextUsage && contextUsage.size > 0 && props.onContext && (
-            <ContextRing
-              {...contextUsage}
-              canCompact={props.canCompact}
-              threshold={props.threshold}
-              showSize={props.showContextSize || local}
-              onPress={props.onContext}
-            />
-          )}
-        </View>
-      )
+  const receipt = !quietContext && compactionFeedback && (
+    <Text
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+      style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
+    >
+      ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
+    </Text>
+  );
+  if (props.part === "model")
+    return (
+      <>
+        {model}
+        {receipt}
+      </>
     );
+  const context =
+    receipt ||
+    (!quietContext && (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {props.compactWarning && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: "50%",
+              height: 34,
+              transform: [{ translateY: -17 }],
+              borderRadius: radius.full,
+              backgroundColor: colors.orangeTint,
+            }}
+          />
+        )}
+        {compactButton}
+        {contextUsage && contextUsage.size > 0 && props.onContext && (
+          <ContextRing
+            {...contextUsage}
+            canCompact={props.canCompact}
+            threshold={props.threshold}
+            showSize={props.showContextSize || local}
+            onPress={props.onContext}
+          />
+        )}
+      </View>
+    ));
   if (props.part === "trailing")
     return (
       <>
@@ -382,9 +387,8 @@ type DraftComposerProps = {
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
-let emptyRowHeight = 0;
+const grownChats = new Set<string>();
 const NO_ATTACHMENTS: Attachment[] = [];
-const NO_CHATS: ReadonlySet<string> = new Set();
 
 function DraftComposer(props: DraftComposerProps) {
   const { colors, settings } = useTheme();
@@ -404,16 +408,9 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
-  const [grownChats, setGrownChats] = useState<ReadonlySet<string>>(NO_CHATS);
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  if (!draft) grownChats.delete(chatId);
   const grown = grownChats.has(chatId);
-  const setGrown = (open: boolean) =>
-    setGrownChats((current) => {
-      const next = new Set(current);
-      if (open) next.add(chatId);
-      else next.delete(chatId);
-      return next;
-    });
-  if (grown && !draft) setGrown(false);
   const compact = settings.composer === "compact";
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
@@ -497,9 +494,10 @@ function DraftComposer(props: DraftComposerProps) {
               leading: props.compactControls.attach,
               renderTrailing: (mic) => actions(grown ? props.compactControls.trailing : props.compactControls.model, mic),
               stacked: grown,
-              onRowHeight: (height) => {
-                if (!draft) emptyRowHeight = height;
-                else if (!grown && (!emptyRowHeight || height > emptyRowHeight + 4)) setGrown(true);
+              onWrap: () => {
+                if (!draft || grown) return;
+                grownChats.add(chatId);
+                rerender();
               },
             }
           : undefined
