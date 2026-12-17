@@ -200,7 +200,7 @@ function linkActions(ctx: NavigationActionsContext, open: ReturnType<typeof open
     await Promise.all(
       fleet.map(({ hostId }) => {
         const other = clientOf(hostId);
-        return other && !linksOf(other) ? refreshLinks(other) : undefined;
+        return other ? refreshLinks(other) : undefined;
       }),
     );
     return [...hostChats(currentHostId ?? "", currentPath), ...fleet.flatMap(({ hostId, remote }) => hostChats(hostId, undefined, remote))];

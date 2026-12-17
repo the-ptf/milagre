@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CanvasLink } from "@milagre/shared/chat-links";
-import { fleetComputersOf, linksOf, readFleetComputers, refreshLinks, setLinks } from "./links-store.ts";
+import { ensureLinks, fleetComputersOf, linksOf, readFleetComputers, refreshLinks, setLinks } from "./links-store.ts";
 
 const link = (id: string): CanvasLink => ({ id, a: { project_id: "a" }, b: { project_id: "b" }, created_at: "" });
 
@@ -104,4 +104,33 @@ test("a computer's paired computers are kept only with a hostId, and a failed re
   };
   assert.deepEqual(await readFleetComputers(client), read);
   assert.equal(fleetComputersOf(client), read);
+});
+
+test("a computer whose first read failed is read again, and one with a good copy keeps it when a later read fails", async () => {
+  const { client, pending } = fakeClient();
+  const first = ensureLinks(client);
+  await settle();
+  assert.ok(pending[0] !== undefined);
+  pending[0].reject(new Error("Connection lost"));
+  await first;
+  assert.equal(linksOf(client)?.available, false);
+  const retry = ensureLinks(client);
+  await settle();
+  assert.equal(pending.length, 2, "an unavailable copy is read again");
+  assert.ok(pending[1] !== undefined);
+  pending[1].resolve([link("kept")]);
+  await retry;
+  assert.equal(linksOf(client)?.available, true);
+  await ensureLinks(client);
+  assert.equal(pending.length, 2, "a good copy isn't read again");
+  const refresh = refreshLinks(client);
+  await settle();
+  assert.ok(pending[2] !== undefined);
+  pending[2].reject(new Error("Connection lost"));
+  await refresh;
+  assert.deepEqual(
+    linksOf(client)?.links.map((item) => item.id),
+    ["kept"],
+  );
+  assert.equal(linksOf(client)?.available, true);
 });

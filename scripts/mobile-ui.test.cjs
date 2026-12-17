@@ -5717,7 +5717,13 @@ function navigationHost(
     "./live": require("../apps/mobile/src/live.ts"),
     "./use-links": { useLinks: () => links },
     "./chat-links": chatLinks(),
-    "./links-store": { fleetComputersOf: () => [], linksOf: () => null, readFleetComputers: async () => [], refreshLinks: async () => {} },
+    "./links-store": {
+      ensureLinks: async () => {},
+      fleetComputersOf: () => [],
+      linksOf: () => null,
+      readFleetComputers: async () => [],
+      refreshLinks: async () => {},
+    },
     "./use-link-names": {
       useLinkNames: ({ links: current, copyOf, currentHostId }) =>
         chatLinks().endNamer(

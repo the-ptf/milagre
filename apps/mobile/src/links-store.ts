@@ -78,6 +78,11 @@ export function refreshLinks(client: Caller): Promise<void> {
   return entry.work;
 }
 
+/** Reads the computer's Links unless a good copy is already kept: a missing or unavailable one is read again. */
+export function ensureLinks(client: Caller): Promise<void> {
+  return linksOf(client)?.available ? Promise.resolve() : refreshLinks(client);
+}
+
 async function read(client: Caller) {
   try {
     const [links, projects] = await Promise.all([client.call<CanvasLink[]>("canvas:links", []), client.call<RegisteredProject[]>("project:registry", [])]);

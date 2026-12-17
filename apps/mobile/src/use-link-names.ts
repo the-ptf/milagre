@@ -4,7 +4,7 @@ import type { Client, RegisteredProject } from "./client";
 import type { ProjectCopy } from "./all-computers-store";
 import type { SavedHost } from "./hosts-store";
 import { endNamer, fleetLinkHosts } from "./chat-links";
-import { fleetComputersOf, linksOf, linksView, readFleetComputers, refreshLinks, subscribeLinks } from "./links-store";
+import { ensureLinks, fleetComputersOf, linksView, readFleetComputers, subscribeLinks } from "./links-store";
 
 type Options = {
   client: Client | null;
@@ -19,8 +19,8 @@ const branchIn = (copy: ProjectCopy | undefined, worktreePath: string) =>
   Object.values(copy?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name;
 
 /**
- * Names the ends of the current computer's Links, a Worktree on another computer with that computer's name. Reads, once
- * per computer, the current computer's paired computers and the Projects of the phone's computers among them.
+ * Names the ends of the current computer's Links, a Worktree on another computer with that computer's name. Reads the
+ * current computer's paired computers once, and the Projects of the phone's computers among them until one answers.
  */
 export function useLinkNames({ client, currentHostId, hosts, links, clientOf, copyOf }: Options) {
   const store = useSyncExternalStore(subscribeLinks, linksView);
@@ -32,7 +32,7 @@ export function useLinkNames({ client, currentHostId, hosts, links, clientOf, co
       if (!live) return;
       for (const { hostId } of fleetLinkHosts(computers, hosts, currentHostId)) {
         const other = clientOf(hostId);
-        if (other && !linksOf(other)) void refreshLinks(other);
+        if (other) void ensureLinks(other);
       }
     })();
     return () => {
