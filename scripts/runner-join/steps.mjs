@@ -65,6 +65,15 @@ export function runnerAsset(release) {
   return { url: asset.browser_download_url, name: asset.name, sha256 };
 }
 
+export async function fetchOk(url, what, { headers = {}, fetcher = fetch } = {}) {
+  const response = await fetcher(url, { headers });
+  if (response.ok) return response;
+  const { message } = await response.json().catch(() => ({}));
+  const reason = typeof message === "string" && message ? `${response.status}: ${message}` : `${response.status}`;
+  const later = response.status === 403 || response.status === 429 ? " Try again in a few minutes." : "";
+  throw new Error(`GitHub refused ${what} (${reason}).${later}`);
+}
+
 export function checkDownload(bytes, sha256) {
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error("The runner download doesn't match GitHub's checksum.");
 }

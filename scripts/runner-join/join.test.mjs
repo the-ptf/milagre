@@ -9,6 +9,7 @@ import {
   checkDownload,
   consoleEnv,
   decodeJoinCode,
+  fetchOk,
   loadAgentPlist,
   missingTools,
   runnerAsset,
@@ -73,6 +74,21 @@ test("the runner download is GitHub's macOS arm64 build and must match its check
   assert.throws(() => runnerAsset({ assets: [] }), /no macOS arm64/);
   checkDownload(bytes, sha256);
   assert.throws(() => checkDownload(Buffer.from("other"), sha256), /doesn't match/);
+});
+
+test("a refused GitHub request says what GitHub answered instead of reading the error as a release", async () => {
+  const answer = (status, body) => async () => new Response(JSON.stringify(body), { status });
+  const ok = await fetchOk("u", "the runner lookup", { fetcher: answer(200, { tag_name: "v2.339.1" }) });
+  assert.equal((await ok.json()).tag_name, "v2.339.1");
+  await assert.rejects(fetchOk("u", "the runner lookup", { fetcher: answer(403, { message: "API rate limit exceeded for 1.2.3.4." }) }), {
+    message: "GitHub refused the runner lookup (403: API rate limit exceeded for 1.2.3.4.). Try again in a few minutes.",
+  });
+  await assert.rejects(fetchOk("u", "the download", { fetcher: async () => new Response("<html>", { status: 502 }) }), {
+    message: "GitHub refused the download (502).",
+  });
+  let sent;
+  await fetchOk("u", "x", { headers: { authorization: "Bearer t" }, fetcher: async (_url, init) => ((sent = init), new Response("{}")) });
+  assert.equal(sent.headers.authorization, "Bearer t");
 });
 
 test("the load reporter is a LaunchAgent every 30 seconds with the console's service token in a private file", () => {
