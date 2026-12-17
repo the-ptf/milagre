@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -408,7 +408,7 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
-  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  const [, setOpened] = useState(0);
   if (!draft) grownChats.delete(chatId);
   const grown = grownChats.has(chatId);
   const compact = settings.composer === "compact";
@@ -497,7 +497,7 @@ function DraftComposer(props: DraftComposerProps) {
               onWrap: () => {
                 if (!draft || grown) return;
                 grownChats.add(chatId);
-                rerender();
+                setOpened((count) => count + 1);
               },
             }
           : undefined
