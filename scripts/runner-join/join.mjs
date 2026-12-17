@@ -20,12 +20,12 @@ import {
   runnerName,
 } from "./steps.mjs";
 
-const HELP = `npm run runner:join [-- --name <runner name>] [-- --replace]
+const HELP = `npm run runner:join -- [--name <runner name>] [--replace]
 
 Makes this Mac a build computer for Milagre's phone releases. Make a join code in the console
 (Runners › Add computer) and paste it when asked. It checks the build tools, installs GitHub's runner in
 ~/actions-runner-milagre with the label ${RUNNER_LABEL} as a LaunchAgent of this user, and reports this Mac's
-load to the console every 30 seconds.`;
+load to the console every 30 seconds. To stop being a build computer, run npm run runner:leave.`;
 
 const home = os.homedir();
 const RUNNER_DIR = join(home, "actions-runner-milagre");
@@ -129,8 +129,9 @@ async function main() {
   const found = tools();
   const missing = missingTools(found);
   if (missing.length) stop(`Install these first, then run npm run runner:join again:\n${missing.map((line) => `  - ${line}`).join("\n")}`);
-  say(`${found.xcode}, Node ${found.node}, CocoaPods ${found.pod}, Android SDK at ${found.androidHome}`);
-  process.stdout.write("Paste the join code from the console (Runners › Add computer), then press Return: ");
+  say(`${found.xcode}, Node ${found.node}, CocoaPods ${found.pod}, Java at ${found.javaHome}, Android SDK at ${found.androidHome}`);
+  if (!process.stdin.isTTY) stop("The build tools are ready. Run npm run runner:join in Terminal to paste the join code.");
+  process.stdout.write("Paste the join code from the console (Runners › Add computer). It won't show as you paste; press Return once: ");
   const prompt = createInterface({ input: process.stdin, output: new Writable({ write: (_chunk, _encoding, done) => done() }), terminal: true });
   const text = await prompt.question("");
   prompt.close();
