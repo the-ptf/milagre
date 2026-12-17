@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native";
+import RNCMaskedView from "@react-native-masked-view/masked-view";
 import { LinearGradient } from "expo-linear-gradient";
 import { fileKind } from "@milagre/shared/file-kinds";
 import { withAlpha } from "@milagre/shared/themes";
@@ -16,6 +17,10 @@ import { fonts, useTheme } from "./theme";
 import { pressStyle, tap, useStyles } from "./ui";
 
 const COLLAPSED = 180;
+const FADE = 64;
+
+// The library still extends NativeMethods, which RN 0.88 removed; its native view props are unchanged.
+const MaskedView = RNCMaskedView as unknown as React.ComponentType<ViewProps & { maskElement: React.ReactElement }>;
 const FILES_SHOWN = 10;
 
 function SectionHeading({ title, children }: { title: string; children?: React.ReactNode }) {
@@ -59,25 +64,43 @@ export function LabelsRow({ pr, onEdit }: { pr: PullRequestDetail; onEdit?: () =
   );
 }
 
-/** The PR's description, folded to a few lines under a fade until Show more. */
+/** The PR's description, folded to a few lines under a fade until Show more; tapping the fade unfolds it too. */
 export function Description({ text, client, cwd }: { text: string; client: Client; cwd: string }) {
   const { colors } = useTheme();
   const [height, setHeight] = useState(0);
   const [open, setOpen] = useState(false);
   const long = height > COLLAPSED + 40;
   const folded = long && !open;
+  const toggle = () => {
+    tap();
+    setOpen((value) => !value);
+  };
   return (
     <View style={{ gap: space.md }}>
       <SectionHeading title="Description" />
-      <View style={{ maxHeight: folded ? COLLAPSED : undefined, overflow: "hidden" }}>
-        <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-          <PrMarkdown text={text} client={client} cwd={cwd} />
-        </View>
+      <View>
+        <MaskedView
+          style={{ maxHeight: folded ? COLLAPSED : undefined, overflow: "hidden" }}
+          maskElement={
+            <LinearGradient
+              // oxlint-disable-next-line milagre-design/no-raw-color -- mask colours: only the alpha channel of a MaskedView mask counts, black is opaque in every theme
+              colors={folded ? ["black", "black", "transparent"] : ["black", "black"]}
+              locations={folded ? [0, 1 - FADE / COLLAPSED, 1] : [0, 1]}
+              style={{ flex: 1 }}
+            />
+          }
+        >
+          <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+            <PrMarkdown text={text} client={client} cwd={cwd} />
+          </View>
+        </MaskedView>
         {folded ? (
-          <LinearGradient
-            pointerEvents="none"
-            colors={[`${colors.page}00`, colors.page]}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 64 }}
+          <Pressable
+            testID="pr-description-fade"
+            accessibilityRole="button"
+            accessibilityLabel="Show more of the description"
+            onPress={toggle}
+            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE }}
           />
         ) : null}
       </View>
@@ -85,10 +108,7 @@ export function Description({ text, client, cwd }: { text: string; client: Clien
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          onPress={() => {
-            tap();
-            setOpen((value) => !value);
-          }}
+          onPress={toggle}
           style={({ pressed }) => [{ minHeight: 32, justifyContent: "center", alignSelf: "flex-start" }, pressStyle({ pressed })]}
         >
           <Text style={{ color: colors.accentInk, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>
