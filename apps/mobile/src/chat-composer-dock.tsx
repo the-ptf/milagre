@@ -243,7 +243,6 @@ type ComposerControlsProps = {
   canCompact: boolean;
   threshold: number;
   onContext?: () => void;
-  /** The compact composer's pieces: the attach menu before the prompt, the model after it, and the context controls once it opens. */
   part?: "attach" | "model" | "trailing";
 };
 
@@ -383,8 +382,7 @@ type DraftComposerProps = {
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
-/** The compact row's height with an empty prompt, shared by every Chat; 0 until one has been laid out empty. */
-let oneRowHeight = 0;
+let emptyRowHeight = 0;
 const NO_ATTACHMENTS: Attachment[] = [];
 const NO_CHATS: ReadonlySet<string> = new Set();
 
@@ -500,8 +498,8 @@ function DraftComposer(props: DraftComposerProps) {
               renderTrailing: (mic) => actions(grown ? props.compactControls.trailing : props.compactControls.model, mic),
               stacked: grown,
               onRowHeight: (height) => {
-                if (!draft) oneRowHeight = height;
-                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrown(true);
+                if (!draft) emptyRowHeight = height;
+                else if (!grown && (!emptyRowHeight || height > emptyRowHeight + 4)) setGrown(true);
               },
             }
           : undefined

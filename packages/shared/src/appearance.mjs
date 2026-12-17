@@ -23,7 +23,6 @@ export const DEFAULT_APPEARANCE = {
   providerIcons: "original",
   diffColors: "red-green",
   motion: "normal",
-  /** Compact keeps the empty composer on one row and opens it once the prompt wraps. */
   composer: "expanded",
 };
 
