@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test src/*.test.ts",
     "export:ios": "expo export --platform ios",
-    "update:testflight": "hot-updater deploy --channel testflight"
+    "update:testflight": "hot-updater deploy --channel testflight",
+    "update:dev": "hot-updater deploy --channel dev"
   },
   "dependencies": {
     "@expo/ui": "~58.1.2",
