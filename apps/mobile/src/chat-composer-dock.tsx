@@ -243,8 +243,8 @@ type ComposerControlsProps = {
   canCompact: boolean;
   threshold: number;
   onContext?: () => void;
-  /** Only the attach menu or only the model chip, for the compact composer's one row. */
-  part?: "attach" | "model";
+  /** The compact composer's pieces: the attach menu before the prompt, the model and context controls after it. */
+  part?: "attach" | "trailing";
 };
 
 function ComposerControls(props: ComposerControlsProps) {
@@ -275,7 +275,7 @@ function ComposerControls(props: ComposerControlsProps) {
   );
   const model = (
     <AgentControls
-      compact={Boolean(compactButton) || props.part === "model"}
+      compact={Boolean(compactButton) || props.part === "trailing"}
       model={props.model}
       effort={props.preferences.effort}
       fastMode={props.preferences.fastMode}
@@ -284,52 +284,60 @@ function ComposerControls(props: ComposerControlsProps) {
     />
   );
   if (props.part === "attach") return attach;
-  if (props.part === "model") return model;
+  const context =
+    !quietContext && compactionFeedback ? (
+      <Text
+        accessibilityRole="text"
+        accessibilityLiveRegion="polite"
+        style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
+      >
+        ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
+      </Text>
+    ) : (
+      !quietContext &&
+      (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {props.compactWarning && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: "50%",
+                height: 34,
+                transform: [{ translateY: -17 }],
+                borderRadius: radius.full,
+                backgroundColor: colors.orangeTint,
+              }}
+            />
+          )}
+          {compactButton}
+          {contextUsage && contextUsage.size > 0 && props.onContext && (
+            <ContextRing
+              {...contextUsage}
+              canCompact={props.canCompact}
+              threshold={props.threshold}
+              showSize={props.showContextSize || local}
+              onPress={props.onContext}
+            />
+          )}
+        </View>
+      )
+    );
+  if (props.part === "trailing")
+    return (
+      <>
+        {model}
+        {context}
+      </>
+    );
   return (
     <>
       {attach}
       {model}
       <View style={{ flex: 1 }} />
-      {!quietContext && compactionFeedback ? (
-        <Text
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-          style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
-        >
-          ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
-        </Text>
-      ) : (
-        !quietContext &&
-        (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            {props.compactWarning && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: "50%",
-                  height: 34,
-                  transform: [{ translateY: -17 }],
-                  borderRadius: radius.full,
-                  backgroundColor: colors.orangeTint,
-                }}
-              />
-            )}
-            {compactButton}
-            {contextUsage && contextUsage.size > 0 && props.onContext && (
-              <ContextRing
-                {...contextUsage}
-                canCompact={props.canCompact}
-                threshold={props.threshold}
-                showSize={props.showContextSize || local}
-                onPress={props.onContext}
-              />
-            )}
-          </View>
-        )
-      )}
+      {context}
     </>
   );
 }
@@ -369,11 +377,13 @@ type DraftComposerProps = {
   onBlur: () => void;
   onTouchStart: () => void;
   controls: ReactNode;
-  compactControls: { attach: ReactNode; model: ReactNode };
+  compactControls: { attach: ReactNode; trailing: ReactNode };
   documentChat?: { archived?: boolean; readOnlyReason?: string } | null;
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
+/** The compact row's height with an empty prompt, shared by every Chat; 0 until one has been laid out empty. */
+let oneRowHeight = 0;
 const NO_ATTACHMENTS: Attachment[] = [];
 
 function DraftComposer(props: DraftComposerProps) {
@@ -397,7 +407,6 @@ function DraftComposer(props: DraftComposerProps) {
   const [grown, setGrown] = useState(false);
   if (grown && !draft) setGrown(false);
   const compact = settings.composer === "compact";
-  const oneRow = useRef(0);
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
   const renderSurface = (content: ReactNode, suggestions: ReactNode) =>
@@ -478,11 +487,11 @@ function DraftComposer(props: DraftComposerProps) {
         compact
           ? {
               leading: props.compactControls.attach,
-              renderTrailing: (mic) => actions(props.compactControls.model, mic),
+              renderTrailing: (mic) => actions(props.compactControls.trailing, mic),
               stacked: grown,
               onRowHeight: (height) => {
-                if (!draft) oneRow.current = height;
-                else if (!grown && oneRow.current && height > oneRow.current + 4) setGrown(true);
+                if (!draft) oneRowHeight = height;
+                else if (!grown && (!oneRowHeight || height > oneRowHeight + 4)) setGrown(true);
               },
             }
           : undefined
@@ -708,7 +717,7 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
                   controls={<ComposerControls {...props.controls} />}
                   compactControls={{
                     attach: <ComposerControls {...props.controls} part="attach" />,
-                    model: <ComposerControls {...props.controls} part="model" />,
+                    trailing: <ComposerControls {...props.controls} part="trailing" />,
                   }}
                   documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
                   renderTray={renderTray}
