@@ -342,12 +342,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 648,
+            "max": 642,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 99]
+        "complexity": ["error", 95]
       }
     },
     {

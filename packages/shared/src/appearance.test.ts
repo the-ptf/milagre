@@ -8,6 +8,12 @@ test("provider icons default to original and retain a valid simplified choice", 
   assert.equal(parseAppearance({ providerIcons: "unknown" }).providerIcons, "original");
 });
 
+test("the composer defaults to expanded and keeps a valid compact choice", () => {
+  assert.equal(parseAppearance({}).composer, "expanded");
+  assert.equal(parseAppearance({ composer: "compact" }).composer, "compact");
+  assert.equal(parseAppearance({ composer: "tiny" }).composer, "expanded");
+});
+
 test("parseAppearance keeps good fields and defaults bad ones", () => {
   assert.deepEqual(parseAppearance({ chatSize: "huge", motion: "fast", sidebarUsage: "compact" }), {
     ...DEFAULT_APPEARANCE,

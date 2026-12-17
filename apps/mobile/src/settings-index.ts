@@ -110,6 +110,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   },
   {
     page: "appearance",
+    title: "Composer",
+    group: "Text and motion",
+    description: "Compact keeps the prompt on one row until it wraps.",
+    keywords: "prompt input compact expanded one row",
+  },
+  {
+    page: "appearance",
     title: "Animations",
     group: "Text and motion",
     description: "In-app motion. Navigation transitions stay native.",
