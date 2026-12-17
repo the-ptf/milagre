@@ -109,7 +109,6 @@ function promptPlaceholder({ offlineName, reconnectingName, running, queuesFollo
   return typed + (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "");
 }
 
-const POPOVER_GAP = 12;
 const POPOVER_EDGE = 8;
 
 function clipRect(element: HTMLElement) {
@@ -362,7 +361,7 @@ export function PromptComposer({
     const highest = fits ? root.width - width : Math.max(max, root.width - width);
     const left = Math.max(lowest, Math.min((alignRight ? button.right - width : button.left) - root.left, highest));
     const roomBelow = window.innerHeight - button.bottom - POPOVER_BUTTON_GAP - POPOVER_BOTTOM_INSET;
-    const edge = root.top - POPOVER_GAP;
+    const edge = button.top - POPOVER_BUTTON_GAP;
     const roomAbove = edge - POPOVER_TOP_INSET;
     const below = roomBelow >= Math.min(roomAbove, POPOVER_PREFERRED_HEIGHT);
     setAnchor(
