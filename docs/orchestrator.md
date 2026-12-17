@@ -316,8 +316,9 @@ under the reply, while the text keeps only their words (`plainAnswer`). Both are
 
 The Chat runs in the task permission mode (Starting tasks › Permission mode), so a Connector tool that changes something
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,
-once per message; the answer still lands in the conversation after the owner answers in the Chat. Open Angelo's
-Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
+once per message; the answer still lands in the conversation after the owner answers in the Chat. Choose **Brain** in
+Angelo's menu on desktop and phone or in More on iPad to open its transcript (`orchestrator:assistant:open`).
+Only the hidden assistant Chat displays as Brain. Project runners keep their own titles.
 
 ## Running things in a Project
 

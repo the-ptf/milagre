@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
 import type { AgentSession, ChatMessage, CoordinatorState } from "./model.ts";
 import { chatTitle, comparePins, fullChatTitle, pinOrderAt, shortTitle } from "./chats.mjs";
 
@@ -23,6 +24,16 @@ test("chatTitle prefers the user's name, then the first message's first line", (
   assert.equal(chatTitle({ ...session, title: "   " }, messages), "Fix the login");
   assert.equal(chatTitle(session, []), "main");
   assert.equal(chatTitle(session, [{ id: 3, session_id: 1, body: "x".repeat(80), context: null }]), `${"x".repeat(57)}…`);
+});
+
+test("only Angelo's hidden assistant Chat displays as Brain", () => {
+  const named = { ...session, title: "bochecha" };
+  const assistant = { ...named, orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } };
+  assert.equal(chatTitle(assistant), "Brain");
+  assert.equal(fullChatTitle(assistant), "Brain");
+  assert.equal(chatTitle({ ...named, orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: false } }), "bochecha");
+  assert.equal(chatTitle({ ...named, orchestrator: { taskId: "task", hidden: true } }), "bochecha");
+  assert.equal(chatTitle(named), "bochecha");
 });
 
 test("fullChatTitle keeps a long first line whole and otherwise reads like chatTitle", () => {

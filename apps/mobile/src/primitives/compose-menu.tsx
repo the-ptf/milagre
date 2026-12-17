@@ -14,12 +14,14 @@ import {
   type MenuShapePosition,
 } from "@expo/ui/jetpack-compose";
 import { padding, verticalScroll } from "@expo/ui/jetpack-compose/modifiers";
+import { BrainIcon } from "../icon-data";
+import { Icon as MenuIcon } from "../icons";
 import type { MenuSection } from "./menu";
 
 type Item = MenuSection["items"][number];
 
 const CHECK = require("../../assets/menu-icons/check.xml");
-const CHECK_SIZE = 20;
+const ICON_SIZE = 20;
 const POPUP = { clippingEnabled: false };
 const SHADOW_ROOM = padding(4, 2, 4, 8);
 
@@ -91,7 +93,7 @@ function MenuCard({ items, onSelect, dismiss }: { items: Item[]; onSelect: (id: 
 
 function MenuRow({ item, shape, onSelect, dismiss }: { item: Item; shape: MenuShapePosition; onSelect: (id: string) => void; dismiss: () => void }) {
   const [submenu, setSubmenu] = React.useState(false);
-  const error = useMaterialColors().error;
+  const { error, onSurfaceVariant } = useMaterialColors();
   const colors = item.destructive ? { textColor: error, disabledTextColor: error, leadingIconColor: error, disabledLeadingIconColor: error } : undefined;
   const supporting = item.subtitle ? (
     <DropdownMenuItem.SupportingText>
@@ -147,12 +149,19 @@ function MenuRow({ item, shape, onSelect, dismiss }: { item: Item; shape: MenuSh
           </SelectableDropdownMenuItem.SupportingText>
         ) : null}
         <SelectableDropdownMenuItem.SelectedLeadingIcon>
-          <Icon source={CHECK} size={CHECK_SIZE} />
+          <Icon source={CHECK} size={ICON_SIZE} />
         </SelectableDropdownMenuItem.SelectedLeadingIcon>
       </SelectableDropdownMenuItem>
     );
   return (
     <DropdownMenuItem enabled={!item.disabled} shape={shape} elementColors={colors} onClick={choose}>
+      {item.systemImage === "brain" ? (
+        <DropdownMenuItem.LeadingIcon>
+          <RNHostView matchContents>
+            <MenuIcon icon={BrainIcon} size={ICON_SIZE} color={onSurfaceVariant} />
+          </RNHostView>
+        </DropdownMenuItem.LeadingIcon>
+      ) : null}
       <DropdownMenuItem.Text>
         <Text>{item.title}</Text>
       </DropdownMenuItem.Text>

@@ -155,9 +155,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
         boardShown={!settings.boardHidden}
         onView={selectAngeloView}
         corner={pane ? corner : null}
-        onAssistant={() =>
-          void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
-        }
+        onAssistant={() => void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open Brain: ${error.message}`))}
       />
       {routines ? (
         <div data-orchestrator-routines className="flex min-h-0 flex-1 flex-col">
