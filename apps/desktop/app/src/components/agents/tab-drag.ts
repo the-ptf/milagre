@@ -1,15 +1,15 @@
 import { flushSync } from "react-dom";
-import { DURATION, EASE_OUT } from "../../lib/ease";
+import { DURATION, EASE_IN_OUT } from "../../lib/ease";
 
 const SLOP = 5;
 const EDGE = 40;
 const MAX_SCROLL_STEP = 14;
-const EASE = `cubic-bezier(${EASE_OUT.join(", ")})`;
+const EASE = `cubic-bezier(${EASE_IN_OUT.join(", ")})`;
 
 function slideMs() {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
   const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale"));
-  return DURATION.base * 1000 * (Number.isFinite(scale) ? scale : 1);
+  return DURATION.slow * 1000 * (Number.isFinite(scale) ? scale : 1);
 }
 
 type Slot = { element: HTMLElement; left: number; width: number };
