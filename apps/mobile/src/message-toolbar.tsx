@@ -8,6 +8,8 @@ import { space } from "./design-tokens";
 import { IconButton } from "./ui";
 import { limitReply } from "@milagre/shared/usage-limit";
 
+const buttonSize = 32;
+
 export function MessageToolbar({
   text,
   message,
@@ -34,7 +36,8 @@ export function MessageToolbar({
     },
     [],
   );
-  if (!visible || run || (!text?.trim() && !forkThis) || limitReply(message).only) return null;
+  if (run || (!text?.trim() && !forkThis) || limitReply(message).only) return null;
+  if (!visible) return <View style={{ height: buttonSize }} />;
   async function copy() {
     await Clipboard.setStringAsync(text ?? "");
     setCopied(true);
@@ -43,17 +46,17 @@ export function MessageToolbar({
   }
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, alignSelf: align === "end" ? "flex-end" : "flex-start" }}>
-      {onEdit && <IconButton label="Edit message" icon={PencilEdit02Icon} tone="ink3" size={32} onPress={onEdit} />}
+      {onEdit && <IconButton label="Edit message" icon={PencilEdit02Icon} tone="ink3" size={buttonSize} onPress={onEdit} />}
       {!!text?.trim() && (
         <IconButton
           label={copied ? "Copied message" : "Copy message"}
           icon={copied ? Tick02Icon : Copy01Icon}
           tone={copied ? "green" : "ink3"}
-          size={32}
+          size={buttonSize}
           onPress={() => void copy()}
         />
       )}
-      {forkThis && <IconButton label="Fork Chat from here" icon={GitForkIcon} tone="ink3" size={32} onPress={forkThis} />}
+      {forkThis && <IconButton label="Fork Chat from here" icon={GitForkIcon} tone="ink3" size={buttonSize} onPress={forkThis} />}
     </View>
   );
 }
