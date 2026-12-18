@@ -362,7 +362,7 @@ function createRuntime(options) {
       void subchatEscalation.suggestions
         .closeStale(projectPath, state.sessions)
         .catch((error) => console.warn("Milagre couldn't close a suggestion:", error.message));
-      void diffs.refresh(projectPath).catch(() => {});
+      void diffs.sweep(projectPath).catch(() => {});
     }
     return { path: projectPath, name: projectName(projectPath), git, state };
   }

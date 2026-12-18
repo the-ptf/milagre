@@ -10,6 +10,7 @@ const wrapper = process.env.PERF_TRACE_WRAPPER;
 const isElectron = /Electron|Milagre/.test(path.basename(process.execPath));
 
 if (dir && wrapper && isElectron) {
+  Error.stackTraceLimit = Math.max(Error.stackTraceLimit, 60);
   const role = process.env.ELECTRON_RUN_AS_NODE ? "host" : "main";
   const spawnLog = path.join(dir, `spawns-${role}-${process.pid}.jsonl`);
   const cpuLog = path.join(dir, "cpu.log");
