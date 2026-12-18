@@ -1,5 +1,6 @@
 const { execFile: execute } = require("node:child_process");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { lanes: sharedLanes } = require("../process-lanes.cjs");
 
@@ -63,9 +64,11 @@ function callbackExec(exec) {
 }
 
 /**
- * What `git worktree list` reads, as a stamp from the filesystem: the checkout's `.git`, the repository's HEAD and
- * worktrees folder, and each linked worktree's HEAD and gitdir. Git replaces these files on every add, remove, move
- * or checkout, so a changed list always changes the stamp. Null when `cwd` isn't a checkout's top folder.
+ * What `git worktree list`, a checkout's location and its origin read, as a stamp from the filesystem: the checkout's
+ * `.git`, the repository's HEAD, config and worktrees folder, and each linked worktree's HEAD and gitdir. Git replaces
+ * these files on every add, remove, move, checkout or remote change, so a changed answer always changes the stamp. A
+ * `.git` folder counts by identity alone: Milagre's own lock file in it changes its modified time. Null when `cwd`
+ * isn't a checkout's top folder.
  */
 async function listingStamp(cwd) {
   const stamp = (file) =>
@@ -90,15 +93,20 @@ async function listingStamp(cwd) {
   const names = await fs.readdir(path.join(common, "worktrees")).catch((error) => (error.code === "ENOENT" ? [] : null));
   if (!names) return null;
   const files = [
-    dotGit,
+    ...(entry.isFile() ? [dotGit] : []),
     path.join(common, "HEAD"),
+    path.join(common, "config"),
+    path.join(gitDir, "config.worktree"),
+    path.join(os.homedir(), ".gitconfig"),
     path.join(common, "worktrees"),
     ...names.flatMap((name) => ["HEAD", "gitdir"].map((file) => path.join(common, "worktrees", name, file))),
   ];
-  return `${gitDir}\0${(await Promise.all(files.map(stamp))).join("|")}`;
+  return `${gitDir}\0${entry.ino}\0${(await Promise.all(files.map(stamp))).join("|")}`;
 }
 
 const sharedListings = new Map();
+const sharedLocations = new Map();
+const LOCATION_QUERIES = new Set(["rev-parse --show-toplevel", "rev-parse --git-common-dir", "remote get-url origin"]);
 
 function createGit({
   execFile = execute,
@@ -148,6 +156,7 @@ function createGit({
   }
   async function run(cwd, args, options) {
     if (!isRead(args)) throw new Error(`Git ${args[0]} requires the write surface; this surface is read-only.`);
+    if (!analysisOnly && !options && LOCATION_QUERIES.has(args.join(" "))) return locate(cwd, args);
     if (!analysisOnly) return executeGit(cwd, args, options);
     const filters = await executeGit(cwd, ["config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"]);
     if (!filters.ok && filters.code !== 1) return filters;
@@ -234,6 +243,21 @@ function createGit({
   }
 
   const listings = execFile === execute && env === process.env ? sharedListings : new Map();
+  const locations = execFile === execute && env === process.env ? sharedLocations : new Map();
+  /** A checkout's top folder, common Git folder and origin only change when what `listingStamp` reads does. */
+  async function locate(cwd, args) {
+    const stamp = await listingStamp(cwd);
+    if (!stamp) return executeGit(cwd, args);
+    const key = `${cwd}\0${args.join(" ")}`;
+    let known = locations.get(key);
+    if (known?.stamp !== stamp) {
+      known = { stamp, result: executeGit(cwd, args) };
+      if (locations.size >= 512) locations.delete(locations.keys().next().value);
+      locations.set(key, known);
+      void known.result.then((result) => !result.ok && locations.get(key) === known && locations.delete(key));
+    }
+    return { ...(await known.result) };
+  }
   async function worktreeList(cwd) {
     const stamp = await listingStamp(cwd);
     if (!stamp) return listWorktrees(cwd);
