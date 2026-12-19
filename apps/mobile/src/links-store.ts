@@ -7,13 +7,43 @@ export type LinksState = { available: boolean; links: CanvasLink[]; projects: Re
 
 const linksUnsupported = (error: unknown) => /not available from mobile/i.test((error as Error)?.message ?? "");
 
+/** One of a computer's paired computers. `hostId` is its global id, which a computer too old to send it leaves out. */
+export type FleetComputer = { id: string; name: string; hostId?: string };
+
 const states = new WeakMap<Caller, LinksState>();
+const fleets = new WeakMap<Caller, FleetComputer[]>();
 const listeners = new Set<() => void>();
 const reading = new Map<Caller, { work: Promise<void>; again: boolean }>();
 
+function changed() {
+  view = { linksOf, fleetComputersOf };
+  for (const listener of listeners) listener();
+}
+
 function set(client: Caller, next: LinksState) {
   states.set(client, next);
-  for (const listener of listeners) listener();
+  changed();
+}
+
+export function fleetComputersOf(client: Caller | null): FleetComputer[] | null {
+  return client ? (fleets.get(client) ?? null) : null;
+}
+
+/** Every computer's Links state as of the last change: a new object each time, for useSyncExternalStore. */
+let view = { linksOf, fleetComputersOf };
+export const linksView = () => view;
+
+/** The computer's paired computers that carry a hostId: the ones a Link from it can reach. */
+export async function readFleetComputers(client: Caller): Promise<FleetComputer[]> {
+  try {
+    const listed = await client.call<FleetComputer[]>("orchestrator:computers", []);
+    const computers = Array.isArray(listed) ? listed.filter((computer) => typeof computer?.id === "string" && typeof computer.hostId === "string") : [];
+    fleets.set(client, computers);
+    changed();
+    return computers;
+  } catch {
+    return fleets.get(client) ?? [];
+  }
 }
 
 export function linksOf(client: Caller | null): LinksState | null {
@@ -46,6 +76,11 @@ export function refreshLinks(client: Caller): Promise<void> {
   })();
   reading.set(client, entry);
   return entry.work;
+}
+
+/** Reads the computer's Links unless a good copy is already kept: a missing or unavailable one is read again. */
+export function ensureLinks(client: Caller): Promise<void> {
+  return linksOf(client)?.available ? Promise.resolve() : refreshLinks(client);
 }
 
 async function read(client: Caller) {

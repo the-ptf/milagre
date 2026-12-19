@@ -157,7 +157,7 @@ test("the first registry list scans existing coordination files once", async (t)
   assert.equal((await registry.list()).length, 2);
 });
 
-test("Links and Worktree positions survive restart and removed Worktrees lose their Links", async (t) => {
+test("Links and Worktree positions survive restart and removed Worktrees lose their Links; Links to another computer stay until it goes", async (t) => {
   const root = await fixture(t);
   const first = await repository(root, "first");
   const second = await repository(root, "second");
@@ -173,9 +173,81 @@ test("Links and Worktree positions survive restart and removed Worktrees lose th
   const reopened = createProjectRegistry(file, { roots: [] });
   assert.equal((await reopened.snapshot()).links.length, 1);
   assert.deepEqual((await reopened.snapshot()).worktreePositions[a.id][first.linked], { x: 24, y: 80 });
+  const studio = { host: "studio-host", project_id: "/Users/studio/web/.git", worktree_path: "/Users/studio/web" };
+  await reopened.addLink({ project_id: b.id, worktree_path: second.main }, studio, active);
+  await reopened.add(await resolveProject(second.main));
   await reopened.pruneLinks({ ...active, [a.id]: [first.main] });
-  assert.deepEqual((await reopened.snapshot()).links, []);
+  assert.deepEqual(
+    (await reopened.snapshot()).links.map((link) => link.b),
+    [studio],
+    "the other computer's end can't be checked here, so its Link stays",
+  );
   assert.equal((await reopened.snapshot()).worktreePositions[a.id][first.linked], undefined);
+  assert.deepEqual(await reopened.keepHostLinks(["studio-host"]), [], "a Link to a computer still paired stays");
+  assert.deepEqual((await reopened.removeHostLinks("other-host")).length, 0);
+  assert.deepEqual(
+    (await reopened.removeHostLinks("studio-host")).map((link) => link.b.host),
+    ["studio-host"],
+  );
+  assert.deepEqual((await reopened.snapshot()).links, []);
+  await reopened.addLink({ project_id: b.id, worktree_path: second.main }, studio, active);
+  assert.deepEqual(
+    (await reopened.keepHostLinks(["laptop-host"])).map((link) => link.b.host),
+    ["studio-host"],
+    "a Link to a computer no longer paired goes",
+  );
+  assert.deepEqual((await reopened.snapshot()).links, []);
+});
+
+test("a Link to another computer is kept where a Milagre from before Fleet Links can't read it, and an old file is moved there", async (t) => {
+  const root = await fixture(t);
+  const first = await repository(root, "first");
+  const second = await repository(root, "second");
+  const file = path.join(root, "userData", "project-registry.json");
+  const registry = createProjectRegistry(file, { roots: [] });
+  const a = await resolveProject(first.main);
+  const b = await resolveProject(second.main);
+  await registry.add(a);
+  await registry.add(b);
+  const active = { [a.id]: [first.main, first.linked], [b.id]: [second.main, second.linked] };
+  const studio = { host: "studio-host", project_id: b.id, worktree_path: second.main };
+  await registry.addLink({ project_id: a.id, worktree_path: first.main }, { project_id: b.id }, active);
+  await registry.addLink({ project_id: a.id, worktree_path: first.main }, studio, active);
+  const written = JSON.parse(await fs.readFile(file, "utf8"));
+  assert.deepEqual(
+    written.links.map((link) => link.b),
+    [{ project_id: b.id }],
+  );
+  assert.deepEqual(
+    written.remoteLinks.map((link) => link.b),
+    [studio],
+  );
+  assert.deepEqual(
+    (await registry.snapshot()).links.map((link) => link.b),
+    [{ project_id: b.id }, studio],
+  );
+  await registry.pruneLinks(active);
+  assert.equal((await registry.snapshot()).links.length, 2, "pruning keeps the Link to another computer");
+
+  await fs.writeFile(file, JSON.stringify({ ...written, links: [...written.links, ...written.remoteLinks], remoteLinks: undefined }));
+  const reopened = createProjectRegistry(file, { roots: [] });
+  assert.deepEqual(
+    (await reopened.snapshot()).links.map((link) => link.b),
+    [{ project_id: b.id }, studio],
+  );
+  await reopened.pruneLinks(active);
+  const migrated = JSON.parse(await fs.readFile(file, "utf8"));
+  assert.deepEqual(
+    migrated.links.map((link) => link.b),
+    [{ project_id: b.id }],
+  );
+  assert.deepEqual(
+    migrated.remoteLinks.map((link) => link.b),
+    [studio],
+  );
+  await reopened.removeHostLinks("studio-host");
+  assert.equal(JSON.parse(await fs.readFile(file, "utf8")).remoteLinks, undefined);
+  assert.equal((await reopened.snapshot()).links.length, 1);
 });
 
 test("resolveProject opens a folder outside Git as its own Project, but never a disk's root", async () => {

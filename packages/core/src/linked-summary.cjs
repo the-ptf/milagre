@@ -18,7 +18,14 @@ function chatLine(chat, replyChars) {
   return `- Chat ${chat.ref} "${clip(chat.title, 80)}" · ${chat.provider ?? "agent"} · ${STATUS[chat.status] ?? chat.status}${background}${receiveOnly}${reply}`;
 }
 
+function remoteBlock(side) {
+  const head = side.worktree ? `## ${side.project} on ${side.computer} · worktree ${side.worktree}` : `## All of ${side.project} on ${side.computer}`;
+  const ask = side.worktree ? `worktree "${side.worktree}"` : `computer "${side.computer}" and one of its Worktrees from linked_overview`;
+  return `${head}\n- On another computer: its Chats and files can't be read from here. To ask its agent, delegate with ${ask}.`;
+}
+
 function sideBlock(side, chats, omitted, caps) {
+  if (side.remote) return remoteBlock(side);
   const diff = side.diff ? ` · +${side.diff.added} −${side.diff.removed}` : "";
   const lines = [`## ${side.project} · branch ${side.branch} · worktree ${side.worktree}${diff}`];
   lines.push(...chats.map((chat) => chatLine(chat, caps.reply)));

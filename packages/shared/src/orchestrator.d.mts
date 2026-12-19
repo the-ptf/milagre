@@ -303,6 +303,8 @@ export interface OrchestratorProject {
 export interface OrchestratorComputer {
   id: string;
   name: string;
+  /** The computer's global id, the same one the phone and every paired computer see. */
+  hostId?: string;
   online: boolean;
   cpu: number | null;
   memoryFree: number | null;

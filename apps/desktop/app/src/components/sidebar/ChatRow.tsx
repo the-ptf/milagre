@@ -557,7 +557,7 @@ const ChatRowBody = memo(function ChatRowBody({
 
         {doneable && !renaming && !shortcutHint && !archiving && (
           <div
-            className={`absolute z-30 flex items-center gap-0.5 ${inbox ? "right-4 top-2" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""}`}
+            className={`absolute z-30 flex items-center gap-0.5 ${inbox ? "right-4 top-2" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""} [:root[data-chat-drag]_&]:invisible`}
           >
             {snoozable && (
               <ChatRowSnooze
