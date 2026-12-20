@@ -162,7 +162,7 @@ pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> E
         IconSize::S12,
         t.ink3,
     ));
-    let thought = if s.settings.store.expand_reasoning { super::signoff::live_thought_line(steps) } else { String::new() };
+    let thought = if s.chat_column.expand_reasoning { super::signoff::live_thought_line(steps) } else { String::new() };
     let line = rune::TextStyle { line_height: 18.6, ..look.ui(weight(TEXT_12, REGULAR)) };
     col()
         .key("chat/run")

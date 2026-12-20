@@ -47,6 +47,8 @@ pub struct ColumnState {
     pub typed: BTreeMap<String, TextEdit>,
     /// The question shown when several are asked together.
     pub question_tab: usize,
+    /// Settings › Chat's Always expand reasoning, as the column last saw it: the live thought line shows with it.
+    pub expand_reasoning: bool,
     /// Choices on pending questions, kept across Chats.
     pub remembered: super::question_memory::Remembered,
     /// The message whose Copy and Fork show, picked by a click, and the transcript state it was picked in.
@@ -186,8 +188,15 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         }
     }
     super::question_memory::sweep(s);
-    if std::mem::take(&mut s.chat_column.pills.documents.refocus) && tx.focused().is_none_or(|key| key.starts_with("pills/documents")) {
-        tx.focus(crate::workspace::chat::composer::prompt_key(s), false);
+    if s.chat_column.expand_reasoning != s.settings.store.expand_reasoning {
+        s.chat_column.expand_reasoning = s.settings.store.expand_reasoning;
+        changed = true;
+    }
+    if s.chat_column.pills.documents.refocus {
+        s.chat_column.pills.documents.refocus = false;
+        if tx.focused().is_none_or(|key| key.starts_with("pills/documents")) {
+            tx.focus(crate::workspace::chat::composer::prompt_key(s), false);
+        }
     }
     if s.chat_column.opened.get().is_none() {
         s.chat_column.opened.set(Some(clock));

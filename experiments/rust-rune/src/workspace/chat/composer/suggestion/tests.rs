@@ -54,7 +54,7 @@ fn accept_confirms_then_leaves_after_three_seconds_and_undo_takes_it_back() {
     assert!(rt.presented(view::ACCEPT).is_some(), "the suggestion is pending again");
     press(&mut rt, view::ACCEPT);
     settle(&mut rt);
-    assert!(rt.state.angelo.suggestion.hovered, "the pointer still rests on the tray, so it stays");
+    assert!(rt.state.suggestion.hovered, "the pointer still rests on the tray, so it stays");
     rt.pointer_move(2.0, 2.0);
     settle(&mut rt);
     assert!(rt.state.timers.pending("composer/suggestion/hide"), "the hide timer is armed");

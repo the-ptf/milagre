@@ -110,6 +110,8 @@ pub struct State {
     pub pull_requests: Tracked<crate::pull_requests::PullRequests>,
     /// Angelo: what the window knows of it, and its page (`angelo`).
     pub angelo: Tracked<crate::angelo::Angelo>,
+    /// The separate-task suggestion tray over a Chat's prompt.
+    pub suggestion: Tracked<crate::workspace::chat::composer::suggestion::Memory>,
     /// The startup splash, while the live window waits for its first snapshot (`ui::splash`).
     pub boot: Tracked<crate::ui::splash::Boot>,
     /// Workspace tabs: each Worktree's tab set and the strip's own state (`workspace::tabs`).
@@ -182,6 +184,7 @@ impl State {
             link: Tracked::new(Default::default()),
             pull_requests: Tracked::new(Default::default()),
             angelo: Tracked::new(Default::default()),
+            suggestion: Tracked::new(Default::default()),
             boot: Tracked::new(Default::default()),
             tabs: Tracked::new(Default::default()),
         }

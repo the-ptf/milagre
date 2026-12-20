@@ -29,6 +29,8 @@ pub struct Memory {
     pub busy: bool,
     failure: Option<(String, String)>,
     expanded: Option<String>,
+    /// What the tray draws, kept here so the composer reads only this, not Angelo's whole snapshot.
+    pub card: Option<Shown>,
 }
 
 /// `canRetractSuggestion`: the task hasn't started, so Undo can take it back.
@@ -43,14 +45,15 @@ pub fn can_retract(task: Option<&Task>) -> bool {
 }
 
 /// What the tray shows.
-pub struct Shown<'a> {
-    pub entry: &'a WorkSuggestion,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub entry: WorkSuggestion,
     pub accepted: bool,
     pub expanded: bool,
-    pub task: Option<&'a Task>,
-    pub error: &'a str,
-    pub name: &'a str,
-    pub color: &'a str,
+    pub can_undo: bool,
+    pub error: String,
+    pub name: String,
+    pub color: String,
 }
 
 fn entry(s: &State) -> Option<&WorkSuggestion> {
@@ -67,7 +70,7 @@ fn entry(s: &State) -> Option<&WorkSuggestion> {
 }
 
 fn is_accepted(s: &State, entry: &WorkSuggestion) -> bool {
-    let memory = &s.angelo.suggestion;
+    let memory = &s.suggestion;
     entry.status == "accepted"
         && memory.pending.as_deref() == Some(entry.id.as_str())
         && memory.hidden.as_deref() != Some(entry.id.as_str())
@@ -84,7 +87,7 @@ fn held_back(s: &State) -> bool {
 }
 
 /// The tray's contents, or nothing while it is hidden or has no suggestion.
-pub fn shown(s: &State) -> Option<Shown<'_>> {
+pub fn shown(s: &State) -> Option<Shown> {
     if held_back(s) {
         return None;
     }
@@ -93,52 +96,70 @@ pub fn shown(s: &State) -> Option<Shown<'_>> {
     if entry.status != "pending" && !accepted {
         return None;
     }
-    let memory = &s.angelo.suggestion;
+    let memory = &s.suggestion;
     let snapshot = &s.angelo.snapshot;
     let task = accepted.then(|| snapshot.tasks.iter().find(|task| task.id == entry.id)).flatten();
     let expanded = entry.permission_mode.is_some() && memory.expanded.as_deref() == Some(entry.id.as_str()) && !accepted;
     let error = memory.failure.as_ref().filter(|(id, _)| *id == entry.id).map_or("", |(_, message)| message.as_str());
-    Some(Shown { entry, accepted, expanded, task, error, name: &snapshot.name, color: &snapshot.color })
+    Some(Shown {
+        entry: entry.clone(),
+        accepted,
+        expanded,
+        can_undo: can_retract(task),
+        error: error.to_owned(),
+        name: snapshot.name.clone(),
+        color: snapshot.color.clone(),
+    })
 }
 
 /// Follows the snapshot: a new pending suggestion starts clean, and an accepted one leaves after its confirmation.
 /// It writes the tracked state only when something changed, so a quiet frame leaves the composer as it was.
 pub fn poll(s: &mut State) -> bool {
+    let mut changed = refresh(s);
     let Some(entry) = entry(s).cloned() else {
         if s.timers.pending(HIDE) {
             s.timers.cancel(HIDE);
         }
-        return false;
+        return changed;
     };
-    let mut changed = false;
-    if entry.status == "pending" && s.angelo.suggestion.pending.as_deref() != Some(entry.id.as_str()) {
-        let memory = &mut s.angelo.suggestion;
+    if entry.status == "pending" && s.suggestion.pending.as_deref() != Some(entry.id.as_str()) {
+        let memory = &mut s.suggestion;
         memory.pending = Some(entry.id.clone());
         memory.failure = None;
         memory.hovered = false;
         changed = true;
     }
-    let memory = &s.angelo.suggestion;
+    let memory = &s.suggestion;
     if is_accepted(s, &entry) && !memory.hovered && !memory.busy {
         if !s.timers.pending(HIDE) {
             s.timers.after(HIDE, CONFIRMATION, |s| {
-                let memory = &s.angelo.suggestion;
+                let memory = &s.suggestion;
                 if !memory.hovered && !memory.busy {
                     let pending = memory.pending.clone();
-                    s.angelo.suggestion.hidden = pending;
+                    s.suggestion.hidden = pending;
                 }
             });
         }
     } else if s.timers.pending(HIDE) {
         s.timers.cancel(HIDE);
     }
+    changed |= refresh(s);
     changed
+}
+
+fn refresh(s: &mut State) -> bool {
+    let card = shown(s);
+    if s.suggestion.card == card {
+        return false;
+    }
+    s.suggestion.card = card;
+    true
 }
 
 /// The pointer rests on the tray, or leaves it.
 pub fn hover(s: &mut State, inside: bool) {
-    if s.angelo.suggestion.hovered != inside {
-        s.angelo.suggestion.hovered = inside;
+    if s.suggestion.hovered != inside {
+        s.suggestion.hovered = inside;
     }
 }
 
@@ -148,7 +169,7 @@ impl State {
         let Some(shown) = shown(self) else { return };
         let id = shown.entry.id.clone();
         let open = shown.expanded;
-        self.angelo.suggestion.expanded = (!open).then_some(id);
+        self.suggestion.expanded = (!open).then_some(id);
     }
 
     /// Accept, or Accept with its brief while that is open (`accept`).
@@ -160,20 +181,20 @@ impl State {
 
     /// `act`: asks the host to settle the suggestion; a refusal shows under the line.
     pub fn suggestion_act(&mut self, action: &'static str) {
-        if self.angelo.suggestion.busy {
+        if self.suggestion.busy {
             return;
         }
         let Some(id) = entry(self).map(|entry| entry.id.clone()) else { return };
-        let memory = &mut self.angelo.suggestion;
+        let memory = &mut self.suggestion;
         memory.busy = true;
         memory.failure = None;
         let asked = id.clone();
         self.settings_request(RESOLVE, LOCAL, "orchestrator:suggestion:resolve", json!([id, action]), move |s, answer| {
-            s.angelo.suggestion.busy = false;
+            s.suggestion.busy = false;
             if let Err(error) = answer {
                 let raw = error.to_string();
                 let message = crate::logic::activity::send_retry::ipc_error_message(&raw);
-                s.angelo.suggestion.failure = Some((asked.clone(), message.to_owned()));
+                s.suggestion.failure = Some((asked.clone(), message.to_owned()));
             }
             s.angelo_read();
         });
@@ -182,7 +203,8 @@ impl State {
     /// Open: the task's Chat, else Angelo's page.
     pub fn suggestion_open(&mut self, tx: &mut rune::Tx) {
         let Some(shown) = shown(self) else { return };
-        let key = shown.task.and_then(|task| self.task_chat_key(task));
+        let task = self.angelo.snapshot.tasks.iter().find(|task| task.id == shown.entry.id).cloned();
+        let key = task.and_then(|task| self.task_chat_key(&task));
         match key {
             Some(key) => self.open_chat(&key),
             None => self.open_angelo(tx),
@@ -238,6 +260,6 @@ pub mod scenes {
         let id = s.angelo.snapshot.suggestions.first().map(|item| item.id.clone()).unwrap_or_default();
         let _ = s.settings_call("local", "orchestrator:suggestion:resolve", json!([id, "accept"]));
         s.angelo_read();
-        s.angelo.suggestion.pending = Some(id);
+        s.suggestion.pending = Some(id);
     }
 }

@@ -125,8 +125,6 @@ pub struct Angelo {
     /// Where a closed field's last edits land.
     pub scratch: TextEdit,
     pub quick: Option<quick::Quick>,
-    /// The separate-task suggestion tray over a Chat's prompt.
-    pub suggestion: crate::workspace::chat::composer::suggestion::Memory,
 }
 
 /// The header's View tabs (`View`).

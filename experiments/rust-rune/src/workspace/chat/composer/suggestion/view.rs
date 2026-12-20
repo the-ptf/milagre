@@ -35,9 +35,9 @@ fn keys(look: Look, label: &str, keys: &str, primary: bool) -> El {
         .child(text(keys.to_owned()).font(look.ui(weight(TEXT_12, REGULAR))).color(muted).nowrap())
 }
 
-fn line(look: Look, shown: &Shown<'_>) -> El {
+fn line(look: Look, shown: &Shown) -> El {
     let t = look.t;
-    let name = text(shown.name.to_owned()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).nowrap();
+    let name = text(shown.name.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).nowrap();
     let rest = |words: String| text(words).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).nowrap().truncate().shrink();
     if shown.accepted {
         return row()
@@ -64,9 +64,9 @@ fn line(look: Look, shown: &Shown<'_>) -> El {
         .child(rest(format!("· Separate task? {title}")))
 }
 
-fn buttons(look: Look, shown: &Shown<'_>, busy: bool, mac: bool) -> El {
+fn buttons(look: Look, shown: &Shown, busy: bool, mac: bool) -> El {
     if shown.accepted {
-        let can_undo = super::can_retract(shown.task);
+        let can_undo = shown.can_undo;
         return row()
             .gap(8.0)
             .center_y()
@@ -116,18 +116,18 @@ fn keyed(look: Look, key: &str, variant: Variant, busy: bool, content: El, label
 
 /// The tray over the prompt, while a suggestion is pending or just accepted.
 pub fn tray(s: &State, look: Look) -> Option<El> {
-    let shown = super::shown(s)?;
+    let shown = s.suggestion.card.as_ref()?;
     let t = look.t;
-    let busy = s.angelo.suggestion.busy;
+    let busy = s.suggestion.busy;
     let mac = cfg!(target_os = "macos");
     let top = row()
         .w_full()
         .min_h(32.0)
         .gap(8.0)
         .center_y()
-        .child(mascot(look, 20.0, shown.color))
-        .child(line(look, &shown))
-        .child(buttons(look, &shown, busy, mac));
+        .child(mascot(look, 20.0, &shown.color))
+        .child(line(look, shown))
+        .child(buttons(look, shown, busy, mac));
     let brief = shown.expanded.then(|| {
         let mode = shown.entry.permission_mode.clone().unwrap_or_default();
         let body = format!("{}\n{}\nPermission mode: {mode}", shown.entry.title, shown.entry.brief);
@@ -140,7 +140,7 @@ pub fn tray(s: &State, look: Look) -> Option<El> {
             .child(text(body).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).wrap().selectable(true))
     });
     let error =
-        (!shown.error.is_empty()).then(|| text(shown.error.to_owned()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap());
+        (!shown.error.is_empty()).then(|| text(shown.error.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap());
     let tray = col()
         .key(TRAY)
         .self_stretch()

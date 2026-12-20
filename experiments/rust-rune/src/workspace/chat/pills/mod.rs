@@ -298,8 +298,7 @@ pub fn row_view(s: &State, look: Look, column: f32) -> El {
     }
     let pills =
         row().key("pills").w_full().max_w(column).gap(8.0).mb(ROW_GAP).items_center().children(left).child(el().grow(1.0)).children(right);
-    if s.surfaces.is_open(crate::workspace::chat::composer::MODEL_CHIP) || crate::workspace::chat::composer::suggestion::shown(s).is_some()
-    {
+    if s.surfaces.is_open(crate::workspace::chat::composer::MODEL_CHIP) || s.suggestion.card.is_some() {
         pills.opacity(0.0).a11y_hidden()
     } else {
         pills
