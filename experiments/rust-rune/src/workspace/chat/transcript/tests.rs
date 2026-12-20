@@ -782,3 +782,30 @@ fn the_limit_card_names_the_providers_reset_and_has_no_copy_or_fork_row() {
     let last = rt.state.model.chat.thread.messages.last().expect("the limited reply").id;
     assert!(rt.presented(&format!("chat/row/m{last}/actions")).is_none(), "no empty action row under the card");
 }
+
+#[test]
+fn the_live_thought_line_shows_only_with_expanded_reasoning() {
+    let steps = |s: &mut State| {
+        s.model.edit_chat(|chat| {
+            let run = chat.thread.run.as_mut().expect("a run");
+            run.approvals.clear();
+            let mut thought = ChatStep {
+                id: "t".into(),
+                kind: Some(StepKind::Thinking),
+                detail: Some("Checking the daemon. Then more.".into()),
+                ..ChatStep::default()
+            };
+            thought.status = StepStatus::Done;
+            let call = ChatStep { id: "c".into(), kind: Some(StepKind::Other), status: StepStatus::Running, ..ChatStep::default() };
+            run.steps = vec![thought, call];
+            run.text = "".into();
+        });
+    };
+    let (rt, _) = runtime_with(steps);
+    assert!(rt.presented("chat/run/thought").is_none(), "folded reasoning keeps the line away");
+    let (rt, _) = runtime_with(|s| {
+        steps(s);
+        s.settings.store.expand_reasoning = true;
+    });
+    assert!(rt.presented("chat/run/thought").is_some());
+}
