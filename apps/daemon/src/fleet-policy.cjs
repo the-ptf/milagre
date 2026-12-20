@@ -27,28 +27,35 @@ const scopedRoutes = new Set(["/snapshot", "/chat-messages", "/message", "/runs"
 const allScopeRoutes = new Set(["/search-all", "/attention", "/inbox", "/live"]);
 const filePath = require("node:path");
 const fs = require("node:fs/promises");
-async function sharedRoots(projects, invoke, { skipUnopened = false } = {}) {
+async function sharedRoots(projects, invoke, { skipUnopened = false, skipped = [] } = {}) {
   const roots = await Promise.all(
     projects.map(async (project) => {
       try {
         return [project, ...(await invoke("project:worktree-paths", [project]))];
       } catch (error) {
-        if (skipUnopened && error.message === "Open the project before reading its worktrees.") return [];
-        throw error;
+        if (!skipUnopened || error.message !== "Open the project before reading its worktrees.") throw error;
+        skipped.push({ project, error });
+        return [];
       }
     }),
   );
   return [...new Set(roots.flat())];
 }
 async function projectFile(method, args, invoke, projects) {
-  const roots = await sharedRoots(projects, invoke);
   if (method === "project:files") {
-    if (!roots.includes(args[0])) refused();
+    if (!(await sharedRoots(projects, invoke)).includes(args[0])) refused();
     return invoke(method, args);
   }
+  const skipped = [];
+  const roots = await sharedRoots(projects, invoke, { skipUnopened: true, skipped });
   if (typeof args[0] !== "string" || !filePath.isAbsolute(args[0])) refused();
   const data = await fs.realpath(args[0]);
-  if (!(await within(roots, data))) refused();
+  if (!(await within(roots, data))) {
+    const owners = await Promise.all(skipped.map(async (entry) => ((await within([entry.project], data)) ? entry : null)));
+    const unopened = owners.find(Boolean) ?? (roots.length ? null : skipped[0]);
+    if (unopened) throw unopened.error;
+    refused();
+  }
   return invoke(method, [data, ...args.slice(1)]);
 }
 async function within(roots, data) {

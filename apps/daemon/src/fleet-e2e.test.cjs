@@ -311,6 +311,42 @@ test("a picture sends through Fleet even when a different shared Project is unop
   await assert.rejects(policy.call("project:files", [project], invoke), /Open the project before reading its worktrees/);
 });
 
+for (const action of ["attachment:preview", "attachment:read"]) {
+  test(`${action} serves a file in an open shared Project while another shared Project is unopened`, async (t) => {
+    const fs = require("node:fs/promises");
+    const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-attachment-"));
+    t.after(() => fs.rm(home, { recursive: true, force: true }));
+    const open = path.join(home, "open"),
+      closed = path.join(home, "closed"),
+      outside = path.join(home, "outside.txt"),
+      file = path.join(open, "notes.txt");
+    await fs.mkdir(open);
+    await fs.mkdir(closed);
+    await fs.writeFile(outside, "private");
+    await fs.writeFile(file, "shared");
+    await fs.writeFile(path.join(closed, "notes.txt"), "closed");
+    await fs.symlink(outside, path.join(open, "shortcut.txt"));
+    const served = [];
+    const invoke = async (method, [arg]) => {
+      if (method === "project:worktree-paths") {
+        if (arg === closed) throw new Error("Open the project before reading its worktrees.");
+        return [arg];
+      }
+      assert.equal(method, action);
+      served.push(arg);
+      return fs.readFile(arg, "utf8");
+    };
+    const policy = (projects) => require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects }));
+    const both = policy([open, closed]);
+    assert.equal(await both.call(action, [file], invoke), "shared");
+    await assert.rejects(both.call(action, [outside], invoke), { status: 403 });
+    await assert.rejects(both.call(action, [path.join(open, "shortcut.txt")], invoke), { status: 403 });
+    await assert.rejects(both.call(action, [path.join(closed, "notes.txt")], invoke), /Open the project before reading its worktrees/);
+    await assert.rejects(policy([closed]).call(action, [outside], invoke), /Open the project before reading its worktrees/);
+    assert.deepEqual(served, [await fs.realpath(file)]);
+  });
+}
+
 test("a reconnected Fleet desktop can confirm a saved Link picture without authorizing a new send", async () => {
   const linkId = "11111111-1111-1111-1111-111111111111";
   const policy = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [] }));
