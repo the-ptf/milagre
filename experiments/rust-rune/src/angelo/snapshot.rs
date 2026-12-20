@@ -145,6 +145,16 @@ pub struct Task {
     pub images: u32,
     pub limit: Option<Limit>,
     pub routine: Option<String>,
+    pub room: Option<Room>,
+    pub checks: Vec<super::checks::Check>,
+}
+
+/// The room Angelo measured on the computer it placed a task on (`normalizeTaskRoom`): fractions and a count.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub cpu: Option<f64>,
+    pub memory_free: Option<f64>,
+    pub agents: Option<u32>,
 }
 
 /// A role a task can take; only those with a provider and model are active (`activeRoles`).
@@ -152,6 +162,7 @@ pub struct Task {
 pub struct Role {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub active: bool,
 }
 
@@ -273,6 +284,32 @@ fn idea(raw: &Value) -> Option<Idea> {
     })
 }
 
+fn parse_room(raw: &Value) -> Option<Room> {
+    let fraction = |key: &str| raw[key].as_f64().filter(|value| value.is_finite()).map(|value| value.clamp(0.0, 1.0));
+    let agents = raw["agents"].as_u64().map(|count| count as u32);
+    let room = Room { cpu: fraction("cpu"), memory_free: fraction("memoryFree"), agents };
+    (room.cpu.is_some() || room.memory_free.is_some() || room.agents.is_some()).then_some(room)
+}
+
+/// `taskRoomFacts`: "85% CPU free", "40% memory free", "2 agents running".
+pub fn room_facts(room: Option<&Room>) -> Vec<String> {
+    let Some(room) = room else { return Vec::new() };
+    let mut facts = Vec::new();
+    if let Some(cpu) = room.cpu {
+        facts.push(format!("{}% CPU free", ((1.0 - cpu) * 100.0).round()));
+    }
+    if let Some(free) = room.memory_free {
+        facts.push(format!("{}% memory free", (free * 100.0).round()));
+    }
+    match room.agents {
+        Some(0) => facts.push("No agents running".into()),
+        Some(1) => facts.push("1 agent running".into()),
+        Some(count) => facts.push(format!("{count} agents running")),
+        None => {}
+    }
+    facts
+}
+
 pub fn parse_task(t: &Value) -> Task {
     let reason = &t["reason"];
     Task {
@@ -315,6 +352,8 @@ pub fn parse_task(t: &Value) -> Task {
             .get("limit")
             .and_then(|limit| Some(Limit { provider: opt_text(limit, "provider")?, resets_at: opt_text(limit, "resetsAt") })),
         routine: routine_name(t),
+        room: parse_room(&t["room"]),
+        checks: super::checks::normalize(t.get("checks")),
     }
 }
 
@@ -335,6 +374,7 @@ impl Snapshot {
                 .map(|role| Role {
                     id: text_of(role, "id"),
                     name: text_of(role, "name"),
+                    description: text_of(role, "description"),
                     active: opt_text(role, "provider").is_some() && opt_text(role, "model").is_some(),
                 })
                 .collect(),

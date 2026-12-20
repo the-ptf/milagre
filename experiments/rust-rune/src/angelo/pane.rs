@@ -14,39 +14,12 @@ use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{lifted, shadow_card};
 use crate::theme::metrics::RADIUS_WINDOW;
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
+use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_13, TEXT_15, weight};
 use crate::ui::button::IconButton;
 use crate::ui::overlay::menu::{icon_action, icon_box, menu};
 use crate::ui::overlay::{Access, Layer, Spot};
 
 const MENU: &str = "angelo/pane/menu";
-
-/// `accountReason`.
-fn account_reason(why: Option<&str>, account: Option<&str>) -> Option<String> {
-    let Some(account) = account else { return why.map(str::to_string) };
-    Some(match why {
-        None => format!("Uses {account}"),
-        Some(why) => {
-            let mut chars = why.chars();
-            let first = chars.next().map(|c| c.to_lowercase().collect::<String>()).unwrap_or_default();
-            format!("Uses {account}: {first}{}", chars.as_str())
-        }
-    })
-}
-
-/// `routeReason`: why the router picked the Project, role, account and computer, one sentence each.
-pub fn route_reason(task: &Task, here: &str, account: Option<&str>) -> String {
-    let computer = task.reason.computer.clone().unwrap_or_else(|| format!("Runs on {}", task.computer.as_deref().unwrap_or(here)));
-    let parts =
-        [task.reason.project.clone(), task.reason.role.clone(), account_reason(task.reason.account.as_deref(), account), Some(computer)];
-    let parts: Vec<String> = parts
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .map(|part| part.strip_suffix('.').unwrap_or(&part).to_string())
-        .collect();
-    format!("{}.", parts.join(". "))
-}
 
 /// `accountLabel`.
 pub fn account_label(s: &State, id: Option<&str>) -> String {
@@ -164,33 +137,6 @@ fn task_menu(s: &State, look: Look, task: &Task, key: &str, layer: &mut Layer) -
     menu(look, Spot::of(&s.surfaces, MENU, "Task actions"), trigger, rows, access, layer)
 }
 
-fn why(s: &State, look: Look, task: &Task) -> El {
-    let t = look.t;
-    let font = look.ui(weight(TEXT_12, REGULAR));
-    let account = account_label(s, task.account.as_deref());
-    let mut line = row().key("angelo/pane/why/route").gap(6.0).center_y().min_w(0.0).child(crate::settings::angelo::look::mascot(
-        look,
-        14.0,
-        &s.angelo.snapshot.color,
-    ));
-    if let Some(role) = s.angelo.snapshot.role(&task.role) {
-        line = line.child(text(role.name.clone()).font(font).color(t.ink2)).child(text("\u{b7}").font(font).color(t.ink3));
-    }
-    line = line
-        .child(text(super::route_label(s, task)).font(font).color(t.ink2).truncate().min_w(64.0).shrink())
-        .child(text("\u{b7}").font(font).color(t.ink3))
-        .child(text(account.clone()).font(font).color(t.ink2).truncate().min_w(48.0).shrink());
-    let here = s.sidebar.data.computers.name_of(crate::data::LOCAL).to_string();
-    let reason = route_reason(task, &here, Some(&account));
-    col()
-        .key("angelo/pane/why")
-        .gap(4.0)
-        .px(10.0)
-        .pb(2.0)
-        .child(line)
-        .child(text(reason).key("angelo/pane/why/reason").font(font).color(t.ink3).wrap())
-}
-
 /// `OrchestratorTaskHeader`.
 fn task_header(s: &State, look: Look, task: &Task, key: &str, layer: &mut Layer) -> El {
     let t = look.t;
@@ -220,7 +166,7 @@ fn task_header(s: &State, look: Look, task: &Task, key: &str, layer: &mut Layer)
     let top = row().gap(4.0).center_y().w_full().child(back).child(route).child(el().grow(1.0)).child(task_menu(s, look, task, key, layer));
     let header =
         col().key("angelo/pane/header").role("banner").label(task.title.clone()).w_full().gap(6.0).py(8.0).pr(8.0).pl(12.0).child(top);
-    if open { header.child(why(s, look, task)) } else { header }
+    if open { header.child(super::route::view(s, look, task, layer)) } else { header }
 }
 
 /// `RunChatHeader` for a Chat that isn't a task's: its title and Close.

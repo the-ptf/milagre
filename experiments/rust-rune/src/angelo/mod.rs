@@ -19,6 +19,7 @@ pub mod pane;
 pub(crate) mod photos;
 pub mod queue;
 pub mod quick;
+mod route;
 pub mod row;
 pub mod scenes;
 pub mod side;

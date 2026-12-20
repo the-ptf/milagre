@@ -2,8 +2,6 @@ use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
 use super::Task;
-use super::pane::route_reason;
-use super::snapshot::Reason;
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::LOCAL;
 use crate::data::fixture::{FixtureSource, NOW};
@@ -41,25 +39,6 @@ fn key_of(rt: &Runtime<State>, id: &str) -> String {
 
 fn tree(rt: &Runtime<State>) -> String {
     format!("{:?}", rt.accessibility_tree())
-}
-
-#[test]
-fn the_route_reason_reads_one_sentence_per_choice() {
-    let task = Task {
-        reason: Reason {
-            project: Some("The prompt names fieldnotes.".into()),
-            role: Some("It changes code".into()),
-            account: Some("Claude has the most left".into()),
-            computer: None,
-        },
-        ..Task::default()
-    };
-    assert_eq!(
-        route_reason(&task, "this computer", Some("Work")),
-        "The prompt names fieldnotes. It changes code. Uses Work: claude has the most left. Runs on this computer."
-    );
-    let elsewhere = Task { computer: Some("Mac Studio".into()), ..Task::default() };
-    assert_eq!(route_reason(&elsewhere, "this computer", None), "Runs on Mac Studio.");
 }
 
 #[test]
@@ -109,16 +88,24 @@ fn the_board_opens_a_card_beside_it() {
 }
 
 #[test]
-fn the_project_button_shows_how_the_task_was_routed() {
+fn the_project_button_shows_the_routing_row_and_its_hover_cards() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
     press(&mut rt, "angelo/task/t-74", 2.0);
-    assert!(rt.find("angelo/pane/why").is_none());
+    assert!(rt.find("angelo/route").is_none());
     press(&mut rt, "angelo/pane/route", 3.0);
     assert!(rt.state.angelo.why);
+    for part in ["role", "model", "computer"] {
+        assert!(rt.find(&format!("angelo/route/{part}/chip")).is_some(), "{part}");
+    }
+    press(&mut rt, "angelo/route/computer/chip", 4.0);
     let text = tree(&rt);
-    assert!(text.contains("Build") && text.contains("The Project's account"), "{text}");
-    assert!(text.contains("Uses The Project's account."), "the reason ends with the account and computer: {text}");
+    assert!(text.contains("At routing") && text.contains("15% CPU free") && text.contains("2 agents running"), "{text}");
+    assert!(text.contains("Why here"), "{text}");
+    press(&mut rt, "angelo/route/role/chip", 5.0);
+    let text = tree(&rt);
+    assert!(text.contains("Fixes bugs and ships features end to end.") && text.contains("2 checks before it's done"), "{text}");
+    assert!(text.contains("Done once the task opens a verified PR"), "{text}");
 }
 
 #[test]
