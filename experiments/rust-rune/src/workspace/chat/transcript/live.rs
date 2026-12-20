@@ -162,14 +162,24 @@ pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> E
         IconSize::S12,
         t.ink3,
     ));
-    col().key("chat/run").min_w(0.0).child(button).children(open.then(|| {
-        col()
-            .key("chat/run/steps")
-            .role("group")
-            .label("Running calls")
-            .min_w(0.0)
-            .children(steps.iter().map(|step| super::fold::step_row(s, look, &format!("chat/run/step/{}", step.id), step, false, None)))
-    }))
+    let thought = if s.chat_column.expand_reasoning { super::signoff::live_thought_line(steps) } else { String::new() };
+    let line = rune::TextStyle { line_height: 18.6, ..look.ui(weight(TEXT_12, REGULAR)) };
+    col()
+        .key("chat/run")
+        .min_w(0.0)
+        .children(
+            (!thought.is_empty())
+                .then(|| text(thought).key("chat/run/thought").font(line).color(t.ink2).wrap().max_lines(3).pr(6.0).pb(2.0)),
+        )
+        .child(button)
+        .children(open.then(|| {
+            col()
+                .key("chat/run/steps")
+                .role("group")
+                .label("Running calls")
+                .min_w(0.0)
+                .children(steps.iter().map(|step| super::fold::step_row(s, look, &format!("chat/run/step/{}", step.id), step, false, None)))
+        }))
 }
 
 /// The live rows after the saved ones, in order.

@@ -163,3 +163,17 @@ fn the_palette_opens_the_list() {
     assert_eq!(rt.state.chat_column.pills.documents.url.text, "https://notion.so/Plan");
     assert!(rt.presented(PILL).is_some(), "an open list keeps its pill, empty");
 }
+
+#[test]
+fn closing_an_empty_list_gives_focus_back_to_the_prompt() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.on_key = crate::app::spec().on_key;
+    open_list(&mut rt);
+    assert!(rt.presented(PANEL).is_some());
+    rt.key(KeyEvent::from(Key::Escape));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.presented(PANEL).is_none());
+    let input = crate::workspace::chat::composer::INPUT;
+    assert!(rt.elements().into_iter().any(|e| e.key.as_deref() == Some(input) && e.focused), "the prompt has focus");
+}

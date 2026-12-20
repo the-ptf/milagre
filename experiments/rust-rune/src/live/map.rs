@@ -317,7 +317,12 @@ pub fn chat(value: &Value, path: &str) -> Result<Chat> {
         .child("orchestrator")?
         .map(|mark| -> Result<_> {
             let blocked = mark.child("blocked")?.map(|blocked| blocked.opt_str("reason")).transpose()?.flatten();
-            Ok(TaskMark { hidden: mark.opt_flag("hidden")?.unwrap_or(false), column: mark.opt_str("column")?, blocked })
+            Ok(TaskMark {
+                task_id: mark.opt_str("taskId")?,
+                hidden: mark.opt_flag("hidden")?.unwrap_or(false),
+                column: mark.opt_str("column")?,
+                blocked,
+            })
         })
         .transpose()?;
     Ok(chat)
@@ -765,6 +770,7 @@ fn typed_context(o: &Obj<'_>, kind: &str) -> Result<Option<ChatContext>> {
                 account_id: o.opt_str("accountId")?,
                 window: o.opt_str("window")?,
                 resets_at: o.opt_str("resetsAt")?,
+                notice: o.opt_str("notice")?,
             }
         }
         "account-switch" => {

@@ -265,6 +265,8 @@ pub struct Chat {
 /// hand, or blocked on them (`task_blocked`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TaskMark {
+    /// `taskId`: the Angelo task the Chat runs.
+    pub task_id: Option<Arc<str>>,
     pub hidden: bool,
     pub column: Option<Arc<str>>,
     pub blocked: Option<Arc<str>>,

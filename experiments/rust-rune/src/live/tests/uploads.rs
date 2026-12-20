@@ -9,6 +9,37 @@ use crate::live::uploads::{self, CHUNK_CHARS};
 use crate::live::writes::{self, Calls, Context, Style};
 
 struct At;
+struct Task(&'static str);
+
+impl Context for Task {
+    fn worktree(&self, scope: &str, chat: ChatId) -> Option<WorktreeId> {
+        At.worktree(scope, chat)
+    }
+
+    fn checkout(&self, scope: &str) -> Option<WorktreeId> {
+        At.checkout(scope)
+    }
+
+    fn style(&self) -> Style {
+        Style::default()
+    }
+
+    fn running(&self, _chat_key: &str) -> bool {
+        false
+    }
+
+    fn model(&self, scope: &str, chat: ChatId) -> (Arc<str>, Arc<str>) {
+        At.model(scope, chat)
+    }
+
+    fn permission(&self) -> PermissionMode {
+        PermissionMode::Ask
+    }
+
+    fn task_of(&self, _scope: &str, _chat: ChatId) -> Option<Arc<str>> {
+        Some(self.0.into())
+    }
+}
 
 impl Context for At {
     fn worktree(&self, _scope: &str, _chat: ChatId) -> Option<WorktreeId> {
@@ -118,4 +149,37 @@ fn a_refused_upload_sends_nothing_and_says_so() {
     let error = send(&fake, "/work/app", message(vec![pasted(b"png")], Vec::new())).unwrap_err();
     assert_eq!(error.to_string(), "Could not upload attachments: Upload quota reached.");
     assert_eq!(fake.methods(), ["attachment:upload"]);
+}
+
+fn send_in_task(fake: &Arc<Fake>, scope: &str, message: OutgoingMessage) -> anyhow::Result<()> {
+    let calls: Calls = fake.clone();
+    let action = Action::Send { scope: ScopeKey(scope.into()), chat: 7, message };
+    block_on(writes::composer(&calls, &Task("task-4"), action)).map(|_| ())
+}
+
+#[test]
+fn a_message_to_a_tasks_chat_names_the_task_it_expects() {
+    let fake = Fake::new();
+    send_in_task(&fake, "/work/app", message(Vec::new(), Vec::new())).unwrap();
+    assert_eq!(fake.methods(), ["chat:send"]);
+    assert_eq!(fake.args("chat:send")[0]["expectedTaskId"], json!("task-4"));
+    let plain = Fake::new();
+    send(&plain, "/work/app", message(Vec::new(), Vec::new())).unwrap();
+    assert!(plain.args("chat:send")[0].get("expectedTaskId").is_none(), "an ordinary Chat names no task");
+}
+
+#[test]
+fn a_tasks_attachments_wait_for_the_host_to_confirm_the_chat() {
+    let fake = Fake::new();
+    fake.answer("chat:task-target", json!(true));
+    fake.answer("attachment:upload", json!({ "file": { "id": "u1", "path": "/data/uploads/u1/Pasted image 1.png" } }));
+    send_in_task(&fake, "/work/app", message(vec![pasted(b"png")], Vec::new())).unwrap();
+    assert_eq!(fake.methods(), ["chat:task-target", "attachment:upload", "chat:send"]);
+    assert_eq!(fake.args("chat:task-target"), json!(["/work/app", 7, "task-4"]));
+
+    let refused = Fake::new();
+    refused.answer("chat:task-target", json!(false));
+    let error = send_in_task(&refused, "/work/app", message(vec![pasted(b"png")], Vec::new())).unwrap_err();
+    assert_eq!(error.to_string(), uploads::TASK_UNCONFIRMED);
+    assert_eq!(refused.methods(), ["chat:task-target"], "nothing was uploaded or sent");
 }

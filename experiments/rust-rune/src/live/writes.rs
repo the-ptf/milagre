@@ -61,6 +61,10 @@ pub trait Context: Send + Sync {
     fn model(&self, scope: &str, chat: ChatId) -> (Arc<str>, Arc<str>);
     /// Settings › Chat's default permission mode.
     fn permission(&self) -> PermissionMode;
+    /// The Angelo task a Chat runs, when it isn't Angelo's own assistant Chat (`queuedChat`'s `taskId`).
+    fn task_of(&self, _scope: &str, _chat: ChatId) -> Option<Arc<str>> {
+        None
+    }
 }
 
 /// `<scope>#<id>` split.
@@ -176,7 +180,13 @@ fn chat_send(
     };
     let (owner, style) = (scope.as_str().to_owned(), at.style());
     let method = if link.is_some() { "link:send" } else { "chat:send" };
-    super::uploads::send_after_uploads(commands, scope.as_str(), message.clone(), method, move |message| {
+    let task = at.task_of(scope.as_str(), chat).filter(|_| link.is_none());
+    let extra = match &task {
+        Some(task) => merged(extra, json!({ "expectedTaskId": task.as_ref() })),
+        None => extra,
+    };
+    let checked = task.map(|task| (chat, task.to_string()));
+    super::uploads::send_to_task_after_uploads(commands, scope.as_str(), checked, message.clone(), method, move |message| {
         let mut request = merged(send_request(&owner, Some(chat), worktree, message, style), extra);
         if let (Some(link), Some(fields)) = (link, request.as_object_mut()) {
             fields.remove("projectPath");

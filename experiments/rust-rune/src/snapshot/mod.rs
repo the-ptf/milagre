@@ -162,6 +162,8 @@ pub const SCENES: &[Scene] = &[
     ("pills-documents", crate::workspace::chat::pills::documents::scenes::pill),
     ("pills-documents-list", crate::workspace::chat::pills::documents::scenes::list),
     ("pills-documents-offer", crate::workspace::chat::pills::documents::scenes::offer),
+    ("suggestion-pending", crate::workspace::chat::composer::suggestion::scenes::pending),
+    ("suggestion-accepted", crate::workspace::chat::composer::suggestion::scenes::accepted),
     ("dictation-idle", dictation::idle),
     ("dictation-download", dictation::download),
     ("dictation-recording", dictation::recording),
