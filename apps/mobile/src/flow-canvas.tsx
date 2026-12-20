@@ -6,7 +6,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
 import { Add01Icon } from "./icon-data";
 import type { FlowStep, FlowStepRun } from "@milagre/shared/model";
-import { layoutFlow, runPath, type FlowGraph, type FlowGraphEdge, type FlowPlace } from "@milagre/shared/routine-flow-graph";
+import { layoutFlow, loopLine, runPath, type FlowGraph, type FlowGraphEdge, type FlowPlace } from "@milagre/shared/routine-flow-graph";
 import { Icon } from "./icons";
 import { hitSlopFor, radius, space, type } from "./design-tokens";
 import { DISABLED_OPACITY, PRESSED_OPACITY, tap } from "./ui";
@@ -32,6 +32,7 @@ type Camera = {
 };
 
 function route(edge: FlowGraphEdge, ox: number): string {
+  if (edge.kind === "loop") return loopLine(edge, ox, PAD);
   const a = { x: edge.from.x + ox, y: edge.from.y + PAD };
   const b = { x: edge.to.x + ox, y: edge.to.y + PAD };
   if (Math.abs(a.x - b.x) < 1) return `M${a.x} ${a.y} L${b.x} ${b.y}`;
@@ -42,6 +43,7 @@ function route(edge: FlowGraphEdge, ox: number): string {
 }
 
 const arrow = (x: number, y: number) => `M${x - 4} ${y - 6} L${x} ${y} L${x + 4} ${y - 6}`;
+const sideArrow = (x: number, y: number) => `M${x - 6} ${y - 4} L${x} ${y} L${x - 6} ${y + 4}`;
 
 function panZoomGesture(camera: Camera, onInteract?: (active: boolean) => void) {
   const { start } = camera;
@@ -92,26 +94,28 @@ function Lines({
   ox,
   run,
   reached,
+  wentBack,
   runState,
 }: {
   graph: FlowGraph;
   ox: number;
   run: boolean;
   reached: (id: string) => boolean;
+  wentBack: (id: string) => boolean;
   runState?: Record<string, FlowStepRun>;
 }) {
   const { colors } = useTheme();
   return (
     <Svg width={graph.bounds.width + PAD * 2} height={graph.bounds.height + PAD * 2 + 40} style={{ position: "absolute", left: 0, top: 0 }}>
       {graph.edges.map((edge) => {
-        const on = run && reached(edge.from.id) && reached(edge.to.id);
+        const on = run && (edge.kind === "loop" ? wentBack(edge.from.id) : reached(edge.from.id) && reached(edge.to.id));
         const color = on ? colors.green : colors.lineStrong;
         const d = route(edge, ox);
         if (on && runState?.[edge.to.id]?.status === "running") return <LiveLine key={edge.id} d={d} color={color} />;
         return (
           <Path
             key={edge.id}
-            d={edge.kind === "merge" ? d : `${d} ${arrow(edge.to.x + ox, edge.to.y + PAD)}`}
+            d={edge.kind === "merge" ? d : `${d} ${(edge.kind === "loop" ? sideArrow : arrow)(edge.to.x + ox, edge.to.y + PAD)}`}
             stroke={color}
             strokeWidth={on ? 2 : 1.5}
             strokeDasharray={run && !on ? "4 4" : undefined}
@@ -240,7 +244,7 @@ export function FlowCanvas({
             moved,
           ]}
         >
-          <Lines graph={graph} ox={ox} run={run} reached={reached} runState={runState} />
+          <Lines graph={graph} ox={ox} run={run} reached={reached} wentBack={(id) => path?.wentBack.has(id) ?? false} runState={runState} />
           {graph.merges.map((merge) => (
             <View
               key={merge.id}

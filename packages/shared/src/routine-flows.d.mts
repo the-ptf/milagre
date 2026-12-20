@@ -24,6 +24,7 @@ export const FLOW_LIMITS: Readonly<{
   waitMinutes: number;
   timeoutHours: number;
   retries: number;
+  loop: number;
 }>;
 
 export interface FlowStepType {

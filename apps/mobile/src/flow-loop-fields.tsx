@@ -1,17 +1,10 @@
 import { Text } from "react-native";
-import { RepeatIcon, TextIcon } from "./icon-data";
-import { flattenSteps, type FlowReadable } from "@milagre/shared/routine-flows";
+import { RepeatIcon } from "./icon-data";
+import { FLOW_LIMITS, flattenSteps, type FlowReadable } from "@milagre/shared/routine-flows";
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
-import { valueOptions } from "./flow-looks";
-import { Field, PullDown, useStyles } from "./ui";
-import { Card, FormRow, shows } from "./routine-form-parts";
-
-const TESTS: { id: FlowLoopStep["test"]; title: string }[] = [
-  { id: "is", title: "is" },
-  { id: "is-not", title: "is not" },
-  { id: "contains", title: "contains" },
-  { id: "is-set", title: "is set" },
-];
+import { PullDown, Toggle, useStyles } from "./ui";
+import { space } from "./design-tokens";
+import { Card, ConditionCard, Label, NumberField, Row, shows } from "./flow-step-parts";
 
 export function LoopFields({
   step,
@@ -31,72 +24,40 @@ export function LoopFields({
     0,
     flat.findIndex((item) => item.id === step.id),
   );
-  const field = fields.find((item) => item.ref === step.field);
-  const options = valueOptions(field);
-  const unlimited = step.max == null;
+  const target = targets.find((item) => item.id === step.to)?.name || step.to || "Choose";
   return (
     <>
-      <Card>
-        <PullDown
-          label="Return to"
-          title="Return to"
-          sections={[{ items: targets.map((item) => ({ id: item.id, title: item.name || item.id, checked: item.id === step.to })) }]}
-          onSelect={(to) => set({ to })}
-        >
-          <FormRow icon={RepeatIcon} label="Return to" value={targets.find((item) => item.id === step.to)?.name || step.to || "Choose"} />
-        </PullDown>
-        <PullDown
-          label="While"
-          title="Field"
-          searchable={{ placeholder: "Search fields", emptyLabel: "No earlier step gives a field yet" }}
-          nativeTrigger={shows(step.field || "Choose")}
-          sections={[{ items: fields.map((item) => ({ id: item.ref, title: item.ref, subtitle: item.stepName, checked: item.ref === step.field })) }]}
-          onSelect={(ref) => set({ field: ref, value: "" })}
-        >
-          <FormRow icon={TextIcon} label="While" value={step.field || "Choose"} />
-        </PullDown>
-        <PullDown
-          label="Test"
-          title="Test"
-          sections={[{ items: TESTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === step.test })) }]}
-          onSelect={(test) => set({ test: test as FlowLoopStep["test"] })}
-        >
-          <FormRow icon={TextIcon} label="Test" value={TESTS.find((item) => item.id === step.test)?.title ?? step.test} />
-        </PullDown>
-        {step.test === "is-set" ? null : options.length && step.test !== "contains" ? (
+      <Label text="Go back" />
+      <ConditionCard
+        condition={step}
+        fields={fields}
+        fieldLabel="While"
+        onChange={set}
+        before={
           <PullDown
-            label="Value"
-            title="Value"
-            sections={[{ items: options.map((option) => ({ ...option, checked: option.id === step.value })) }]}
-            onSelect={(value) => set({ value })}
+            key="to"
+            label="Return to"
+            title="Return to"
+            nativeTrigger={shows(target)}
+            sections={[{ items: targets.map((item) => ({ id: item.id, title: item.name || item.id, checked: item.id === step.to })) }]}
+            onSelect={(to) => set({ to })}
           >
-            <FormRow icon={TextIcon} label="Value" value={options.find((option) => option.id === step.value)?.title ?? (step.value || "Choose")} />
+            <Row icon={RepeatIcon} label="Return to" value={target} />
           </PullDown>
-        ) : (
-          <FormRow icon={TextIcon} label="Value">
-            <Field label="Value" hideLabel placeholder="Value" value={step.value ?? ""} onChangeText={(value) => set({ value })} />
-          </FormRow>
-        )}
-        <FormRow icon={RepeatIcon} label="Limit" value={unlimited ? "No limit" : String(step.max)}>
-          <Text style={styles.footnote} onPress={() => set({ max: unlimited ? 3 : null })}>
-            {unlimited ? "Set a limit" : "No limit"}
-          </Text>
-        </FormRow>
-        {unlimited ? null : (
-          <FormRow icon={RepeatIcon} label="Times">
-            <Field
-              label="Maximum repeats"
-              hideLabel
-              inputMode="numeric"
-              value={String(step.max)}
-              onChangeText={(text) => {
-                const max = Number(text);
-                if (Number.isInteger(max) && max >= 1) set({ max });
-              }}
-            />
-          </FormRow>
+        }
+      />
+      <Label text="Limit" />
+      <Card>
+        <Toggle title="No limit" selected={step.max == null} onPress={() => set({ max: step.max == null ? 3 : null })} />
+        {step.max == null ? null : (
+          <Row icon={RepeatIcon} label="Maximum repeats">
+            <NumberField label="Maximum repeats" value={step.max} min={1} max={FLOW_LIMITS.loop} onChange={(max) => set({ max })} />
+          </Row>
         )}
       </Card>
+      <Text style={[styles.footnote, { paddingHorizontal: space.xs }]}>
+        Goes back while the test holds. Each return runs those steps again. Then the flow continues.
+      </Text>
     </>
   );
 }

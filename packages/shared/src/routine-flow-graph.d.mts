@@ -18,14 +18,26 @@ export type FlowGraphNode =
   | { id: string; kind: "condition"; step: Extract<FlowStep, { kind: "if" }>; where: FlowPlace; x: number; y: number; width: number; height: number }
   | { id: string; kind: "empty" | "collapsed"; count: number; where: FlowPlace; x: number; y: number; width: number; height: number };
 
-export interface FlowGraphEdge {
+export interface FlowLoopEdge {
   id: string;
-  kind: "next" | "path" | "merge" | "loop";
+  kind: "loop";
   from: FlowGraphPoint;
   to: FlowGraphPoint;
-  branch: "yes" | "otherwise" | null;
-  where: FlowPlace | null;
+  side: number;
+  branch: null;
+  where: null;
 }
+
+export type FlowGraphEdge =
+  | FlowLoopEdge
+  | {
+      id: string;
+      kind: "next" | "path" | "merge";
+      from: FlowGraphPoint;
+      to: FlowGraphPoint;
+      branch: "yes" | "otherwise" | null;
+      where: FlowPlace | null;
+    };
 
 export interface FlowGraphSizes {
   step: { width: number; height: number };
@@ -46,4 +58,8 @@ export interface FlowGraph {
 }
 
 export function layoutFlow(steps: FlowStep[], options?: { sizes?: Partial<FlowGraphSizes>; collapsed?: ReadonlySet<string> }): FlowGraph;
-export function runPath(steps: FlowStep[], state: Record<string, FlowStepRun> | undefined): { reached: Set<string>; takenPaths: Set<string> };
+export function loopLine(edge: FlowLoopEdge, dx?: number, dy?: number): string;
+export function runPath(
+  steps: FlowStep[],
+  state: Record<string, FlowStepRun> | undefined,
+): { reached: Set<string>; takenPaths: Set<string>; wentBack: Set<string> };

@@ -10,6 +10,9 @@ const DEFAULT_SIZES = Object.freeze({
   mergeGap: 32,
 });
 
+const LOOP_GAP = 24;
+const LOOP_CORNER = 8;
+
 const pathKey = (ifId, branch) => `${ifId}:${branch}`;
 
 /**
@@ -124,29 +127,47 @@ export function layoutFlow(steps, options = {}) {
   const body = list.length
     ? place(list, 0, sizes.step.height + sizes.gapY, { id: "trigger", x: 0, y: sizes.step.height }, { parentId: null, branch: null })
     : { bottom: sizes.step.height, last: { id: "trigger", x: 0, y: sizes.step.height } };
-  for (const entry of flattenSteps(list)) {
-    const step = entry.step;
-    if (step.kind !== "loop" || !step.to) continue;
-    const fromNode = nodes.find((node) => node.id === step.id);
-    const toNode = nodes.find((node) => node.id === step.to);
-    if (!fromNode || !toNode) continue;
-    edges.push({
+  const loops = loopEdges(list, nodes);
+  edges.push(...loops);
+  const end = { id: "end", x: 0, y: body.bottom + sizes.gapY / 2, from: body.last, where: { parentId: null, branch: null, index: list.length } };
+  const width = Math.max(sizes.step.width, columnWidth(list, null));
+  const left = Math.min(-width / 2, ...loops.map((edge) => edge.side));
+  return { nodes, edges, merges, end, bounds: { x: left, y: 0, width: width / 2 - left, height: end.y } };
+}
+
+function loopEdges(list, nodes) {
+  const placed = new Map(nodes.map((node) => [node.id, node]));
+  const loops = [];
+  for (const { step } of flattenSteps(list)) {
+    const from = step.kind === "loop" ? placed.get(step.id) : undefined;
+    const to = from && placed.get(step.to);
+    if (!to || to.y >= from.y) continue;
+    const inTheWay = nodes.filter((node) => node.y + node.height > to.y && node.y < from.y + from.height).map((node) => node.x);
+    const inner = loops.filter((edge) => edge.to.y < from.y + from.height && edge.from.y > to.y).map((edge) => edge.side);
+    loops.push({
       id: `${step.id}->${step.to}:loop`,
       kind: "loop",
-      from: { id: step.id, x: fromNode.x, y: fromNode.y + fromNode.height / 2 },
-      to: { id: step.to, x: toNode.x, y: toNode.y + toNode.height / 2 },
+      from: { id: step.id, x: from.x, y: from.y + from.height / 2 },
+      to: { id: step.to, x: to.x, y: to.y + to.height / 2 },
+      side: Math.min(...inTheWay, ...inner) - LOOP_GAP,
       branch: null,
       where: null,
     });
   }
-  const end = { id: "end", x: 0, y: body.bottom + sizes.gapY / 2, from: body.last, where: { parentId: null, branch: null, index: list.length } };
-  const width = Math.max(sizes.step.width, columnWidth(list, null));
-  return { nodes, edges, merges, end, bounds: { x: -width / 2, y: 0, width, height: end.y } };
+  return loops;
+}
+
+/** The line from a Loop back to its step, drawn left of everything between them. */
+export function loopLine(edge, dx = 0, dy = 0) {
+  const [x1, y1, x2, y2, side] = [edge.from.x + dx, edge.from.y + dy, edge.to.x + dx, edge.to.y + dy, edge.side + dx];
+  const corner = LOOP_CORNER;
+  return `M${x1} ${y1} L${side + corner} ${y1} Q${side} ${y1} ${side} ${y1 - corner} L${side} ${y2 + corner} Q${side} ${y2} ${side + corner} ${y2} L${x2} ${y2}`;
 }
 
 /**
  * Where a Run went: every node it reached (steps, Ifs, folded or empty paths, joins) and each path an If took
  * (`"<ifId>:yes"`). It stops at the first step not yet done, so the step under way is the last one reached.
+ * `wentBack` has every Loop that has returned to its step at least once.
  */
 export function runPath(steps, state) {
   const reached = new Set(["trigger"]);
@@ -171,6 +192,8 @@ export function runPath(steps, state) {
     }
     return true;
   };
-  walk(Array.isArray(steps) ? steps : []);
-  return { reached, takenPaths };
+  const list = Array.isArray(steps) ? steps : [];
+  walk(list);
+  const wentBack = new Set(flattenSteps(list).flatMap(({ step }) => (state?.[step.id]?.loops > 0 ? [step.id] : [])));
+  return { reached, takenPaths, wentBack };
 }
