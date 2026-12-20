@@ -146,3 +146,19 @@ pub fn snoozed(s: &mut State) {
     s.sidebar_snooze(OTHER, now + 95 * 60_000);
     s.sidebar_snooze(PARENT, now + 26 * 3_600_000);
 }
+
+/// The collapsed rail with the card of a Chat that has Subchats, listing them.
+pub fn rail_card(s: &mut State) {
+    *s.sidebar_open = false;
+    super::rail::open_card(s, PARENT);
+}
+
+/// Free order, a Chat held over a place: the rows below it have slid down to open a gap.
+pub fn free_drag(s: &mut State) {
+    s.settings_change(|store| store.chat_order = "free".into());
+    s.sidebar_begin_drag(OTHER, false);
+    if let Some(drag) = s.sidebar.drag.as_mut() {
+        drag.target = Some(DropTarget { key: PLAIN.into(), zone: DropZone::Before });
+    }
+    s.sidebar_sync_gap();
+}

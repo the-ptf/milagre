@@ -293,6 +293,8 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-long-lines", sidebar::long_lines),
     ("sidebar-layout-menu", sidebar::layout_menu),
     ("sidebar-snoozed", sidebar::snoozed),
+    ("sidebar-rail-card", sidebar::rail_card),
+    ("sidebar-free-drag", sidebar::free_drag),
     ("sidebar-no-angelo", sidebar::no_angelo),
     ("sidebar-new-menu", sidebar::new_menu),
     ("sidebar-rail-filters", sidebar::rail_filters),

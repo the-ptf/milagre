@@ -30,6 +30,7 @@ pub mod links;
 pub mod list;
 pub mod menu;
 pub mod new_menu;
+pub mod rail;
 pub mod row;
 pub mod scenes;
 pub mod scope;
@@ -49,6 +50,8 @@ mod kept_tests;
 mod layout_menu_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod rail_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
@@ -279,6 +282,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     layout_menu::overlay(s, &kit, &mut layer);
     snooze::overlay(s, &kit, &mut layer);
+    rail::overlay(s, look, &mut layer);
     if !*s.sidebar_open {
         return layer;
     }

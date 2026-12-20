@@ -69,6 +69,8 @@ pub struct SidebarState {
     pub done_open: bool,
     /// The Snoozed section is open (`milagre.sidebarSnoozedOpen`).
     pub snoozed_open: bool,
+    /// The collapsed rail's tile the pointer rests on: its Chat's key.
+    pub rail_card: Option<String>,
     /// The Snooze options a row's button opened: its Chat and where.
     pub snooze_menu: Option<(String, PointerPress)>,
     /// The heading whose More menu is open.
@@ -143,6 +145,7 @@ impl SidebarState {
             next_link: 0,
             done_open: false,
             snoozed_open: true,
+            rail_card: None,
             snooze_menu: None,
             scope_menu: None,
             removing: None,

@@ -86,7 +86,8 @@ fn open(s: &State, look: Look) -> El {
 fn rail_tile(look: Look, (key, title, project): (&str, &str, &str), selected: bool, tile: El) -> El {
     let t = look.t;
     let open = key.to_owned();
-    el().key(format!("rail/{key}"))
+    let hovered = key.to_owned();
+    el().key(sidebar::rail::tile_key(key))
         .size(RAIL_TILE, RAIL_TILE)
         .center()
         .radius(RADIUS_CONTROL)
@@ -94,8 +95,8 @@ fn rail_tile(look: Look, (key, title, project): (&str, &str, &str), selected: bo
         .hover(t.hover)
         .role("button")
         .label(format!("{project}, {title}"))
-        .help(title.to_owned())
         .checked(selected)
+        .on_hover_change(move |s: &mut State, on: bool, tx: &mut rune::Tx| s.sidebar_rail_hover(&hovered, on, tx))
         .on_press_tx(move |s: &mut State, tx| sidebar::fold::pick(s, &open, tx))
         .child(tile)
 }
@@ -105,25 +106,29 @@ fn rail_tiles(s: &State, look: Look) -> Vec<El> {
         if home { icons::glyph(&icons::BUBBLE_CHAT, IconSize::S16, look.t.ink3) } else { project_tile(look, initial, tile, 24.0) }
     };
     let open = s.open.as_deref();
-    s.sidebar
-        .lists
-        .entries
-        .iter()
-        .filter_map(|entry| entry.row())
-        .map(|r| {
+    sidebar::rail::items(s)
+        .into_iter()
+        .map(|(r, under)| {
             use crate::logic::marks::ChatMark;
             let t = look.t;
-            let mark = match r.mark {
-                ChatMark::Idle if r.failed => Some(t.red),
-                ChatMark::Idle => None,
-                ChatMark::Question | ChatMark::Waiting | ChatMark::Interrupted => Some(t.orange_ink),
-                ChatMark::Unread => Some(t.accent),
-                _ => Some(t.ink3),
+            let asking = |row: &sidebar::list::Row| matches!(row.mark, ChatMark::Question | ChatMark::Waiting);
+            let running = |row: &sidebar::list::Row| matches!(row.mark, ChatMark::Running | ChatMark::Background | ChatMark::Delegated);
+            let mark = if asking(&r) || under.iter().any(asking) {
+                Some(t.orange_ink)
+            } else {
+                match r.mark {
+                    ChatMark::Idle if under.iter().any(running) => Some(t.ink3),
+                    ChatMark::Idle if r.failed => Some(t.red),
+                    ChatMark::Idle => None,
+                    ChatMark::Interrupted => Some(t.orange_ink),
+                    ChatMark::Unread => Some(t.accent),
+                    _ => Some(t.ink3),
+                }
             };
             let tile = rail_tile(
                 look,
                 (&r.key, &r.title, &r.project),
-                open.is_some_and(|key| r.represents(key)),
+                open.is_some_and(|key| r.represents(key) || under.iter().any(|sub| sub.key == key)),
                 icon(r.chats_home, &r.initial, r.tile),
             );
             tile.children(mark.map(|ink| crate::ui::dot(ink, 8.0).pin(None, Some(2.0), Some(2.0), None)))
