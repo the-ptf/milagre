@@ -11,7 +11,7 @@ fn the_rail_has_one_tile_per_listed_chat_and_none_for_its_subchats() {
     run.grouped_around(PARENT);
     assert!(run.read(|s| s.sidebar.lists.entries.iter().any(|entry| matches!(entry, super::list::Entry::Chat { depth: 1, .. }))));
     collapse(&mut run);
-    let tiles = run.read(|s| super::rail::items(s));
+    let tiles = run.read(super::rail::items);
     assert!(tiles.iter().all(|(row, _)| row.parent.is_none()), "no Subchat has a tile");
     assert!(!run.shown(&super::rail::tile_key(CHILD)));
     let parent = tiles.iter().find(|(row, _)| row.key == PARENT).expect("the parent's tile");
