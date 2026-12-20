@@ -145,6 +145,10 @@ pub struct Task {
     pub images: u32,
     pub limit: Option<Limit>,
     pub routine: Option<String>,
+    /// `remoteTaskId` is set: the task runs on another computer.
+    pub remote_task: bool,
+    /// `step` is set: the task is part of a step flow.
+    pub step: bool,
 }
 
 /// A role a task can take; only those with a provider and model are active (`activeRoles`).
@@ -171,6 +175,22 @@ pub struct Snapshot {
     pub tasks: Vec<Task>,
     /// The memory as sent, for the first-run tour.
     pub memory: Value,
+    /// `suggestSeparateWorkInChats`: Angelo offers a separate task in Chats.
+    pub suggest_in_chats: bool,
+    pub suggestions: Vec<WorkSuggestion>,
+}
+
+/// `WorkSuggestion`: a separate task Angelo offers for a Chat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorkSuggestion {
+    pub id: String,
+    /// The Chat key it was made in.
+    pub chat_id: String,
+    pub title: String,
+    pub brief: String,
+    pub permission_mode: Option<String>,
+    /// `pending`, `accepted` or `dismissed`.
+    pub status: String,
 }
 
 impl Default for Snapshot {
@@ -186,6 +206,8 @@ impl Default for Snapshot {
             messages: Vec::new(),
             tasks: Vec::new(),
             memory: Value::Null,
+            suggest_in_chats: false,
+            suggestions: Vec::new(),
         }
     }
 }
@@ -315,6 +337,8 @@ pub fn parse_task(t: &Value) -> Task {
             .get("limit")
             .and_then(|limit| Some(Limit { provider: opt_text(limit, "provider")?, resets_at: opt_text(limit, "resetsAt") })),
         routine: routine_name(t),
+        remote_task: opt_text(t, "remoteTaskId").is_some(),
+        step: t.get("step").is_some_and(|step| !step.is_null()),
     }
 }
 
@@ -341,6 +365,18 @@ impl Snapshot {
             messages: list(value, "messages").iter().map(parse_message).collect(),
             tasks: list(value, "tasks").iter().map(parse_task).collect(),
             memory: value.get("memory").cloned().unwrap_or(Value::Null),
+            suggest_in_chats: settings["suggestSeparateWorkInChats"].as_bool() == Some(true),
+            suggestions: list(value, "suggestions")
+                .iter()
+                .map(|item| WorkSuggestion {
+                    id: text_of(item, "id"),
+                    chat_id: text_of(item, "chatId"),
+                    title: text_of(item, "title"),
+                    brief: text_of(item, "brief"),
+                    permission_mode: opt_text(item, "permissionMode"),
+                    status: opt_text(item, "status").unwrap_or_else(|| "pending".into()),
+                })
+                .collect(),
         }
     }
 
