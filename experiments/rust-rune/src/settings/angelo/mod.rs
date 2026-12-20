@@ -3,6 +3,7 @@
 //! calls, Projects and memory, Roles and models and Computers, and the Memory page under it. Everything saves at
 //! once through the daemon's `orchestrator:*` methods.
 
+pub mod babysit;
 pub mod look;
 pub mod memory;
 pub mod model;
@@ -561,4 +562,15 @@ pub fn scene_ideas(s: &mut State) {
 /// Starting tasks under it.
 pub fn scene_starting(s: &mut State) {
     scene_page(s, pages::Page::Starting);
+}
+
+/// Stepping into Chats under it, with the babysit rows.
+pub fn scene_stepping(s: &mut State) {
+    scene_page(s, pages::Page::Stepping);
+    s.babysit_read();
+}
+
+/// Babysitting under it.
+pub fn scene_babysitting(s: &mut State) {
+    scene_page(s, pages::Page::Babysitting);
 }

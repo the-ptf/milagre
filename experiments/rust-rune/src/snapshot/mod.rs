@@ -293,6 +293,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-angelo-memory", crate::settings::angelo::scene_memory),
     ("settings-angelo-ideas", crate::settings::angelo::scene_ideas),
     ("settings-angelo-starting", crate::settings::angelo::scene_starting),
+    ("settings-angelo-stepping", crate::settings::angelo::scene_stepping),
+    ("settings-angelo-babysitting", crate::settings::angelo::scene_babysitting),
     ("sidebar-menu", sidebar::menu),
     ("sidebar-menu-open-in", sidebar::menu_open_in),
     ("sidebar-rename", sidebar::rename),
