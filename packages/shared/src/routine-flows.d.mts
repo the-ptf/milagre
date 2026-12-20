@@ -68,6 +68,7 @@ export function insertStep(
 export function removeStep(steps: FlowStep[], id: string): FlowStep[];
 export function replaceStep(steps: FlowStep[], id: string, next: FlowStep): FlowStep[];
 export function moveStep(steps: FlowStep[], id: string, by: -1 | 1): FlowStep[];
+export function stepsBefore(steps: FlowStep[], id: string): FlowStep[];
 export function fieldsBefore(steps: FlowStep[], id: string | null | undefined, triggerKind: TriggerKind | undefined): FlowReadable[];
 export function placeholders(value: string): string[];
 export function stepReads(step: FlowStep | null | undefined): string[];

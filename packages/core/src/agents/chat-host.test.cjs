@@ -1961,7 +1961,7 @@ test("a turn carries what was typed in it, unless a Routine sent it", async () =
   const context = { kind: "routine-run", routineId: "r1", runId: "run-1", name: "Ship", at: NOW };
   const issue = { kind: "linear-issue", routine: { routineId: "r1", runId: "run-1", name: "Ship", at: NOW } };
   assert.deepEqual(turnMessage(4, "/ship it", {}), { messageId: 4, typed: "/ship it" });
-  for (const request of [{ context }, { context: issue }, { startedByRoutine: true }]) assert.deepEqual(turnMessage(4, "/ship it", request), { messageId: 4 });
+  for (const request of [{ context }, { context: issue }, { notTyped: true }]) assert.deepEqual(turnMessage(4, "/ship it", request), { messageId: 4 });
 });
 
 test("a quit saves no resume for a Routine's turn, which the scheduler owns; a user's turn still resumes", async (t) => {
@@ -3087,6 +3087,25 @@ test("a message for a running turn that can't be steered is queued, then starts 
     chatMessages(saved.get(ALPHA), chat.sessionId).map((item) => item.body),
     ["build it", "Building.", "then add tests", "The agent finished without a reply.", "and docs", "The agent finished without a reply."],
   );
+});
+
+test("a queued message that nobody typed still isn't typed when its turn starts", async (t) => {
+  const { host, session, chat } = await runningAgyChat(t);
+  const typed = [];
+  const startTurn = host.startTurn;
+  host.startTurn = (request) => {
+    typed.push(request.typed);
+    return startTurn(request);
+  };
+  await host.send(queuedOnly(ALPHA, "/ship it", { sessionId: chat.sessionId, notTyped: true }));
+  await host.send(queuedOnly(ALPHA, "/ship again", { sessionId: chat.sessionId }));
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => typed.length === 1);
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  session(ALPHA).emit({ type: "turn-started", turnId: "t2" });
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => typed.length === 2);
+  assert.deepEqual(typed, [undefined, "/ship again"]);
 });
 
 test("a resend of a message still in the queue is not queued twice, and it runs once", async (t) => {

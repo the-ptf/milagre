@@ -36,12 +36,39 @@ async function createSkillFile(routine, file, previousFile, home) {
   const taken = [...skills, ...shadowed].find((skill) => skill.name.toLowerCase() === name.toLowerCase() && skill.path !== previousFile);
   if (taken) throw new Error(`A skill named ${taken.name} already exists.`);
   await fsp.mkdir(path.dirname(file), { recursive: true });
-  try {
-    await fsp.writeFile(file, skillText(routine), { encoding: "utf8", flag: "wx" });
-  } catch (error) {
+  const handle = await fsp.open(file, "wx").catch((error) => {
     if (error.code === "EEXIST") throw new Error(`A skill named ${name} already exists.`, { cause: error });
     throw error;
+  });
+  try {
+    await handle.writeFile(skillText(routine), "utf8");
+  } catch (error) {
+    await handle.close();
+    await removeFile(file);
+    throw error;
   }
+  await handle.close();
+}
+
+async function isSameFile(left, right) {
+  if (left === right) return true;
+  const [a, b] = await Promise.all([left, right].map((file) => fsp.stat(file).catch(() => null)));
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+}
+
+async function rewriteSkill(file, previous, next, write) {
+  if (skillText(next) === skillText(previous) || !(await isUntouched(file, previous))) return write();
+  const staged = `${file}.next`;
+  let saved;
+  try {
+    await fsp.writeFile(staged, skillText(next), "utf8");
+    saved = await write();
+  } catch (error) {
+    await fsp.rm(staged, { force: true }).catch(() => {});
+    throw error;
+  }
+  await fsp.rename(staged, file).catch((error) => console.warn("[routines] couldn't update a Routine's skill file", error));
+  return saved;
 }
 
 /**
@@ -54,21 +81,17 @@ async function saveWithSkill(routine, write, { previous = null, home = os.homedi
   const next = { ...routine, trigger: checkTrigger(routine.trigger, previous ?? undefined) };
   const file = skillFile(next, home);
   const previousFile = previous ? skillFile(previous, home) : null;
-  if (previousFile?.toLowerCase() === file.toLowerCase()) {
-    const untouched = await isUntouched(previousFile, previous);
-    const saved = await write();
-    if (untouched) await fsp.writeFile(previousFile, skillText(next), "utf8");
-    return saved;
-  }
+  if (previousFile && (await isSameFile(previousFile, file))) return rewriteSkill(previousFile, previous, next, write);
   await createSkillFile(next, file, previousFile, home);
+  let saved;
   try {
-    const saved = await write();
-    await removeRoutineSkill(previous, { home });
-    return saved;
+    saved = await write();
   } catch (error) {
     await removeFile(file);
     throw error;
   }
+  await removeRoutineSkill(previous, { home }).catch((error) => console.warn("[routines] couldn't delete a renamed skill's old file", error));
+  return saved;
 }
 
 module.exports = { removeRoutineSkill, saveWithSkill };

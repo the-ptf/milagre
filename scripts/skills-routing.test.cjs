@@ -100,17 +100,19 @@ function fixture() {
   };
 }
 
-for (const [name, scope, projectPath, expected] of [
-  ["remote Chat Worktree", "worktree", ROOT, "remote"],
-  ["local Settings while a remote Project stays open", "project", ROOT, "local"],
-  ["remote Settings on a different computer", "project", `${OTHER}|${ROOT}`, "other"],
-  ["qualified remote Chat", "worktree", `${OTHER}|${ROOT}`, "other"],
+for (const [name, owner, projectPath, expected] of [
+  ["remote Chat Worktree", null, ROOT, "remote"],
+  ["local Settings while a remote Project stays open", ROOT, ROOT, "local"],
+  ["remote Settings on a different computer", `${OTHER}|${ROOT}`, `${OTHER}|${ROOT}`, "other"],
+  ["qualified remote Chat", null, `${OTHER}|${ROOT}`, "other"],
+  ["home folder of another computer's Angelo Routine", `${OTHER}|routine-1`, null, "other"],
+  ["home folder for a new Angelo Routine while a remote Project stays open", "", null, "local"],
 ])
   test(`desktop skills route ${name} to its owner`, async (t) => {
     const f = fixture();
     t.after(f.cleanup);
     f.bridges.BridgeContext.value = f.remote;
-    const render = () => f.render(() => f.useSkills(projectPath, true, 0, scope));
+    const render = () => f.render(() => f.useSkills(projectPath, true, 0, owner));
     render();
     assert.equal(f[expected].requests.length, 1);
     assert.equal(f.local.requests.length + f.remote.requests.length + f.other.requests.length, 1);

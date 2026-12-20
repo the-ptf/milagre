@@ -181,7 +181,8 @@ export function moveStep(steps, id, by) {
   });
 }
 
-function stepsBefore(steps, id) {
+/** The steps that run before step `id` on its own path, the Ifs around it included: what it can read and a Loop can return to. */
+export function stepsBefore(steps, id) {
   const before = [];
   const search = (list) => {
     for (const step of list) {
@@ -393,6 +394,7 @@ export function checkDraftSteps(value) {
 }
 
 const PAUSING = new Set(["agent", "ask", "wait"]);
+const alwaysPauses = (step) => PAUSING.has(step.kind) || (step.kind === "if" && step.yes.some(alwaysPauses) && step.otherwise.some(alwaysPauses));
 
 /** Whether going back from `loop` to its step always reaches a step the Run stops at, whichever paths its Ifs take. */
 function pausesEachTime(steps, loop) {
@@ -400,8 +402,12 @@ function pausesEachTime(steps, loop) {
   const at = (id) => flat.findIndex((entry) => entry.step.id === id);
   const listOf = (entry) => `${entry.parentId}:${entry.branch}`;
   const around = new Set();
-  for (let entry = flat[at(loop.id)]; entry; entry = flat[at(entry.parentId)]) around.add(listOf(entry));
-  return flat.slice(at(loop.to), at(loop.id)).some((entry) => PAUSING.has(entry.step.kind) && around.has(listOf(entry)));
+  const enclosing = new Set();
+  for (let entry = flat[at(loop.id)]; entry; entry = flat[at(entry.parentId)]) {
+    around.add(listOf(entry));
+    enclosing.add(entry.parentId);
+  }
+  return flat.slice(at(loop.to), at(loop.id)).some((entry) => around.has(listOf(entry)) && !enclosing.has(entry.step.id) && alwaysPauses(entry.step));
 }
 
 function loopProblem(steps, loop) {

@@ -116,6 +116,7 @@ export function NumberField({
           onChange(number);
         }
       }}
+      onBlur={() => setText(String(value))}
       style={{ backgroundColor: "transparent", color: colors.ink2, textAlign: "right", paddingHorizontal: 0, minWidth: 80, fontSize: type.subheadline }}
     />
   );

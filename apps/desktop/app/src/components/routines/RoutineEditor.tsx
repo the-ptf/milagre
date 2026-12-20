@@ -81,7 +81,7 @@ export function RoutineEditor({
   const [returnToReview, setReturnToReview] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const stepIndex = ROUTINE_FORM_STEPS.indexOf(step);
-  const skillNames = useSkillNames(state.projectPath, state.trigger);
+  const skillNames = useSkillNames(state, initial);
   const validation = routineStepProblem(state, step, { routine: initial, flow: form.flow, skillNames });
   const nameInput = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);

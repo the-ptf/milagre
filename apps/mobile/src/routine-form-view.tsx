@@ -58,9 +58,10 @@ function currentProjectOf(targets: Targets | null | undefined, path: string | un
   return projects.find((item) => item.path === path)?.path ?? projects[0]?.path ?? "";
 }
 
-function useFormSkills(client: Client | null, trigger: RoutineFormState["trigger"], targets: Targets | null | undefined, path: string | undefined) {
+function useFormSkills(client: Client | null, form: RoutineFormState, targets: Targets | null | undefined, path: string | undefined) {
   const projectPath = currentProjectOf(targets, path);
-  const catalog = useRpc<SkillCatalog>(trigger === "skill" && client ? client : null, "skills:list", [projectPath || null]).data;
+  const skillProject = form.runIn === "orchestrator" ? null : form.projectPath || projectPath || null;
+  const catalog = useRpc<SkillCatalog>(form.trigger === "skill" && client ? client : null, "skills:list", [skillProject]).data;
   return { projectPath, skills: catalog?.skills ?? [] };
 }
 
@@ -214,7 +215,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const editing = !!routine;
   const flow = routine ? !!routine.flow : kind === "flow";
   const targets = useRpc<Targets>(client, "routines:targets", []).data;
-  const { projectPath, skills } = useFormSkills(client, form.trigger, targets, session.snapshot?.project.path);
+  const { projectPath, skills } = useFormSkills(client, form, targets, session.snapshot?.project.path);
   const linearOptions = useRpc<LinearOptions>(form.trigger === "linear" ? client : null, "routines:linear-options", [
     { workspace: form.linear.workspace || undefined, team: form.linear.team || undefined },
   ]).data;
