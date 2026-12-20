@@ -433,7 +433,7 @@ fn the_composer_keeps_what_it_draws_over_the_window_through_a_streamed_token() {
     use crate::workspace::chat::composer::{dictation, scenes};
     type Open = fn(&mut State);
     let cases: [(Open, &str); 3] = [
-        (scenes::picker, "composer/picker/model/0"),
+        (scenes::picker, "composer/picker/row/claude:claude-opus-5-5"),
         (scenes::context_card, "composer/context-body"),
         (dictation::scenes::permission, "composer/dictation/open-settings"),
     ];
