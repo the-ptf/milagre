@@ -291,6 +291,7 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-pin-zone", sidebar::pin_zone),
     ("sidebar-remove-project", sidebar::remove_project),
     ("sidebar-long-lines", sidebar::long_lines),
+    ("sidebar-layout-menu", sidebar::layout_menu),
     ("sidebar-no-angelo", sidebar::no_angelo),
     ("sidebar-new-menu", sidebar::new_menu),
     ("sidebar-rail-filters", sidebar::rail_filters),

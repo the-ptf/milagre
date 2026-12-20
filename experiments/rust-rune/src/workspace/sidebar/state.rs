@@ -49,6 +49,10 @@ pub struct SidebarState {
     pub filters: Option<Option<&'static str>>,
     /// The footer's + menu is open.
     pub new_menu: bool,
+    /// The layout and order menu a right-click on the sidebar opened, where.
+    pub layout_menu: Option<PointerPress>,
+    /// The layout and order menu a right-click on the sidebar opened, where.
+    pub layout_menu: Option<PointerPress>,
     /// The Chat being renamed and its field.
     pub renaming: Option<(String, TextEdit)>,
     /// A field no view shows, for a kit input whose overlay closed this frame.
@@ -121,6 +125,8 @@ impl SidebarState {
             menu: None,
             filters: None,
             new_menu: false,
+            layout_menu: None,
+            layout_menu: None,
             renaming: None,
             scratch: TextEdit::new(""),
             book: UndoBook::default(),

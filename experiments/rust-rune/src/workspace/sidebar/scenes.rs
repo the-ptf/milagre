@@ -133,3 +133,8 @@ pub fn no_angelo(s: &mut State) {
     s.angelo.asked = true;
     s.angelo.snapshot.enabled = false;
 }
+
+/// The menu a right-click on the sidebar's empty space opens, over the footer.
+pub fn layout_menu(s: &mut State) {
+    s.sidebar_open_layout_menu(PointerPress { x: 150.0, y: 700.0 });
+}

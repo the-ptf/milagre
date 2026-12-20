@@ -13,6 +13,8 @@
 //! | `done.rs`     | The Done section: its toggle, countdowns, computer lines and Reopen           |
 //! | `links.rs`    | Canvas Links: the rules, the Create Link popover and the pickers              |
 //! | `filters.rs`  | The footer's Filters button and its menu                                      |
+//! | `layout_menu.rs` | Right-click the sidebar: the Chat list layout and Chat order                |
+//! | `layout_menu.rs` | Right-click the sidebar: the Chat list layout and Chat order                |
 //! | `new_menu.rs` | The footer's +: New Chat and Add Project…                                     |
 //! | `scope.rs`    | A Project heading, its More menu and the Remove Project dialog                |
 //! | `scenes.rs`   | Its snapshot scenes                                                           |
@@ -22,6 +24,8 @@ pub mod drag;
 pub mod filters;
 pub(crate) mod fold;
 pub mod kept;
+pub mod layout_menu;
+pub mod layout_menu;
 pub mod link_popover;
 pub mod links;
 pub mod list;
@@ -39,6 +43,10 @@ mod drag_tests;
 mod footer_tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod layout_menu_tests;
+#[cfg(test)]
+mod layout_menu_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
@@ -265,6 +273,8 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     new_menu::overlay(s, look, &mut layer);
     let right = s.window()[0] - super::chat_right(s);
     layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
+    layout_menu::overlay(s, &kit, &mut layer);
+    layout_menu::overlay(s, &kit, &mut layer);
     if !*s.sidebar_open {
         return layer;
     }

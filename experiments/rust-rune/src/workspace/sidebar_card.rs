@@ -217,7 +217,8 @@ fn card(s: &State, look: Look) -> El {
         .h((s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0))
         .fill(t.surface)
         .role("navigation")
-        .label("Workspace navigation");
+        .label("Workspace navigation")
+        .on_secondary_press(|s: &mut State, at, _| s.sidebar_open_layout_menu(at));
     let body = el().children(backdrop::panel_grain(look)).child(if *s.sidebar_open { open(s, look) } else { rail(s, look) });
     lifted(frame, RADIUS_WINDOW, shadow_card(t), body)
 }
