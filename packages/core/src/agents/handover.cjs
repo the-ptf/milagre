@@ -210,8 +210,8 @@ function createHandoverModels({ cli, clientVersion }) {
   };
 }
 
-/** A turn's message, and what was typed in it when a person or an agent sent it, not a Routine. */
-const turnMessage = (messageId, body, request) => ({ messageId, ...(routineRunOf(request) || request.startedByRoutine ? {} : { typed: body }) });
+/** A turn's message, and what was typed in it, unless a Routine sent it or the host asks again. */
+const turnMessage = (messageId, body, request) => ({ messageId, ...(routineRunOf(request) || request.notTyped ? {} : { typed: body }) });
 
 module.exports = {
   renderTranscript,

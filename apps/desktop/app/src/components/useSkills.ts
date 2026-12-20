@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SkillCatalog } from "../model";
+import type { RoutineFormState } from "@milagre/shared/routine-form";
 import type { MilagreBridge } from "../electron";
 import { bridgeForKey, isRemoteKey, useBridge } from "../lib/computer-bridge";
 
@@ -43,8 +44,8 @@ export function useSkills(projectPath: string | null, open: boolean, revision = 
   return { skills: catalog.skills, shadowed: catalog.shadowed ?? [], warnings: catalog.warnings, loading };
 }
 
-/** Skill names for the Routine form, loaded only while the trigger is a skill. */
-export function useSkillNames(projectPath: string, trigger: string) {
-  const { skills } = useSkills(projectPath || null, trigger === "skill");
+/** Skill names where the form's Routine would put its own: its Project, or the home folder for Angelo. Loaded only while the trigger is a skill. */
+export function useSkillNames({ runIn, projectPath, trigger }: Pick<RoutineFormState, "runIn" | "projectPath" | "trigger">) {
+  const { skills } = useSkills(runIn === "orchestrator" ? null : projectPath || null, trigger === "skill");
   return skills.map((skill) => skill.name);
 }

@@ -10,6 +10,7 @@ import {
   flowProblems,
   flowRunText,
   insertStep,
+  stepsBefore,
   moveStep,
   newStep,
   newStepId,
@@ -239,6 +240,19 @@ test("a loop returns to an earlier step, and an unlimited one needs a step that 
   assert.deepEqual(flowProblems([{ ...maybe, yes: [work, { ...loop, max: null }] }], "schedule"), []);
   const otherPath = { ...maybe, otherwise: [{ ...past, id: "back" }] };
   assert.match(flowProblems([otherPath], "schedule")[0].message, /no limit/);
+  const ask = { id: "ask", name: "Ask", kind: "ask", message: "Go on?", expiresInHours: 1 };
+  assert.deepEqual(flowProblems([{ ...maybe, otherwise: [ask] }, past], "schedule"), []);
+  const askAfterLoop = { ...maybe, yes: [{ ...past, id: "back" }, work], otherwise: [ask] };
+  assert.match(flowProblems([askAfterLoop], "schedule")[0].message, /no limit/);
+});
+
+test("a step's earlier steps leave out the other path of an If", () => {
+  const step = (id) => ({ id, name: id, kind: "ask" });
+  const split = { id: "split", name: "If", kind: "if", yes: [step("a")], otherwise: [step("b")] };
+  assert.deepEqual(
+    stepsBefore([step("first"), split], "b").map(({ id }) => id),
+    ["first", "split"],
+  );
 });
 
 test("a yes-no field matches yes and no as well as true and false", () => {

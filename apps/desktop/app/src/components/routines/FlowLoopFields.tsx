@@ -1,4 +1,4 @@
-import { FLOW_LIMITS, flattenSteps, type FlowReadable } from "@milagre/shared/routine-flows";
+import { FLOW_LIMITS, stepsBefore, type FlowReadable } from "@milagre/shared/routine-flows";
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
 import { Checkbox } from "../primitives/Checkbox";
 import { Select, type SelectOption } from "../primitives/Select";
@@ -15,11 +15,7 @@ export function LoopFields({
   fields: FlowReadable[];
   set: (patch: Partial<FlowLoopStep>) => void;
 }) {
-  const flat = flattenSteps(steps).map((entry) => entry.step);
-  const targets = flat.slice(
-    0,
-    flat.findIndex((item) => item.id === step.id),
-  );
+  const targets = stepsBefore(steps, step.id);
   const targetOptions: SelectOption<string>[] = targets.map((item) => ({ value: item.id, label: item.name || item.id }));
   if (!step.to) targetOptions.unshift({ value: "", label: "Choose a step", disabled: true });
   else if (!targets.some((item) => item.id === step.to)) targetOptions.unshift({ value: step.to, label: `${step.to} (not before this step)` });

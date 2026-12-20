@@ -217,7 +217,8 @@ function createAutopilot({ store, ports, now = () => Date.now(), schedule = setT
     const approve = async () => {
       if (stopped()) return;
       const owner = ports.flowApproval?.(run.id, step.id);
-      if (owner?.decision) return learn(kind, owner.decision === "approved" ? "answered" : "corrected");
+      if (owner?.askedAt !== approval.askedAt) return;
+      if (owner.decision) return learn(kind, owner.decision === "approved" ? "answered" : "corrected");
       await ports.approveFlow(run.id, verdict.summary);
       learn(kind, "answered");
     };
@@ -226,6 +227,7 @@ function createAutopilot({ store, ports, now = () => Date.now(), schedule = setT
     const at = now() + settings.vetoSeconds * 1000;
     ports.planFlow?.(run.id, step.id, { at, summary: verdict.summary });
     const key = `flow\n${run.id}\n${step.id}`;
+    if (pending.has(key)) cancel(pending.get(key));
     pending.set(
       key,
       schedule(() => {

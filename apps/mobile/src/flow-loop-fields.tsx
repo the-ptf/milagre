@@ -1,6 +1,6 @@
 import { Text } from "react-native";
 import { RepeatIcon } from "./icon-data";
-import { FLOW_LIMITS, flattenSteps, type FlowReadable } from "@milagre/shared/routine-flows";
+import { FLOW_LIMITS, stepsBefore, type FlowReadable } from "@milagre/shared/routine-flows";
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
 import { PullDown, Toggle, useStyles } from "./ui";
 import { space } from "./design-tokens";
@@ -19,11 +19,7 @@ export function LoopFields({
 }) {
   const styles = useStyles();
   const set = (patch: Partial<FlowLoopStep>) => onChange({ ...step, ...patch });
-  const flat = flattenSteps(steps).map((entry) => entry.step);
-  const targets = flat.slice(
-    0,
-    flat.findIndex((item) => item.id === step.id),
-  );
+  const targets = stepsBefore(steps, step.id);
   const target = targets.find((item) => item.id === step.to)?.name || step.to || "Choose";
   return (
     <>
