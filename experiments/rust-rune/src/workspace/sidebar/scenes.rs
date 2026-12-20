@@ -10,6 +10,7 @@ use crate::app::State;
 use crate::logic::lists::order::DropZone;
 
 const PINNED: &str = "/fixture/milagre-ade#55";
+const PARENT: &str = "/fixture/milagre-ade#74";
 const PLAIN: &str = "/fixture/milagre-ade#73";
 const OTHER: &str = "/fixture/milagre-ade#72";
 const MENU_AT: PointerPress = PointerPress { x: 180.0, y: 300.0 };
@@ -137,4 +138,11 @@ pub fn no_angelo(s: &mut State) {
 /// The menu a right-click on the sidebar's empty space opens, over the footer.
 pub fn layout_menu(s: &mut State) {
     s.sidebar_open_layout_menu(PointerPress { x: 150.0, y: 700.0 });
+}
+
+/// Two Chats asleep, one with its Subchats, in the Snoozed section above Done.
+pub fn snoozed(s: &mut State) {
+    let now = s.sidebar_clock();
+    s.sidebar_snooze(OTHER, now + 95 * 60_000);
+    s.sidebar_snooze(PARENT, now + 26 * 3_600_000);
 }

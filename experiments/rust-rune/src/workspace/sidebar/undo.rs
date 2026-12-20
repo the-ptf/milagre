@@ -35,6 +35,8 @@ pub const TOAST_BOTTOM: f32 = 16.0;
 pub enum Op {
     Done(String),
     Reopen(String),
+    Snooze(String, i64),
+    Wake(String),
     Pin(String, Option<f64>),
     Archive(String),
     Unarchive(String),
@@ -93,6 +95,18 @@ impl UndoBook {
                 redo();
             })),
             ..UndoAction::new("Moved to Done", self.queue_ops(keys.iter().cloned().map(Op::Reopen).collect()))
+        });
+    }
+
+    /// Snooze as a step: ⌘Z wakes the Chats, ⇧⌘Z snoozes them again.
+    pub fn snooze(&mut self, keys: &[String], until: i64) {
+        let redo = self.queue_ops(keys.iter().cloned().map(|key| Op::Snooze(key, until)).collect());
+        self.history.record(UndoAction {
+            undone_text: Some("Back in Chats".into()),
+            redo: Some(Box::new(move || {
+                redo();
+            })),
+            ..UndoAction::new("Snoozed", self.queue_ops(keys.iter().cloned().map(Op::Wake).collect()))
         });
     }
 

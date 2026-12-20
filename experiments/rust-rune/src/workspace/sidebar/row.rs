@@ -363,25 +363,31 @@ fn rename_field(s: &State, look: Look) -> El {
     )
 }
 
-fn done_button(look: Look, r: &Row) -> El {
+fn hover_actions(look: Look, r: &Row) -> El {
     let t = look.t;
     let key = r.key.clone();
-    row()
+    let done = row()
         .key(format!("sidebar/done/{}", r.key))
-        .pin(None, Some(DONE_INSET), Some(DONE_INSET), None)
         .h(20.0)
         .px(4.0)
         .gap(4.0)
         .items_center()
         .radius(RADIUS_INLINE)
-        .group_opacity(0.0, 1.0)
         .press_color_now(t.ink)
         .role("button")
         .label(format!("Mark {} Done", r.title))
         .hover_alone()
         .on_press(move |s: &mut State| s.sidebar_row_done(&key))
         .child(hug(&icons::TICK_02, 14.0, 1.8, t.ink2))
-        .child(text("Done").font(look.sidebar(weight(TEXT_12, MEDIUM))).color(t.ink2))
+        .child(text("Done").font(look.sidebar(weight(TEXT_12, MEDIUM))).color(t.ink2));
+    row()
+        .key(format!("sidebar/actions/{}", r.key))
+        .pin(None, Some(DONE_INSET), Some(DONE_INSET), None)
+        .gap(2.0)
+        .items_center()
+        .group_opacity(0.0, 1.0)
+        .child(super::snooze::button(look, r))
+        .child(done)
 }
 
 fn drop_mark(s: &State, look: Look, key: &str) -> Option<El> {
@@ -462,7 +468,7 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
             .on_payload_drop_as::<State, ChatDrag>(move |s: &mut State, _: &ChatDrag, point, _| s.sidebar_drop_on(&drop_key, &point));
     }
     if doneable {
-        button = button.child(done_button(look, r));
+        button = button.child(hover_actions(look, r));
     }
     if let Some(mark) = drop_mark(s, look, &r.key) {
         button = button.child(mark);

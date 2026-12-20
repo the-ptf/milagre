@@ -214,3 +214,11 @@ fn every_action_has_a_key() {
     assert_eq!(unique.len(), ids.len());
     assert_eq!(ids[12], "menu/editor-1");
 }
+
+#[test]
+fn a_links_chat_offers_delete_before_it_is_done() {
+    let plain = lines(&MenuContext::default(), None);
+    assert!(!plain.iter().any(|line| matches!(line, Line::Item { action: MenuAction::Delete, .. })));
+    let early = lines(&MenuContext { delete_early: true, ..MenuContext::default() }, None);
+    assert!(early.iter().any(|line| matches!(line, Line::Item { action: MenuAction::Delete, .. })));
+}

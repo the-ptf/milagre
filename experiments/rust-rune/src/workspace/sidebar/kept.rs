@@ -44,6 +44,7 @@ pub fn encode(sidebar: &SidebarState) -> Value {
         "subchatsOpen": sorted(&sidebar.prefs.open_families),
         "closedScopes": sorted(&sidebar.prefs.folded),
         "doneOpen": sidebar.done_open,
+        "snoozedOpen": sidebar.snoozed_open,
     })
 }
 
@@ -67,6 +68,9 @@ pub fn apply(sidebar: &mut SidebarState, saved: &Value) {
     }
     if let Some(open) = saved["doneOpen"].as_bool() {
         sidebar.done_open = open;
+    }
+    if let Some(open) = saved["snoozedOpen"].as_bool() {
+        sidebar.snoozed_open = open;
     }
 }
 

@@ -19,6 +19,7 @@ use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
 use crate::logic::lists::order::{ChatOrder, order_chats};
 use crate::logic::lists::pins::{DevicePins, sessions_with_pins};
+use crate::logic::lists::snooze::{by_snoozed_until, is_snoozed, without_sleeping_families};
 use crate::logic::lists::subchats::nest_subchats;
 use crate::logic::marks::activity::Activity;
 use crate::logic::marks::{ChatMark, MarkInput, chat_mark};
@@ -158,6 +159,7 @@ pub struct Row {
     pub pinned: bool,
     pub pin_order: Option<f64>,
     pub done_at: Option<Millis>,
+    pub snoozed_until: Option<Millis>,
     pub first_at: Option<Millis>,
     pub last_at: Option<Millis>,
     /// How long ago its last message was ("3w").
@@ -258,6 +260,8 @@ pub struct Lists {
     pub entries: Vec<Entry>,
     /// The Done section, most recently marked first.
     pub done: Vec<Row>,
+    /// The Snoozed section, waking soonest first.
+    pub snoozed: Vec<Row>,
 }
 
 struct RunMarks<'a>(&'a ChatRuns);
@@ -333,6 +337,7 @@ fn row_of(data: &SidebarData, scope: usize, chat: &Chat, marks: &RunMarks, now: 
         pinned: chat.pinned,
         pin_order: chat.pin_order,
         done_at: chat.done_at,
+        snoozed_until: chat.snoozed_until,
         first_at: summary.and_then(|summary| summary.first_at),
         last_at,
         age: activity_ago(last_at.unwrap_or(0) as f64, now as f64),
@@ -466,10 +471,18 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
     let all: Vec<(usize, Vec<Row>)> = order.iter().map(|ix| (*ix, scope_rows(data, *ix, prefs, &marks, now))).collect();
     let mut done: Vec<Row> = all.iter().flat_map(|(_, rows)| rows.iter().filter(|row| row.done()).cloned()).collect();
     done.sort_by(|a, b| crate::logic::lists::done::by_done_at(a.done_at, b.done_at));
+    let asleep = |row: &Row| is_snoozed(row.snoozed_until, row.done(), false, now);
+    let flat: Vec<Row> = all.iter().flat_map(|(_, rows)| rows.iter().cloned()).collect();
+    let awake_families = without_sleeping_families(&flat, |row| row.key.clone(), |row| row.parent.clone(), asleep);
+    let kept: HashSet<&str> = awake_families.iter().map(|row| row.key.as_str()).collect();
+    let mut snoozed: Vec<Row> = awake_families.iter().filter(|row| asleep(row)).cloned().collect();
+    snoozed.sort_by(|a, b| by_snoozed_until(a.snoozed_until, b.snoozed_until));
+    let hidden: HashSet<String> =
+        flat.iter().filter(|row| asleep(row) || !kept.contains(row.key.as_str())).map(|row| row.key.clone()).collect();
     let live: Vec<(usize, Vec<Row>)> = all
         .into_iter()
         .map(|(ix, mut rows)| {
-            rows.retain(|row| !row.done());
+            rows.retain(|row| !row.done() && !hidden.contains(&row.key));
             rows = super::fold::worktree_rows(&data.scopes[ix], rows);
             (ix, rows)
         })
@@ -484,7 +497,7 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         .collect();
     if prefs.grouping == Grouping::None {
         let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
-        return Lists { entries: nested(&rows, prefs, &parents), done };
+        return Lists { entries: nested(&rows, prefs, &parents), done, snoozed };
     }
     let all_rows: Vec<Vec<Row>> = live.iter().map(|(_, rows)| rows.clone()).collect();
     let pinned = merge(&all_rows, prefs.order, true);
@@ -512,7 +525,7 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
             entries.extend(inner);
         }
     }
-    Lists { entries, done }
+    Lists { entries, done, snoozed }
 }
 
 fn push_group(groups: &mut Vec<(GroupHead, Vec<Vec<Row>>)>, head: GroupHead, rows: Vec<Row>) {

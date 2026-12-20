@@ -51,8 +51,6 @@ pub struct SidebarState {
     pub new_menu: bool,
     /// The layout and order menu a right-click on the sidebar opened, where.
     pub layout_menu: Option<PointerPress>,
-    /// The layout and order menu a right-click on the sidebar opened, where.
-    pub layout_menu: Option<PointerPress>,
     /// The Chat being renamed and its field.
     pub renaming: Option<(String, TextEdit)>,
     /// A field no view shows, for a kit input whose overlay closed this frame.
@@ -66,6 +64,10 @@ pub struct SidebarState {
     pub links_open: Option<LinkOverlay>,
     pub next_link: usize,
     pub done_open: bool,
+    /// The Snoozed section is open (`milagre.sidebarSnoozedOpen`).
+    pub snoozed_open: bool,
+    /// The Snooze options a row's button opened: its Chat and where.
+    pub snooze_menu: Option<(String, PointerPress)>,
     /// The heading whose More menu is open.
     pub scope_menu: Option<String>,
     /// The Project the Remove dialog asks about.
@@ -82,7 +84,8 @@ pub const NOW_EVERY: f64 = 30.0;
 const NOW_TICK: &str = "sidebar/now";
 
 fn ages_shown(s: &State) -> bool {
-    *s.sidebar_open && (s.sidebar.show.last_activity || s.sidebar.done_open)
+    *s.sidebar_open
+        && (s.sidebar.show.last_activity || s.sidebar.done_open || (s.sidebar.snoozed_open && !s.sidebar.lists.snoozed.is_empty()))
 }
 
 fn tick_now(s: &mut State) -> bool {
@@ -126,7 +129,6 @@ impl SidebarState {
             filters: None,
             new_menu: false,
             layout_menu: None,
-            layout_menu: None,
             renaming: None,
             scratch: TextEdit::new(""),
             book: UndoBook::default(),
@@ -136,6 +138,8 @@ impl SidebarState {
             links_open: None,
             next_link: 0,
             done_open: false,
+            snoozed_open: true,
+            snooze_menu: None,
             scope_menu: None,
             removing: None,
             editors: detect_editors(&SearchPaths::system()),
@@ -177,7 +181,13 @@ impl SidebarState {
 
     /// The row a key names, from the lists or the Done section.
     pub fn row(&self, key: &str) -> Option<&super::list::Row> {
-        self.lists.entries.iter().filter_map(|entry| entry.row()).chain(self.lists.done.iter()).find(|row| row.key == key)
+        self.lists
+            .entries
+            .iter()
+            .filter_map(|entry| entry.row())
+            .chain(self.lists.done.iter())
+            .chain(self.lists.snoozed.iter())
+            .find(|row| row.key == key)
     }
 
     /// The Chat's pin as this device shows it.
@@ -299,6 +309,8 @@ impl State {
             match op {
                 Op::Done(key) => self.sidebar_set_done(&key, true),
                 Op::Reopen(key) => self.sidebar_set_done(&key, false),
+                Op::Snooze(key, until) => self.sidebar_set_snoozed(&key, Some(until)),
+                Op::Wake(key) => self.sidebar_set_snoozed(&key, None),
                 Op::Pin(key, order) => self.sidebar_set_pin(&key, order),
                 Op::Archive(key) => self.sidebar_set_archived(&key, true),
                 Op::Unarchive(key) => self.sidebar_set_archived(&key, false),
@@ -334,19 +346,20 @@ impl State {
         self.sidebar_send(HostWrite::PatchChat { chat: key.to_owned(), patch });
     }
 
+    pub(super) fn sidebar_chat_slot(&mut self, key: &str) -> Option<&mut crate::data::Chat> {
+        if self.sidebar.data.locate(key).is_some() {
+            return self.sidebar.data.chat_mut(key);
+        }
+        let link = self.link.open.as_mut()?;
+        let scope = link.opened.link.scope();
+        key.rsplit_once('#')
+            .filter(|(prefix, _)| *prefix == scope.as_str())
+            .and_then(|(_, id)| link.opened.state.sessions.get_mut(&id.parse::<u64>().ok()?))
+    }
+
     fn sidebar_set_done(&mut self, key: &str, done: bool) {
         let at = done.then_some(self.sidebar_clock());
-        let chat = if let Some(chat) = self.sidebar.data.chat_mut(key) {
-            Some(chat)
-        } else if let Some(link) = &mut self.link.open {
-            let scope = link.opened.link.scope();
-            key.rsplit_once('#')
-                .filter(|(prefix, _)| *prefix == scope.as_str())
-                .and_then(|(_, id)| link.opened.state.sessions.get_mut(&id.parse::<u64>().ok()?))
-        } else {
-            None
-        };
-        if let Some(chat) = chat {
+        if let Some(chat) = self.sidebar_chat_slot(key) {
             chat.done_at = at;
         } else if !key.rsplit_once('#').is_some_and(|(scope, _)| crate::logic::identity::scopes::is_link_scope_key(scope)) {
             return;
@@ -364,14 +377,14 @@ impl State {
     }
 
     fn sidebar_set_archived(&mut self, key: &str, archived: bool) {
-        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
+        let Some(chat) = self.sidebar_chat_slot(key) else { return };
         chat.archived = archived;
         let write =
             if archived { HostWrite::ArchiveChat { chat: key.to_owned() } } else { HostWrite::UnarchiveChat { chat: key.to_owned() } };
         self.sidebar_send(write);
     }
 
-    fn sidebar_row_keys(&self, key: &str) -> Vec<String> {
+    pub(super) fn sidebar_row_keys(&self, key: &str) -> Vec<String> {
         let tabs = self
             .sidebar
             .lists

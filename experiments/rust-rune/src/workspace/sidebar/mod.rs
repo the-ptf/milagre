@@ -14,7 +14,6 @@
 //! | `links.rs`    | Canvas Links: the rules, the Create Link popover and the pickers              |
 //! | `filters.rs`  | The footer's Filters button and its menu                                      |
 //! | `layout_menu.rs` | Right-click the sidebar: the Chat list layout and Chat order                |
-//! | `layout_menu.rs` | Right-click the sidebar: the Chat list layout and Chat order                |
 //! | `new_menu.rs` | The footer's +: New Chat and Add Project…                                     |
 //! | `scope.rs`    | A Project heading, its More menu and the Remove Project dialog                |
 //! | `scenes.rs`   | Its snapshot scenes                                                           |
@@ -25,7 +24,6 @@ pub mod filters;
 pub(crate) mod fold;
 pub mod kept;
 pub mod layout_menu;
-pub mod layout_menu;
 pub mod link_popover;
 pub mod links;
 pub mod list;
@@ -34,6 +32,7 @@ pub mod new_menu;
 pub mod row;
 pub mod scenes;
 pub mod scope;
+pub mod snooze;
 pub mod state;
 pub mod undo;
 
@@ -46,11 +45,11 @@ mod kept_tests;
 #[cfg(test)]
 mod layout_menu_tests;
 #[cfg(test)]
-mod layout_menu_tests;
-#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
 mod scope_tests;
+#[cfg(test)]
+mod snooze_tests;
 #[cfg(test)]
 mod tests;
 
@@ -253,6 +252,7 @@ pub fn view(s: &State, look: Look, footer: El) -> El {
         .children(crate::angelo::row::view(s, look))
         .children(pin_zone(s, look))
         .child(list(s, look))
+        .children(snooze::section(s, look))
         .children(done::section(s, look))
         .children(usage(s, look))
         .child(footer)
@@ -274,7 +274,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     let right = s.window()[0] - super::chat_right(s);
     layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     layout_menu::overlay(s, &kit, &mut layer);
-    layout_menu::overlay(s, &kit, &mut layer);
+    snooze::overlay(s, &kit, &mut layer);
     if !*s.sidebar_open {
         return layer;
     }
