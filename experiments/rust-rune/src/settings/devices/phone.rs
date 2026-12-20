@@ -51,7 +51,7 @@ pub fn link(look: Look, key: &str, label: &str, url: &'static str, underlined: b
     )
 }
 
-fn access(look: Look, s: &State) -> El {
+pub(crate) fn access(look: Look, s: &State) -> El {
     let page = &s.settings.pages.devices;
     let status = page.status.as_ref();
     let description = page.load_error.clone().unwrap_or_else(|| phone_status_line(status));
@@ -263,7 +263,7 @@ fn device_group(look: Look, s: &State, devices: &[PairedDevice], phones: bool) -
     group(look, s, None, None, rows).key(if phones { "settings/devices/phones" } else { "settings/devices/computers" })
 }
 
-fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
+pub(crate) fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
     let confirming = s.settings.pages.devices.confirm_reset;
     let description = if confirming {
         "Devices that already paired stop working and must pair again. This can't be undone."

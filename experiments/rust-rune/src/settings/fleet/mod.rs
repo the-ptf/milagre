@@ -10,7 +10,11 @@
 //! `migrate`) and `fleet:connect`. Keys, invitations and codes stay in [`Secret`](crate::logic::fleet::Secret): none is
 //! logged, printed or put in an error.
 
+pub mod actions;
+pub mod dialogs;
 pub mod machines;
+pub mod page;
+pub mod parts;
 
 #[cfg(test)]
 mod tests;
@@ -66,6 +70,7 @@ pub struct Model {
     last_read: i64,
     /// A request the Devices page asked to show (`flashFleetRequest`), counted.
     pub flash: (String, u32),
+    pub page: actions::Page,
 }
 
 impl Model {

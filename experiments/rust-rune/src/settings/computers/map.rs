@@ -255,7 +255,7 @@ fn pill_colors(look: Look, state: LineState) -> (Color, Color) {
     }
 }
 
-fn icon(kind: Kind) -> &'static rune::Icon {
+pub fn icon(kind: Kind) -> &'static rune::Icon {
     match kind {
         Kind::Laptop => &icons::LAPTOP,
         Kind::Desktop => &icons::COMPUTER,
