@@ -3,9 +3,11 @@ const { constants } = require("node:fs");
 const path = require("node:path");
 const LIMIT = 256 * 1024;
 
+const under = (target, roots) => roots.some((root) => root && (target === root || target.startsWith(root + path.sep)));
+const canonical = (roots) => Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
+
 async function inside(real, roots) {
-  const canonicalRoots = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
-  return canonicalRoots.some((root) => root && (real === root || real.startsWith(root + path.sep)));
+  return under(real, await canonical(roots));
 }
 
 async function insideRoots(file, roots) {
@@ -17,7 +19,9 @@ async function insideRoots(file, roots) {
 async function openAttachment(file, roots, attached = []) {
   if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("Choose an attached file or a file in an open Worktree.");
   const real = await fs.realpath(file);
-  if (!(await inside(real, roots)) && !attached.includes(file)) throw new Error("Choose an attached file or a file in an open Worktree.");
+  const canonicalRoots = await canonical(roots);
+  const granted = attached.includes(file) && !under(path.resolve(file), [...roots, ...canonicalRoots]);
+  if (!under(real, canonicalRoots) && !granted) throw new Error("Choose an attached file or a file in an open Worktree.");
   if (!(await fs.stat(real)).isFile()) throw new Error("Only a regular file can be previewed.");
   const handle = await fs.open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {

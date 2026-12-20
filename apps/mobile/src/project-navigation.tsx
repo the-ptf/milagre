@@ -1,23 +1,13 @@
 import { useDoneMarks } from "./settled-marks";
+import type { FleetMembership } from "./fleet-choices";
+import { useFleetSetting } from "./fleet-setting";
 import { tabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
 import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
-import {
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ReactElement,
-} from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
 import { setUnreadRuns } from "./tab-badges";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { ArrowLeft01Icon } from "./icon-data";
@@ -28,10 +18,11 @@ import { unreadRunRoutines } from "@milagre/shared/routines";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client, Snapshot } from "./client";
 import { ALL_CHATS_LABEL } from "@milagre/shared/chats-home";
-import { useComposer, useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
+import { useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
 import { savedChatPins } from "./hosts-native";
 import { useLinks } from "./use-links";
-import { endNamer, linkedLabels } from "./chat-links";
+import { linkedLabels } from "./chat-links";
+import { useLinkNames } from "./use-link-names";
 import { LoadingLogo } from "./loading-logo";
 import { CircleButton, ErrorNotice, SheetHeader, useStyles } from "./ui";
 import { subscribeNavigation, takeNavigation, type NavigationCommand } from "./navigation-commands";
@@ -73,7 +64,7 @@ const FIELD_SYMBOLS: Record<string, string> = {
 type FilterHost = { id: string; name: string; hidden?: boolean };
 
 /** The list's Filters menu, as on desktop: which computers and Projects it lists, and what its rows show. */
-function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: ReturnType<typeof useChatRowShow>): MenuSection[] {
+function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: ReturnType<typeof useChatRowShow>, pairing: boolean): MenuSection[] {
   const hiddenHosts = hosts.filter((host) => host.hidden).length;
   return [
     {
@@ -85,7 +76,7 @@ function filterMenu(hosts: FilterHost[], hiddenProjects: number, rowShow: Return
           subtitle: hiddenHosts ? `${hiddenHosts} hidden` : undefined,
           submenu: [
             ...hosts.map((host) => ({ id: `computer:${host.id}`, title: host.name, checked: !host.hidden })),
-            { id: "add-computer", title: "Add computer" },
+            ...(pairing ? [{ id: "add-computer", title: "Add computer" }] : []),
           ],
         },
         { id: "choose-projects", title: "Projects", systemImage: "folder", subtitle: hiddenProjects ? `${hiddenProjects} hidden` : undefined },
@@ -141,22 +132,23 @@ export function ProjectNavigation(props: NavigationProps) {
   const session = useSession();
   const snapshot = useListSnapshot();
   const { pendingChats } = usePendingChats();
-  const composer = useComposer();
-  const latestComposer = useRef(composer);
-  useLayoutEffect(() => {
-    latestComposer.current = composer;
-  }, [composer]);
-  const readComposer = useCallback(() => latestComposer.current, []);
   const [held] = useState(() => new Held<Watched>());
   const watched = held.pick(true, {
     session,
     snapshot,
     pendingChats,
   });
-  return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} readComposer={readComposer} />;
+  return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} />;
 }
 
-type BodyProps = NavigationProps & Watched & { readComposer: () => ReturnType<typeof useComposer> };
+function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
+  const states: Record<string, { sessions: Record<string, AgentSession> }> = {};
+  for (const project of builds.find((build) => build.hostId === currentHostId)?.projects ?? [])
+    if (project.copy) states[project.path] = project.copy.project.state;
+  return unreadRunRoutines(states).size > 0;
+}
+
+type BodyProps = NavigationProps & Watched;
 function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   return {
     ...session,
@@ -167,7 +159,12 @@ function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   };
 }
 
-const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats, readComposer }: BodyProps) {
+const DEVICE_SETTINGS = { ipad: Platform.OS === "ios" && Platform.isPad, glasses: Platform.OS === "ios" };
+const noComputers = (fleet: FleetMembership) =>
+  fleet === "none"
+    ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
+    : "Open Settings → Computers to see the computers your Fleet shares with this phone.";
+const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats }: BodyProps) {
   const query = search?.query ?? "";
   const visible = true;
   const { colors } = useTheme();
@@ -200,6 +197,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
   const [subchatOpen, setSubchatOpen] = useState<ReadonlySet<string>>(() => new Set());
   const subchatFolds = useMemo(() => ({ has: (key: string) => !subchatOpen.has(key) }), [subchatOpen]);
   const [doneMarks, setDoneMarks] = useDoneMarks();
+  const [fleet] = useFleetSetting();
   const [tabsOn] = useWorkspaceTabs();
   const [snoozeMarks, setSnoozeMarks] = useState<ReadonlyMap<string, SnoozeMark>>(() => new Map());
   const [page, setPage] = useState<"add" | null>(null);
@@ -322,19 +320,15 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
             projectHits,
             manyHosts,
             connected: Boolean(session.client),
-            ipad: Platform.OS === "ios" && Platform.isPad,
+            fleet,
+            ...DEVICE_SETTINGS,
             settingsFirst,
           })
         : rows,
-    [rows, needle, searchQuery, session.client, searchable, hostMatches, hostHits, searchHosts, searchArchived, projectHits, manyHosts, settingsFirst],
+    [fleet, rows, needle, searchQuery, session.client, searchable, hostMatches, hostHits, searchHosts, searchArchived, projectHits, manyHosts, settingsFirst],
   );
 
-  const unreadRuns = useMemo(() => {
-    const states: Record<string, { sessions: Record<string, AgentSession> }> = {};
-    for (const project of builds.find((build) => build.hostId === currentHostId)?.projects ?? [])
-      if (project.copy) states[project.path] = project.copy.project.state;
-    return unreadRunRoutines(states).size > 0;
-  }, [builds, currentHostId]);
+  const unreadRuns = useMemo(() => hasUnreadRuns(builds, currentHostId), [builds, currentHostId]);
   useEffect(() => {
     if (!search) setUnreadRuns(unreadRuns);
   }, [unreadRuns, search]);
@@ -362,15 +356,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     [listRows, currentHostId],
   );
   const linearIssues = useWorktreeLinearIssues(session.client, linearActive ? linearPaths : []);
-  const endNames = useMemo(
-    () =>
-      endNamer(
-        links.projects,
-        (projectPath, worktreePath) =>
-          Object.values(copyOf(currentHostId ?? "", projectPath)?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name,
-      ),
-    [links.projects, copyOf, currentHostId],
-  );
+  const endNames = useLinkNames({ client: session.client, currentHostId, hosts: session.hosts, links, clientOf, copyOf });
   const worktreeForLinks = useCallback(
     (projectPath: string, worktreePath?: string) => {
       const projectId = links.available && worktreePath ? links.projectIdOf(projectPath) : undefined;
@@ -414,7 +400,6 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     worktreeForLinks,
     endNames,
     builds,
-    readComposer,
     load,
     views,
     addHostId,
@@ -429,7 +414,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     rowShow,
   });
   const hiddenProjects = views.flatMap((view) => (view.hostId === currentHostId ? session.recent : view.projects)).filter((project) => project.hidden).length;
-  const filterSections = filterMenu(session.hosts, hiddenProjects, rowShow);
+  const filterSections = filterMenu(session.hosts, hiddenProjects, rowShow, !(fleet && session.fleet !== "none"));
   const doneHours = useDoneRetention(
     views.map((view) => view.hostId),
     clientOf,
@@ -519,7 +504,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
         ? "Add a project from your computer to start a Chat."
         : session.hosts.length
           ? "Every computer is hidden. Show one in Settings."
-          : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
+          : noComputers(session.fleet);
   const { openSearch, menuSections, menuSelect } = listChrome({
     filterSections,
     menuChoice,

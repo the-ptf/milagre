@@ -2,7 +2,7 @@ import { linkChatWorktreesLabel } from "@milagre/shared/worktree-link";
 import { ChatTitle } from "./ChatTitle";
 import { type LinearIssue } from "@milagre/shared/linear";
 import { SpinnerRing } from "../primitives/SpinnerRing";
-import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Folder01Icon, GitBranchIcon, Link04Icon, MoreVerticalIcon, Pulse01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
@@ -24,6 +24,7 @@ import { RenameField } from "./RenameField";
 import { ChatHoverCard } from "./ChatHoverCard";
 import { ChatMenu } from "./ChatRowMenus";
 import { computerIcon, ROW_PR_LIMIT, MENU_WIDTH } from "./chat-row-parts";
+import { useNearScrollView } from "../../lib/near-scroll-view";
 export { PullRequestOpenContext } from "./ChatRowChips";
 
 function useMinute(on: boolean) {
@@ -81,6 +82,7 @@ export type ChatRowActions = {
   onOpenInEditor?: (id: string) => void;
   remote?: boolean;
   gitless?: boolean;
+  allowDeleteBeforeDone?: boolean;
   /** `together`: the Chats deleted with this one (a folded row's tabs), which don't keep its Worktree. */
   onArchiveCheck?: (id: string, together?: string[]) => Promise<ArchivePlan>;
   onArchive?: (id: string, mode: ArchiveMode, plan: ArchivePlan, together?: string[]) => Promise<unknown> | void;
@@ -95,6 +97,25 @@ const NO_LINKS: LinkedEnd[] = [];
 
 const HOVER_CARD_DELAY = 500;
 const PREFETCH_DELAY = 90;
+
+type CardSpot = { top: number; left: number; flip: boolean };
+
+function usePrefetch(item: SidebarRecent, onHover: ((item: SidebarRecent) => void) | undefined) {
+  const prefetchTimer = useRef<number | null>(null);
+  const clearPrefetch = () => {
+    if (prefetchTimer.current !== null) window.clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = null;
+  };
+  const prefetchSoon = () => {
+    clearPrefetch();
+    if (!onHover) return;
+    prefetchTimer.current = window.setTimeout(() => {
+      prefetchTimer.current = null;
+      onHover(item);
+    }, PREFETCH_DELAY);
+  };
+  return { prefetchSoon, clearPrefetch };
+}
 const HOVER_CARD_GRACE = 250;
 
 function recentInitials(label: string) {
@@ -121,29 +142,7 @@ function listenForDoneKey() {
   });
 }
 
-export const ChatRow = memo(function ChatRow({
-  item,
-  active,
-  collapsed,
-  onPick,
-  onHover,
-  actions,
-  shortcutHint,
-  computer,
-  show = DESKTOP_CHAT_ROW_SHOW,
-  dimOffline = false,
-  dragging = false,
-  linked = NO_LINKS,
-  project,
-  projectImage,
-  projectInitial,
-  projectChats = false,
-  linkProjects,
-  chatKey,
-  subchat = false,
-  depth = 1,
-  family,
-}: {
+type ChatRowProps = {
   item: SidebarRecent;
   active: boolean;
   collapsed: boolean;
@@ -163,6 +162,7 @@ export const ChatRow = memo(function ChatRow({
   linkProjects?: number;
   chatKey?: string;
   subchat?: boolean;
+  subchats?: SidebarRecent[];
   depth?: number;
   family?: {
     count: number;
@@ -170,7 +170,33 @@ export const ChatRow = memo(function ChatRow({
     asking?: boolean;
     onToggle: () => void;
   };
-}) {
+};
+
+const ChatRowBody = memo(function ChatRowBody({
+  rootRef,
+  item,
+  active,
+  collapsed,
+  onPick,
+  subchats,
+  onHover,
+  actions,
+  shortcutHint,
+  computer,
+  show = DESKTOP_CHAT_ROW_SHOW,
+  dimOffline = false,
+  dragging = false,
+  linked = NO_LINKS,
+  project,
+  projectImage,
+  projectInitial,
+  projectChats = false,
+  linkProjects,
+  chatKey,
+  subchat = false,
+  depth = 1,
+  family,
+}: ChatRowProps & { rootRef: (element: HTMLDivElement | null) => void }) {
   const [archiving, setArchiving] = useState(false);
   const archivePending = useRef(false);
   const mark = item.mark ?? "idle";
@@ -239,13 +265,16 @@ export const ChatRow = memo(function ChatRow({
   const twoLines = factLine || item.worktreeCount !== undefined || Boolean(shownFamily);
   const prLines = factLine;
   const rowRef = useRef<HTMLDivElement>(null);
+  const attachRow = useCallback(
+    (element: HTMLDivElement | null) => {
+      rowRef.current = element;
+      rootRef(element);
+    },
+    [rootRef],
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const hoverTimer = useRef<number | null>(null);
-  const [card, setCard] = useState<{
-    top: number;
-    left: number;
-    flip: boolean;
-  } | null>(null);
+  const [card, setCard] = useState<CardSpot | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const doneable = Boolean(actions.onDone) && !item.pending && !collapsed && !item.doneAt;
@@ -279,19 +308,7 @@ export const ChatRow = memo(function ChatRow({
     clearHover();
     setCard(null);
   };
-  const prefetchTimer = useRef<number | null>(null);
-  const clearPrefetch = () => {
-    if (prefetchTimer.current !== null) window.clearTimeout(prefetchTimer.current);
-    prefetchTimer.current = null;
-  };
-  const prefetchSoon = () => {
-    clearPrefetch();
-    if (!onHover) return;
-    prefetchTimer.current = window.setTimeout(() => {
-      prefetchTimer.current = null;
-      onHover(item);
-    }, PREFETCH_DELAY);
-  };
+  const { prefetchSoon, clearPrefetch } = usePrefetch(item, onHover);
   const showCardSoon = () => {
     clearHover();
     prefetchSoon();
@@ -326,7 +343,7 @@ export const ChatRow = memo(function ChatRow({
   return (
     <>
       <div
-        ref={rowRef}
+        ref={attachRow}
         data-chat-id={item.id}
         data-subchat={subchat && !collapsed ? "" : undefined}
         className={`group/row relative ${inbox ? "pb-px" : ""} ${subchat && !collapsed ? (depth > 1 ? "pl-8" : "pl-4") : ""} ${dragging ? "opacity-50" : ""} ${computer?.offline && dimOffline ? "opacity-50" : ""}`}
@@ -540,7 +557,7 @@ export const ChatRow = memo(function ChatRow({
 
         {doneable && !renaming && !shortcutHint && !archiving && (
           <div
-            className={`absolute z-30 flex items-center gap-0.5 ${inbox ? "right-4 top-2" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""}`}
+            className={`absolute z-30 flex items-center gap-0.5 ${inbox ? "right-4 top-2" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""} [:root[data-chat-drag]_&]:invisible`}
           >
             {snoozable && (
               <ChatRowSnooze
@@ -635,9 +652,31 @@ export const ChatRow = memo(function ChatRow({
       {card &&
         !menu &&
         createPortal(
-          <ChatHoverCard item={item} linked={linked} position={card} onPointerEnter={clearHover} onPointerLeave={hideCardSoon} onOpenLink={hideCard} />,
+          <ChatHoverCard
+            item={item}
+            linked={linked}
+            position={card}
+            onPointerEnter={clearHover}
+            onPointerLeave={hideCardSoon}
+            onOpenLink={hideCard}
+            subchats={subchats}
+            onOpenSubchat={(sub) => {
+              hideCard();
+              onPick(sub);
+            }}
+          />,
           document.body,
         )}
     </>
   );
+});
+
+/**
+ * A sidebar row, mounted only while it is near the visible part of the list or holds focus (its rename field, say); a
+ * placeholder of its height stands in otherwise.
+ */
+export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
+  const { near, ref, placeholder } = useNearScrollView(".sidebar-scroll", String(props.item.id), props.active);
+  if (near) return <ChatRowBody {...props} rootRef={ref} />;
+  return <div ref={ref} data-chat-id={props.item.id} {...placeholder} />;
 });

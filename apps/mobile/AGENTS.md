@@ -27,24 +27,29 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
-## Shipping: OTA only, builds need approval
+## Shipping: OTA updates, native changes on a release branch
 
-Changes ship as EAS Updates on channel `testflight` to the build people already have. `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native fingerprint matches. `fingerprint.config.cjs` keeps `eas.json` and npm scripts out of it.
+Changes ship as [Hot Updater](https://hot-updater.dev) bundles on channel `testflight` to the build people already have, served from `updates.milagre.cloud`. Milagre Dev, the internal app (`APP_VARIANT=dev`, `app.config.ts`), takes channel `dev` instead. The update strategy is `fingerprint`: a bundle only reaches builds whose native fingerprint matches the committed `fingerprint.json`. The whole flow, release branches and bundle signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
 
 Before you write a change, and again before you publish:
 
-1. Fingerprint your tree: `npx expo-updates fingerprint:generate --platform ios` (the `hash` field).
-2. Compare it with the latest TestFlight build: `npx eas-cli@latest build:list --platform ios --status finished --limit 1 --json --non-interactive` (its `runtime.version`).
-3. If they match, publish once the PR is merged: run the **Mobile OTA** GitHub Action from `main` (`gh workflow run mobile-ota.yml -f platform=ios -f message="<what changed>"`; `platform` is `ios`, `android` or `both`). It repeats this fingerprint check per platform and refuses an update no build can take. `npm run update:testflight -- --message "<what changed>"` from a clean `main` checkout still works as the local fallback.
-4. If they differ, stop. A new build is required, and that needs the user's approval: say what changed the fingerprint and whether a JS-only way exists. Do not merge the PR, start `eas build`, upload to TestFlight or build an APK until they say yes.
+1. Fingerprint your tree: `npx hot-updater fingerprint create` in `apps/mobile`. If `fingerprint.json` changes, your change is native.
+2. If it keeps the fingerprint, it targets `main`. Once merged, publish with the **Mobile OTA** GitHub Action from `main` (`gh workflow run mobile-ota.yml --ref main -f platform=ios -f message="<what changed>"`; `platform` is `ios`, `android` or `both`). While a `release/native-*` branch has a build out, merge `main` into it and publish from it too (`--ref release/native-N`), so the new build gets the change.
+3. If it alters the fingerprint, stop. It needs the user's approval: say what changed the fingerprint and whether a JS-only way exists. Once they say yes, commit the new `fingerprint.json` and target the open `release/native-N` branch (cut it from `main` if none is open), never `main`. Do not start `eas build`, upload to TestFlight or build an APK yourself.
 
-A new native build ships through the **Mobile release** GitHub Action (iOS to TestFlight, Android as the APK on the newest GitHub release). Every run waits for a maintainer's approval on the `mobile-release` environment; never dispatch it without the user's go-ahead.
+Config plugins are not in Hot Updater's fingerprint. A change to a plugin or a native `app.json` field still needs a new build, even when `fingerprint.json` stays the same.
 
-Google Play takes an app bundle, not the APK: the `play` build profile makes one (`npx eas-cli@latest build --platform android --profile play`), and the `play` submit profile sends it to the internal testing track as a draft (`npx eas-cli@latest submit --platform android --profile play`), using the Google service account key stored in the project's EAS credentials. It is a new native build like any other, so it needs the same approval. Its channel is `testflight`, so the Play app takes the same OTA updates as the APK and the TestFlight build.
+A new native build ships through the **Mobile release** GitHub Action, built on one of our build computers, from `main` or a `release/native-*` branch (iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release, arm64-v8a served by the site). It starts as soon as it is dispatched, with no approval step, so never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
 
-CI runs the same comparison as the `Mobile fingerprint` check and fails the PR when the hash changes without the `native-build-approved` label.
+`npm run update:testflight -- --platform ios --message "<what changed>"` from a clean checkout is the local fallback. It signs the bundle with the key in `~/.private_keys/hot-updater/` and reads the Cloudflare credentials from `~/.private_keys/hot-updater.env`. In CI both are secrets on the `mobile-ota` environment. Never read, print or commit them.
+
+Google Play takes an app bundle, not the APK: every Android run of Mobile release keeps one as a 14-day run artifact, and the `play` submit profile sends it to the internal testing track as a draft (`npx eas-cli@latest submit --platform android --profile play --path <aab>`), using the Google service account key stored in the project's EAS credentials. Sending it needs the same approval as a build. The Hot Updater plugin bakes channel `testflight` into every build, so the Play app takes the same OTA updates as the APK and the TestFlight build.
+
+CI runs the same check as the `Mobile fingerprint` check: it fails when `fingerprint.json` is stale, and a PR into `main` fails when the hash changes without the `native-build-approved` label; a PR into `release/native-*` passes.
 
 Run EAS CLI as `npx eas-cli@latest <command>` and substitute that for bare `eas` in docs examples. Docs: https://docs.expo.dev/eas/index.md
+
+Mobile release builds on our build computers (`scripts/mobile-build-local.mjs`), not on EAS's servers, and only when `fingerprint.json` is current. Never run that script yourself. See [docs/agents/release.md](../../docs/agents/release.md#native-builds).
 
 ## Rules
 

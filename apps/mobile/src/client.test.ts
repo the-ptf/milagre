@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClient, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
+import { createClient, hostUrl, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
+import { mergeRunsReply } from "./runs-reply.ts";
 import { RelayTransportError, type RelayResponse, type RelayTransport } from "./relay-transport.ts";
 import { retryKind } from "@milagre/shared/send-retry";
+import { ATTACHMENT_PART_TYPE, readAttachmentPart } from "@milagre/shared/attachment-upload";
 
 test("recent scopes strip the computer's own hidden flags so the phone keeps its own visibility", async () => {
   const link = { id: "6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7", name: "Checkout", projectIds: ["shop", "api"], hidden: true };
@@ -230,10 +232,24 @@ test("errors and incompatible responses are explicit, and timeouts abort the fet
   await assert.rejects(client.call("daemon:status"), (error) => retryKind(error) === "unknown" && /Connection lost/.test((error as Error).message));
 });
 
+test("a lost or truncated successful install reply needs confirmation, but a host refusal is final", async () => {
+  const host = { address: "https://computer.example", token: "token" };
+  const request = ["claude", "2.1.300", crypto.randomUUID()];
+  const broken = new Response("unreadable");
+  await broken.text();
+  for (const response of [new Response('{"v":1,"result":'), broken]) {
+    const client = createClient(host, async () => response);
+    await assert.rejects(client.call("agent:install-offer", request), (error) => retryKind(error) === "unknown");
+  }
+  const refused = createClient(host, async () => refusal("Offer expired", 400));
+  await assert.rejects(refused.call("agent:install-offer", request), (error) => retryKind(error) === null && (error as Error).message === "Offer expired");
+});
+
 test("slow Worktree and page-sharing calls get the desktop deadline instead of the normal request timeout", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const [method, args, deadline] of [
     ["agent:update-cli", ["codex", "1.2.3"], 1_200_000],
+    ["agent:install-offer", ["claude", "1.2.3"], 1_200_000],
     ["worktree:create", [{ projectPath: "/p", baseBranch: "main", prompt: "Preview" }], 330000],
     ["worktree:remove", ["/wt/x", { force: false }], 330000],
     ["artifact:share-page", [{ chatId: "/p#1", title: "Designs", acknowledgePublic: true }], 420000],
@@ -375,6 +391,7 @@ test("a relay host sends its calls through the relay transport and reads the JSO
     relay.runtime,
   );
   assert.equal(client.url, `relay://${hostId}`);
+  assert.equal(hostUrl(relayHost), client.url, "a notification's computer opens under the address its client uses");
   assert.deepEqual(await client.call("daemon:status"), { running: true });
   assert.ok(relay.sent[0] !== undefined);
   assert.equal(relay.sent[0].method, "POST");
@@ -976,6 +993,30 @@ test("the app asks for snapshots without messages and reads a Chat's as pages", 
   assert.ok(sent[1].url.endsWith("/chat-messages?projectPath=%2Fp&chatId=7&before=40&turns=5"));
 });
 
+test("late snapshots and runs from before a host restart cannot replace the restarted host's questions", async () => {
+  const owner = "/restart";
+  const numbered = (epoch: string, seq: number) => answer({ epoch, version: 1, snapshot: { project: { path: owner }, runs: { seq, runs: {} } } });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const replies = [
+    async () => numbered("old", 100),
+    () => delayed.then(() => numbered("old", 101)),
+    () => delayed.then(() => answer({ seq: 102, runs: {} })),
+    async () => numbered("new", 0),
+  ];
+  const client = createClient({ address: "http://127.0.0.1:9340", token: "token" }, () => replies.shift()!());
+  await client.snapshot(owner);
+  const lateSnapshot = client.snapshot(owner);
+  const lateRuns = client.runs(owner);
+  const restarted = await client.snapshot(owner);
+  release();
+  assert.equal(restarted.runs.seq, 0);
+  assert.equal((await lateSnapshot).runs.seq, 0);
+  assert.equal(mergeRunsReply(restarted.runs, await lateRuns), restarted.runs);
+});
+
 test("runs URLs distinguish legacy, summaries only and sorted deduplicated detail selections", async () => {
   const urls: URL[] = [];
   const client = createClient({ address: "http://127.0.0.1:8787", token: "token" }, async (url) => {
@@ -1011,6 +1052,7 @@ test("a secret value never leaves over a route that ends TLS before the computer
     tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { pw: ["x"] }, secretAnswer: true }]),
     /encrypted connection/,
   );
+  await assert.rejects(tunnel.call("babysit:act", ["c", "answer", { routineId: "r", requestId: "q1", answers: { pw: ["x"] } }]), /encrypted connection/);
   assert.deepEqual(sent, [], "nothing reached the tunnel");
   await tunnel.call("secrets:list", []);
   await tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { k: ["yes"] } }]);
@@ -1018,4 +1060,70 @@ test("a secret value never leaves over a route that ends TLS before the computer
   const loopback = createClient({ address: "http://127.0.0.1:8787", token: "token" }, fetcher);
   await loopback.call("secrets:set", [{ name: "A_TOKEN", value: "value-123456", projects: "all" }]);
   assert.equal(sent.length, 3, "a development host on this machine takes it");
+});
+
+test("an attachment cancelled while its chunk waits out a busy Mac sends nothing more", async () => {
+  let calls = 0;
+  let live = true;
+  const client = createClient({ address: "http://127.0.0.1:8787", token: "token" }, async () => {
+    calls++;
+    live = false;
+    return new Response(JSON.stringify({ v: 1, error: { message: "Too many pending requests" } }), { status: 429 });
+  });
+  await assert.rejects(
+    client.upload("/repo", "clip.mov", "QUJD", undefined, () => live),
+    /cancelled/,
+  );
+  assert.equal(calls, 1);
+});
+
+test("a computer that takes raw parts gets attachment bytes unencoded, two parts at a time after the first", async () => {
+  const bytes = new Uint8Array(Array.from({ length: 1024 * 1024 + 3 }, (_, i) => i % 256));
+  const base64 = Buffer.from(bytes).toString("base64");
+  let open = 0;
+  let most = 0;
+  const parts: { meta: Record<string, unknown>; bytes: Uint8Array }[] = [];
+  const relay = fakeRelay(async (sent) => {
+    open++;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    assert.equal(sent.headers["Content-Type"], ATTACHMENT_PART_TYPE);
+    assert.ok(sent.body instanceof Uint8Array);
+    const part = readAttachmentPart(sent.body);
+    parts.push(part);
+    const done = parts.reduce((total, item) => total + item.bytes.length, 0) === bytes.length;
+    return reply({ v: 1, result: done ? { path: "/uploads/clip.mov", name: "clip.mov" } : null });
+  });
+  relay.transport.hostCaps = async () => ["bin", "raw-parts"];
+  const client = createClient(relayHost, fetch, 30000, relay.runtime);
+  assert.deepEqual(await client.upload("/repo", "clip.mov", base64), { path: "/uploads/clip.mov", name: "clip.mov" });
+  assert.equal(most, 2);
+  assert.equal(parts[0]?.meta.offset, 0);
+  assert.equal(parts[0]?.meta.base64, undefined);
+  const joined = new Uint8Array(bytes.length);
+  for (const part of parts) joined.set(part.bytes, part.meta.offset as number);
+  assert.deepEqual(joined, bytes);
+  assert.ok(relay.sent.reduce((total, sent) => total + (sent.body?.length ?? 0), 0) < bytes.length + 4096);
+});
+
+test("a computer that predates raw parts gets base64 JSON one part at a time", async () => {
+  const base64 = Buffer.alloc(1024 * 1024, 7).toString("base64");
+  let open = 0;
+  let most = 0;
+  let sentParts = 0;
+  const relay = fakeRelay(async (sent) => {
+    open++;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    assert.equal(sent.headers["Content-Type"], "application/json");
+    const part = JSON.parse(String(sent.body));
+    sentParts++;
+    return reply({ v: 1, result: part.offset + (part.base64.length / 4) * 3 >= part.totalBytes ? { path: "/uploads/a.bin", name: "a.bin" } : null });
+  });
+  const client = createClient(relayHost, fetch, 30000, relay.runtime);
+  assert.deepEqual(await client.upload("/repo", "a.bin", base64), { path: "/uploads/a.bin", name: "a.bin" });
+  assert.equal(most, 1);
+  assert.equal(sentParts, 3);
 });

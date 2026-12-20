@@ -38,7 +38,7 @@ function createModeWrites() {
       if (!open.get(chatId)) open.delete(chatId);
     }
   }
-  return Object.assign(writeMode, { revision, bump });
+  return Object.assign(writeMode, { revision, bump, pending: (chatId) => open.has(chatId) });
 }
 
 module.exports = { createModeWrites };

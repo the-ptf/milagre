@@ -402,12 +402,7 @@ export function skillCard({ form, flow, change }: FormContext) {
           onChangeText={(next) => change({ skill: { name: next.trim() } })}
         />
       </FormRow>
-      <FormRow
-        icon={MagicWand01Icon}
-        label="Creates"
-        value={`/${name || "name"} for this ${flow ? "flow" : "Routine"}`}
-        readOnly
-      />
+      <FormRow icon={MagicWand01Icon} label="Creates" value={`/${name || "name"} for this ${flow ? "flow" : "Routine"}`} readOnly />
     </Card>
   );
 }

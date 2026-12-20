@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { takeAngeloSettingsRequest } from "./angelo-settings-request.ts";
+import { ANGELO_SETTINGS_INDEX } from "./angelo-settings-index.ts";
+import { findSetting } from "./settings-find.ts";
 import { SETTINGS_INDEX } from "./settings-index.ts";
 import { computerNoun } from "./shortcut-hints.ts";
 
@@ -24,6 +27,7 @@ const PAGES = new Set([
   "browser",
   "worktrees",
   "devices",
+  "fleet",
   "this-mac",
   "experimental",
   "about",
@@ -124,6 +128,9 @@ const NOT_INDEXED: Record<string, string> = {
   "Show usage as": "aria label; the row is Show",
   "Dictation language": "aria label; the row is Language",
   "Pairing connection": "aria label; the row is Connect through",
+  "Ideas a day": "aria label; the row is At most",
+  "Quiet hours from": "aria label; the row is Quiet hours",
+  "Quiet hours to": "aria label; the row is Quiet hours",
   // Rows inside a section that only exist after another setting is turned on, or after opening a sub-page: the highlight cannot reach them.
   "Show Chat activity": "appears under Floating inbox once it is on",
   "Devices at once": "Simlock rows, shown once Simlock devices is on",
@@ -138,14 +145,18 @@ const NOT_INDEXED: Record<string, string> = {
   "Stop babysitting when": "Babysit PRs sub-page group",
   "Your instructions": "Babysit PRs sub-page group",
   "Show the agent's cursor": "Computer use sub-page",
+  Role: "Change access dialog on Settings › Devices",
+  Access: "join request and Change access dropdown, not a setting row",
+  Route: "device popover on the Devices map",
+  "Last seen": "device popover on the Devices map",
+  "Waiting to join": "Devices group shown only while this computer waits for an admin",
+  "Not in the fleet": "Devices group shown only after this computer was denied or removed",
   Permissions: "Computer use sub-page group",
   "Never used by agents": "Computer use sub-page group",
   // Each Snooze option row is a set of dropdowns; the group is indexed as Snooze options.
   When: "Snooze options dropdown",
   Duration: "Snooze options dropdown",
   Time: "Snooze options dropdown",
-  // Keybindings: a computer picker, not a setting row.
-  Computers: "Keybindings scope picker",
 };
 
 /** The static label="…" of every Row, SettingCheckbox and Select, and the title="…" of every Group, in the files that declare rows. */
@@ -175,4 +186,30 @@ test("everything allowed is still declared and not indexed", () => {
     assert.ok(labels.has(label), `"${label}" is no longer a label: drop it from NOT_INDEXED`);
     assert.ok(!indexed.has(label), `"${label}" is indexed: drop it from NOT_INDEXED`);
   }
+});
+
+/** The pages OrchestratorSettings.tsx declares under Angelo, as id → title. */
+const ANGELO_PAGES = new Map(
+  [...read(`${COMPONENTS}settings/OrchestratorSettings.tsx`).matchAll(/\bid: "([^"]+)",\s*title: "([^"]+)"/g)].map(([, id, title]) => [id!, title!]),
+);
+
+test("every Angelo page is found by name, and every Angelo entry opens a page that exists", () => {
+  assert.ok(ANGELO_PAGES.size >= 12, `only ${ANGELO_PAGES.size} Angelo pages found`);
+  for (const [id, title] of ANGELO_PAGES)
+    assert.ok(
+      ANGELO_SETTINGS_INDEX.some((entry) => entry.place === id && entry.title === title),
+      `Angelo › ${title} is not in angelo-settings-index.ts`,
+    );
+  for (const entry of ANGELO_SETTINGS_INDEX) {
+    if (entry.place) assert.ok(ANGELO_PAGES.has(entry.place), `"${entry.title}" opens ${entry.place}, which OrchestratorSettings.tsx does not declare`);
+    findSetting("experimental", entry.title);
+    assert.equal(takeAngeloSettingsRequest(), entry.place ?? "main", entry.title);
+  }
+});
+
+test("finding another Church row goes back to Church from Angelo's settings", () => {
+  findSetting("experimental", "Fleet");
+  assert.equal(takeAngeloSettingsRequest(), "church");
+  findSetting("general", "Chat order");
+  assert.equal(takeAngeloSettingsRequest(), null);
 });

@@ -13,7 +13,7 @@ Rejected: keeping the renderer as the writer and opening several Projects at onc
 ### Locks
 
 - Each runtime takes an atomic directory lock on its data directory and on each Project it opens. Real paths decide ownership, so a symlink can't bypass it, and the lock lives in the common Git directory so linked checkouts are covered too.
-- Worktree mutations take ownership before running git.
+- Worktree mutations take ownership before running git. Changing a Project’s Account also needs ownership when pending Chat continuations must be canceled. The host saves the Account choice and the affected continuation IDs in the same account-file write. If saving the Chat state fails or the process stops, the host retries cleanup independently for each Project or Link while other Chats can resume. While cleanup is pending, `accounts/accounts.json` uses a `pendingChatCancellations` wrapper that older hosts reject at startup. Before rolling back, run the updated host with the affected storage writable and verify the wrapper is gone. The host restores the older file format after the last Chat save succeeds. An assignment with no affected Chat skips the Project save.
 - A lock survives an unclean exit. Recovery is explicit and checks that the recorded owner has exited (PID plus process start time on Windows); the host never guesses whether another process is alive and never steals a lock. There is no live state transfer between hosts.
 - Releases older than the daemon don't honor these locks. Close a Project there before the daemon opens it.
 
@@ -63,7 +63,7 @@ The Pull requests page (desktop and phone) lists PRs in the GitHub repositories 
 - **Review requested** means the signed-in user is named in the PR's review requests. A request to a team the user is in doesn't count.
 - **Opening a PR without a Chat.** `pr:*` commands accept a recent Project's own folder as well as Worktree folders, so the panel and the phone sheet open any listed PR.
 - **Review agent** (Settings › Church). Review for me stays an Angelo task, so Angelo still picks the Project, model and computer and the agent checks out the PR head itself; the switch only adds an instruction to call `pr_review_report`. Findings live in `<dataDir>/pr-reviews.json` on the computer whose agent reported them, one review per PR URL, and never reach GitHub. A finding's id hashes its path, line and title, so a second review keeps what the user did with the same finding (sent, dismissed). A changed severity, explanation or suggestion reopens a sent finding. Open high-severity findings go to the PR's Babysit Heartbeat as one more change, through the same Routines queue the PR poller uses, so the Babysit level still limits what its agent does with them.
-- **Babysit guard.** A babysit Run's turn carries a guard (`babysit-guard.cjs`) that refuses pushes, replies and re-requests above the Babysit level, and every merge, because nobody is watching it. A person answering a question or a permission request in that turn (`agent:answer-question` with answers, `agent:respond-permission`) lifts the guard for the rest of the turn before the answer reaches the agent, so "Merge" picked on a card merges. Answers from agents and Angelo's autopilot call `answerQuestion` directly and keep it. The merge denial tells the agent to ask, which is how a ready PR reaches that card.
+- **Babysit guard.** A babysit Run's turn carries a guard (`babysit-guard.cjs`) that refuses pushes, replies and re-requests above the Babysit level, and every merge, because nobody is watching it. In the originating Chat, a person answering a question or a permission request in that turn (`agent:answer-question` with answers, `agent:respond-permission`) lifts the guard for the rest of the turn before the answer reaches the agent, so "Merge" picked on a card merges. An Angelo runner keeps the guard for the whole pass, even after the owner answers a question or approves a tool. Answers from agents and Angelo's autopilot call `answerQuestion` directly and keep it. The merge denial points the originating Chat to `request_merge_approval`. This dedicated approval leaves the guard in place even on acceptance because the host performs the single approved merge.
 
 ## Browser pages
 
@@ -82,12 +82,16 @@ A Browser page belongs to a Chat on evidence, never on a name, title or URL.
 
 ## Milagre's skills
 
-The guides agents follow for Milagre's own features (artifacts, designs, browsers, simulators, native UI, computer use, QA, advisors) live in `packages/core/src/bundled-skills/`, which ships unpacked from the asar. The system prompt names a skill through `skillRef`, never a file path, and an agent loads it one of two ways:
+The guides agents follow for Milagre's own features (artifacts, designs, browsers, simulators, native UI, computer use, QA, advisors) live in `packages/core/src/bundled-skills/`, which ships unpacked from the asar. The system prompt (`milagreInstructions`, `agents/events.cjs`) carries only what shapes every reply and the rules for messages from other Chats; how to use a feature lives in its tool's description and its skill, which Claude loads only when it uses the tool. The prompt and the descriptions name a skill through `skillRef` or `Milagre's <name> skill`, never a file path, and an agent loads it one of two ways:
 
 - Claude gets the folder as a local plugin (`.claude-plugin/plugin.json`, `CLAUDE_PLUGIN`), so its Skill tool lists `milagre:<name>` and loads it without asking. The manifest leaves out the skills only a user or a PR action starts (`milagre-fix-ci` and the others) and `tldr`, so Claude never invokes them on its own.
 - Every provider with the `milagre` tools gets `skill_read`. Codex has no per-session skill folder, so this is its only way.
 
 However it is loaded (Skill tool, `skill_read`, or a file read or `cat` of the `SKILL.md`), the step is recorded as `skill_read` from `milagre`, and every Milagre tool row shows the Milagre icon with a plain title: "Milagre design skill", "Milagre show artifact".
+
+## Context added to a turn
+
+`startAgentTurn` (`runtime.cjs`) appends the blocks an agent needs next to the user's message: branch rules, the linked summary, Documents, invoked skills and the note on where the user typed. The agent keeps each one in its conversation, so `turn-digests.cjs` sends it again only when its text changed. A block is recorded only once its turn starts. Compaction, a new native session or an account switch clears the record for that Chat, so the next turn carries everything again. Delegation reports, mentions and Milagre notes are one-off and always go out.
 
 ## Window decoration
 

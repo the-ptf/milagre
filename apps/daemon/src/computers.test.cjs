@@ -8,6 +8,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { boxKeyPair, b64url, hostAccept } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter } = require("@milagre/shared/peer-frames");
 const { createComputers } = require("./computers.cjs");
+const { retryKind } = require("@milagre/shared/send-retry");
 const { thisComputer, ThisComputer } = require("@milagre/shared/host-computer");
 
 const OWN = "o".repeat(22);
@@ -72,7 +73,7 @@ test("saved computers are off until Other computers is on, and one whose keys ar
   for (let i = 0; i < 200 && computers.list()[0].state !== "refused"; i++) await delay(5);
   assert.deepEqual(computers.list()[0].state, "refused");
   assert.equal(computers.list()[0].message, `${ThisComputer} lost its keys for studio. Remove it and pair again.`);
-  await assert.rejects(computers.invoke("c1", "daemon:status"), /studio is offline/);
+  await assert.rejects(computers.invoke("c1", "daemon:status"), (error) => /studio is offline/.test(error.message) && retryKind(error) === "unsent");
   await computers.setEnabled(false);
   assert.equal(computers.list()[0].state, "off");
 });
@@ -117,6 +118,8 @@ function fakeMac({ lan = [], hello = "accept" } = {}) {
     hold: null,
     status: STATUS,
     failing: null,
+    /** @type {((socket: any) => boolean) | null} */
+    silent: null,
   };
   mac.release = () => mac.held.splice(0).forEach((send) => send());
   mac.accept = () => mac.accepts.splice(0).forEach((accept) => accept());
@@ -188,7 +191,7 @@ function fakeMac({ lan = [], hello = "accept" } = {}) {
           return;
         }
         const message = channel.open(bytes);
-        if (message.t === "ping") return socket.deliver(channel.seal({ t: "pong" }));
+        if (message.t === "ping") return mac.silent?.(socket) ? undefined : socket.deliver(channel.seal({ t: "pong" }));
         const read = reader.read(message);
         if (!read) return;
         const reply = () => {
@@ -352,6 +355,44 @@ test("every refusal that retrying can't fix refuses, with its words", async (t) 
   }
 });
 
+test("a Fleet computer that refused is not dialed again by an unchanged directory refresh", async (t) => {
+  const mac = fakeMac({ hello: { code: "unknown-phone" } });
+  const { computers, state } = await paired(t, mac, { fleetEnabled: () => true });
+  const member = { name: "studio", host: { hostId: HOST, key: mac.hostKey, url: "wss://relay.milagre.cloud" } };
+  await computers.setEnabled(true);
+  await computers.syncFleet([member]);
+  await until(() => state() === "refused", "refused");
+  const id = computers.list()[0].id;
+  const opened = mac.urls.length;
+  await computers.syncFleet([member]);
+  await computers.syncFleet([{ ...member, host: { ...member.host, direct: [LAN] } }]);
+  await delay(60);
+  assert.equal(mac.urls.length, opened, "not dialed again");
+  assert.equal(computers.list()[0].id, id);
+  assert.deepEqual(computers.list()[0].lanRoutes, [LAN]);
+  assert.equal(state(), "refused");
+});
+
+test("pausing Fleet hides its computers and stops dialing them without losing their ids", async (t) => {
+  const mac = fakeMac({ hello: "offline" });
+  const { computers } = await paired(t, mac, { fleetEnabled: () => true });
+  const member = { name: "studio", host: { hostId: HOST, key: mac.hostKey, url: "wss://relay.milagre.cloud" } };
+  await computers.setEnabled(true);
+  await computers.syncFleet([member]);
+  await until(() => mac.urls.length > 0, "dialed");
+  const id = computers.list()[0].id;
+  await computers.syncFleet(null);
+  assert.deepEqual(computers.list(), []);
+  const opened = mac.urls.length;
+  await delay(60);
+  assert.equal(mac.urls.length, opened, "not dialed while paused");
+  await computers.syncFleet([member]);
+  await until(() => mac.urls.length > opened, "dialed again");
+  assert.equal(computers.list()[0].id, id);
+  await computers.syncFleet([]);
+  assert.deepEqual(computers.list(), []);
+});
+
 test("a refused computer is paired again from a new link, replacing the old entry", async (t) => {
   const mac = fakeMac();
   const { computers, state } = await paired(t, mac);
@@ -435,6 +476,60 @@ test("a LAN address that doesn't answer doesn't hold a reconnect off the relay, 
     false,
     "moving to the LAN is a switch, not an outage",
   );
+});
+
+test("on the LAN, a probe that times out keeps a channel that still answers, and a silent one moves to the relay after its calls finish", async (t) => {
+  const mac = fakeMac({ lan: [LAN] });
+  let lanAnswers = true;
+  const { computers, changes, state } = await paired(t, mac, {
+    checkEveryMs: 20,
+    answerMs: 30,
+    fetch: async () => (lanAnswers ? helloAnswer() : { ok: false, json: async () => ({}) }),
+  });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => computers.list()[0].route === "lan" && state() === "online", "on the LAN");
+  const lan = mac.open().find((socket) => socket.url.startsWith(LAN));
+  lanAnswers = false;
+  await delay(120);
+  assert.equal(computers.list()[0].route, "lan", "a slow probe alone does not drop a working channel");
+  assert.equal(lan.closed, null);
+  const seen = changes.length;
+  const id = computers.list()[0].id;
+  mac.silent = (socket) => socket === lan;
+  mac.hold = (socket, frame) => socket === lan && frame.method === "project:recent";
+  const called = computers.invoke(id, "project:recent", ["x"]);
+  await until(() => mac.held.length === 1, "the call under way on the LAN");
+  await delay(120);
+  assert.equal(lan.closed, null, "the channel stays open for the call under way");
+  mac.hold = null;
+  mac.release();
+  assert.deepEqual(await called, { echo: ["x"] });
+  await until(() => computers.list()[0].route === "relay" && state() === "online", "on the relay");
+  assert.notEqual(lan.closed, null);
+  assert.equal(
+    changes.slice(seen).some((list) => list[0]?.state === "reconnecting"),
+    false,
+    "moving off the LAN is a switch, not an outage",
+  );
+});
+
+test("after a network change, a relay channel that doesn't answer its ping is dialed again at once", async (t) => {
+  const mac = fakeMac();
+  let network = "home";
+  const { computers, state } = await paired(t, mac, { networkMs: 10, answerMs: 30, networkSignature: () => network });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => state() === "online", "online");
+  const opened = mac.sockets.length;
+  network = "cafe";
+  await delay(100);
+  assert.equal(mac.sockets.length, opened, "a channel that answers is kept");
+  const [first] = mac.open();
+  mac.silent = (socket) => socket === first;
+  network = "train";
+  await until(() => mac.sockets.length === opened + 1 && state() === "online", "dialed again");
+  assert.notEqual(first.closed, null);
 });
 
 test("the runtime's events are passed on with the computer's id, except its connection state", async (t) => {
@@ -634,7 +729,7 @@ test("a computer that keeps refusing is dialed less and less often, and a connec
   assert.equal(mac.open().length, 0);
 });
 
-test("a computer the relay says is offline is dialed every few minutes, and a call for it dials at once", async (t) => {
+test("a computer the relay says is offline is dialed every minute, and a call for it dials at once", async (t) => {
   const mac = fakeMac();
   const steps = [20, 40];
   const offline = [400, 5000];
@@ -667,6 +762,73 @@ test("a computer the relay says is offline is dialed every few minutes, and a ca
   assert.deepEqual(await computers.invoke(id, "project:recent", ["x"]), { echo: ["x"] });
   assert.ok(Date.now() - started < 2000, `the call dialed at once: ${Date.now() - started}ms`);
   assert.equal(state(), "online");
+});
+
+test("an offline computer is dialed at once when the window gains focus or this computer's network changes, unless it refused", async (t) => {
+  let network = "home";
+  const mac = fakeMac();
+  const { computers, state } = await paired(t, mac, {
+    backoffMs: [10],
+    offlineBackoffMs: [60_000],
+    reconnectMs: 5,
+    offlineAfterMs: 50,
+    networkMs: 10,
+    networkSignature: () => network,
+  });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => state() === "online", "online");
+  const sleep = async () => {
+    mac.hello = "offline";
+    mac.drop();
+    await until(() => state() === "offline", "offline");
+    mac.hello = "accept";
+  };
+  await sleep();
+  computers.setFocused(true);
+  await until(() => state() === "online", "online after focus", 2000);
+  computers.setFocused(false);
+  await sleep();
+  network = "office";
+  await until(() => state() === "online", "online after the network changed", 2000);
+  mac.hello = { code: "unknown-phone" };
+  mac.drop();
+  await until(() => state() === "refused", "refused");
+  const opened = mac.urls.length;
+  mac.hello = "accept";
+  computers.setFocused(true);
+  network = "cafe";
+  await delay(60);
+  assert.equal(mac.urls.length, opened, "a refused computer is not dialed again");
+  assert.equal(state(), "refused");
+  const id = computers.list()[0].id;
+  assert.equal((await computers.redial(id)).find((computer) => computer.id === id)?.state, "refused");
+  assert.equal(mac.urls.length, opened, "Try now does not dial a computer that refused this one");
+});
+
+test("Try now dials an offline computer at once and answers once it is back, or still offline when it stays asleep", async (t) => {
+  const mac = fakeMac();
+  const { computers, state } = await paired(t, mac, {
+    backoffMs: [10],
+    offlineBackoffMs: [60_000],
+    reconnectMs: 5,
+    offlineAfterMs: 50,
+    reconnectWaitMs: 300,
+  });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => state() === "online", "online");
+  mac.hello = "offline";
+  mac.drop();
+  await until(() => state() === "offline", "offline");
+  const id = computers.list()[0].id;
+  const asleep = mac.urls.length;
+  const stillOff = await computers.redial(id);
+  assert.ok(mac.urls.length > asleep, "Try now dialed without waiting out the offline backoff");
+  assert.notEqual(stillOff.find((computer) => computer.id === id)?.state, "online");
+  mac.hello = "accept";
+  const back = await computers.redial(id);
+  assert.equal(back.find((computer) => computer.id === id)?.state, "online");
 });
 
 test("a keychain that can't be opened for a computer already here is shown and retried, not given up on", async (t) => {

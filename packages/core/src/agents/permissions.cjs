@@ -4,6 +4,7 @@ const { TASK_BLOCKED_TOOL, WORK_SUGGESTION_TOOL } = require("@milagre/shared/orc
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { BUNDLED_SKILLS_DIRECTORY } = require("../bundled-skills.cjs");
+const { savedResultsDirectory } = require("../tool-result-limit.cjs");
 
 const DENIED_MESSAGE = "Denied in Milagre";
 const CANCELLED_MESSAGE = "The turn was cancelled in Milagre.";
@@ -173,6 +174,7 @@ function codexMcpRequest(id, params) {
 const SELF_GATED_TOOLS = [
   "request_secret",
   "report_milagre_bug",
+  "request_merge_approval",
   "project_add",
   "import_run",
   "worktree_link",
@@ -301,12 +303,21 @@ const PENDING_WORKTREE_MESSAGE =
   "This Project has no Worktree in this Chat yet, and its main checkout is read-only. Call the milagre link_worktree_create tool with the Project's name, then make the change in the Worktree it returns.";
 
 class WorkspaceAccess {
-  constructor({ cwd, workspaceRoots, readOnlyRoots = [], skillsDirectory = BUNDLED_SKILLS_DIRECTORY }) {
-    Object.assign(this, { cwd, roots: workspaceRoots, readOnlyRoots, skillsDirectory, known: [...(workspaceRoots ?? [])] });
+  // `roots` are the Worktrees the agent owns; `scratch` is the Chat's scratch folder (chat-scratch.cjs), writable like
+  // them but never one of them, so nothing that counts or lists the Chat's Worktrees sees it.
+  constructor({ cwd, workspaceRoots, readOnlyRoots = [], scratch = null, skillsDirectory = BUNDLED_SKILLS_DIRECTORY }) {
+    Object.assign(this, { cwd, roots: workspaceRoots, readOnlyRoots, scratch, skillsDirectory, known: [...(workspaceRoots ?? [])] });
+  }
+
+  /** Every folder besides cwd the agent writes in: its Worktrees and its scratch folder. Undefined when it has neither. */
+  writable() {
+    if (!this.scratch) return this.roots;
+    return [...new Set([...(this.roots ?? []), this.scratch])];
   }
 
   contains(files) {
-    return files.length > 0 && (this.roots ? insideWorkspace([this.cwd, ...this.roots], files, this.cwd) : insideRoot(this.cwd, files));
+    const writable = this.writable();
+    return files.length > 0 && (writable ? insideWorkspace([this.cwd, ...writable], files, this.cwd) : insideRoot(this.cwd, files));
   }
 
   own(workspaceRoots, readOnlyRoots) {
@@ -320,7 +331,7 @@ class WorkspaceAccess {
   answer({ kind, files = [] }, mode) {
     if (!files.length) return null;
     const inside = (roots) => roots.some((root) => insideWorkspace([root], files, this.cwd));
-    if (kind === "read" && inside([this.skillsDirectory])) return { decision: "allow", learn: [] };
+    if (kind === "read" && inside([this.skillsDirectory, savedResultsDirectory()].filter(Boolean))) return { decision: "allow", learn: [] };
     if (inside(this.readOnlyRoots)) {
       if (kind === "edit") return { decision: "deny", message: PENDING_WORKTREE_MESSAGE };
       return kind === "read" ? { decision: "allow", learn: [] } : null;
@@ -338,20 +349,20 @@ class PendingPermissions {
     this.answers = new Map();
   }
 
-  add(request, answer, { inWorkspace = false, safeCommand = false } = {}) {
-    if (this.mode === "full") {
+  add(request, answer, { inWorkspace = false, safeCommand = false, everyMode = false } = {}) {
+    if (this.mode === "full" && !everyMode) {
       answer("allow");
       return;
     }
     const autoAllows = (request.kind === "edit" && inWorkspace) || (request.kind === "command" && safeCommand);
-    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows });
+    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows, everyMode });
     this.emit({ type: "permission-request", ...request });
   }
 
   setMode(mode) {
     this.mode = mode;
     for (const [requestId, pending] of Array.from(this.answers)) {
-      if (mode === "full" || (mode === "auto" && pending.autoAllows)) this.resolve(requestId, "allow");
+      if (!pending.everyMode && (mode === "full" || (mode === "auto" && pending.autoAllows))) this.resolve(requestId, "allow");
     }
   }
 

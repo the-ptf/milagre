@@ -126,7 +126,7 @@ function needles(secret) {
     add(inner);
     add(inner.replaceAll("+", "-").replaceAll("/", "_"));
   }
-  add(encodeURIComponent(value));
+  if (!/\p{Cs}/u.test(value)) add(encodeURIComponent(value));
   add(JSON.stringify(value).slice(1, -1));
   add([...new TextEncoder().encode(value)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
   return [...found];
@@ -277,6 +277,7 @@ export function carriesSecretValue(method, args) {
   const first = Array.isArray(args) ? args[0] : undefined;
   return (
     method === "secrets:set" ||
+    (method === "babysit:act" && args?.[1] === "answer") ||
     (method === "agent:answer-question" && (String(first?.requestId ?? "").startsWith("milagre-secret-") || first?.secretAnswer === true))
   );
 }

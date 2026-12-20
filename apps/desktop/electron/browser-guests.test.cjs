@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { BROWSER_PARTITION, hardenBrowserGuests, isPageUrl, swipeTracker } = require("./browser-guests.cjs");
+const { BROWSER_PARTITION, forwardHistorySwipes, hardenBrowserGuests, isPageUrl, swipeTracker } = require("./browser-guests.cjs");
 
 function fakeContents(id = 1) {
   const contents = new EventEmitter();
@@ -156,8 +156,8 @@ test("the app's shortcuts and the browser keys pressed in a page reach the rende
 
 /** What a run of wheel events ([dx, dy, time, pageScrolls]) navigates to. */
 function swipes(wheels) {
-  const step = swipeTracker(120, 250);
-  return wheels.map(([dx, dy, time, pageScrolls = false]) => step({ dx, dy, time, pageScrolls })).filter(Boolean);
+  const swipe = swipeTracker(120, 250);
+  return wheels.map(([dx, dy, time, pageScrolls = false]) => swipe.wheel({ dx, dy, time, pageScrolls })).filter(Boolean);
 }
 
 /** A trackpad gesture: ten wheel events 16ms apart. */
@@ -174,6 +174,14 @@ test("a sideways trackpad swipe the page doesn't take goes back or forward, once
   assert.deepEqual(swipes([...swipe(-30), ...swipe(-30, 1000)]), ["back", "back"]);
 });
 
+test("a page a swipe just brought ignores the rest of that swipe, and takes the next one", () => {
+  const tracker = swipeTracker(120, 250);
+  tracker.hold(0);
+  const step = (wheels) => wheels.map(([dx, dy, time]) => tracker.wheel({ dx, dy, time, pageScrolls: false })).filter(Boolean);
+  assert.deepEqual(step(swipe(-30, 10)), []);
+  assert.deepEqual(step(swipe(-30, 1000)), ["back"]);
+});
+
 test("each page document gets the swipe script in a world of its own", () => {
   const { host } = setup();
   const guest = fakeContents(2);
@@ -184,6 +192,18 @@ test("each page document gets the swipe script in a world of its own", () => {
   assert.equal(runs.length, 1);
   assert.notEqual(runs[0][0], 0);
   assert.match(runs[0][1], /history\.back\(\)/);
+});
+
+test("a window swipe, as Logi Options+ sends for a mouse's back and forward buttons, steps the page under the pointer", () => {
+  const window = new EventEmitter();
+  window.getContentBounds = () => ({ x: 100, y: 50, width: 1200, height: 800 });
+  const host = fakeContents(1);
+  forwardHistorySwipes(window, host, () => ({ x: 700, y: 450 }));
+  for (const direction of ["left", "right", "up", "down"]) window.emit("swipe", {}, direction);
+  assert.deepEqual(host.sent, [
+    ["browser-panel:history", { step: -1, x: 600, y: 400 }],
+    ["browser-panel:history", { step: 1, x: 600, y: 400 }],
+  ]);
 });
 
 test("a remote Chat's page attaches in its own session only once that session goes through its computer", () => {

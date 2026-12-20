@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require("node:util");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { clock, parsePass } = require("@milagre/shared/routines");
 const { renderRoutinePrompt } = require("@milagre/shared/routine-prompt");
@@ -24,10 +25,14 @@ const toOrchestrator = (routine) => routine.target.kind === "orchestrator";
 const startsChat = (routine, run) =>
   routine.flow || toOrchestrator(routine) ? true : run.event ? !isComment(run.event) && !isPullRequest(run.event) : routine.target.kind === "new-chat";
 
-/** An Orchestrator Routine's Run is done once the Orchestrator has its task; the task's own Chat does the work. */
+/**
+ * An Orchestrator Routine's Run is done once the Orchestrator has its task; the task's own Chat does the work. A
+ * Routine Angelo handles itself, like the daily scout, answers `{ status, summary }` and the Run finishes with that.
+ */
 async function orchestratorTask({ chats, store }, routine, run) {
-  const task = await chats.startOrchestratorTask({ routine, run });
-  store.finishRun(run.id, { status: "acted", taskId: task.id });
+  const result = await chats.startOrchestratorTask({ routine, run });
+  if (result.status) store.finishRun(run.id, { status: result.status, summary: result.summary });
+  else store.finishRun(run.id, { status: "acted", taskId: result.id });
 }
 
 const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -89,6 +94,119 @@ const fallbackSettings = (routine, fallback) => ({
   permissionMode: routine.permissionMode,
 });
 const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
+
+function canStartPass({ stopped, store, run, routine, now, chatGone, finish }) {
+  const { chatId } = routine.target;
+  const current = store.get(routine.id);
+  if (stopped || (current && !current.enabled && !current.completedAt)) {
+    store.deferRun(run.id, now());
+    return false;
+  }
+  if (current?.enabled && !current.completedAt && !chatGone(chatId) && current.target.chatId === chatId && current.trigger.url === routine.trigger.url)
+    return true;
+  finish(run, undefined, { status: "skipped-busy", error: "Routine was turned off" });
+  return false;
+}
+
+function babysitRoute(chats, pending, routine, runner) {
+  const origin = routine.target.chatId;
+  const plan = chats.angeloPlan?.(routine) ?? null;
+  const busy = pending.has(origin) || chats.busy(origin);
+  if (plan?.hold || busy || Boolean(plan) !== Boolean(runner)) return null;
+  if (runner && (runner.authorized?.() === false || pending.has(runner.chatId) || chats.busy(runner.chatId))) return null;
+  return {
+    to: runner?.chatId ?? origin,
+    settings: routine.trigger.settings,
+    extra: plan?.prompt ?? "",
+    claimed: runner?.settings ?? null,
+    pinned: Boolean(runner?.settings),
+  };
+}
+
+function passMessage(route, routine, run, worktree, now) {
+  const { event } = run;
+  const { url, number } = routine.trigger;
+  const { settings: passSettings, extra, claimed, pinned } = route;
+  const headBranch = worktree?.branch ?? null;
+  const onBranch = headBranch !== null && headBranch === event.branch;
+  const level = effectiveLevel(passSettings, onBranch);
+  const pr = { url, number };
+  const runner = route.to !== routine.target.chatId;
+  const text = babysitPrompt({ runner, settings: passSettings, event, pr, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
+  const body = `PR #${number} changed:\n${event.summary}`;
+  const context = {
+    kind: "routine-run",
+    routineId: routine.id,
+    runId: run.id,
+    name: routine.name,
+    at: now(),
+    label: `PR #${number}`,
+    babysit: {
+      level,
+      resolveThreads: effectiveResolve(passSettings, level),
+      ...(runner ? { runner } : {}),
+      ...(onBranch ? {} : { offBranch: true }),
+    },
+  };
+  return { body, prompt: text + extra + BABYSIT_PASS_HINT, context, settings: claimed ?? claimedSettings(routine), pinned };
+}
+
+async function deliverPullRequest(routine, run, { stopped, store, chats, pending, now, chatGone, finish, deliver }) {
+  const chatId = routine.target.chatId;
+  if (chatGone(chatId)) {
+    store.complete(routine.id, "chat gone");
+    finish(run, chatId, { status: "failed", error: "chat gone" });
+    return;
+  }
+  const { url } = routine.trigger;
+  const canStart = () => canStartPass({ stopped: stopped(), store, run, routine, now, chatGone, finish });
+  if (!canStart()) return;
+  const plan = chats.angeloPlan?.(routine);
+  const busy = pending.has(chatId) || chats.busy(chatId);
+  if (busy && plan?.whileBusy && !plan.hold) {
+    const summary = run.event.summary || `PR #${routine.trigger.number} changed`;
+    finish(run, undefined, { status: "acted", title: summary.slice(0, 80), summary });
+    plan.reported();
+    return;
+  }
+  const prepare = plan && !plan.hold && !busy;
+  let runner = null;
+  if (prepare) {
+    try {
+      runner = await chats.angeloRunner(routine, run);
+    } catch (error) {
+      if (canStart()) store.deferRun(run.id, now() + COMMENT_RETRY_MS);
+      console.warn("[routines] couldn't prepare the PR runner", error);
+      return;
+    }
+  }
+  const worktree = await Promise.resolve()
+    .then(() => chats.pullRequestWorktree?.(chatId, url))
+    .catch(() => null);
+  if (!canStart()) return;
+  routine = store.get(routine.id);
+  const route = babysitRoute(chats, pending, routine, runner);
+  const workspace = chats.cwd?.(runner?.chatId ?? chatId) ?? chats.cwd?.(chatId) ?? chatId;
+  if (!route || [...pending.values()].some((item) => item.prWorkspace === workspace)) {
+    store.deferRun(run.id, now() + COMMENT_RETRY_MS);
+    return;
+  }
+  const message = passMessage(route, routine, run, worktree, now);
+  message.canDeliver = () => {
+    const current = store.get(routine.id);
+    if (stopped() || !current?.enabled || current.completedAt || chatGone(chatId) || current.target.chatId !== chatId || current.trigger.url !== url)
+      return false;
+    if (!isDeepStrictEqual(current.trigger, routine.trigger)) return false;
+    const latest = chats.angeloPlan?.(current);
+    if (!runner) return !latest;
+    if (!latest || latest.hold || runner.authorized?.() === false) return false;
+    return !pending.has(chatId) && !chats.busy(chatId);
+  };
+  const entry = { runId: run.id, sent: false, turnStarted: false, comment: true, prWorkspace: workspace };
+  if (run.preparingRunner && !store.attachChat(run.id, { chatId: route.to })) return;
+  pending.set(route.to, entry);
+  await deliver(route.to, entry, message);
+}
 
 function createRoutineScheduler({
   store,
@@ -172,7 +290,7 @@ function createRoutineScheduler({
     Promise.resolve(started).then(
       (result) => {
         if (result?.turnId) entry.turnId ??= result.turnId;
-        if (result?.steered) release(chatId, entry, BUSY);
+        if ((result?.cancelled && entry.comment) || result?.steered) release(chatId, entry, BUSY);
         else if (!result?.turnId) release(chatId, entry, "turn did not start");
         return null;
       },
@@ -335,50 +453,6 @@ function createRoutineScheduler({
     await deliver(chatId, entry, { body: text, prompt: text + PASS_HINT, context, settings: claimedSettings(routine) });
   }
 
-  async function deliverPullRequest(routine, run) {
-    const chatId = routine.target.chatId;
-    if (chatGone(chatId)) {
-      store.complete(routine.id, "chat gone");
-      finish(run, chatId, { status: "failed", error: "chat gone" });
-      return;
-    }
-    const { event } = run;
-    const { settings, url, number } = routine.trigger;
-    const worktree = await Promise.resolve()
-      .then(() => chats.pullRequestWorktree?.(chatId, url))
-      .catch(() => null);
-    if (stopped) {
-      store.deferRun(run.id, now());
-      return;
-    }
-    const current = store.get(routine.id);
-    if (!current || !current.enabled || current.completedAt || chatGone(chatId)) {
-      finish(run, undefined, { status: "skipped-busy", error: "Routine was turned off" });
-      return;
-    }
-    if (pending.has(chatId) || chats.busy(chatId)) {
-      store.deferRun(run.id, now() + COMMENT_RETRY_MS);
-      return;
-    }
-    const headBranch = worktree?.branch ?? null;
-    const onBranch = headBranch !== null && headBranch === event.branch;
-    const level = effectiveLevel(settings, onBranch);
-    const text = babysitPrompt({ settings, event, pr: { url, number }, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
-    const body = `PR #${number} changed:\n${event.summary}`;
-    const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
-    pending.set(chatId, entry);
-    const context = {
-      kind: "routine-run",
-      routineId: routine.id,
-      runId: run.id,
-      name: routine.name,
-      at: now(),
-      label: `PR #${number}`,
-      babysit: { level, resolveThreads: effectiveResolve(settings, level), ...(onBranch ? {} : { offBranch: true }) },
-    };
-    await deliver(chatId, entry, { body, prompt: text + BABYSIT_PASS_HINT, context, settings: claimedSettings(routine) });
-  }
-
   async function dispatch(routine, run) {
     if (routine.flow || toOrchestrator(routine)) {
       if (!run.event && !scheduleAllows(routine, run)) return;
@@ -387,7 +461,8 @@ function createRoutineScheduler({
     }
     if (run.event) {
       if (isComment(run.event)) await deliverComment(routine, run);
-      else if (isPullRequest(run.event)) await deliverPullRequest(routine, run);
+      else if (isPullRequest(run.event))
+        await deliverPullRequest(routine, run, { stopped: () => stopped, store, chats, pending, now, chatGone, finish, deliver });
       else await runInNewChat(routine, run);
     } else if (scheduleAllows(routine, run)) {
       if (routine.target.kind === "new-chat") await runInNewChat(routine, run);
@@ -408,6 +483,12 @@ function createRoutineScheduler({
   function release(chatId, entry, error, event) {
     if (pending.get(chatId) !== entry) return;
     pending.delete(chatId);
+    if (entry.comment && !entry.turnStarted && (event?.limitResumeAborted || error === BUSY)) {
+      if (event) event.quiet = true;
+      store.deferRun(entry.runId, now() + COMMENT_RETRY_MS);
+      onChange();
+      return;
+    }
     if (retries(entry, error, event)) {
       if (event) event.quiet = true;
       startRetry(chatId, entry, error);

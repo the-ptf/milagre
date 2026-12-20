@@ -4,7 +4,7 @@ import type { BranchPolicy, BranchPolicySettings } from "@milagre/shared/branch-
 import type { IdleWorktrees, RemoveWorktree } from "@milagre/shared/storage";
 import type { ImportRequest, ImportResult, ImportScan } from "@milagre/shared/ade-import";
 import type { ContextSettings } from "@milagre/shared/context-settings";
-import type { AppUpdateState, HostUpdate } from "@milagre/shared/app-update";
+import type { AppUpdateState } from "@milagre/shared/app-update";
 import type { BabysitSettings } from "@milagre/shared/babysit";
 import type {
   OrchestratorComputer,
@@ -18,6 +18,7 @@ import type {
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
+import type { IdeaAction, OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
 import type { DoneSettings } from "@milagre/shared/done";
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import type { ValidationSettings } from "@milagre/shared/validation";
@@ -207,8 +208,11 @@ export type PairedDevice = {
   route: "lan" | "relay" | null;
 };
 
-/** A computer pairing with this Mac for the first time, waiting for Allow in its window (devices:pending). */
-export type PendingComputer = { key: string; name: string | null; at: number };
+/**
+ * A phone or computer pairing with this Mac for the first time, waiting for Allow in its window (devices:pending).
+ * `code`: the six digits the device shows too; null from a daemon that predates them.
+ */
+export type PendingDevice = { key: string; name: string | null; kind?: "phone" | "computer"; code?: string | null; at: number };
 
 /** How a paired computer stands: "off" while Settings › Phone & sharing › Other computers is off. */
 export type ComputerState = "off" | "connecting" | "online" | "reconnecting" | "offline" | "refused";
@@ -260,6 +264,8 @@ export type ComputersApi = {
   /** A label on this Mac only. */
   rename: (id: string, name: string) => Promise<ComputersSnapshot>;
   remove: (id: string) => Promise<ComputersSnapshot>;
+  /** Dials an offline computer now and waits a moment for it to answer. */
+  redial: (id: string) => Promise<ComputersSnapshot>;
   setEnabled: (on: boolean) => Promise<void>;
   /** One daemon call on the computer. */
   invoke: <Result = unknown>(id: string, method: string, args?: unknown[]) => Promise<Result>;
@@ -297,7 +303,7 @@ export type RuntimeSnapshot = {
   ports: AgentPorts;
   eventSeq: number;
 };
-export type LinkEndpoint = { project_id: string; worktree_path?: string };
+export type LinkEndpoint = import("@milagre/shared/chat-links").LinkEnd;
 export type ProjectLink = import("@milagre/shared/chat-links").CanvasLink;
 export type CanvasSnapshot = {
   projects: { id: string; path: string; name: string; position: { x: number; y: number } | null; openedAt: string }[];
@@ -311,7 +317,11 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
+type DesktopBridgeBase = import("./pull-request-list-bridge").BridgeBase &
+  import("./computer-updates-bridge").ComputerUpdatesBridge &
+  import("./realtime-call-bridge").RealtimeCallBridge;
+
+export type MilagreBridge = DesktopBridgeBase & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
   createArtifactPreview: (
     html: string,
@@ -441,20 +451,6 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   saveLimitResumeAtReset: (value: boolean) => Promise<{ resumeAtReset: boolean }>;
   scheduleLimitResume: (projectPath: string, sessionId: number, sourceMessageId: number) => Promise<boolean>;
   cancelLimitResume: (projectPath: string, sessionId: number, sendId: string) => Promise<boolean>;
-  /** Settings › About: install a downloaded update by itself once no Chat or Routine runs and the Mac sits unused for 5 minutes. Kept by the host, so a paired desktop or the phone flips it too. */
-  readAutoUpdate: () => Promise<{ autoUpdate: boolean }>;
-  saveAutoUpdate: (value: boolean) => Promise<{ autoUpdate: boolean }>;
-  /** The switch changed, here or from another device. */
-  onAutoUpdate: (callback: (value: { autoUpdate: boolean }) => void) => () => void;
-  /**
-   * A paired computer's Computer page (and the phone): the update of the desktop app open on that computer and the
-   * version it runs, through its host; null while no desktop app is open there. This Mac's own window uses getUpdateState.
-   */
-  readHostUpdate: () => Promise<HostUpdate>;
-  /** Starts a check there and answers at once with the check begun; readHostUpdate follows it. */
-  checkHostUpdate: () => Promise<HostUpdate>;
-  /** Restarts Milagre there to install a downloaded update; rejects when none is ready. Running Chats resume after the restart. */
-  installHostUpdate: () => Promise<HostUpdate>;
   /** Settings › This Mac: this computer's memory and disk and how much Milagre takes (a paired computer's bridge reads that computer's). */
   readComputerResources: (options?: { fresh?: boolean }) => Promise<ComputerResources>;
   /** Clean up worktrees: the worktrees Milagre made there that no Chat has used for 30 days or more, oldest first. */
@@ -489,6 +485,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
   resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
+  /** Do it, Not now, Ask me tomorrow, Don't suggest like this, or Undo on the idea in Angelo's message `messageId`. */
+  resolveIdea: (messageId: string, action: IdeaAction) => Promise<OrchestratorIdea | null>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
@@ -517,6 +515,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
+  stopOrchestratorMessage: (messageId: string) => Promise<boolean>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
@@ -614,7 +613,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** The Linear switch (Settings › Connectors › Linear) changed, on this Mac or from a phone. */
   onLinearEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
   /** Assigned issues when query is empty, otherwise workspace matches (a key also finds that issue first). Never rejects. */
-  listLinearIssues: (query?: string, options?: { fresh?: boolean; workspace?: string }) => Promise<LinearIssuesResult>;
+  listLinearIssues: (query?: string, options?: { today?: boolean; fresh?: boolean; workspace?: string }) => Promise<LinearIssuesResult>;
   /** Each Worktree's Linear issue by worktree path, for the chips. {} when off, disconnected or on error. */
   readWorktreeLinearIssues: (projectPath: string) => Promise<Record<string, LinearIssue>>;
   /** The Project's open GitHub issues, read with its computer's gh; a search, or a pasted issue link or number, narrows them. Never rejects for gh's reasons: it answers `{ error, code }`. */
@@ -843,6 +842,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     stop: (request: { chatId: string; runId: string }) => Promise<boolean>;
     log: (request: { chatId: string; runId: string; index: number }) => Promise<{ text: string }>;
   };
+  isTaskChat: (projectPath: string, sessionId: number, taskId: string) => Promise<boolean>;
   sendStatus: (owner: string, id: string) => Promise<{ sessionId: number } | null>;
   sendMessage: (request: ChatSendRequest) => Promise<{ sessionId: number }>;
   editMessage: (request: ChatEditRequest) => Promise<{ sessionId: number }>;
@@ -867,7 +867,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** "Detach from parent": a subchat lists on its own again, and its open Delegations stop reporting back. */
   detachChat: (projectPath: string, sessionId: number) => Promise<string>;
   askBtw: (request: import("@milagre/shared/model").BtwRequest) => Promise<import("@milagre/shared/model").BtwState>;
-  stopBtw: (chatId: string, options?: { clear?: boolean }) => Promise<import("@milagre/shared/model").BtwState | null>;
+  stopBtw: (chatId: string, options?: { clear?: boolean; requestId?: string }) => Promise<import("@milagre/shared/model").BtwState | null>;
   readBtw: (chatId: string) => Promise<import("@milagre/shared/model").BtwState | null>;
   onBtwEvent: (callback: (payload: { chatId: string; btw: import("@milagre/shared/model").BtwState | null }) => void) => () => void;
   /** Archives one of a chat's subagents, or brings it back; the provider carries on either way. */
@@ -948,7 +948,6 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getAppIcon: () => Promise<AppIcon>;
   /** Saves the icon on this computer and shows it at once. */
   setAppIcon: (icon: AppIcon) => Promise<AppIcon>;
-  installUpdate: () => Promise<void>;
   onUpdateState: (callback: (state: UpdateState) => void) => () => void;
   getPhoneStatus: () => Promise<PhoneStatus>;
   /** Turns phone access on or off. Resolves as it starts; progress and the result arrive through onPhoneStatus. */
@@ -965,13 +964,13 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   removeDevice: (key: string) => Promise<PairedDevice[]>;
   /** The owner saw these devices in Settings › Phone & sharing, so they are no longer New; resolves with every device. */
   acknowledgeDevices: (keys: string[]) => Promise<PairedDevice[]>;
-  /** Computers waiting for Allow, oldest first. */
-  listPendingDevices: () => Promise<PendingComputer[]>;
-  /** Lets a waiting computer pair; resolves with the ones still waiting. */
-  allowDevice: (key: string) => Promise<PendingComputer[]>;
-  /** Turns a waiting computer away; resolves with the ones still waiting. */
-  denyDevice: (key: string) => Promise<PendingComputer[]>;
-  onDevicesPending: (callback: (payload: { requests: PendingComputer[] }) => void) => () => void;
+  /** Phones and computers waiting for Allow, oldest first. */
+  listPendingDevices: () => Promise<PendingDevice[]>;
+  /** Lets a waiting device pair; resolves with the ones still waiting. */
+  allowDevice: (key: string) => Promise<PendingDevice[]>;
+  /** Turns a waiting device away; resolves with the ones still waiting. */
+  denyDevice: (key: string) => Promise<PendingDevice[]>;
+  onDevicesPending: (callback: (payload: { requests: PendingDevice[] }) => void) => () => void;
   onPhoneStatus: (callback: (status: PhoneStatus) => void) => () => void;
   /** `"terminal"` rechecks only the default accounts, whose sign-in can change in a terminal without Milagre. */
   listAccounts: (refresh?: boolean | "terminal") => Promise<import("@milagre/shared/model").AccountsSnapshot>;
@@ -981,6 +980,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     value: string,
   ) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   submitAccountCode: (provider: ModelProvider, accountId: string, code: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** An empty name puts the default account back on its built-in one; other accounts need 1 to 80 characters. */
+  renameAccount: (provider: ModelProvider, accountId: string, label: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   onAccountsChanged: (callback: () => void) => () => void;
   onUsageChanged: (callback: (payload: { scopeKey?: string }) => void) => () => void;
   readUsage: (scopeKey?: string) => Promise<UsageSnapshot>;
@@ -989,7 +990,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getCachedUsage: (scopeKey?: string) => Promise<UsageSnapshot>;
   readAccountUsage: () => Promise<UsageSnapshot>;
   getCachedAccountUsage: () => Promise<UsageSnapshot>;
-  /** The Usage page: tokens and estimated cost from this computer's Claude Code and Codex transcripts. */
+  /** The Usage page: tokens and estimated cost from this computer's Claude Code, Codex and Antigravity sessions. */
   readTokenUsage: (request: import("@milagre/shared/token-usage").TokenUsageRequest) => Promise<import("@milagre/shared/token-usage").TokenUsageReport>;
   /** A transcript scan or a price refresh changed what readTokenUsage returns. */
   onTokenUsageChanged: (callback: () => void) => () => void;
@@ -1005,6 +1006,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   syncNotifications: (state: {
     projectPath: string;
     activeChatId: string | null;
+    /** Angelo's conversation is on screen: its replies don't notify while the window is in front. */
+    angeloShown?: boolean;
     unread: string[];
     notifyOnCompletion: boolean;
     showDockBadge: boolean;
@@ -1055,8 +1058,8 @@ declare global {
       on: (computerId: string) => MilagreBridge;
       computers: ComputersApi;
       onComputersChanged: (callback: (snapshot: ComputersSnapshot) => void) => () => void;
-      /** The computer being added is waiting for its owner's Allow. */
-      onComputerAddPending: (callback: () => void) => () => void;
+      /** The computer being added is waiting for its owner's Allow; `code` is what that computer shows beside the request. */
+      onComputerAddPending: (callback: (code: string | null) => void) => () => void;
       /** Every computer's runtime events. */
       onComputerEvent: (callback: (event: ComputerEvent) => void) => () => void;
       /**

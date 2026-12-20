@@ -31,23 +31,37 @@ export function ArtifactPageTitle({
   subtitle,
   sections,
   onSelect,
+  compact = false,
 }: {
   title: string;
   subtitle: string;
   sections: MenuSection[];
   onSelect: (id: string) => void;
+  compact?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const menu = pageEntries(sections) > 1;
   const body = (
-    <View style={{ alignItems: "center", gap: 2 }}>
-      <Text accessibilityRole="header" numberOfLines={1} style={[styles.sheetTitle, { textAlign: "center" }]}>
+    <View style={{ alignItems: "center", gap: compact ? 0 : 2 }}>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        style={[styles.sheetTitle, { textAlign: "center" }, compact && { fontSize: type.subheadline, lineHeight: lineHeight.subheadline }]}
+      >
         {title}
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
         {subtitle ? (
-          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              ...(compact && { flexShrink: 1 }),
+              color: colors.ink3,
+              fontSize: compact ? type.caption2 : type.caption1,
+              lineHeight: compact ? lineHeight.caption2 : lineHeight.caption1,
+            }}
+          >
             {subtitle}
           </Text>
         ) : null}
@@ -55,9 +69,10 @@ export function ArtifactPageTitle({
       </View>
     </View>
   );
-  if (!menu) return <View style={{ flex: 1 }}>{body}</View>;
+  const fill = compact && ({ alignSelf: "stretch", justifyContent: "center" } as const);
+  if (!menu) return <View style={[{ flex: 1 }, fill]}>{body}</View>;
   return (
-    <PullDown label={`${title}, ${subtitle}. Choose a page`} style={{ flex: 1, alignItems: "center" }} sections={sections} onSelect={onSelect}>
+    <PullDown label={`${title}, ${subtitle}. Choose a page`} style={[{ flex: 1, alignItems: "center" }, fill]} sections={sections} onSelect={onSelect}>
       {body}
     </PullDown>
   );

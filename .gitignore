@@ -12,3 +12,6 @@ dist/
 .vscode/
 .milagre/runtime/
 .astro/
+.wrangler/
+.dev.vars
+apps/desktop/electron/native/*.node

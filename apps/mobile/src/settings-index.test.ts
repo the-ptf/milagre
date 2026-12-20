@@ -2,16 +2,24 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "@typescript/typescript6";
-import { SETTINGS_INDEX, SETTINGS_PAGES } from "./settings-index.ts";
+import { angeloPageRoute, type AngeloPageId, type AngeloPageRoute } from "./orchestrator-pages.ts";
+import { SETTINGS_INDEX, SETTINGS_PAGES, searchPhoneSettings } from "./settings-index.ts";
 
 const shared = (name: string) => `../../../packages/shared/src/${name}`;
+
+/** Angelo's pages share one route file; each is drawn by a section of its own. */
+const angeloSources = (sections: Record<AngeloPageId, string[]>) =>
+  Object.fromEntries(
+    Object.entries(sections).map(([id, files]) => [angeloPageRoute(id as AngeloPageId), ["app/(tabs)/(settings)/orchestrator-settings/[page].tsx", ...files]]),
+  ) as Record<AngeloPageRoute, string[]>;
 
 /**
  * Where each Settings route's rows are written: its route file, then the sections it renders (src/ files by name) and
  * the shared modules its row titles, groups and hints come from. A section a route starts to render must be added here.
  */
 const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
-  computers: ["app/(tabs)/(settings)/computers.tsx"],
+  fleet: ["app/(tabs)/(settings)/fleet.tsx", shared("use-fleet.ts")],
+  computers: ["app/(tabs)/(settings)/computers.tsx", "fleet-computers.tsx"],
   routines: ["app/(tabs)/(routines)/routines.tsx"],
   appearance: ["app/(tabs)/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
   "chat-display": [
@@ -25,6 +33,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   voice: ["app/(tabs)/(settings)/voice.tsx", "voice-section.tsx"],
   "dictation-language": ["app/(tabs)/(settings)/dictation-language.tsx"],
   "dictation-model": ["app/(tabs)/(settings)/dictation-model.tsx"],
+  "meta-glasses": ["app/(tabs)/(settings)/meta-glasses.tsx", "glasses-mode-section.tsx"],
   notifications: ["app/(tabs)/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],
   "browser-settings": ["app/(tabs)/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
   archived: ["app/(tabs)/(settings)/archived.tsx"],
@@ -48,15 +57,22 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   secrets: ["app/(tabs)/(settings)/secrets.tsx", "secret-sharing-section.tsx", shared("secrets.mjs")],
   worktrees: ["app/(tabs)/(settings)/worktrees.tsx", "mac-settings-sections.tsx", shared("main-sync.ts"), shared("ade-import.ts")],
   "babysit-prs": ["app/(tabs)/(settings)/babysit-prs.tsx", "babysit-section.tsx"],
-  "orchestrator-settings": [
-    "app/(tabs)/(settings)/orchestrator-settings.tsx",
-    "orchestrator-settings-section.tsx",
-    "orchestrator-voice-section.tsx",
-    "orchestrator-section.tsx",
-    "orchestrator-roles-section.tsx",
-    "orchestrator-projects-section.tsx",
-  ],
-  "orchestrator-memory": ["app/(tabs)/(settings)/orchestrator-memory.tsx", "orchestrator-memory-section.tsx"],
+  "orchestrator-settings": ["app/(tabs)/(settings)/orchestrator-settings.tsx", "orchestrator-settings-section.tsx"],
+  ...angeloSources({
+    "starting-tasks": ["orchestrator-starting-section.tsx"],
+    "stepping-into-chats": ["orchestrator-stepping-section.tsx"],
+    babysitting: ["orchestrator-babysitting-section.tsx"],
+    ideas: ["orchestrator-ideas-section.tsx"],
+    routing: ["orchestrator-routing-section.tsx"],
+    autopilot: ["orchestrator-autopilot-section.tsx"],
+    roles: ["orchestrator-roles-section.tsx"],
+    projects: ["orchestrator-projects-section.tsx"],
+    memory: ["orchestrator-memory-section.tsx"],
+    computers: ["orchestrator-computers-section.tsx"],
+    "voice-calls": ["orchestrator-voice-section.tsx", "orchestrator-realtime-section.tsx"],
+    sidebar: ["orchestrator-sidebar-section.tsx"],
+    look: ["orchestrator-look-section.tsx"],
+  }),
   "phone-sharing": ["app/(tabs)/(settings)/phone-sharing.tsx", "published-pages-section.tsx", "baguette-row.tsx"],
   simlock: ["app/(tabs)/(settings)/simlock.tsx", "simlock-section.tsx"],
   "this-mac": ["app/(tabs)/(settings)/this-mac.tsx", "mac-settings-sections.tsx", shared("auto-update.ts")],
@@ -72,12 +88,16 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
  */
 const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
+  "fleet: Open Church": "shown only when opening a disabled feature directly",
+  "computers: Your fleet": "drawn only with Fleet on; search finds the Fleet page by its own name",
+  "computers: Leave fleet": "drawn only with Fleet on; the Fleet page, found by its own name, has Leave fleet too",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
+  "orchestrator-settings: Meta glasses": "opens the Meta glasses page",
   "accounts: Usage limits": "opens the Usage limits page",
-  "orchestrator-settings: Memory": "opens the Orchestrator memory page",
-  "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
-  "orchestrator-settings: Instructions": "one per role, inside Roles and models, which search finds",
+  "orchestrator-settings/voice-calls: Play a sample": "a button beside Voice, which search finds",
+  "orchestrator-settings/roles: Instructions": "one per role, and search finds Roles and models",
+  "orchestrator-settings/ideas: Until": "the end of Quiet hours, shown only while they're on, which search finds",
   // The page's only switch carries the page's own name.
   "simlock: Simlock devices": "the page's own name",
   "computer-use: Computer use": "the page's own name",
@@ -143,6 +163,17 @@ test("a page's route file renders only sections this test reads", () => {
   }
 });
 
+test("each Angelo page is drawn by the section this test reads", () => {
+  const registry = read("orchestrator-settings-pages.tsx");
+  for (const route of routes) {
+    const id = route.split("orchestrator-settings/")[1];
+    if (!id) continue;
+    const component = registry.match(new RegExp(`\\n  "?${id}"?: \\{\\s*Page: (\\w+)`))?.[1];
+    const file = registry.match(new RegExp(`import \\{[^}]*\\b${component}\\b[^}]*\\} from "\\./([a-z-]+)"`))?.[1];
+    assert.ok(SOURCES[route].includes(`${file}.tsx`), `${route} is drawn by ${component} in ${file}.tsx: add it to SOURCES`);
+  }
+});
+
 test("every entry is on a Settings page, once", () => {
   const seen = new Set<string>();
   for (const entry of SETTINGS_INDEX) {
@@ -196,4 +227,17 @@ test("every row with a fixed title is indexed or left out on purpose", () => {
     assert.ok(present.has(key), `NOT_INDEXED lists ${key}, which no page draws any more`);
     assert.ok(!indexed.has(key), `${key} is both indexed and listed in NOT_INDEXED`);
   }
+});
+
+test("Fleet search leads to Church until this device opts in", () => {
+  const hits = (fleet: boolean) => searchPhoneSettings("Fleet", { connected: false, ipad: false, fleet }).map(({ entry }) => entry.page);
+  assert.ok(hits(false).includes("experimental"));
+  assert.ok(!hits(false).includes("fleet"));
+  assert.ok(hits(true).includes("fleet"));
+});
+
+test("search offers the Meta glasses page only where Glasses mode runs", () => {
+  const hits = (glasses: boolean) => searchPhoneSettings("glasses", { connected: false, ipad: false, glasses }).map(({ entry }) => entry.page);
+  assert.ok(hits(true).includes("meta-glasses"));
+  assert.ok(!hits(false).includes("meta-glasses"));
 });

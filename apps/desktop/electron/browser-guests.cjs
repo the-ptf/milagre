@@ -23,30 +23,41 @@ const SWIPE_GAP_MS = 250;
 const SWIPE_WORLD = 1201;
 
 /**
+ * Follows a page's wheel events and says when a sideways swipe should go back or forward. `hold` makes it ignore the
+ * gesture under way at `time`: a page that just loaded, or came back from the back-forward cache, gets the rest of the
+ * swipe that brought it, which must not move it again.
  * @param {number} distance
  * @param {number} gap
  */
 function swipeTracker(distance, gap) {
   let gesture = { dx: 0, dy: 0, at: -Infinity, over: false };
-  /** @param {{ dx: number; dy: number; time: number; pageScrolls: boolean }} wheel */
-  return ({ dx, dy, time, pageScrolls }) => {
-    if (time - gesture.at > gap) gesture = { dx: 0, dy: 0, at: time, over: false };
-    gesture.at = time;
-    if (gesture.over) return null;
-    if (pageScrolls) {
+  return {
+    /** @param {number} time */
+    hold: (time) => {
+      gesture = { dx: 0, dy: 0, at: time, over: true };
+    },
+    /** @param {{ dx: number; dy: number; time: number; pageScrolls: boolean }} wheel */
+    wheel: ({ dx, dy, time, pageScrolls }) => {
+      if (time - gesture.at > gap) gesture = { dx: 0, dy: 0, at: time, over: false };
+      gesture.at = time;
+      if (gesture.over) return null;
+      if (pageScrolls) {
+        gesture.over = true;
+        return null;
+      }
+      gesture.dx += dx;
+      gesture.dy += dy;
+      if (Math.abs(gesture.dx) < distance || Math.abs(gesture.dx) < 2 * Math.abs(gesture.dy)) return null;
       gesture.over = true;
-      return null;
-    }
-    gesture.dx += dx;
-    gesture.dy += dy;
-    if (Math.abs(gesture.dx) < distance || Math.abs(gesture.dx) < 2 * Math.abs(gesture.dy)) return null;
-    gesture.over = true;
-    return gesture.dx < 0 ? "back" : "forward";
+      return gesture.dx < 0 ? "back" : "forward";
+    },
   };
 }
 
 const SWIPE_SCRIPT = `(() => {
-  const step = (${swipeTracker})(${SWIPE_DISTANCE}, ${SWIPE_GAP_MS});
+  const swipe = (${swipeTracker})(${SWIPE_DISTANCE}, ${SWIPE_GAP_MS});
+  swipe.hold(performance.now());
+  addEventListener("pageshow", (event) => event.persisted && swipe.hold(event.timeStamp));
   const scrolls = (node, dx) => {
     for (let el = node instanceof Element ? node : null; el; el = el.parentElement) {
       const root = el === document.scrollingElement;
@@ -59,7 +70,7 @@ const SWIPE_SCRIPT = `(() => {
   addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.defaultPrevented || event.deltaMode !== 0) return;
     const pageScrolls = Math.abs(event.deltaX) > Math.abs(event.deltaY) && scrolls(event.target, event.deltaX);
-    const go = step({ dx: event.deltaX, dy: event.deltaY, time: event.timeStamp, pageScrolls });
+    const go = swipe.wheel({ dx: event.deltaX, dy: event.deltaY, time: event.timeStamp, pageScrolls });
     if (go === "back") history.back();
     else if (go === "forward") history.forward();
   }, { passive: true });
@@ -152,6 +163,24 @@ function guardGuest(host, guest, { openExternal, platform }) {
 }
 
 /**
+ * Sends the window's macOS swipes to the renderer as history steps, with where the pointer is in the window, so the page
+ * under it goes back (left) or forward (right). Logi Options+ makes an MX Master's back and forward buttons these
+ * swipes, as does a three-finger trackpad swipe.
+ * @param {Pick<Electron.BrowserWindow, "on" | "getContentBounds">} window
+ * @param {Pick<Electron.WebContents, "send">} host
+ * @param {() => Electron.Point} cursor The pointer on screen.
+ */
+function forwardHistorySwipes(window, host, cursor) {
+  window.on("swipe", (_event, direction) => {
+    const step = direction === "left" ? -1 : direction === "right" ? 1 : 0;
+    if (!step) return;
+    const point = cursor();
+    const bounds = window.getContentBounds();
+    host.send("browser-panel:history", { step, x: point.x - bounds.x, y: point.y - bounds.y });
+  });
+}
+
+/**
  * A PNG of part of one of `host`'s own pages (a picked element, for a page comment), at most 800 pixels wide; null for
  * another window's page or any other webContents.
  * @param {Electron.WebContents} host
@@ -172,4 +201,4 @@ async function captureBrowserPage(host, contentsId, rect) {
   return (image.getSize().width > 800 ? image.resize({ width: 800 }) : image).toDataURL();
 }
 
-module.exports = { BROWSER_PARTITION, captureBrowserPage, hardenBrowserGuests, hardenBrowserSession, isPageUrl, swipeTracker };
+module.exports = { BROWSER_PARTITION, captureBrowserPage, forwardHistorySwipes, hardenBrowserGuests, hardenBrowserSession, isPageUrl, swipeTracker };

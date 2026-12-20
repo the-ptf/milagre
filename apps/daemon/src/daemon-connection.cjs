@@ -1,7 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { validToken, authenticationProof, authenticationNonce, validNonce } = require("./local-auth.cjs");
 const { VERSION, MAX_PENDING, pageSize } = require("./protocol.cjs");
-const { peerPolicy } = require("./peer-policy.cjs");
 const { NO_REPLY } = require("./daemon-methods.cjs");
 
 const PAGES_TTL_MS = 30000;
@@ -45,7 +44,7 @@ function createResultPages(maxFrameBytes, { ttlMs = PAGES_TTL_MS, budgetChars = 
   }
   return {
     mustWait: (chars) => waiting.length > 0 || !fits(chars),
-    async capture(text) {
+    async capture(text, allowed) {
       if (waiting.length || !fits(text.length)) {
         if (waiting.length >= MAX_PENDING)
           throw Object.assign(new Error("Too many large responses are waiting on this connection. Try again."), { code: "PAGES_BUSY" });
@@ -53,7 +52,7 @@ function createResultPages(maxFrameBytes, { ttlMs = PAGES_TTL_MS, budgetChars = 
       } else reserve(text.length);
       if (closed) return null;
       const pageId = ++nextId;
-      const capture = { text, pageCount: Math.max(1, Math.ceil(text.length / size)), nextPage: 0, timer: null };
+      const capture = { text, allowed, pageCount: Math.max(1, Math.ceil(text.length / size)), nextPage: 0, timer: null };
       captures.set(pageId, capture);
       arm(pageId, capture);
       return { pageId, pageCount: capture.pageCount };
@@ -61,6 +60,10 @@ function createResultPages(maxFrameBytes, { ttlMs = PAGES_TTL_MS, budgetChars = 
     page(pageId, index) {
       const capture = captures.get(pageId);
       if (!capture) throw new Error("This paged response expired. Send the request again.");
+      if (capture.allowed && !capture.allowed()) {
+        release(pageId);
+        throw Object.assign(new Error("Outside this device's Fleet access."), { status: 403 });
+      }
       if (!Number.isInteger(index) || index !== capture.nextPage || index >= capture.pageCount)
         throw new Error("This page is out of order. Read the pages from the first, or send the request again.");
       const text = capture.text.slice(index * size, (index + 1) * size);
@@ -120,7 +123,7 @@ function acceptConnectionWith(
   const noticeClaims = new Set();
   const awaitingPages = new Set();
   const resultPages = createResultPages(maxFrameBytes, { ttlMs: pagesTtlMs, budgetChars: pagesBudgetChars });
-  const view = { focused: false, projectPath: null, chatId: null, peer: policy === peerPolicy };
+  const view = { focused: false, projectPath: null, chatId: null, peer: Boolean(policy) };
   const context = Object.freeze({ clientId: randomUUID(), ...(openStream ? { openStream } : {}), ...(peerKey ? { peerKey } : {}) });
   const key = Symbol("connection");
   const connection = { send, policy };
@@ -201,7 +204,7 @@ function acceptConnectionWith(
     async function capturePages(text) {
       if (resultPages.mustWait(text.length)) awaitingPages.add(id);
       try {
-        return await resultPages.capture(text);
+        return await resultPages.capture(text, policy?.pageAccess?.(request.method, request.args));
       } finally {
         awaitingPages.delete(id);
       }
@@ -218,18 +221,23 @@ function acceptConnectionWith(
       });
     }
     try {
-      let result = await methods.handle(request, {
-        key,
-        view,
-        policy,
-        context,
-        connection,
-        isClosed,
-        connectionClosed: () => closed,
-        noticeClaims,
-        capturePages,
-        resultPages,
-      });
+      const invoke = (method, args) =>
+        methods.handle(
+          { ...request, method, args },
+          {
+            key,
+            view,
+            policy,
+            context,
+            connection,
+            isClosed,
+            connectionClosed: () => closed,
+            noticeClaims,
+            capturePages,
+            resultPages,
+          },
+        );
+      let result = policy?.call ? await policy.call(request.method, request.args, invoke) : await invoke(request.method, request.args);
       if (result === NO_REPLY) return;
       if (isClosed() && /^(simulator|browser):/.test(request.method)) await runtime.disconnect?.(context.clientId);
       if (request.method === "link:open" && result?.link) {
@@ -266,6 +274,7 @@ function acceptConnectionWith(
     close() {
       if (closed) return;
       closed = true;
+      policy?.close?.();
       resultPages.clear();
       clearTimeout(authenticationTimeout);
       if (!authenticated) countUnauthenticated(-1);

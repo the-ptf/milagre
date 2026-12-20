@@ -4,7 +4,7 @@ const { createLimitResume, DAY_MS, RESET_ALLOWANCE_MS } = require("./limit-resum
 
 const NOW = 1_800_000_000_000;
 const limitEvent = (at) => ({ type: "turn-failed", limit: { provider: "claude", resetsAt: at } });
-function harness({ selected = "default", automatic = true, readState, prepareScope } = {}) {
+function harness({ selected = "default", automatic = true, readState, prepareScope, assignmentId } = {}) {
   let clock = NOW;
   let valid = true;
   const scheduled = [],
@@ -45,6 +45,7 @@ function harness({ selected = "default", automatic = true, readState, prepareSco
       reads++;
       return readState ? readState(key) : state;
     },
+    assignmentId,
     prepareScope: prepareScope ?? (async () => {}),
     accountId: async () => (typeof selected === "function" ? selected() : selected),
     now: () => clock,
@@ -98,6 +99,21 @@ test("wall-clock polling recovers unopened Projects and Links, waits the allowan
   await h.resume.tick();
   assert.equal(h.delivered.length, 2);
   await h.resume.stop();
+});
+
+test("switching back cannot revive a saved retry when cleanup failed, even for a legacy schedule", async () => {
+  for (const previous of [undefined, "first"]) {
+    const h = harness({ assignmentId: (scope) => (scope === "/closed" ? "restored" : previous) });
+    if (previous) h.pending.assignmentId = previous;
+    h.time(NOW + 180_000);
+    await h.resume.tick();
+    assert.deepEqual(h.cancelled, [["/closed", 1, "once"]]);
+    assert.deepEqual(
+      h.delivered.map(([scope]) => scope),
+      ["milagre-link:test"],
+    );
+    await h.resume.stop();
+  }
 });
 
 test("sleep catch-up fires within the grace and drops days-overdue schedules", async () => {

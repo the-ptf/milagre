@@ -13,5 +13,12 @@ const svg = (icon) =>
     .join("")}</svg>`;
 
 process.stdout.write(
-  JSON.stringify({ "[": svg(icons.Image01Icon), "/": svg(icons.MagicWand01Icon), "@": svg(icons.File01Icon), "\u201c": svg(icons.MessageSquareQuoteIcon) }),
+  JSON.stringify({
+    "[": svg(icons.Image01Icon),
+    "/": svg(icons.MagicWand01Icon),
+    "@": svg(icons.File01Icon),
+    "\u201c": svg(icons.MessageSquareQuoteIcon),
+    "\uff20": svg(icons.ComputerIcon),
+    "\ufe6b": svg(icons.Folder01Icon),
+  }),
 );

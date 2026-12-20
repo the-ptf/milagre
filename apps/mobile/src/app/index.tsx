@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, RefreshControl, View } from "react-native";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { openChat } from "../tab-navigation";
+import { viewerParams } from "../navigation-store";
 import { Add01Icon, ComputerIcon, LaptopIcon, Settings01Icon } from "../icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession, type HostLink } from "../session";
@@ -16,6 +17,9 @@ import { useTheme } from "../theme";
 import { radius } from "../design-tokens";
 import { presenceTone } from "@milagre/shared/chat-scopes";
 import { UpdateSettingsBadge, updatePending, useAppUpdates } from "../update-sheet";
+import { useFleetEmpty } from "../fleet-native";
+import { useFleetSetting } from "../fleet-setting";
+import { FLEET_EMPTY, FLEET_HIDDEN } from "../fleet-copy";
 import { OnboardingIntro } from "../onboarding-intro";
 import { useFirstLaunchIntro } from "../onboarding-intro-seen";
 import { PairWalkthrough } from "../pair-walkthrough";
@@ -28,6 +32,8 @@ export default function ComputersScreen() {
   const { colors } = useTheme();
   const styles = useStyles();
   const session = useSession();
+  const fleetEmpty = useFleetEmpty();
+  const [fleetOn] = useFleetSetting();
   const { loadHosts } = session;
   const push = usePush();
   const insets = useSafeAreaInsets();
@@ -65,11 +71,12 @@ export default function ComputersScreen() {
     setError("");
     try {
       if ("id" in host && !DEMO) {
-        await session.restoreHost(host as SavedHost, resume ? session.lastLocation : null, (chat) =>
-          chat
-            ? openChat({ pathname: "/chat", params: { id: String(chat.chatId), projectPath: chat.projectPath, hostId: chat.hostId } })
-            : router.replace("/projects"),
-        );
+        await session.restoreHost(host as SavedHost, resume ? session.lastLocation : null, (chat) => {
+          if (!chat) return router.replace("/projects");
+          openChat({ pathname: "/chat", params: { id: String(chat.chatId), projectPath: chat.projectPath, hostId: chat.hostId } });
+          const viewer = viewerParams(chat);
+          if (viewer) router.push({ pathname: "/artifact-sheet", params: viewer });
+        });
       } else if (await session.connect(host, !DEMO)) router.replace("/projects");
     } catch (e) {
       setError((e as Error).message);
@@ -113,8 +120,10 @@ export default function ComputersScreen() {
   }
   const dot = (state?: Reachability) => colors[presenceTone(state)];
   const label = (state?: Reachability) => (state === "online" ? "Online" : state === "offline" ? "Offline" : "Checking…");
-  const unpaired = session.booted && session.hosts.length === 0 && !DEMO;
+  const unpaired = session.booted && session.hosts.length === 0 && session.fleet === "none" && !DEMO;
   const intro = useFirstLaunchIntro(unpaired);
+  const fleetOnly = !unpaired && session.hosts.length === 0 && session.fleet === "member";
+  const pairing = !unpaired && !(fleetOn && session.fleet !== "none");
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: unpaired ? "" : "Computers", headerShown: !intro.show, headerTransparent: unpaired }} />
@@ -138,7 +147,7 @@ export default function ComputersScreen() {
               </Stack.Toolbar.View>
             )}
           </Stack.Toolbar>
-          {Platform.OS === "ios" && !unpaired && (
+          {Platform.OS === "ios" && pairing && (
             <Stack.Toolbar placement="bottom">
               <Stack.Toolbar.Spacer />
               <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={() => router.push("/add-computer")} />
@@ -148,6 +157,17 @@ export default function ComputersScreen() {
       )}
       {unpaired ? (
         <PairWalkthrough topInset={insets.top + 44}>{error ? <ErrorNotice message={error} /> : null}</PairWalkthrough>
+      ) : fleetOnly ? (
+        <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
+          <EmptyState
+            title={(fleetEmpty ? FLEET_EMPTY[fleetEmpty] : FLEET_HIDDEN).title}
+            preview={{ icons: [ComputerIcon, LaptopIcon, ComputerIcon], tone: "ink3" }}
+            action={{ title: "Show computers", icon: ComputerIcon, variant: "primary", onPress: () => router.push("/computers") }}
+          >
+            {(fleetEmpty ? FLEET_EMPTY[fleetEmpty] : FLEET_HIDDEN).body}
+          </EmptyState>
+          {error ? <ErrorNotice message={error} /> : null}
+        </View>
       ) : (
         <PageScroll
           refreshControl={
@@ -216,6 +236,8 @@ export default function ComputersScreen() {
                 />
               ))}
             </Group>
+          ) : session.fleet === "checking" ? (
+            <EmptyState icon={ComputerIcon} title="Finding your Fleet computers…" />
           ) : (
             <EmptyState icon={LaptopIcon} title="Pair your computer">
               Open Settings › Phone & sharing in Milagre on your computer, then scan its pairing code. Your Projects and Chats will appear here.
@@ -224,7 +246,7 @@ export default function ComputersScreen() {
           {error ? <ErrorNotice message={error} /> : null}
         </PageScroll>
       )}
-      {Platform.OS !== "ios" && !unpaired && (
+      {Platform.OS !== "ios" && pairing && (
         <View style={{ alignItems: "flex-end", paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16) }}>
           <IconButton label="Add computer" icon={Add01Icon} filled size={48} onPress={() => router.push("/add-computer")} />
         </View>

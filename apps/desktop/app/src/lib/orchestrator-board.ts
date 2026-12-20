@@ -1,3 +1,4 @@
+import type { ComputerView } from "../electron.d.ts";
 import { chatKey } from "@milagre/shared/agent-runs";
 import { qualifyKey } from "@milagre/shared/chat-scopes";
 import type { AgentRun, AgentRuns } from "@milagre/shared/agent-runs";
@@ -7,16 +8,18 @@ import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import {
   autopilotPending,
   boardColumn,
+  designsOffered,
   placedColumn,
   pullRequestState,
   taskBlockedText,
   taskLimitText,
+  taskDesignPick,
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
-import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
+import type { DesignPick, OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { startLabel, startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
@@ -28,6 +31,7 @@ type TaskCardKind = "deciding" | "pick-project" | "answer" | "failed" | "chat";
 type TaskAsk = PendingAsk<QuestionRequest>;
 
 export type TaskCard = {
+  offline?: string;
   task: OrchestratorTask;
   key: string | null;
   column: BoardColumn;
@@ -42,10 +46,34 @@ export type TaskCard = {
   /** Its open PR, to merge or open from the Orchestrator's thread. */
   mergeTarget: BoardMergeTarget | null;
   detail: string;
+  /** The designs its Chat offered and waits for the owner to pick from, and why; null when it waits on nothing of the kind. */
+  designPick: DesignPick | null;
   ask: TaskAsk | null;
   inSidebar: boolean;
   countdown: string | null;
 };
+
+export function offlineTaskComputer(task: OrchestratorTask, computers: readonly Pick<ComputerView, "id" | "name" | "state">[]) {
+  if (!task.remoteComputerId || (task.state !== "started" && !(task.state === "failed" && taskChatKey(task)))) return null;
+  const computer = computers.find((entry) => entry.id === task.remoteComputerId);
+  return computer?.state === "online" ? null : (computer?.name ?? task.computer ?? "Task computer");
+}
+
+export function withTaskConnection(card: TaskCard, computers: readonly Pick<ComputerView, "id" | "name" | "state">[]): TaskCard {
+  const offline = offlineTaskComputer(card.task, computers);
+  if (!offline) return card;
+  return {
+    ...card,
+    offline,
+    detail: `${offline} isn't connected`,
+    state: null,
+    run: undefined,
+    ask: null,
+    designPick: null,
+    mergeTarget: null,
+    countdown: null,
+  };
+}
 
 type SessionStates = Record<string, { sessions?: Record<string, unknown>; worktrees?: Record<string, { path: string }> } | undefined>;
 type Snapshots = Record<string, PullRequestSnapshot | undefined>;
@@ -80,6 +108,7 @@ function pending(task: OrchestratorTask, kind: TaskCardKind, column: BoardColumn
     pullRequestKnown: true,
     mergeTarget: null,
     detail,
+    designPick: null,
     ask: null,
     inSidebar: false,
     countdown: null,
@@ -136,7 +165,7 @@ function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
 
 function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns, now: number, snapshots: Snapshots, retentionHours: number): TaskCard {
   const early = beforeChat(task, now);
-  if (early) return early;
+  if (early) return early.kind === "failed" ? { ...early, key: taskChatKey(task), session: taskSession(task, states) } : early;
   const key = taskChatKey(task);
   const session = taskSession(task, states);
   const run = key ? runs[key] : undefined;
@@ -144,10 +173,13 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
   const autopilot = state.kind === "needs-you" ? autopilotPending(task, run, now) : null;
   const limit = run ? null : taskLimitText(task, new Date(now));
   const blocked = taskBlockedText(session, Boolean(run));
-  const needsYou = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
+  const asks = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit);
+  const needsYou = asks || Boolean(blocked);
   const active = Boolean(run) || chatActivity(session, undefined).activity === "background";
   const { pullRequest, pullRequestMark, pullRequestKnown, mergeTarget } = taskPullRequest(task, session, states, snapshots);
+  const offered = designsOffered(session);
   const column = boardColumn({
+    picking: offered.length > 0,
     outcome: task.outcome,
     active,
     done: Boolean(session?.done_at || session?.archived),
@@ -156,6 +188,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     placed: placedColumn(session),
     finished: !run && (state.kind === "stopped" || (state.kind === "done" && (Boolean(session?.summary?.lastOutcome) || (session?.summary?.count ?? 0) > 1))),
   });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks, blocked });
   return {
     task,
     key,
@@ -170,7 +203,12 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     mergeTarget,
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
-      : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),
+      : (blocked ??
+        limit ??
+        pick.text ??
+        (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
+        state.detail),
+    designPick: pick.pick,
     ask: askUnless(run, autopilot),
     inSidebar: session ? !session.orchestrator?.hidden : false,
     countdown: doneCardCountdown(column, session, retentionHours, now),

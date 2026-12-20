@@ -1,12 +1,13 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -16,7 +17,11 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
+import { useAngeloChatFocus } from "./use-angelo-view";
+import { isPhoneHeader } from "./chat-phone-header";
+import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
+import { useWaitingCall } from "./call-when-ready";
 import { useConversationCall } from "./orchestrator-call";
 import { OrchestratorCallPill } from "./orchestrator-call-pill";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
@@ -29,7 +34,9 @@ import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-threa
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
-import { openAssistantChat, openSentChat } from "./orchestrator-actions";
+import { DockRoomProvider, useDockRoomSize } from "./dock-room";
+import { openAssistantChat, openBoardItem, openSentChat } from "./orchestrator-actions";
+import { useComputerViews } from "./all-computers";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { Chip, EmptyState, ErrorNotice, GlassIconButton, useStyles } from "./ui";
@@ -44,8 +51,6 @@ const NO_TASKS: OrchestratorTask[] = [];
 const COLUMN_WIDTH = 680;
 const KEEP_VISIBLE_POSITION = { minIndexForVisible: 0 };
 const EARLIER_WITHIN = 400;
-
-const openTask = (id: string) => router.push({ pathname: "/orchestrator-task", params: { id } });
 
 function EmptyThread({ color }: { color: string }) {
   const { colors } = useTheme();
@@ -162,13 +167,37 @@ function useConversationWindow(items: readonly BoardItem[], messages: readonly O
   return { byTask, entries, from, mounted, earlier, reveal };
 }
 
+function useMentionComputers(home: OrchestratorHost) {
+  const paired = useOrchestratorComputers(home.client);
+  return useMemo(
+    () => [
+      ...(home.hostName ? [{ id: "home", name: home.hostName, online: true, self: true }] : []),
+      ...(paired ?? []).map((computer) => ({ id: computer.id, name: computer.name, online: computer.online })),
+    ],
+    [home.hostName, paired],
+  );
+}
+
+function useTaskCalls(store: OrchestratorStore) {
+  return useMemo(
+    () => ({
+      startTask: (taskId: string) => store.act("orchestrator:task:start", [taskId]),
+      answer: (taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]),
+      resolveIdea: (messageId: string, action: IdeaAction) => store.act("orchestrator:idea:resolve", [messageId, action]),
+    }),
+    [store],
+  );
+}
+
 function Conversation({
+  readError,
   snapshot,
   store,
   items,
   home,
   column,
 }: {
+  readError: string;
   snapshot: OrchestratorSnapshot;
   store: OrchestratorStore;
   items: readonly BoardItem[];
@@ -181,14 +210,7 @@ function Conversation({
   const reduced = useReducedMotion();
   const listed = useOrchestratorProjects(home.client);
   const projects = useMemo(() => routableProjects(listed, home.recent), [listed, home.recent]);
-  const paired = useOrchestratorComputers(home.client);
-  const mentionComputers = useMemo(
-    () => [
-      ...(home.hostName ? [{ id: "home", name: home.hostName, online: true, self: true }] : []),
-      ...(paired ?? []).map((computer) => ({ id: computer.id, name: computer.name, online: computer.online })),
-    ],
-    [home.hostName, paired],
-  );
+  const mentionComputers = useMentionComputers(home);
   const mentionProjects = useMemo(
     () => projects.map((project) => ({ path: project.path, name: project.name ?? project.path.split("/").pop() ?? project.path })),
     [projects],
@@ -209,6 +231,7 @@ function Conversation({
   const { byTask, entries, from, mounted, earlier, reveal } = useConversationWindow(items, messages, tasks);
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
+  const openTask = useCallback((id: string) => openBoardItem(byTask.get(id), id, session, home.hostId), [byTask, session, home.hostId]);
   const host = home.hostId ?? "home";
   useAskedQuestions({ entries, messages, tasks }, host, goTo, (id) => {
     setFocus(id);
@@ -223,12 +246,13 @@ function Conversation({
   const routing = items.find((item) => item.kind === "deciding");
   const opened = byTask.get(lastStarted(messages) ?? "");
   const working = workingLine(pendingMessage(messages), routing?.task, opened ? { task: opened.task, status: opened.opening } : null);
-  const projectNames = useMemo(() => projects.map((project) => project.name ?? ""), [projects]);
-  const taskTitles = useMemo(() => tasks.map((task) => task.title), [tasks]);
-  const call = useConversationCall(home.client, messages, store, settings, { projects: projectNames, tasks: taskTitles });
+  const hints = useMemo(() => ({ projects: projects.map((project) => project.name ?? ""), tasks: tasks.map((task) => task.title) }), [projects, tasks]);
+  const call = useConversationCall(home.client, messages, store, settings, hints, columnItems(items, "needs").length);
+  useWaitingCall(!!home.client && settings.tourDone, call.start);
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
+  const room = useDockRoomSize({ padding: dockPadding, top: headerHeight, lift });
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
@@ -237,8 +261,7 @@ function Conversation({
       void store.act(method, args).catch((failure: Error) => setSendError(failure.message || "That didn't work. Try again.")),
     [store],
   );
-  const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
-  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
+  const calls = useTaskCalls(store);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
   const choose = useCallback(
     (message: OrchestratorMessage, choice: string) => {
@@ -263,8 +286,7 @@ function Conversation({
       callId: call.callId,
       cheers,
       act,
-      startTask,
-      answer: answerTask,
+      ...calls,
       openTask,
       reply: replyTo,
       choose,
@@ -283,8 +305,8 @@ function Conversation({
       call.callId,
       cheers,
       act,
-      startTask,
-      answerTask,
+      calls,
+      openTask,
       replyTo,
       choose,
       goTo,
@@ -359,11 +381,11 @@ function Conversation({
         }}
       >
         {empty ? <EmptyThread color={color} /> : null}
-        <CheersAfter cheers={cheers} after={null} color={color} />
+        <CheersAfter cheers={cheers} after={null} color={color} onOpen={openTask} />
         {mounted.map((entry) => (
           <ThreadRowView key={entry.row.key} entry={entry} highlighted={entry.row.type === "message" && highlight === entry.row.message.id} context={context} />
         ))}
-        {working ? <WorkingLine color={color} since={working.since} status={working.status} /> : null}
+        {working ? <WorkingLine color={color} {...working} onStop={(id) => act("orchestrator:message:stop", [id])} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
@@ -372,44 +394,46 @@ function Conversation({
             <GlassIconButton label="Go to bottom" systemImage="chevron.down" icon={ArrowDown01Icon} onPress={() => toEnd(true)} />
           </View>
         ) : null}
-        <View
-          onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
-          style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md }, centered]}
-        >
-          {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
-          {sendError || call.error ? <ErrorNotice message={sendError || call.error?.text || ""} /> : null}
-          {home.client ? (
-            <OrchestratorPrompt
-              key={home.hostId ?? "home"}
-              client={home.client}
-              draftKey={home.hostId ?? "home"}
-              projects={mentionProjects}
-              computers={mentionComputers}
-              bot={{ name: settings.name, color }}
-              busy={sending}
-              placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}
-              reply={reply}
-              onClearReply={() => setReply(null)}
-              onSend={send}
-              onTalk={() => void call.start()}
-              top={
-                current ? (
-                  <QuestionCard
-                    items={needs}
-                    index={index}
-                    name={settings.name}
-                    projects={projects}
-                    store={store}
-                    session={session}
-                    home={home}
-                    onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
-                    onCollapse={() => setCollapsed(true)}
-                  />
-                ) : null
-              }
-            />
-          ) : null}
-        </View>
+        <DockRoomProvider value={room}>
+          <View
+            onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
+            style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md, maxHeight: room, justifyContent: "flex-end" }, centered]}
+          >
+            {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
+            {sendError || call.error || readError ? <ErrorNotice message={sendError || call.error?.text || readError} /> : null}
+            {home.client ? (
+              <OrchestratorPrompt
+                key={home.hostId ?? "home"}
+                client={home.client}
+                draftKey={home.hostId ?? "home"}
+                projects={mentionProjects}
+                computers={mentionComputers}
+                bot={{ name: settings.name, color }}
+                busy={sending}
+                placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}
+                reply={reply}
+                onClearReply={() => setReply(null)}
+                onSend={send}
+                onTalk={() => void call.start()}
+                top={
+                  current ? (
+                    <QuestionCard
+                      items={needs}
+                      index={index}
+                      name={settings.name}
+                      projects={projects}
+                      store={store}
+                      session={session}
+                      home={home}
+                      onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
+                      onCollapse={() => setCollapsed(true)}
+                    />
+                  ) : null
+                }
+              />
+            ) : null}
+          </View>
+        </DockRoomProvider>
       </KeyboardStickyView>
     </View>
   );
@@ -419,9 +443,17 @@ export function OrchestratorView() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
+  const angelo = useOrchestrator(home.client);
+  const { restoreBoard } = useLocalSearchParams<{ restoreBoard?: string }>();
+  useAngeloChatFocus(home.hostId, angelo, restoreBoard === "1");
+  const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = angelo;
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
+  const computer = useComputerViews().find((view) => view.hostId === home.hostId);
+  const phone = isPhoneHeader(useSplitLayout().widthClass, false);
+  const projects = useOrchestratorProjects(phone ? home.client : null);
+  const { client: homeClient, hostId } = home;
+  const onAssistant = useCallback(() => openAssistantChat({ client: homeClient, hostId }, session), [homeClient, hostId, session]);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -433,8 +465,10 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
+        phone={phone}
+        projects={projects ? projects.filter((project) => project.included).length : null}
         shown={!touring}
-        onAssistant={() => openAssistantChat(home, session)}
+        onAssistant={onAssistant}
       />
       {unavailable ? (
         <EmptyState title="Update Milagre on your computer">{"This computer's Milagre doesn't have Angelo yet."}</EmptyState>
@@ -449,17 +483,19 @@ export function OrchestratorView() {
       ) : noConversation ? (
         <EmptyState
           title={`Update Milagre on ${home.hostName || "your computer"}`}
-          action={{ title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
+          action={settings.boardHidden ? undefined : { title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
         >
-          {`To chat with ${settings.name}, this computer needs a newer Milagre. Its board still works.`}
+          {`To chat with ${settings.name}, this computer needs a newer Milagre.${settings.boardHidden ? "" : " Its board still works."}`}
         </EmptyState>
       ) : (
-        <>
-          {error ? <ErrorNotice message={error} /> : null}
-          <View style={{ flex: 1 }}>
-            <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
-          </View>
-        </>
+        <Conversation
+          readError={error && computer?.state === "offline" ? `${computer.name} is offline. You can still read saved task Chats.` : error}
+          snapshot={snapshot}
+          store={store}
+          items={items}
+          home={home}
+          column={paneWidth !== null}
+        />
       )}
       {touring && snapshot && store ? <OrchestratorTour snapshot={snapshot} store={store} /> : null}
     </View>

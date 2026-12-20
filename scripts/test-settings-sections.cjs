@@ -44,11 +44,15 @@ window.milagre = {
     if (window.failBabysitSave) { window.failBabysitSave = false; throw new Error("Daemon is not running"); }
     window.babysitSaves.push(patch); window.babysit = { ...window.babysit, ...patch }; return window.babysit; },
   onBabysitSettings: () => () => {},
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [], setWindowBackground: async () => {},
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   onPhoneStatus: () => () => {},
   readComputerResources: async () => ({ memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, milagre: 1024 ** 3 }, disk: null }),
   listDevices: async () => [],
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   acknowledgeDevices: async () => {},
   listRecentProjects: async () => [],
   listProjects: async () => [],
@@ -234,7 +238,7 @@ async function browserChecks() {
     await delay(300);
     assert.deepEqual(
       [...(await switches())].sort(),
-      ["Chats on the canvas", "Floating inbox", "Review agent", "Workspace tabs"],
+      ["Chats on the canvas", "Fleet", "Floating inbox", "Review agent", "Workspace tabs"],
       "Church lists only the betas still in it",
     );
     await waitFor(`${reviewAgent}?.getAttribute("aria-checked") === "false" && !${reviewAgent}.disabled`);

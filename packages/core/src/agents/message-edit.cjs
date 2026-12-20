@@ -2,9 +2,10 @@ const { canEditMessage, isMessageEdit } = require("@milagre/shared/message-edit"
 
 const editOwner = Symbol("chat edit");
 
-function assertEditSend(host, chatId, request) {
+function assertEditSend(host, chatId, request, session) {
   const owner = host.editing.get(chatId);
   if (owner && owner !== request[editOwner]) throw new Error("A message in this Chat is being edited. Try again after it finishes.");
+  if (owner && typeof request.modeGuard === "function") request.modeGuard(host.turnSettings(chatId)?.permissionMode ?? session.permissionMode ?? "ask");
 }
 
 function failedEditMessage(messages, attempt) {

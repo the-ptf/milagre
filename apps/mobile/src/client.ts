@@ -1,5 +1,6 @@
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { carriesSecretValue } from "@milagre/shared/secrets";
-import { uploadAttachment } from "@milagre/shared/attachment-upload";
+import { ATTACHMENT_PART_TYPE, RAW_PARTS, attachmentPartBody, uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { ChatMessage, CoordinatorState, NamedProjectLink, OpenLink } from "@milagre/shared/model";
 import { isLinkScopeKey, scopeKey } from "@milagre/shared/chat-scopes";
@@ -21,7 +22,7 @@ export type OpenProject = {
   link?: OpenLink;
   pullRequestRefs?: Record<number, string[]>;
 };
-export type Runs = { runs: AgentRuns; seq?: number };
+export type Runs = { runs: AgentRuns; seq?: number; epoch?: string };
 export type RunsReply = Runs & { summaries?: Record<string, Omit<AgentRun, "text" | "steps">>; detailChats?: number[] };
 export type ChatPage = { messages: ChatMessage[]; hasMore: boolean; total: number };
 export type ChatSearchMatch = { message: { id: number; session_id: number }; score: number; snippet: string; highlight: [number, number]; term: string };
@@ -80,6 +81,20 @@ const lost = () => Object.assign(new Error(LOST), { retry: "unknown" as const })
 const decoder = new TextDecoder();
 const BUSY_RETRY_DELAYS = [250, 500, 1000, 2000] as const;
 const LAN_HEAD_START_MS = 175;
+const UPLOAD_CANCELLED = "Attachment upload was cancelled.";
+async function retryWhileBusy<T>(send: () => Promise<T>, deadlineMs: number, signal: AbortSignal, live: () => boolean): Promise<T> {
+  const started = Date.now();
+  for (let tries = 0; ; tries++) {
+    try {
+      return await send();
+    } catch (error) {
+      const delay = BUSY_RETRY_DELAYS[Math.min(tries, BUSY_RETRY_DELAYS.length - 1)] ?? 2000;
+      if ((error as { status?: number }).status !== 429 || Date.now() - started + delay >= deadlineMs) throw error;
+      await pause(delay, signal);
+      if (!live()) throw new Error(UPLOAD_CANCELLED, { cause: error });
+    }
+  }
+}
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(lost());
@@ -123,6 +138,8 @@ const PAGE_URL_MS = 75000;
 const MCP_CALLS = new Set(["mcp:accounts", "mcp:check", "mcp:definition", "mcp:saveUrl", "mcp:remove", "mcp:toggle"]);
 const DESIGN_SHARE_CALLS = new Set(["artifact:share-page", "artifact:set-page-share-paused", "artifact:revoke-page-share", "artifact:revoke-saved-page-share"]);
 
+type RawBody = { headers: Record<string, string>; body: Uint8Array } | null;
+
 function overRelay(
   through: Promise<RelayTransport>,
   method: "GET" | "POST",
@@ -130,11 +147,13 @@ function overRelay(
   headers: Record<string, string>,
   body: string | undefined,
   signal: AbortSignal,
+  raw?: (relayed: RelayTransport) => Promise<RawBody>,
 ) {
   const deadline = new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(lost()), { once: true }));
-  const answer = through.then((relayed) => {
+  const answer = through.then(async (relayed) => {
     if (signal.aborted) throw lost();
-    return relayed.request(method, route, headers, body).catch((error) => {
+    const taken = raw ? await raw(relayed).catch(() => null) : null;
+    return relayed.request(method, route, taken?.headers ?? headers, taken?.body ?? body, signal).catch((error) => {
       throw (error as Error)?.name === "RelayTransportError" ? error : lost();
     });
   });
@@ -223,7 +242,7 @@ function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | unde
 }
 
 function rpcDeadline(method: string, timeoutMs: number) {
-  if (method === "agent:update-cli") return Math.max(timeoutMs, 1_200_000);
+  if (method === "agent:update-cli" || method === "agent:install-offer") return Math.max(timeoutMs, 1_200_000);
   if (method === "link:delete") return Math.max(timeoutMs, LINK_DELETE_MS);
   if (method === "browser:page-url") return Math.max(timeoutMs, PAGE_URL_MS);
   if (LONG_CALLS.has(method)) return Math.max(timeoutMs, 330_000);
@@ -234,7 +253,9 @@ function rpcDeadline(method: string, timeoutMs: number) {
 }
 
 const NUMBERED_SNAPSHOTS = 16;
-const numberedSnapshots = new Map<string, { epoch: string; version: number; value: SnapshotAnswer }>();
+type NumberedSnapshot = { epoch: string; version: number; value: SnapshotAnswer; readId: number };
+const numberedSnapshots = new Map<string, NumberedSnapshot>();
+let nextReadId = 0;
 const numberedKey = (host: string, owner: string) => JSON.stringify([host, owner]);
 
 function heldNumbered(key: string) {
@@ -246,13 +267,14 @@ function heldNumbered(key: string) {
   return held;
 }
 
-function saveNumbered(key: string, value: { epoch: string; version: number; value: SnapshotAnswer }) {
+function saveNumbered(key: string, value: NumberedSnapshot) {
   numberedSnapshots.delete(key);
   numberedSnapshots.set(key, value);
   while (numberedSnapshots.size > NUMBERED_SNAPSHOTS) numberedSnapshots.delete(numberedSnapshots.keys().next().value!);
 }
 
 async function readSnapshot(host: string, owner: string, timeoutMs: number, request: SnapshotRequest, opening?: SnapshotOpening): Promise<SnapshotAnswer> {
+  const readId = ++nextReadId;
   let key = numberedKey(host, owner);
   const held = heldNumbered(key);
   const since = held ? `${held.epoch}:${held.version}` : "none";
@@ -273,6 +295,8 @@ async function readSnapshot(host: string, owner: string, timeoutMs: number, requ
     owner = openedPath;
     key = numberedKey(host, owner);
   }
+  const current = numberedSnapshots.get(key);
+  if (current && current.readId > readId && (!("epoch" in answer) || answer.epoch !== current.epoch)) return current.value;
   if (!("epoch" in answer) || typeof answer.version !== "number") {
     numberedSnapshots.delete(key);
     return answer as SnapshotAnswer;
@@ -284,7 +308,8 @@ async function readSnapshot(host: string, owner: string, timeoutMs: number, requ
     numberedSnapshots.delete(key);
     return readSnapshot(host, owner, timeoutMs, request);
   }
-  saveNumbered(key, { epoch: answer.epoch, version: answer.version, value });
+  if (value.runs.seq !== undefined && value.runs.epoch !== answer.epoch) value = { ...value, runs: { ...value.runs, epoch: answer.epoch } };
+  saveNumbered(key, { epoch: answer.epoch, version: answer.version, value, readId });
   return value;
 }
 
@@ -307,16 +332,106 @@ async function openSnapshot(
   return phoneSnapshot(await read(link ? owner : (opened.path ?? owner)));
 }
 
+async function readAnswer(response: Answer, body: unknown, through: boolean) {
+  // Cloudflare and proxies answer with an HTML page when the request never reaches the host.
+  let value;
+  try {
+    value = JSON.parse(await response.text());
+  } catch {
+    const method = (body as { method?: string } | undefined)?.method;
+    if (response.ok && (method === "agent:install-offer" || method === "app-update:install-version")) throw lost();
+    throw Object.assign(
+      new Error(
+        [401, 403].includes(response.status)
+          ? through
+            ? "Your computer refused this phone. Scan its code again in Settings → Phone & sharing."
+            : "Your computer's Cloudflare access was refused. Scan its pairing code again."
+          : response.status >= 500
+            ? "Your computer isn't answering. Check that Milagre and its mobile host are running on it."
+            : `Unexpected response from your computer (${response.status}).`,
+      ),
+      { status: response.status },
+    );
+  }
+  if (value?.v !== 1) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+  return value;
+}
+
+const CACHED_ROUTES = 200;
+
+const CHAT_LISTS = "/chat-lists?";
+
+type UploadedPart = { path: string; name: string; id?: string };
+
+class AttachmentPart {
+  readonly request: AttachmentUploadRequest;
+  constructor(request: AttachmentUploadRequest) {
+    this.request = request;
+  }
+  toJSON() {
+    return this.request;
+  }
+}
+
+const takes = (relayed: RelayTransport, cap: string) => (relayed.hostCaps?.() ?? Promise.resolve([])).then((caps) => caps.includes(cap));
+
+function rawPart(body: unknown, headers: Record<string, string>) {
+  if (!(body instanceof AttachmentPart)) return undefined;
+  return async (relayed: RelayTransport): Promise<RawBody> =>
+    (await takes(relayed, RAW_PARTS)) ? { headers: { ...headers, "Content-Type": ATTACHMENT_PART_TYPE }, body: attachmentPartBody(body.request) } : null;
+}
+
+async function carrierTakes(carrier: () => Promise<RelayTransport> | null, cap: string) {
+  try {
+    const through = carrier();
+    return through ? await takes(await through, cap) : false;
+  } catch {
+    return false;
+  }
+}
+
+type PartRequest = (
+  route: string,
+  body: AttachmentPart,
+  deadlineMs?: number,
+  extraHeaders?: Record<string, string>,
+  opening?: undefined,
+  live?: () => boolean,
+) => Promise<UploadedPart | null>;
+
+function chunkedUpload(request: PartRequest, carrier: () => Promise<RelayTransport> | null, createId?: () => string) {
+  return async (projectPath: string, name: string, base64: string, onProgress?: (sentBytes: number, totalBytes: number) => void, live = () => true) =>
+    uploadAttachment(
+      (part) => {
+        return retrySend(
+          () => {
+            if (!live()) throw new Error(UPLOAD_CANCELLED);
+            return request("/attachments", new AttachmentPart(part), undefined, undefined, undefined, live);
+          },
+          { retryable: (error) => live() && retryKind(error) !== null },
+        );
+      },
+      { projectPath, name, base64 },
+      createId,
+      onProgress,
+      (await carrierTakes(carrier, RAW_PARTS)) ? 2 : 1,
+    );
+}
+
+/** The address a client for `host` talks to: what the phone keys a computer by once connected. */
+export function hostUrl(host: ClientHost): string {
+  const relay = host.relay ? validRelay(host.relay) : undefined;
+  return relay ? relayAddress(relay.hostId) : localEndpoint(host.address);
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
   const access = relay ? undefined : host.access;
-  const url = relay ? relayAddress(relay.hostId) : localEndpoint(host.address);
+  const url = hostUrl(host);
   if (access && !url.startsWith("https:")) throw new Error("A Cloudflare access token needs an HTTPS address.");
   const token = host.token.trim();
   const cached = new Map<string, { etag: string; value: unknown }>();
-  const CACHED_ROUTES = 200;
-  const CHAT_LISTS = "/chat-lists?";
   function remember(route: string, entry: { etag: string; value: unknown }) {
     if (route.startsWith(CHAT_LISTS)) for (const known of cached.keys()) if (known !== route && known.startsWith(CHAT_LISTS)) cached.delete(known);
     cached.delete(route);
@@ -356,19 +471,15 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     }
   }
 
-  function request<T>(route: string, body?: unknown, deadlineMs = timeoutMs, extraHeaders: Record<string, string> = {}, opening?: SnapshotOpening): Promise<T> {
-    const started = Date.now();
-    return timed(deadlineMs, async (signal) => {
-      for (let tries = 0; ; tries++) {
-        try {
-          return await attempt<T>(route, body, extraHeaders, signal, opening);
-        } catch (error) {
-          const delay = BUSY_RETRY_DELAYS[Math.min(tries, BUSY_RETRY_DELAYS.length - 1)] ?? 2000;
-          if ((error as { status?: number }).status !== 429 || Date.now() - started + delay >= deadlineMs) throw error;
-          await pause(delay, signal);
-        }
-      }
-    });
+  function request<T>(
+    route: string,
+    body?: unknown,
+    deadlineMs = timeoutMs,
+    extraHeaders: Record<string, string> = {},
+    opening?: SnapshotOpening,
+    live = () => true,
+  ): Promise<T> {
+    return timed(deadlineMs, (signal) => retryWhileBusy(() => attempt<T>(route, body, extraHeaders, signal, opening), deadlineMs, signal, live));
   }
 
   async function attempt<T>(route: string, body: unknown, extraHeaders: Record<string, string>, signal: AbortSignal, opening?: SnapshotOpening): Promise<T> {
@@ -381,7 +492,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     const through = carrier();
     if (!through && route === "/rpc" && refusesPlain(body, url)) throw new Error(PLAIN_SECRET);
     if (through) {
-      const relayed = await overRelay(through, sent === undefined ? "GET" : "POST", route, headers, sent, signal);
+      const relayed = await overRelay(through, sent === undefined ? "GET" : "POST", route, headers, sent, signal, rawPart(body, headers));
       response = {
         status: relayed.status,
         ok: relayed.status >= 200 && relayed.status < 300,
@@ -390,25 +501,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       };
     } else response = await overHttp(route, headers, sent, signal);
     if (response.status === 304 && cached.has(route)) return cached.get(route)!.value as T;
-    let value;
-    // Cloudflare and proxies answer with an HTML page when the request never reaches the host.
-    try {
-      value = JSON.parse(await response.text());
-    } catch {
-      throw Object.assign(
-        new Error(
-          [401, 403].includes(response.status)
-            ? through
-              ? "Your computer refused this phone. Scan its code again in Settings → Phone & sharing."
-              : "Your computer's Cloudflare access was refused. Scan its pairing code again."
-            : response.status >= 500
-              ? "Your computer isn't answering. Check that Milagre and its mobile host are running on it."
-              : `Unexpected response from your computer (${response.status}).`,
-        ),
-        { status: response.status },
-      );
-    }
-    if (value?.v !== 1) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+    const value = await readAnswer(response, body, Boolean(through));
     if (opening) {
       opening.replied = true;
       if ("opened" in value) opening.opened = value.opened;
@@ -466,6 +559,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
 
   return {
     url,
+    fleet: token === FLEET_CHANNEL_TOKEN,
     retire() {
       retired = true;
       transport.close();
@@ -515,15 +609,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
         ),
       );
     },
-    upload: (projectPath: string, name: string, base64: string) =>
-      uploadAttachment(
-        (part) =>
-          retrySend(() => request<{ path: string; name: string; id?: string } | null>("/attachments", part), {
-            retryable: (error) => retryKind(error) !== null,
-          }),
-        { projectPath, name, base64 },
-        runtime?.randomUUID,
-      ),
+    upload: chunkedUpload(request, carrier, runtime?.randomUUID),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
       return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));
@@ -547,12 +633,15 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     preview: (projectPath: string) => request<ProjectPreview | Snapshot>("/snapshot?projectPath=" + encodeURIComponent(projectPath) + "&view=chats"),
     chatLists: (paths: string[]) =>
       request<Record<string, ProjectPreview | { error: string }>>("/chat-lists?paths=" + encodeURIComponent(JSON.stringify(paths))).catch(unsupportedOn404),
-    runs: (projectPath: string, chats?: readonly number[]) =>
-      request<RunsReply>(
+    runs: async (projectPath: string, chats?: readonly number[]) => {
+      const epoch = numberedSnapshots.get(numberedKey(url, projectPath))?.epoch;
+      const reply = await request<RunsReply>(
         "/runs?projectPath=" +
           encodeURIComponent(projectPath) +
           (chats === undefined ? "" : "&chats=" + encodeURIComponent(JSON.stringify([...new Set(chats)].sort((a, b) => a - b)))),
-      ),
+      );
+      return epoch ? { ...reply, epoch } : reply;
+    },
     attention: () => request<string[]>("/attention"),
     inbox: () => request<import("@milagre/shared/attention").InboxSnapshot>("/inbox"),
     live: (projectPath: string, options: LiveOptions): Live => {

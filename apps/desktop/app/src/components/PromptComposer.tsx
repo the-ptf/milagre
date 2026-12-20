@@ -3,17 +3,15 @@ import { PromptMenu, type PromptMenuRow } from "./composer/PromptMenu";
 import { COMMANDS, UNDO_COMMAND } from "./composer/prompt-commands";
 import { useMenuSelection } from "./composer/use-menu-selection";
 import { useContextSettings } from "../lib/context-settings";
-import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
-import { providerCapabilities } from "@milagre/shared/provider-capabilities";
-import { followUpDelivery, type MessageDelivery } from "@milagre/shared/queued-messages";
+import { pickerProviders } from "@milagre/shared/providers";
+import { followUpSend, type MessageDelivery } from "@milagre/shared/queued-messages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowUp02Icon, Attachment01Icon, FlashIcon } from "@hugeicons/core-free-icons";
 import type { AgentCliStatus, ContextUsage, EffortLevel, ModelCapability, ModelOption, ModelProvider, PermissionMode } from "../model";
-import { effortCopy, modelMatches, PERMISSION_MODE_LABEL } from "../model";
-import { cliNotice, messageParts } from "../lib/cli-status";
+import { effortCopy, PERMISSION_MODE_LABEL } from "../model";
 import type { ImageDraft } from "./usePastedImages";
 import { ModelPicker } from "./ModelPicker";
 import { useDismiss } from "../lib/use-dismiss";
@@ -38,6 +36,8 @@ import { useChatMentions, useMentionComputers } from "./ChatMentions";
 import { offlinePlaceholder, reconnectingPlaceholder } from "../lib/computers";
 import Tooltip from "./primitives/Tooltip";
 import { useDictationTake } from "./composer/use-dictation-take";
+import { useCompactComposer } from "./composer/use-compact-composer";
+import { ComposerStatus } from "./composer/ComposerStatus";
 
 type IconData = ComponentProps<typeof HugeiconsIcon>["icon"];
 
@@ -77,6 +77,7 @@ interface PromptComposerProps {
   selectedModel: ModelOption;
   onModelChange: (model: ModelOption) => void;
   capability: ModelCapability;
+  capabilityOf?: (model: ModelOption) => ModelCapability;
   effort?: EffortLevel;
   onEffortChange: (effort: EffortLevel) => void;
   ultracode: boolean;
@@ -90,6 +91,8 @@ interface PromptComposerProps {
   placeholder?: string;
   header?: ReactNode;
   sendReady?: boolean;
+  /** Angelo's own Chats steer every follow-up, whatever Settings › Chat › Follow-ups says. */
+  steers?: boolean;
 }
 
 const NO_HISTORY: string[] = [];
@@ -106,7 +109,6 @@ function promptPlaceholder({ offlineName, reconnectingName, running, queuesFollo
   return typed + (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "");
 }
 
-const POPOVER_GAP = 12;
 const POPOVER_EDGE = 8;
 
 function clipRect(element: HTMLElement) {
@@ -119,7 +121,7 @@ function clipRect(element: HTMLElement) {
 const POPOVER_BUTTON_GAP = 8;
 const POPOVER_TOP_INSET = 48;
 const POPOVER_BOTTOM_INSET = 16;
-const POPOVER_MIN_BELOW = 220;
+const POPOVER_PREFERRED_HEIGHT = 400;
 
 export function PromptComposer({
   offlineName,
@@ -151,6 +153,7 @@ export function PromptComposer({
   selectedModel,
   onModelChange,
   capability,
+  capabilityOf,
   effort,
   onEffortChange,
   ultracode,
@@ -164,15 +167,15 @@ export function PromptComposer({
   placeholder,
   header,
   sendReady,
+  steers = false,
 }: PromptComposerProps) {
   const mentions = useChatMentions();
   const mentionComputers = useMentionComputers();
   const [dismissed, setDismissed] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay } = useSettings();
+  const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay, appearance } = useSettings();
   const { settings: contextSettings } = useContextSettings();
-  const delivery = followUpDelivery(contextSettings.followUps);
-  const queuesFollowUp = delivery === "queue" || compacting || !providerCapabilities(runningProvider ?? selectedModel.provider).steer;
+  const { delivery, queuesFollowUp } = followUpSend(contextSettings.followUps, { steers, compacting, provider: runningProvider ?? selectedModel.provider });
   const quiet = contextSettings.autoCompact && Boolean(onCompact);
   const compactButton = compactButtonState(compactButtonDisplay, contextUsage, Boolean(onCompact), contextSettings.buttonThreshold, quiet);
   const compactLabel = compacting ? "Compacting…" : compactQueued ? "Queued for after turn" : running ? "Compact after turn" : "Compact";
@@ -324,9 +327,7 @@ export function PromptComposer({
           }))
         : [];
   const selection = useMenuSelection(rows, `${menu}:${tokenQuery}:${projectPath}`);
-  const providerNotice = cliNotice(cliStatus?.[provider]);
   const providerTabs = pickerProviders(cliStatus, selectedModel.provider, provider);
-  const modelRows = models.filter((model) => model.provider === provider && modelMatches(model, query));
   const content = promptContent(draft, imageDraft);
   const canSend = sendReady ?? (content.typed || content.attached);
   const canStop = !offlineName && running && Boolean(onStop) && !canSend;
@@ -360,8 +361,9 @@ export function PromptComposer({
     const highest = fits ? root.width - width : Math.max(max, root.width - width);
     const left = Math.max(lowest, Math.min((alignRight ? button.right - width : button.left) - root.left, highest));
     const roomBelow = window.innerHeight - button.bottom - POPOVER_BUTTON_GAP - POPOVER_BOTTOM_INSET;
-    const below = roomBelow >= POPOVER_MIN_BELOW;
-    const edge = root.top - POPOVER_GAP;
+    const edge = button.top - POPOVER_BUTTON_GAP;
+    const roomAbove = edge - POPOVER_TOP_INSET;
+    const below = roomBelow >= Math.min(roomAbove, POPOVER_PREFERRED_HEIGHT);
     setAnchor(
       below
         ? {
@@ -376,7 +378,7 @@ export function PromptComposer({
             alignRight,
             below,
             bottom: root.bottom - edge,
-            maxHeight: edge - POPOVER_TOP_INSET,
+            maxHeight: roomAbove,
           },
     );
   }
@@ -403,12 +405,14 @@ export function PromptComposer({
     onSendLatest.current(delivery, background);
   }
 
-  function chooseModel(model: ModelOption) {
+  function chooseModel(model: ModelOption, level?: EffortLevel) {
     onModelChange(model);
     setProvider(model.provider);
+    if (level) onEffortChange(level);
   }
 
   const draftLatest = useRef(draft);
+  const layout = useCompactComposer(appearance.composer, draft, inputRef);
   draftLatest.current = draft;
   useEffect(() => {
     const pending = dictatedSend.current;
@@ -605,51 +609,16 @@ export function PromptComposer({
             providers={providerTabs}
             provider={provider}
             onProviderChange={setProvider}
-            models={modelRows}
+            models={models}
             query={query}
             onQueryChange={setQuery}
             cliStatus={cliStatus}
-            notice={
-              providerNotice ? (
-                <div role="status" className="mx-1 mb-1 flex flex-col gap-2 rounded-control bg-inset px-2.5 py-2 text-12 text-ink-2">
-                  <p className="leading-snug">
-                    {messageParts(providerNotice).map((part, index) =>
-                      part.code ? (
-                        <code key={index} className="rounded-chip bg-surface px-1 py-px font-mono text-11 text-ink">
-                          {part.text}
-                        </code>
-                      ) : (
-                        part.text
-                      ),
-                    )}
-                  </p>
-                  {onUpdateCli &&
-                    (cliStatus?.[provider]?.state === "outdated" ||
-                      (providerCapabilities(provider).managedInstall && ["missing", "broken"].includes(cliStatus?.[provider]?.state ?? ""))) && (
-                      <div className="flex items-center justify-end pt-0.5">
-                        <button
-                          type="button"
-                          disabled={updatingCli === provider}
-                          onClick={() => onUpdateCli(provider)}
-                          className="flex items-center gap-1.5 rounded-chip border border-line bg-surface px-2.5 py-1 text-12 font-semibold text-ink shadow-xs transition-colors hover:bg-hover active:scale-[0.98] disabled:opacity-50"
-                        >
-                          {updatingCli === provider ? (
-                            <>
-                              <span className="size-3 animate-spin rounded-full border-2 border-ink border-t-transparent" />
-                              <span>{cliStatus?.[provider]?.state === "outdated" ? "Updating…" : "Installing…"}</span>
-                            </>
-                          ) : (
-                            <span>
-                              {cliStatus?.[provider]?.state === "outdated" ? "Update" : cliStatus?.[provider]?.state === "broken" ? "Reinstall" : "Install"}{" "}
-                              {provider === "antigravity" ? cliName(provider) : providerName(provider)}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    )}
-                </div>
-              ) : null
-            }
+            cliActions={{ onCheckAgain: onModelPickerOpen, onUpdateCli, updatingCli }}
+            capabilityOf={capabilityOf}
+            onDone={() => {
+              setModelOpen(false);
+              inputRef.current?.focus();
+            }}
             selectedModel={selectedModel}
             onModelChange={chooseModel}
             capability={capability}
@@ -669,7 +638,8 @@ export function PromptComposer({
 
         <div
           data-ultracode={ultracodeOn || undefined}
-          className={`promptbar-surface relative isolate flex flex-col overflow-visible border border-line transition-[border-color,border-radius] duration-fast gap-2 rounded-window p-3`}
+          data-compact={layout.compact || undefined}
+          className={`promptbar-surface relative isolate flex flex-col overflow-visible border border-line transition-[border-color,border-radius] duration-fast gap-2 rounded-window ${layout.surface}`}
         >
           {header}
           <input
@@ -705,18 +675,10 @@ export function PromptComposer({
               {imageDraft.error}
             </div>
           )}
-          {dictation.phase === "preparing" || dictation.phase === "transcribing" ? (
-            <p role="status" data-dictation-status className="sr-only">
-              {dictation.phase === "preparing" ? "Preparing the microphone…" : "Finishing the last words…"}
-            </p>
-          ) : fixing !== null ? (
-            <span role="status" className="sr-only">
-              {fixing ? `Correcting names · ${fixing}` : "Correcting names…"}
-            </span>
-          ) : null}
+          <ComposerStatus phase={dictation.phase} fixing={fixing} />
 
-          <div className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] items-end gap-x-1 gap-y-1.5">
-            <div className="relative col-span-full row-start-1 min-w-0">
+          <div className={`grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] gap-x-1 gap-y-1.5 ${layout.grid}`}>
+            <div className={`relative row-start-1 min-w-0 ${layout.prompt}`}>
               <PromptEditor
                 ref={inputRef}
                 resetKey={imageDraft.scope}
@@ -745,7 +707,7 @@ export function PromptComposer({
                 maxHeight={100}
                 suggestion={visibleSuggestion}
                 placeholder={promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder })}
-                className="min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5"
+                className={`${layout.editor} text-[length:calc(var(--chat-size)+1px)] leading-5`}
               />
             </div>
             <Tooltip label="Attach files" asChild>
@@ -756,7 +718,7 @@ export function PromptComposer({
                   setModelOpen(false);
                   fileInputRef.current?.click();
                 }}
-                className="col-start-1 row-start-2 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                className={`col-start-1 ${layout.controls} flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
               >
                 <Icon icon={Attachment01Icon} size={16} />
               </button>
@@ -769,10 +731,10 @@ export function PromptComposer({
                 .filter(Boolean)
                 .join(" · ")}
               onClick={(event) => {
-                anchorTo(event.currentTarget, capability.efforts.length > 0 || capability.fastMode || capability.ultracode ? 580 : 300);
+                anchorTo(event.currentTarget, 360);
                 setModelOpen((current) => !current);
               }}
-              className="col-start-3 row-start-2 flex h-7 min-w-0 items-center gap-1 justify-self-end rounded-control px-1.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+              className={`col-start-3 ${layout.controls} flex h-7 min-w-0 items-center gap-1 justify-self-end rounded-control px-1.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
             >
               <ProviderLogo provider={selectedModel.provider} size={14} optical />
               <span data-model-name className="min-w-0 max-w-28 truncate">
@@ -790,7 +752,7 @@ export function PromptComposer({
                 </span>
               )}
             </button>
-            <div className="col-start-4 row-start-2 flex shrink-0 items-center gap-1.5">
+            <div className={`col-start-4 ${layout.controls} flex shrink-0 items-center gap-1.5`}>
               {!quiet && compactionFeedback ? (
                 <span role="status" className="flex h-7 items-center gap-1 rounded-control bg-green/10 px-2 text-12 text-green-ink">
                   ✓ {compactionFeedback.percent}%<span className="@max-[700px]:hidden"> · {compactionFeedback.freed} freed</span>

@@ -32,11 +32,12 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
-import { WorkSuggestionTray } from "./composer/WorkSuggestionTray";
+import { ComposerTrays } from "./composer/ComposerTrays";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { ProviderSetupBar } from "./composer/ProviderSetupBar";
 import { useFileDrop } from "./composer/use-file-drop";
+import { FileDropOverlay } from "./FileDropZone";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
 import { NewChatHeading } from "./NewChatHeading";
@@ -57,7 +58,7 @@ import { useSettings } from "../lib/settings";
 import { LoadingMark } from "./StartupSplash";
 import { useComposerEdit } from "./composer/use-composer-edit";
 import { MessageTranscript } from "./transcript/MessageTranscript";
-import { useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
+import { composerRun, useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
 import { ReplyProviders, TranscriptContexts, TranscriptSlots } from "./transcript/ChatTranscript";
 import { NewChatHeader } from "./NewChatHeader";
 import { ComposerFooter } from "./composer/ComposerFooter";
@@ -97,7 +98,13 @@ function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
 }
 
 function ComposerLedge({ children, top = "pt-1" }: { children: ReactNode; top?: "pt-1" | "pt-2" }) {
-  return <div className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 ${top}`}>{children}</div>;
+  return (
+    <div
+      className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 [mask-image:linear-gradient(to_bottom,black_calc(100%-0.875rem),transparent_calc(100%-0.875rem))] ${top}`}
+    >
+      {children}
+    </div>
+  );
 }
 
 function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {
@@ -206,6 +213,7 @@ export function ChatComposer({
   selectedModel,
   onModelChange,
   capability,
+  capabilityOf,
   effort,
   onEffortChange,
   ultracode,
@@ -271,15 +279,12 @@ export function ChatComposer({
     store,
     root,
   });
-  const focusPrompt = usePromptFocus(root);
+  const focusPrompt = usePromptFocus(root, agentChatId, offScreen);
   const moveDraft = useEvent((key: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => {
     root.current?.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
     setup.newChatChange?.(key, home, others);
   });
-  const compactionFeedback = useCompactionFeedback(
-    messages.findLast((item) => compactionContext(item)),
-    runtimeChat,
-  );
+  const compactionFeedback = useCompactionFeedback(messages.findLast(compactionContext), runtimeChat);
   const history = chatHistory(messages);
   const artifactSteps = useMemo(() => (streamingSteps?.length ? [...history.steps, ...streamingSteps] : history.steps), [history.steps, streamingSteps]);
   const { userMessages, promptHistory } = history;
@@ -330,7 +335,7 @@ export function ChatComposer({
   });
 
   const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
-  const fileDrop = useFileDrop(imageDraft, store);
+  const fileDrop = useFileDrop(imageDraft, store, root);
 
   return (
     <ReplyProviders
@@ -345,11 +350,11 @@ export function ChatComposer({
     >
       <PullRequestLinkContext.Provider value={pullRequestLink}>
         <div
-          ref={root}
+          ref={fileDrop.ref}
           onClickCapture={(event) => openPullRequestOnClick(event, pullRequestLink)}
-          className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "isolate justify-center" : ""}`}
-          {...fileDrop}
+          className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "group/new-chat isolate justify-center" : ""}`}
         >
+          <FileDropOverlay zone={fileDrop.zone} over={fileDrop.over} />
           {!isNewChat && (
             <div
               ref={topBandRef}
@@ -359,13 +364,13 @@ export function ChatComposer({
               <div />
             </div>
           )}
-          {isNewChat && !offScreen && <WelcomeSky />}
+          {isNewChat ? !offScreen && <WelcomeSky /> : <div aria-hidden className="chat-edge-band" />}
           {setup.newChatScreen && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
           {!isNewChat && findOpen && onFindClose && <FindBar rootRef={root} focusSignal={findSignal} seed={findSeed} onClose={onFindClose} />}
           {setup.newChatScreen && (
             <div
               className={[
-                "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6",
+                "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6 group-has-[[data-update-notice]]/new-chat:pb-10",
                 headingLayer(setup.headingOpen),
               ]
                 .filter(Boolean)
@@ -418,7 +423,7 @@ export function ChatComposer({
                     smooth
                     busy={isSending}
                     className="min-h-0 flex-1"
-                    viewportClassName={`${findOpen ? "pt-12" : "pt-7"} pb-[calc(var(--composer-dock,0px)+16px)] chat-edge-fade`}
+                    viewportClassName={`${findOpen ? "pt-12" : "pt-7"} pb-[calc(var(--composer-dock,0px)+16px)]`}
                     contentClassName="min-h-full"
                     autoScrollKey={`${messages.length}-${isSending}-${streamingSteps?.length ?? 0}`}
                     onAtEndChange={setTranscriptAtEnd}
@@ -572,9 +577,9 @@ export function ChatComposer({
             <div
               data-chat-width={appearance.chatWidth}
               data-composer-wrap
-              className={`chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
+              className={`group/composer-wrap chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
             >
-              <UpdatePillSlot className={`bottom-full ${isNewChat ? "mb-2" : "mb-1.5"}`} />
+              <UpdatePillSlot className={`bottom-full group-has-[[data-model-picker]]/composer-wrap:[&>*]:hidden ${isNewChat ? "mb-2" : "mb-1.5"}`} />
               {sideQuestions.overlay}
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
@@ -596,7 +601,7 @@ export function ChatComposer({
                 data-offline-composer={(!setup.newChatScreen && offlineTray) || undefined}
               >
                 {browserShown && (
-                  <WorkSuggestionTray
+                  <ComposerTrays
                     key={browserShown}
                     source={browserShown}
                     hidden={Boolean(readOnlyHistory || offlineName || question || approval || review.view !== "closed")}
@@ -657,7 +662,7 @@ export function ChatComposer({
                     compactionFeedback={compactionFeedback}
                     {...queuedCompaction(messages, queue)}
                     {...editFlow.composer(sendBlocked)}
-                    runningProvider={sessionProvider}
+                    {...composerRun(session, sessionProvider)}
                     suggestion={!approval && !asking && (!activity || activity.activity === "idle") ? suggestion : undefined}
                     models={models}
                     cliStatus={cliStatus}
@@ -667,6 +672,7 @@ export function ChatComposer({
                     selectedModel={selectedModel}
                     onModelChange={onModelChange}
                     capability={capability}
+                    capabilityOf={capabilityOf}
                     effort={effort}
                     onEffortChange={onEffortChange}
                     ultracode={ultracode}

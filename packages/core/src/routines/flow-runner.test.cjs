@@ -593,6 +593,22 @@ test("a loop returns to an earlier step while the condition holds, then continue
   assert.equal(ctx.run().flow.state.after.status, "running");
 });
 
+test("a simulation of an unlimited loop goes back once, keeps its sample fields and ends", async () => {
+  const ctx = setup({
+    steps: [
+      { id: "work", name: "Work", kind: "agent", prompt: "Try", chat: "run", output: [{ name: "note", type: "text" }], retries: 0, onInvalid: "stop" },
+      { id: "again", name: "Loop", kind: "loop", to: "work", field: "work.note", test: "is-set", max: null },
+    ],
+  });
+  await ctx.scheduler.flowTest(ctx.routine.id);
+  await ctx.scheduler.idle();
+  const { run } = ctx.store.getRun(ctx.store.runs(ctx.routine.id)[0].id);
+  assert.equal(run.status, "acted");
+  assert.equal(run.flow.state.again.loops, 1);
+  assert.ok(run.flow.state.work.output.note);
+  assert.equal(ctx.calls.send.length, 0);
+});
+
 test("a successful turn waits for background work before completing its step", async () => {
   const ctx = setup();
   ctx.scheduler.enqueueEvent(ctx.routine.id, issueEvent());

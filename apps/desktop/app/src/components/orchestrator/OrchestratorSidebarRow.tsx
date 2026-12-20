@@ -253,7 +253,7 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           name={settings.name}
           onClose={() => setQuick(false)}
           onSent={(task, from, pebble) => {
-            if (!("id" in task)) {
+            if (!task || !("id" in task)) {
               onShow();
               return;
             }

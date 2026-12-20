@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link04Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "../primitives/Icon";
@@ -6,18 +6,16 @@ import { SectionLabel } from "../primitives/SectionLabel";
 import type { ChatRowShow } from "@milagre/shared/chat-row";
 import { useEvent } from "../../lib/stable";
 import { useSettings } from "../../lib/settings";
-import { freeDrop, freeRank } from "../../lib/chat-list";
-import { getFreeOrder, placeChats } from "../../lib/chat-pins";
 import { ChatRow, type ChatRowActions, type RowComputer, type SidebarRecent } from "./ChatRow";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { hiddenAsks, withoutSubchats } from "@milagre/shared/subchats";
-import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { useSidebarLinks } from "./SidebarLinks";
 import { type FlatChat } from "../../lib/sidebar-scopes";
 import {
   activeFamilyRoot,
   useUnfoldActiveFamily,
   jumpChatRows,
+  railFamilies,
   rowKeys,
   shownChats,
   standInRow,
@@ -27,8 +25,9 @@ import {
 } from "../../lib/subchat-rows";
 import { useSidebarKeys } from "./use-sidebar-keys";
 import { useChatListDrag } from "./use-chat-list-drag";
-import { DRAG_THRESHOLD, DROP_HINTS } from "./scope-drag";
+import { DROP_HINTS } from "./scope-drag";
 import { type RowActionsNow, chatRowActions } from "./chat-row-actions";
+import { dragFlatRow, flatRowDrag, type FlatLinkDrop, type FlatLinkMark } from "./flat-row-drag";
 
 const subchatAsks = (row: Pick<SidebarRecent, "mark">) => row.mark === "question" || row.mark === "waiting";
 
@@ -50,72 +49,22 @@ export type FlatScope = {
   rows: SidebarRecent[];
 };
 
-type FlatTarget = { key: string; top: number; zone: "before" | "after" };
-
-/** Free order's part of a flat list drag: where the row would land among the list's rows, shown as a line and saved on drop. */
-type FlatReorder = {
-  hit: (x: number, y: number) => FlatTarget | null;
-  show: (target: FlatTarget | null) => void;
-  drop: (target: FlatTarget) => void;
-};
-
-function dragFlatRow(
-  event: ReactPointerEvent<HTMLElement>,
-  key: string,
-  onDragging: (key: string | null) => void,
-  reorder: FlatReorder | null,
-  toGrid: boolean,
-) {
-  const start = { x: event.clientX, y: event.clientY };
-  let started = false;
-  let target: GridDropTarget | null = null;
-  let placed: FlatTarget | null = null;
-  const move = (moveEvent: PointerEvent) => {
-    if (!started) {
-      if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < DRAG_THRESHOLD) return;
-      started = true;
-      onDragging(key);
-      document.body.style.cursor = "grabbing";
-      document.body.style.userSelect = "none";
-      window.getSelection()?.removeAllRanges();
-    }
-    placed = reorder?.hit(moveEvent.clientX, moveEvent.clientY) ?? null;
-    reorder?.show(placed);
-    target = !placed && toGrid ? gridDrop.hit(moveEvent.clientX, moveEvent.clientY, key) : null;
-    gridDrop.show(target);
-  };
-  const stop = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", end);
-    window.removeEventListener("pointercancel", stop);
-    window.removeEventListener("keydown", escape, true);
-    gridDrop.show(null);
-    reorder?.show(null);
-    onDragging(null);
-    document.body.style.cursor = "";
-    document.body.style.userSelect = "";
-  };
-  const end = () => {
-    stop();
-    if (!started) return;
-    const swallow = (click: MouseEvent) => {
-      click.preventDefault();
-      click.stopPropagation();
-    };
-    window.addEventListener("click", swallow, { capture: true, once: true });
-    window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-    if (placed) reorder?.drop(placed);
-    else if (target) gridDrop.drop(key, target);
-  };
-  const escape = (keyEvent: KeyboardEvent) => {
-    if (keyEvent.key !== "Escape" || !started) return;
-    keyEvent.preventDefault();
-    stop();
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", end);
-  window.addEventListener("pointercancel", stop);
-  window.addEventListener("keydown", escape, true);
+/** The ring over a row a dragged Chat would link with; `hint` says why it can't instead. */
+function LinkDropMark({ className, style, hint, scope }: { className: string; style: CSSProperties; hint: string | null; scope?: string }) {
+  return (
+    <div
+      data-drop-target={hint ? "invalid" : "link"}
+      data-drop-scope={scope}
+      className={`pointer-events-none z-[5] flex items-center justify-end rounded-control pr-2 ring-2 ${hint ? "bg-red-tint ring-red" : "bg-accent-tint text-accent-ink ring-accent"} ${className}`}
+      style={style}
+    >
+      {hint ? (
+        <span className="absolute left-0 top-full z-40 mt-1 rounded-chip bg-surface px-2 py-1 text-11 text-red-ink shadow-raised">{hint}</span>
+      ) : (
+        <Icon icon={Link04Icon} size={14} />
+      )}
+    </div>
+  );
 }
 
 export const NO_BADGE: ScopeBadge = { projectImage: null, projectInitial: "" };
@@ -188,38 +137,23 @@ export function FlatChatList({
     );
   }, [chats]);
   const [line, setLine] = useState<number | null>(null);
+  const [linkMark, setLinkMark] = useState<FlatLinkMark | null>(null);
   const free = useSettings().chatOrder === "free";
-  const readShown = useEvent(() => shownFlat);
-  const reorder = (source: string): FlatReorder => {
-    let last: FlatTarget | null = null;
-    return {
-      hit: (x, y) => {
-        const box = listRef.current?.getBoundingClientRect();
-        if (!box || x < box.left || x > box.right || y < box.top - 4 || y > box.bottom + 4) return (last = null);
-        const row = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-chat-id]");
-        const key = row?.closest<HTMLElement>("[data-chat-key]")?.dataset.chatKey;
-        if (!row || !key || !listRef.current!.contains(row)) return last;
-        if (key === source) return (last = null);
-        const rect = row.getBoundingClientRect();
-        const zone = y < rect.top + rect.height / 2 ? "before" : "after";
-        return (last = { key, zone, top: (zone === "before" ? rect.top : rect.bottom) - box.top });
-      },
-      show: (target) => setLine(target?.top ?? null),
-      drop: (target) => {
-        const saved = getFreeOrder();
-        const now = Date.now();
-        const others = readShown()
-          .map(({ item }) => item)
-          .filter((chat) => !chat.row.pinned && `${chat.scopeKey}#${chat.row.id}` !== source);
-        const at = others.findIndex((chat) => `${chat.scopeKey}#${chat.row.id}` === target.key);
-        if (at === -1) return;
-        const list = others.map((chat) => {
-          const key = `${chat.scopeKey}#${chat.row.id}`;
-          return { key, rank: freeRank(saved, key, chat.row.details, now) };
-        });
-        placeChats(freeDrop(list, at + (target.zone === "after" ? 1 : 0), source));
-      },
-    };
+  const readShown = useEvent(() => shownFlat.map(({ item }) => item));
+  const chatAt = (key: string) => readShown().find((chat) => `${chat.scopeKey}#${chat.row.id}` === key);
+  const worktreeAt = (key: string) => {
+    const chat = chatAt(key);
+    return chat && !chat.row.pending ? sidebarLinks.endOf(chat.scopeKey, chat.row) : null;
+  };
+  const linkDrop = (source: string, target: string): FlatLinkDrop | null => {
+    const from = worktreeAt(source);
+    const onto = worktreeAt(target);
+    return from && onto ? (sidebarLinks.problem(from, onto) ?? "link") : null;
+  };
+  const onLink = (source: string, target: string) => {
+    const from = chatAt(source);
+    const onto = chatAt(target);
+    if (from && onto) sidebarLinks.link({ scopeKey: from.scopeKey, item: from.row }, { scopeKey: onto.scopeKey, item: onto.row });
   };
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -229,7 +163,7 @@ export function FlatChatList({
     if (!key || pressed.closest("a, input, [aria-haspopup]")) return;
     const toGrid = !isLinkScopeKey(key.slice(0, key.lastIndexOf("#")));
     if (!toGrid && !free) return;
-    dragFlatRow(event, key, setDragging, free ? reorder(key) : null, toGrid);
+    dragFlatRow(event, key, setDragging, flatRowDrag(key, { list: listRef, free, rows: readShown, linkDrop, onLink, setLine, setLinkMark }), toGrid);
   };
   const flatKeys = {
     key: (chat: (typeof chats)[number]) => `${chat.scopeKey}#${chat.row.id}`,
@@ -273,6 +207,13 @@ export function FlatChatList({
       })}
       {line !== null && (
         <div data-drop-line className="pointer-events-none absolute inset-x-3 z-30 h-0.5 -translate-y-1/2 rounded-full bg-accent" style={{ top: line }} />
+      )}
+      {linkMark && (
+        <LinkDropMark
+          className="absolute inset-x-2"
+          style={{ top: linkMark.top, height: linkMark.height }}
+          hint={linkMark.drop === "link" ? null : DROP_HINTS[linkMark.drop]}
+        />
       )}
     </div>
   );
@@ -321,7 +262,7 @@ export function ChatList({
 }) {
   const keys = useSidebarKeys();
   const sidebarLinks = useSidebarLinks();
-  const { listRef, pinRef, drag, mark, foreignMark, announcement, rowActions, intent, startPointer, keyDown, keyUp } = useChatListDrag({
+  const { listRef, pinRef, drag, lifting, mark, foreignMark, announcement, rowActions, intent, startPointer, keyDown, keyUp } = useChatListDrag({
     recents,
     scopeKey,
     linkProjectId,
@@ -332,19 +273,24 @@ export function ChatList({
   const pinned = recents.filter((item) => item.pinned);
   const rest = useMemo(() => recents.filter((item) => !item.pinned), [recents]);
   const folds = useSubchatFolds();
+  const families = useMemo(() => (collapsed ? railFamilies(rest.map((row) => ({ scopeKey, row }))) : []), [rest, collapsed, scopeKey]);
   const shownRest = useMemo(
     () =>
-      collapsed ? rest.map((item) => ({ item, subchat: false, depth: 0 })) : shownChats(rest, { ...rowKeys(scopeKey), folded: folds, asking: subchatAsks }),
-    [rest, folds, collapsed, scopeKey],
+      collapsed
+        ? families.map(({ row: item }) => ({ item, subchat: false, depth: 0 }))
+        : shownChats(rest, { ...rowKeys(scopeKey), folded: folds, asking: subchatAsks }),
+    [rest, folds, collapsed, scopeKey, families],
   );
+  const subchatsOf = useMemo(() => new Map(families.map(({ row, family }) => [row.id, family.slice(1)])), [families]);
   const activeRow = rest.find(isActive);
   useUnfoldActiveFamily(collapsed ? undefined : activeFamilyRoot(rest, rowKeys(scopeKey), isActive), activeRow && `${scopeKey}#${activeRow.id}`);
-  const standIn = collapsed ? undefined : standInRow(shownRest, rest, rowKeys(scopeKey), isActive);
+  const standIn = standInRow(shownRest, rest, rowKeys(scopeKey), isActive);
   const row = (item: SidebarRecent, index: number, shown?: ShownRow) => (
     <ChatRow
       key={item.id}
       item={item}
       subchat={shown?.subchat}
+      subchats={subchatsOf.get(item.id)}
       depth={shown?.depth}
       family={shown?.family}
       onPick={onPick}
@@ -366,17 +312,7 @@ export function ChatList({
     />
   );
 
-  const target = (invalid: boolean, hint: string | null) => (
-    <>
-      {invalid && hint ? (
-        <span className="absolute left-0 top-full z-40 mt-1 rounded-chip bg-surface px-2 py-1 text-11 text-red-ink shadow-raised">{hint}</span>
-      ) : (
-        <Icon icon={Link04Icon} size={14} />
-      )}
-    </>
-  );
-  const targetClass = (invalid: boolean) =>
-    `pointer-events-none z-30 flex items-center justify-end rounded-control pr-2 ring-2 ${invalid ? "bg-red-tint ring-red" : "bg-accent-tint text-accent-ink ring-accent"}`;
+  const invalidHint = typeof intent === "object" ? DROP_HINTS[intent.invalid] : null;
   const indicator = (inPins: boolean) =>
     mark?.inPins === inPins &&
     drag?.target?.id &&
@@ -384,33 +320,27 @@ export function ChatList({
     mark &&
     intent !== "none" &&
     (drag.target.zone === "on" ? (
-      <div
-        data-drop-target={typeof intent === "object" ? "invalid" : "link"}
-        className={`absolute inset-x-2 ${targetClass(typeof intent === "object")}`}
-        style={{ top: mark.top, height: mark.height }}
-      >
-        {target(typeof intent === "object", typeof intent === "object" ? DROP_HINTS[intent.invalid] : null)}
-      </div>
+      <LinkDropMark className="absolute inset-x-2" style={{ top: mark.top, height: mark.height }} hint={invalidHint} />
     ) : (
-      <div
-        data-drop-line
-        className="pointer-events-none absolute inset-x-3 z-30 h-0.5 -translate-y-1/2 rounded-full bg-accent"
-        style={{ top: drag.target.zone === "before" ? mark.top : mark.top + mark.height }}
-      />
+      !(lifting && !inPins && intent === "move") && (
+        <div
+          data-drop-line
+          className="pointer-events-none absolute inset-x-3 z-30 h-0.5 -translate-y-1/2 rounded-full bg-accent"
+          style={{ top: drag.target.zone === "before" ? mark.top : mark.top + mark.height }}
+        />
+      )
     ));
   const foreignIndicator =
     foreignMark &&
     drag?.target?.scope !== undefined &&
     intent !== "none" &&
     createPortal(
-      <div
-        data-drop-target={typeof intent === "object" ? "invalid" : "link"}
-        data-drop-scope={drag.target.scope}
-        className={`fixed ${targetClass(typeof intent === "object")}`}
+      <LinkDropMark
+        className="fixed"
+        scope={drag.target.scope}
         style={{ top: foreignMark.top, left: foreignMark.left + 8, width: foreignMark.width - 16, height: foreignMark.height }}
-      >
-        {target(typeof intent === "object", typeof intent === "object" ? DROP_HINTS[intent.invalid] : null)}
-      </div>,
+        hint={invalidHint}
+      />,
       document.body,
     );
   const pinnedRows = pinnedTarget ? (

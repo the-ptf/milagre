@@ -1,21 +1,20 @@
 import { SecretQuestion } from "./secret-question";
 import { BugReportQuestion } from "./bug-report-question";
 import { useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, Text, TextInput, View } from "react-native";
+import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, Cancel01Icon, Image01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
-import { advisorLabel } from "@milagre/shared/approval-copy";
+import { advisorLabel, approvalActions } from "@milagre/shared/approval-copy";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
 import { Icon } from "./icons";
 import { InboxPage, InboxPager } from "./inbox-motion";
-import { DictationNotice } from "./dictation-notice";
+import { ComposerMicrophone } from "./composer-microphone";
 import { useVoiceDictation, type DictationChat } from "./voice-dictation-hook";
-import { DictationCapsule, MIC_SIZE, VoiceMicButton } from "./voice-mic-button";
 import { IconButton, InlineError, PillButton, pressStyle, PullDown, Tag, useStyles } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
@@ -367,31 +366,13 @@ export function Questions({
               editable={!busy}
               style={{ flex: 1, minHeight: 44, color: colors.ink, fontSize: type.subheadline, paddingVertical: 12 }}
             />
-            {!question.secret && dictation.available && (
-              <View style={{ position: "relative" }}>
-                {dictationError ? (
-                  <DictationNotice
-                    error={dictationError}
-                    micSize={MIC_SIZE}
-                    onDismiss={dismissDictationError}
-                    onOpenSettings={() => {
-                      dismissDictationError();
-                      void Linking.openSettings();
-                    }}
-                  />
-                ) : null}
-                {dictating ? (
-                  <DictationCapsule
-                    phase={dictation.phase}
-                    level={dictation.level}
-                    download={dictation.download}
-                    onDiscard={() => void dictation.cancel()}
-                    onStop={() => void dictation.stop()}
-                  />
-                ) : (
-                  <VoiceMicButton onPress={() => startDictation(question)} />
-                )}
-              </View>
+            {!question.secret && (
+              <ComposerMicrophone
+                dictation={dictation}
+                fixing={null}
+                startDictation={() => startDictation(question)}
+                discardDictation={() => void dictation.cancel()}
+              />
             )}
             {!question.secret && !dictating && (
               <PullDown
@@ -520,6 +501,7 @@ export function Approval({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const actions = approvalActions(approval);
   const inline = variant === "inline";
   const [detailsOpen, setDetailsOpen] = useState(!collapseDetails);
   const parameters = [
@@ -595,18 +577,12 @@ export function Approval({
           </View>
         ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
+        <PillButton title={actions.deny} secondary disabled={busy} onPress={() => respond("deny")} style={{ flex: 1 }} />
         <PillButton
-          title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.deny : "Deny"}
-          secondary
+          title={actions.allow}
           disabled={busy}
-          onPress={() => respond("deny")}
-          style={{ flex: 1 }}
-        />
-        <PillButton
-          title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.allow : "Allow once"}
-          disabled={busy}
-          onPress={() => respond("allow")}
-          style={{ flex: 1 }}
+          onPress={() => respond(approval.kind === "merge" ? "approve-merge" : "allow")}
+          style={{ flex: approval.kind === "merge" ? 2 : 1 }}
         />
       </View>
       {approval.allowForChat && (

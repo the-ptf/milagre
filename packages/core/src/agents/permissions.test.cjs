@@ -26,6 +26,15 @@ const {
 const { PLAN_TOOL_NAMES } = require("../chat-plan-tools.cjs");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 
+test("every provider's plain command request is one Today can show whole", async () => {
+  const { todayAsk } = await import("@milagre/shared/orchestrator-today");
+  const whole = (request) => todayAsk({ kind: "approval", request }, "/p#1").whole;
+  assert.equal(whole(claudeRequest("Bash", { command: "npm test" }, { requestId: "r1" })), true);
+  assert.equal(whole(codexCommandRequest("r2", { command: "/bin/zsh -lc 'npm test'" })), true);
+  assert.equal(whole(codexCommandRequest("r3", { command: "npm test", networkApprovalContext: { host: "npmjs.org" } })), false);
+  assert.equal(whole(claudeRequest("Write", { file_path: "/a", content: "x" }, { requestId: "r4" })), false);
+});
+
 test("a mode Milagre doesn't know weighs as Ask for a caller and above Full for the Chat a message would run in", () => {
   assert.equal(callerMode("unknown"), "ask");
   assert.equal(callerMode(undefined), "ask");
@@ -169,6 +178,7 @@ test("the Milagre tools every provider runs without its own card: reads, plan, o
     "browser_resolve_comment",
     "conclude_negotiation",
     "task_blocked",
+    "request_merge_approval",
     "orchestrator_suggest_work",
   ];
   for (const name of [...PLAN_TOOL_NAMES, ...own, "project_add", "worktree_link", "worktree_remove", "chat_set_mode", "chat_respond", "delegate"]) {
@@ -269,6 +279,24 @@ test("switching to Auto answers what Auto allows (worktree edits, safe commands)
     events.filter((event) => event.type === "permission-resolved").map((event) => event.requestId),
     ["edit", "safe", "outside", "command"],
   );
+});
+
+test("a request Milagre asks in every mode shows its card in Full and stays open when the Chat switches to Full", () => {
+  const { permissions, events, answers } = pending();
+  const add = (requestId) =>
+    permissions.add({ requestId, kind: "other", tool: "Milagre", title: "Upload?", allowForChat: false }, (decision) => answers.push({ requestId, decision }), {
+      everyMode: true,
+    });
+  add("open");
+  permissions.setMode("full");
+  add("in-full");
+  assert.deepEqual(answers, []);
+  assert.deepEqual(
+    events.filter((event) => event.type === "permission-request").map((event) => event.requestId),
+    ["open", "in-full"],
+  );
+  permissions.resolve("in-full", "deny");
+  assert.deepEqual(answers, [{ requestId: "in-full", decision: "deny" }]);
 });
 
 test("in Full a request is answered without a card; in Auto the agent's own rules still ask", () => {

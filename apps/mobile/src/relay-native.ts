@@ -1,13 +1,17 @@
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
+import { requireFleetSetting } from "./fleet-setting";
 import { randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
+import * as Network from "expo-network";
 import { Directory, File, Paths } from "expo-file-system";
 import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import type { RelayRuntime } from "./client";
 import { lanRoutes } from "./routes-native";
+import { pairingApprovals } from "./pairing-approval";
 
-const open = new Map<string, { pairing: string; transport: ResumableRelayTransport }>();
+const open = new Map<string, { pairing: string; token: string; transport: ResumableRelayTransport }>();
 let backgrounded = AppState.currentState === "background";
 
 AppState.addEventListener("change", (state) => {
@@ -17,10 +21,22 @@ AppState.addEventListener("change", (state) => {
   }
   if (state !== "active" || !backgrounded) return;
   backgrounded = false;
-  for (const { transport } of open.values()) void transport.resume().catch(() => {});
+  resumeAll();
+});
+Network.addNetworkStateListener(() => {
+  if (AppState.currentState === "active") resumeAll();
 });
 
+function resumeAll() {
+  for (const { transport } of open.values()) void transport.resume().catch(() => {});
+}
+
 const folder = () => new Directory(Paths.cache, "relay-media");
+
+export function pauseFleetTransports() {
+  for (const [id, entry] of open) if (entry.token === FLEET_CHANNEL_TOKEN) relayRuntime.forget(id);
+  lanRoutes.forgetFleet();
+}
 
 /** The phone's side of the relay: its Keychain key, native randomness and the image cache folder. */
 export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
@@ -32,6 +48,7 @@ export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
     } catch {
       throw new Error("Could not read this phone's pairing key. Unlock your phone and try again.");
     }
+    requireFleetSetting(token);
     const pairing = JSON.stringify([relay.url, relay.direct, relay.key, token]);
     const current = open.get(relay.hostId);
     if (current?.pairing === pairing) return current.transport;
@@ -45,8 +62,9 @@ export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
       identity,
       random: phoneRandom,
       name: phoneName,
+      onPending: (code) => pairingApprovals.set(relay.hostId, code),
     });
-    open.set(relay.hostId, { pairing, transport });
+    open.set(relay.hostId, { pairing, token, transport });
     return transport;
   },
   forget(hostId) {

@@ -1,14 +1,12 @@
 import ActivityKit
 import Expo
 import ExpoModulesCore
-import EXUpdates
 import UIKit
+import WidgetKit
 
 // Owned by the app process. Widget state contains only presentation and routing IDs.
 @MainActor public enum ActivityAnswers {
   private static var root: UIView?
-  private static var launcher: ActivityBundleLauncher?
-  private static var starting = false
   private static var pending: [String: [String: Any]] = [:]
   private static var completions: [String: CheckedContinuation<String, Never>] = [:]
   static var emit: (([String: Any]) -> Void)?
@@ -43,23 +41,12 @@ import UIKit
     await activity.update(ActivityContent(state: failed, staleDate: activity.content.staleDate))
   }
   private static func startRuntime() {
-    guard root == nil, !starting else { return }
+    guard root == nil else { return }
     // A normal scene already starting owns its bundle launch and event listener.
     guard UIApplication.shared.connectedScenes.isEmpty else { return }
-    starting = true
-    AppController.initializeWithoutStarting()
-    let controller = AppController.sharedInstance
-    if !controller.isActiveController { mount(bundleURL: nil); return }
-    if controller.isStarted { mount(bundleURL: controller.launchAssetUrl()); return }
-    let delegate = ActivityBundleLauncher()
-    launcher = delegate
-    controller.delegate = delegate
-    controller.start()
-  }
-  fileprivate static func mount(bundleURL: URL?) {
     guard let provider = UIApplication.shared.delegate as? ExpoReactNativeFactoryProvider,
       let factory = provider.reactNativeFactory as? ExpoReactNativeFactory else { return }
-    root = factory.recreateRootView(withBundleURL: bundleURL, moduleName: "MilagreLiveActivityTask", initialProps: [:], launchOptions: [:])
+    root = factory.recreateRootView(withBundleURL: nil, moduleName: "MilagreLiveActivityTask", initialProps: [:], launchOptions: [:])
   }
   static func drain() -> [[String: Any]] { Array(pending.values) }
   static func finish(id: String, status: String) {
@@ -70,9 +57,14 @@ import UIKit
 
 public class MilagreLiveActivityModule: Module {
   @MainActor private var retainedHosts = Set<String>()
+  private var routeObserver: NSObjectProtocol?
   public func definition() -> ModuleDefinition {
     Name("MilagreLiveActivity")
-    Events("answerRequest", "pushToken")
+    Events("answerRequest", "pushToken", "widgetRoute")
+    OnCreate {
+      self.routeObserver = NotificationCenter.default.addObserver(forName: WidgetShare.routeSaved, object: nil, queue: .main) { [weak self] _ in self?.sendEvent("widgetRoute") }
+    }
+    OnDestroy { self.routeObserver.map(NotificationCenter.default.removeObserver) }
     OnStartObserving {
       Task { @MainActor [weak self] in
         ActivityAnswers.emit = { [weak self] action in self?.sendEvent("answerRequest", action) }
@@ -87,6 +79,7 @@ public class MilagreLiveActivityModule: Module {
     AsyncFunction("completeAsync") { (id: String, hostId: String, status: String, json: String?) async throws in
       if let json { try await self.sync(hostId: hostId, hostName: "", scheme: "milagre", json: json, delivery: status == "accepted" ? "Answer sent" : nil, allowStart: false) }
       await ActivityAnswers.finish(id: id, status: status)
+      WidgetCenter.shared.reloadAllTimelines()
     }
     AsyncFunction("retainHostsAsync") { (hostIds: [String]) async in
       await self.retain(hostIds)
@@ -94,6 +87,16 @@ public class MilagreLiveActivityModule: Module {
     AsyncFunction("endAsync") { (hostId: String) async in
       await self.end(hostId)
     }
+    AsyncFunction("writeWidgetsAsync") { (json: String) in
+      try WidgetShare.write(json, to: .snapshot)
+      WidgetCenter.shared.reloadAllTimelines()
+    }
+    AsyncFunction("writeAngeloAsync") { (json: String) in
+      try WidgetShare.write(json, to: .angelo)
+      WidgetCenter.shared.reloadTimelines(ofKind: WidgetShare.angeloKind)
+      if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: WidgetShare.angeloControlKind) }
+    }
+    AsyncFunction("takeWidgetRouteAsync") { () -> String? in WidgetShare.takeRoute() }
   }
   @MainActor private func retain(_ hostIds: [String]) async {
     retainedHosts = Set(hostIds)
@@ -130,11 +133,3 @@ public class MilagreLiveActivityModule: Module {
   }
 }
 private enum ActivityError: Error { case invalidContent }
-
-private final class ActivityBundleLauncher: NSObject, AppControllerDelegate {
-  func appController(_ appController: AppControllerInterface, didStartWithSuccess success: Bool) {
-    let url = appController.launchAssetUrl()
-    guard let url else { return }
-    Task { @MainActor in ActivityAnswers.mount(bundleURL: url) }
-  }
-}

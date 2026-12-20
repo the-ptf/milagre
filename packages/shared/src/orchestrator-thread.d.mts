@@ -18,10 +18,10 @@ export function agentOpening(
 export function askedAfter(rows: readonly ThreadRow[], tasks: readonly Pick<OrchestratorTask, "id" | "state" | "question">[]): Map<string, string[]>;
 export function lastStarted(messages: readonly Pick<OrchestratorMessage, "role" | "kind" | "taskId">[]): string | null;
 export function workingLine(
-  pending: Pick<OrchestratorMessage, "status" | "at" | "call"> | null | undefined,
+  pending: Pick<OrchestratorMessage, "id" | "status" | "at" | "call"> | null | undefined,
   placing: Pick<OrchestratorTask, "state" | "step" | "computer" | "createdAt"> | null | undefined,
   opening?: { task: Pick<OrchestratorTask, "createdAt">; status: string | null } | null,
-): { since: number; status: string } | null;
+): { since: number; status: string; messageId?: string } | null;
 export function leadStatus(line: string | null | undefined): string | null;
 export function stepStatus(step: { kind?: string; title?: string; description?: string } | null | undefined): string | null;
 export function threadTimeLabel(at: number, now?: number, locale?: string): string;

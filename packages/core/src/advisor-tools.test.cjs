@@ -31,21 +31,50 @@ test("advisor tools bind ownership and reject caller overrides", async () => {
 
 test("all advisor tools return provider-readable JSON with IDs, capabilities and saved output", async () => {
   const manager = {
-    providers: async () => ({ codex: { available: true, models: [{ id: "xm", efforts: ["high"], recommended: true }] } }),
+    providers: async () => ({
+      codex: {
+        available: true,
+        analysis: true,
+        models: [{ id: "xm", name: "XM", description: "A long description", efforts: ["high"], recommended: true, ultracode: false, fastMode: false }],
+      },
+      kiro: { available: false, analysis: false, problem: "Not installed", models: [] },
+    }),
     create: async () => ({ id: "advisor:1", status: "initializing", provider: "codex" }),
     followup: async () => ({ advisorId: "advisor:1", accepted: true }),
-    read: async () => ({ id: "advisor:1", status: "completed", output: "Saved recommendation", transcript: [{ text: "Saved recommendation" }] }),
+    read: async () => ({
+      id: "advisor:1",
+      status: "completed",
+      output: "Saved recommendation",
+      question: "Assess",
+      request: "Assess",
+      transcript: [{ text: "Saved recommendation" }],
+    }),
     stop: async () => ({ id: "advisor:1", status: "cancelled", retryable: true }),
   };
   const defs = advisorToolDefinitions("owner", manager);
   const cases = [
-    ["advisor_providers", {}, { codex: { available: true, models: [{ id: "xm", efforts: ["high"], recommended: true }] } }],
+    [
+      "advisor_providers",
+      {},
+      {
+        codex: { available: true, analysis: true, models: [{ id: "xm", efforts: ["high"], recommended: true }] },
+        kiro: { available: false, analysis: false, problem: "Not installed" },
+      },
+    ],
     ["create_advisor", { title: "Review", prompt: "Assess" }, { id: "advisor:1", status: "initializing", provider: "codex" }],
     ["advisor_followup", { advisorId: "advisor:1", prompt: "More" }, { advisorId: "advisor:1", accepted: true }],
+    ["advisor_read", { advisorId: "advisor:1" }, { id: "advisor:1", status: "completed", output: "Saved recommendation" }],
     [
       "advisor_read",
-      { advisorId: "advisor:1" },
-      { id: "advisor:1", status: "completed", output: "Saved recommendation", transcript: [{ text: "Saved recommendation" }] },
+      { advisorId: "advisor:1", transcript: true },
+      {
+        id: "advisor:1",
+        status: "completed",
+        output: "Saved recommendation",
+        question: "Assess",
+        request: "Assess",
+        transcript: [{ text: "Saved recommendation" }],
+      },
     ],
     ["advisor_stop", { advisorId: "advisor:1" }, { id: "advisor:1", status: "cancelled", retryable: true }],
   ];

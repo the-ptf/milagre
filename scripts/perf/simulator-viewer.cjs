@@ -167,7 +167,15 @@ async function openTransport({ path: route, host, relayUrl }) {
       return socket;
     },
   });
-  await transport.ready();
+  const { connect } = require(path.join(root, "apps/daemon/src/client.cjs"));
+  const { allowPendingDevices } = require(path.join(root, "apps/daemon/src/relay-test-kit.cjs"));
+  const owner = await connect({ dataDir: host.dataDir });
+  allowPendingDevices(owner);
+  try {
+    await transport.ready();
+  } finally {
+    owner.close();
+  }
   const decoder = new TextDecoder();
   return {
     counters,

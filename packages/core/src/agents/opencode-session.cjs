@@ -7,6 +7,7 @@ const { readMcpExtras } = require("../mcp/extras.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { claudeCall, turnGuards } = require("../escalation-guard.cjs");
 const { OWNER_VARIABLE } = require("../browser-owner.cjs");
+const { withoutScratch } = require("../chat-scratch.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { leaseOpenCodeServer, locationQuery, realDirectory } = require("./opencode-server.cjs");
 const { asClaudeTool, closeThinking, contextUsage, errorText, isLoginError, isUsageLimit, limitReset, mapOpenCodeEvent } = require("./opencode-events.cjs");
@@ -81,10 +82,11 @@ function mcpConfig(def) {
 
 const shellEnvironment = (env) => Object.fromEntries(Object.entries(env ?? {}).filter(([, value]) => typeof value === "string"));
 
-// The shared server runs every Chat's shells, so the Chat's own browser token goes in per session, not in its env.
+// The shared server runs every Chat's shells, so the Chat's own browser token and scratch folder go in per session,
+// not in its env.
 function serverEnvironment(env) {
   const { [OWNER_VARIABLE]: _owner, AGENT_BROWSER_SESSION: _browser, ...rest } = env ?? process.env;
-  return rest;
+  return withoutScratch(rest);
 }
 
 /** A form's answers as OpenCode takes them: an option's value for its label, or the text typed in. */
@@ -111,7 +113,6 @@ class OpenCodeSession {
     readOnlyRoots,
     access = new WorkspaceAccess({ cwd, workspaceRoots, readOnlyRoots }),
     workspaceInstructions,
-    tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
     sideChat = false,
@@ -130,7 +131,6 @@ class OpenCodeSession {
       emit,
       access,
       workspaceInstructions,
-      tldrEnabled,
       sharedLink,
       analysisOnly,
       sideChat,
@@ -545,7 +545,7 @@ class OpenCodeSession {
     if (decided) return decide(decided.decision, decided.message);
     const rule = request.kind === "command" ? `command:${request.command}` : `tool:${tool.name}`;
     if (this.chatAllowed.has(rule)) return decide("allow");
-    const roots = [this.cwd, ...(this.access.roots ?? [])];
+    const roots = [this.cwd, ...(this.access.writable() ?? [])];
     const inWorkspace = request.kind === "edit" && request.files?.length > 0 && insideWorkspace(roots, request.files, this.cwd);
     if (inWorkspace && this.permissions.mode === "auto") return decide("allow");
     const risk = request.kind === "command" ? commandRisk(request.command, { cwd: this.cwd, roots }) : undefined;

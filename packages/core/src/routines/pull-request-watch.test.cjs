@@ -183,6 +183,7 @@ const THREADS = {
     repository: {
       pullRequest: {
         reviewThreads: {
+          pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [
             { id: "T_1", isResolved: false, comments: { nodes: [{ id: "RC_1", body: "inline", author: { login: "carol" } }] } },
             { id: "T_2", isResolved: true, comments: { nodes: [{ id: "RC_2", body: "done", author: null }] } },
@@ -199,7 +200,7 @@ function fakeExec(overrides = {}) {
     calls.push({ command, args, options });
     assert.equal(command, "gh");
     if (args[0] === "pr") return { stdout: JSON.stringify({ ...VIEW, ...overrides.view }), stderr: "" };
-    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(THREADS), stderr: "" };
+    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(overrides.threads?.(args) ?? THREADS), stderr: "" };
     if (args[0] === "api") {
       if (overrides.compareError) throw overrides.compareError;
       return { stdout: `${overrides.behindBy ?? 0}\n`, stderr: "" };
@@ -208,6 +209,28 @@ function fakeExec(overrides = {}) {
   };
   return { exec, calls };
 }
+
+test("a later successful Actions run supersedes a cancellation only for the same workflow and job", async () => {
+  const job = (run, conclusion) => ({
+    name: "policy",
+    workflowName: "PR policy",
+    status: "COMPLETED",
+    conclusion,
+    detailsUrl: `https://github.com/o/r/actions/runs/${run}/job/123`,
+  });
+  const cancelled = job(2, "CANCELLED");
+  const passed = job(3, "SUCCESS");
+  const failures = async (...statusCheckRollup) => {
+    const { exec } = fakeExec({ view: { statusCheckRollup } });
+    return (await readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec })).failingChecks;
+  };
+  assert.deepEqual(await failures(passed, cancelled), []);
+  assert.deepEqual(await failures(cancelled, job(1, "SUCCESS")), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, workflowName: "Other" }), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, name: "unit" }), ["policy"]);
+  assert.deepEqual(await failures(cancelled, { ...passed, detailsUrl: undefined }), ["policy"]);
+  assert.deepEqual(await failures(job(2, "FAILURE"), passed), ["policy"]);
+});
 
 test("readPullRequestSnapshot reads the PR, its threads and its checks", async () => {
   const { exec, calls } = fakeExec();
@@ -298,4 +321,189 @@ test("a babysit read asks again after GitHub times out, and reports a timeout wi
   await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 1 }, { exec: down, settings: settings(), retry: noWait }), {
     message: "GitHub didn't answer in time (HTTP 504). Try again in a moment.",
   });
+});
+
+test("merge uses the watched repository and GitHub's SHA check and requires a merge receipt", async () => {
+  const { mergeWatchedPullRequest } = require("./pull-request-watch.cjs");
+  const head = "a".repeat(40);
+  const pr = { repo: "github.com/acme/app", number: 7, head };
+  const exec = async (command, args) => {
+    assert.equal(command, "gh");
+    assert.ok(args.includes("repos/acme/app/pulls/7/merge"));
+    assert.ok(args.includes(`sha=${head}`));
+    return { stdout: '{"merged":true}' };
+  };
+  await mergeWatchedPullRequest(pr, { exec });
+  await assert.rejects(
+    mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false,"message":"Hook rejected the merge"}' }) }),
+    /Hook rejected the merge/,
+  );
+  await assert.rejects(mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false}' }) }), /did not merge/);
+});
+
+test("readiness includes unresolved threads and comments past the first hundred", async () => {
+  const { isGreen } = require("./pull-request-watch.cjs");
+  const { exec, calls } = fakeExec({
+    view: { isDraft: false, reviewDecision: "APPROVED", statusCheckRollup: [] },
+    threads(args) {
+      const last = args.includes("after=next");
+      const nodes = last
+        ? [{ id: "pending", isResolved: false, comments: { nodes: [{ id: "late", body: "Please fix" }] } }]
+        : Array.from({ length: 100 }, (_, index) => ({ id: String(index), isResolved: true }));
+      const reviewThreads = { nodes, pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+      return { data: { repository: { pullRequest: { reviewThreads } } } };
+    },
+  });
+  const result = await readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec });
+  assert.equal(calls.filter((call) => call.args[1] === "graphql").length, 2);
+  assert.deepEqual(result.unresolvedThreads, ["pending"]);
+  assert.ok(result.comments.some((comment) => comment.id === "late"));
+  assert.equal(isGreen(result), false);
+  assert.equal(isGreen({ ...result, unresolvedThreads: [] }), true);
+});
+
+test("merge confirmation accepts pre-receive hooks and still checks the head and reviews", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "APPROVED", mergeStateStatus: "HAS_HOOKS", isDraft: false, statusCheckRollup: [] };
+  for (const change of [null, { headRefOid: "456def" }, { reviewDecision: "CHANGES_REQUESTED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads: () => ({ data: { repository: { pullRequest: { ...view, ...change, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } } } } } }),
+    });
+    const result = readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).mergeState, "HAS_HOOKS");
+  }
+});
+
+test("merge confirmation rejects a change while paging through reviews on the same commit", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "", isDraft: false };
+  const pr = { repo: "github.com/o/r", number: 12 };
+  for (const change of [null, { reviewDecision: "CHANGES_REQUESTED" }, { updatedAt: "2026-01-01T00:00:01Z" }, { mergeStateStatus: "BLOCKED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads(args) {
+        const last = args.includes("after=next");
+        const reviewThreads = { nodes: [], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+        const pullRequest = { ...view, reviewDecision: null, ...(last ? change : {}), reviewThreads };
+        return { data: { repository: { pullRequest } } };
+      },
+    });
+    const result = readPullRequestSnapshot(pr, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).headOid, view.headRefOid);
+  }
+});
+
+test("missing or repeating review thread pages cannot authorize a merge", async () => {
+  for (const pageInfo of [undefined, { hasNextPage: true }, { hasNextPage: true, endCursor: "same" }]) {
+    const { exec } = fakeExec({ threads: () => ({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo } } } } }) });
+    await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec }), /review threads/);
+  }
+});
+
+function mergeChat({ decision = "approve-merge", stopDuringRead, initial = {}, latest = {}, url = "https://github.com/o/r/pull/12" } = {}) {
+  const { createMergeApproval } = require("../merge-approval.cjs");
+  const { PendingPermissions } = require("../agents/permissions.cjs");
+  const events = [];
+  const merges = [];
+  const permissions = new PendingPermissions((event) => events.push(event));
+  permissions.setMode("full");
+  const chats = { runs: { chat: { startedAt: 1 } }, activeTurn: () => ({}) };
+  const head = "1".repeat(40);
+  const versions = [initial, latest];
+  const approval = createMergeApproval({
+    chatWorktrees: async () => [{ path: "/project" }],
+    chats,
+    agents: {
+      isTurnActive: () => true,
+      respondToPermission: (_chat, requestId, answer) => permissions.resolve(requestId, answer),
+      askApproval: (id, request, options) => {
+        assert.equal(id, "chat");
+        return new Promise((resolve) => {
+          permissions.add(request, resolve, options);
+          permissions.setMode("full");
+          assert.equal(merges.length, 0);
+          for (const generic of ["allow", "allow-for-chat"]) assert.equal(approval.respond(id, request.requestId, generic), false);
+          if (decision === "cancelled") permissions.resolve(request.requestId, decision);
+          else assert.equal(approval.respond(id, request.requestId, decision), true);
+          assert.equal(approval.respond(id, request.requestId, "approve-merge"), false);
+        });
+      },
+    },
+    branch: async () => ({ pr: { url, state: "OPEN", isDraft: false, title: "Fix search" } }),
+    read: async (target, options) => {
+      assert.deepEqual(target, { repo: "github.com/o/r", number: 12 });
+      assert.equal(options.confirming, true);
+      if (stopDuringRead === 3 - versions.length) approval.cancel("chat");
+      return snapshot({ totalChecks: 1, headOid: head, ...versions.shift() });
+    },
+    merge: async (target) => merges.push(target),
+  });
+  const tool = approval.tool("chat");
+  return { approval, run: () => tool.run({ url: "https://github.com/o/r/pull/12" }), events, merges, versions, head };
+}
+
+test("a Chat waits even in Full and merges only the approved PR and commit, once", async () => {
+  const chat = mergeChat();
+  const result = chat.run();
+  await assert.rejects(chat.run(), /already/);
+  const reply = await result;
+  assert.ok(reply.includes("GitHub merged https://github.com/o/r/pull/12"));
+  assert.doesNotMatch(reply, /\bmain\b/);
+  assert.equal(chat.events[0].kind, "merge");
+  assert.equal(chat.events[0].allowForChat, false);
+  assert.match(chat.events[0].title, /o\/r#12 into main/);
+  assert.equal(chat.versions.length, 0);
+  assert.deepEqual(chat.merges, [{ repo: "github.com/o/r", number: 12, head: chat.head }]);
+});
+
+test("no merge on refusal or cancellation, no prompt for a different PR or one that is not ready", async () => {
+  for (const decision of ["deny", "cancelled"]) {
+    const chat = mergeChat({ decision });
+    assert.match(await chat.run(), /not approved/);
+    assert.equal(chat.versions.length, 1);
+    assert.deepEqual(chat.merges, []);
+  }
+  for (const initial of [
+    { state: "MERGED" },
+    { isDraft: true },
+    { pendingChecks: 1 },
+    { unresolvedThreads: ["t"] },
+    { mergeState: "BLOCKED" },
+    { reviewDecision: "CHANGES_REQUESTED" },
+  ]) {
+    const chat = mergeChat({ initial });
+    await assert.rejects(chat.run(), /before asking/);
+    assert.deepEqual(chat.events, []);
+    assert.deepEqual(chat.merges, []);
+  }
+  const other = mergeChat({ url: "https://github.com/o/r/pull/13" });
+  await assert.rejects(other.run(), /in this Chat/);
+  assert.deepEqual(other.events, []);
+});
+
+test("approval expires when the head, target branch or readiness changes", async () => {
+  for (const latest of [{ headOid: "2".repeat(40) }, { baseRef: "release" }, { failingChecks: ["test"] }, { state: "CLOSED" }]) {
+    const chat = mergeChat({ latest });
+    await assert.rejects(chat.run(), /fresh approval/);
+    assert.deepEqual(chat.merges, []);
+  }
+});
+
+test("Stop during either GitHub read prevents a merge even while the provider still reports an active turn", async () => {
+  for (const stopDuringRead of [1, 2]) {
+    const chat = mergeChat({ stopDuringRead });
+    await assert.rejects(chat.run(), /Do not merge/);
+    assert.equal(chat.events.filter((event) => event.type === "permission-request").length, stopDuringRead - 1);
+    assert.deepEqual(chat.merges, []);
+  }
+});
+
+test("a stopping turn cannot ask again during cleanup, and a new turn can ask", async () => {
+  const chat = mergeChat();
+  chat.approval.cancel("chat");
+  await assert.rejects(chat.run(), /stopping/);
+  assert.deepEqual(chat.events, []);
+  chat.approval.observe("chat", { type: "turn-cancelled", limitResumeAborted: true });
+  assert.match(await chat.run(), /GitHub merged/);
 });

@@ -28,7 +28,7 @@ function wav(pcm: Uint8Array, sampleRate: number) {
   return bytes;
 }
 
-async function soundFile(pcm: Uint8Array, sampleRate: number) {
+export async function soundFile(pcm: Uint8Array, sampleRate: number) {
   if (!folder.exists) folder.create({ intermediates: true });
   const file = new File(folder, `line-${(made += 1)}.wav`);
   if (file.exists) file.delete();
@@ -38,7 +38,7 @@ async function soundFile(pcm: Uint8Array, sampleRate: number) {
 }
 
 /** The RMS of each 50 ms of a line: the waveform follows it, and the call compares the microphone against it. */
-function envelope(pcm: Int16Array, sampleRate: number) {
+export function envelope(pcm: Int16Array, sampleRate: number) {
   const step = Math.round(sampleRate / 20);
   const out: number[] = [];
   for (let start = 0; start < pcm.length; start += step) {
@@ -63,14 +63,20 @@ const STALLED_MS = 3000;
 export function createPhoneSpeaker({
   synthesize,
   onStart,
+  onPlaying,
+  onSkipped,
   onDone,
   onIdle,
+  onStopped,
   level,
 }: {
   synthesize: (line: string) => Promise<Line>;
   onStart: () => void;
+  onPlaying?: (offsetMs: number) => void;
+  onSkipped?: () => void;
   onDone: () => void;
   onIdle?: () => void;
+  onStopped?: () => void;
   level: { current: number };
 }) {
   let chain = Promise.resolve();
@@ -119,6 +125,7 @@ export function createPhoneSpeaker({
       playing = true;
       lineLoudness = loudness;
       const end = () => {
+        if (player !== next) return;
         if (follow) clearInterval(follow);
         follow = null;
         ended = null;
@@ -132,17 +139,30 @@ export function createPhoneSpeaker({
       next.addListener("playbackStatusUpdate", (status) => {
         if (status.didJustFinish) end();
       });
+      let started = false;
       let heard = -1;
       let movedAt = Date.now();
       follow = setInterval(() => {
+        if (!started && next.currentTime > 0) {
+          started = true;
+          onPlaying?.(-next.currentTime * 1000);
+        }
         if (speaker.paused || next.currentTime !== heard) {
           heard = next.currentTime;
           movedAt = Date.now();
-        } else if (Date.now() - movedAt > STALLED_MS) return end();
+        } else if (Date.now() - movedAt > STALLED_MS) {
+          onSkipped?.();
+          return end();
+        }
         if (!speaker.paused) level.current = Math.min(1, (loudness[Math.floor(next.currentTime * 20)] ?? 0) * 6);
       }, 60);
       onStart();
-      next.play();
+      try {
+        next.play();
+      } catch {
+        onSkipped?.();
+        end();
+      }
     });
   }
 
@@ -154,11 +174,22 @@ export function createPhoneSpeaker({
         const result = await spoken;
         await whilePaused();
         queued -= 1;
-        if (speaker.stopped || !result?.audio) return settle();
-        const bytes = Uint8Array.from(atob(result.audio), (char) => char.charCodeAt(0));
-        const file = await soundFile(bytes, result.sampleRate);
-        await play(file, envelope(new Int16Array(bytes.buffer, 0, bytes.byteLength >> 1), result.sampleRate));
-        if (file.exists) file.delete();
+        if (speaker.stopped) return;
+        try {
+          if (!result?.audio) onSkipped?.();
+          else {
+            const bytes = Uint8Array.from(atob(result.audio), (char) => char.charCodeAt(0));
+            const file = await soundFile(bytes, result.sampleRate);
+            try {
+              await whilePaused();
+              await play(file, envelope(new Int16Array(bytes.buffer, 0, bytes.byteLength >> 1), result.sampleRate));
+            } finally {
+              if (file.exists) file.delete();
+            }
+          }
+        } catch {
+          onSkipped?.();
+        }
         settle();
         if (!done && !speaker.stopped && !queued) onIdle?.();
       });
@@ -184,6 +215,7 @@ export function createPhoneSpeaker({
 
   function stop() {
     speaker.stopped = true;
+    onStopped?.();
     player?.pause();
     if (ended) ended();
     else player?.remove();
@@ -198,15 +230,11 @@ export function createPhoneSpeaker({
 
 export type PhoneSpeaker = ReturnType<typeof createPhoneSpeaker>;
 
-/**
- * The microphone for a whole call, cut into Silero-sized 512-sample frames at 16 kHz. `echoCancelled` says whether iOS
- * removes the speaker's sound from it (2024 and later iPhones), which is what lets the user talk over a reply.
- */
+/** The microphone for a whole call, cut into Silero-sized 512-sample frames at 16 kHz. */
 export async function openCallMic(onFrame: (frame: Float32Array) => void) {
   await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, interruptionMode: "doNotMix", shouldPlayInBackground: false });
   await setIsAudioActiveAsync(true);
   let rest = new Float32Array(0);
-  let stream: InstanceType<typeof AudioModule.AudioStream> | null = null;
   const recorder = createPcmRecorder(
     (pcm) => {
       const joined = new Float32Array(rest.length + pcm.length);
@@ -216,7 +244,7 @@ export async function openCallMic(onFrame: (frame: Float32Array) => void) {
       for (; offset + FRAME <= joined.length; offset += FRAME) onFrame(joined.slice(offset, offset + FRAME));
       rest = joined.slice(offset);
     },
-    () => (stream = new AudioModule.AudioStream({ sampleRate: 16_000, channels: 1, encoding: "float32", voiceCall: true })),
+    () => new AudioModule.AudioStream({ sampleRate: 16_000, channels: 1, encoding: "float32", voiceCall: true }),
   );
   try {
     await recorder.prepareToRecordAsync();
@@ -235,22 +263,19 @@ export async function openCallMic(onFrame: (frame: Float32Array) => void) {
     await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     await setIsAudioActiveAsync(false).catch(() => {});
   };
-  return {
-    close,
-    get echoCancelled() {
-      return stream?.echoCancelled === true;
-    },
-  };
+  return { close };
 }
 
-let chimes: Partial<Record<"start" | "end", File>> = {};
+let chimes: Partial<Record<"tap" | "start" | "end", File>> = {};
 
 /** Two soft notes when a call connects (rising) or hangs up (falling), written once as a little WAV. Resolves once played. */
-export async function playCallChime(kind: "start" | "end") {
+const CHIME_NOTES = { tap: [880], start: [587.33, 880], end: [659.25, 440] } as const;
+
+export async function playCallChime(kind: keyof typeof CHIME_NOTES) {
   if (!chimes[kind]?.exists) {
     const rate = 24_000;
-    const notes = kind === "start" ? [587.33, 880] : [659.25, 440];
-    const pcm = new Int16Array(Math.round(rate * 0.48));
+    const notes = CHIME_NOTES[kind];
+    const pcm = new Int16Array(Math.round(rate * (kind === "tap" ? 0.2 : 0.48)));
     notes.forEach((frequency, note) => {
       const from = Math.round(note * 0.13 * rate);
       for (let index = 0; index < Math.round(0.32 * rate) && from + index < pcm.length; index += 1) {
@@ -293,7 +318,10 @@ export async function playThinkingCue(signal: AbortSignal) {
   }
   if (signal.aborted) return;
   const player = createAudioPlayer({ uri: thinkingFile.uri });
-  const stop = () => player.remove();
+  const stop = () => {
+    player.pause();
+    player.remove();
+  };
   try {
     player.loop = true;
     player.play();
@@ -302,6 +330,25 @@ export async function playThinkingCue(signal: AbortSignal) {
     stop();
     throw error;
   }
+}
+
+let silenceFile: File | null = null;
+
+/**
+ * expo-audio deactivates the shared audio session 100 ms after any of its players finishes or a stream stops, unless
+ * one of its players is still playing. Deactivating stops every other player and drops the Bluetooth route. A silent
+ * loop holds the session until the returned release is called.
+ */
+export async function holdAudioSession() {
+  if (!silenceFile?.exists) silenceFile = await soundFile(new Uint8Array(16_000), 8_000);
+  const player = createAudioPlayer({ uri: silenceFile.uri }, { keepAudioSessionActive: true });
+  player.loop = true;
+  player.volume = 0;
+  player.play();
+  return () => {
+    player.pause();
+    player.remove();
+  };
 }
 
 export type CallMic = Awaited<ReturnType<typeof openCallMic>>;

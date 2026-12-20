@@ -12,6 +12,7 @@ import {
 } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
+import { ANGELO_SETTINGS_INDEX } from "./angelo-settings-index.ts";
 import { ORCHESTRATOR_DESCRIPTION } from "./orchestrator-copy.ts";
 import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
 import type { SettingsSearchEntry } from "@milagre/shared/settings-search";
@@ -22,48 +23,6 @@ import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 
 export type DesktopSettingsEntry = SettingsSearchEntry<SettingsSection>;
-
-export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "computer">, string> = {
-  general: "General",
-  appearance: "Appearance",
-  chat: "Chat",
-  voice: "Voice",
-  notifications: "Notifications",
-  keybindings: "Keybindings",
-  models: "Models",
-  accounts: "Accounts",
-  usage: "Usage",
-  skills: "Skills",
-  mcp: "Connectors",
-  secrets: SECRETS_COPY.title,
-  browser: "Browser",
-  worktrees: "Worktrees",
-  devices: "Phone & sharing",
-  "this-mac": `This ${computerNoun}`,
-  experimental: "Church",
-  about: "About",
-};
-
-export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
-  general: "editor sidebar chat order chat list done archive snooze snooze options keep awake",
-  worktrees:
-    "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
-  "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
-  usage: "token tokens cost spend dollars analytics estimated",
-  accounts: "sign in login claude codex antigravity kiro grok xai opencode zen go pi ollama openrouter local models profile per project link usage limits",
-  appearance: "theme dark light mode font size colors look plan usage limits",
-  chat: "messages transcript reasoning tool calls follow-up queue steer",
-  voice: "dictation speech whisper microphone language transcribe",
-  models: "default model permission mode compact context replies tldr concise",
-  keybindings: "shortcuts keyboard keys hotkeys",
-  browser: "links web sign-ins cookies",
-  secrets: "secrets keys api keys tokens passwords credentials env environment variables vault milagre-secrets",
-  notifications: "alerts sounds chimes push routines unread runs",
-  mcp: "connectors connections integrations linear issues slack sign in servers tools model context protocol milagre mcp",
-  devices: "phone pairing computers remote qr published pages share simlock baguette iphone simulators reset access",
-  experimental: "church experimental beta labs orchestrator",
-  about: "version update privacy support",
-};
 
 export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "general", title: "Editor" },
@@ -192,6 +151,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Layout",
     description: "How wide messages and the composer grow on large screens.",
     keywords: "wide narrow column",
+  },
+  {
+    page: "appearance",
+    title: "Composer",
+    group: "Layout",
+    description: "Compact keeps the prompt on one row until it wraps.",
+    keywords: "prompt input compact expanded one row",
   },
   {
     page: "appearance",
@@ -453,13 +419,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "models", title: "Replies" },
   {
     page: "models",
-    title: "TLDR writing",
-    group: "Replies",
-    description: "Shape Claude, Codex and Antigravity updates and replies with /tldr. Applies on the next turn after the current reply finishes.",
-    keywords: "short concise summary",
-  },
-  {
-    page: "models",
     title: "Claude replies",
     group: "Replies",
     keywords: "concise normal length verbose",
@@ -469,7 +428,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   {
     page: "accounts",
     title: "Add account",
-    keywords: "sign in login provider claude codex antigravity",
+    keywords: "sign in login provider claude codex antigravity kiro grok opencode pi cli terminal command",
   },
   { page: "accounts", title: "Usage limits" },
   {
@@ -485,11 +444,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Usage limits",
     description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "resume rate limit wait",
-  },
-  {
-    page: "accounts",
-    title: "Signed in from a terminal",
-    keywords: "kiro grok opencode pi cli login terminal command",
   },
   {
     page: "accounts",
@@ -662,6 +616,24 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
 
   {
+    page: "fleet",
+    title: "Shared with your fleet",
+    description: "Every Project on this computer is shared with your fleet, including new ones. Untick one to keep it here.",
+    keywords: "fleet projects share exclude",
+  },
+  {
+    page: "fleet",
+    title: "Review existing pairings",
+    description: "Move phones and computers paired directly onto the access the fleet gives them.",
+    keywords: "fleet migrate pairing devices",
+  },
+  {
+    page: "fleet",
+    title: "Memory and disk",
+    description: "Memory and disk on this computer and on every computer it reaches, Milagre's share marked.",
+    keywords: "resources ram storage usage",
+  },
+  {
     page: "this-mac",
     title: "Show computers as",
     description:
@@ -696,10 +668,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "desktop apps control screen",
   },
 
-  { page: "experimental", title: "Stepping into Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
-  { page: "experimental", title: "Suggest separate work in Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
-  { page: "experimental", title: "Which Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
   { page: "experimental", title: "Beta" },
+  { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
   {
     page: "experimental",
@@ -708,47 +678,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     description: ORCHESTRATOR_DESCRIPTION,
     keywords: "orchestrator router board tasks mascot pebble autopilot memory roles",
   },
-  { page: "experimental", title: "Avatar", group: "Angelo", keywords: "mascot pebble shape open bot avatar" },
-  { page: "experimental", title: "Color", group: "Angelo", keywords: "mascot pebble" },
-  { page: "experimental", title: "Account", group: "Angelo", keywords: "least used project account" },
-  { page: "experimental", title: "Memory", group: "Angelo", keywords: "notes" },
-  { page: "experimental", title: "Starting tasks", group: "Angelo", keywords: "completion done required outcome start delay permission" },
-  { page: "experimental", title: "Required outcome", group: "Angelo", keywords: "completion done pull request PR created merged agent finished" },
-  { page: "experimental", title: "Permission mode", group: "Angelo", keywords: "task approval ask auto full permissions default" },
-  {
-    page: "experimental",
-    title: "Sidebar and notifications",
-    group: "Angelo",
-    keywords: "board task chats sidebar show the board chat switch kanban columns notify",
-  },
-  { page: "experimental", title: "Show the board", group: "Angelo", keywords: "board chat switch kanban columns" },
-  { page: "experimental", title: "Start tasks on their own", group: "Angelo", keywords: "auto start automatic manual confirm start now countdown" },
-  { page: "experimental", title: "Wait before starting", group: "Angelo", keywords: "start delay countdown brief start now cancel seconds" },
-  { page: "experimental", title: "Turn on Angelo", group: "Angelo", keywords: "enable" },
-  { page: "experimental", title: "Look and shortcut", group: "Angelo", keywords: "mascot pebble avatar color name shortcut" },
-  { page: "experimental", title: "Open from anywhere", group: "Angelo", keywords: "shortcut quick box" },
-  { page: "experimental", title: "Routing", group: "Angelo", keywords: "route project" },
-  { page: "experimental", title: "Router model", group: "Angelo", keywords: "route model" },
-  { page: "experimental", title: "Assistant model", group: "Angelo", keywords: "connectors tools web own chat model" },
-  { page: "experimental", title: "When no Project fits", group: "Angelo", keywords: "ask best guess" },
-  { page: "experimental", title: "Use other computers", group: "Angelo", keywords: "load balancing computers prefer" },
-  { page: "experimental", title: "Autopilot", group: "Angelo", keywords: "answer approvals questions" },
-  { page: "experimental", title: "Voice calls", group: "Angelo", keywords: "call talk voice language kokoro speak" },
-  { page: "experimental", title: "Speed", group: "Angelo", keywords: "voice call talking speed" },
-  { page: "experimental", title: "Answer threads for me", group: "Angelo", keywords: "autopilot approvals" },
-  { page: "experimental", title: "Time to veto", group: "Angelo", keywords: "autopilot wait" },
-  { page: "experimental", title: "What it knows about you", group: "Angelo", keywords: "memory notes import" },
-  { page: "experimental", title: "Learn from the conversation", group: "Angelo", keywords: "memory remember preferences decisions" },
-  { page: "experimental", title: "Forget everything", group: "Angelo", keywords: "memory reset" },
-  { page: "experimental", title: "Projects and memory", group: "Angelo", keywords: "projects it can route to hints memory" },
-  {
-    page: "experimental",
-    title: "Roles and models",
-    group: "Angelo",
-    keywords: "build design security test research architecture effort instructions",
-  },
-  { page: "experimental", title: "Keep task Chats out of the sidebar", group: "Angelo", keywords: "angelo hidden board" },
-  { page: "experimental", title: "Notify me when a task needs me", group: "Angelo", keywords: "notifications" },
+  ...ANGELO_SETTINGS_INDEX,
   {
     page: "experimental",
     title: "Floating inbox",

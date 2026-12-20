@@ -42,6 +42,12 @@ function createChatScopes({ projects, links, validateLink }) {
       const [store, id] = target(key);
       return store === links ? links.cached(id) : projects.loaded(id);
     },
+    async loadWithMembers(key) {
+      const [store, id] = target(key);
+      const state = await store.get(id);
+      if (store === links) await validateLink(id);
+      return state;
+    },
     update(key, change, options) {
       const [store, id] = target(key);
       return store.update(id, change, options);

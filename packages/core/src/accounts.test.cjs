@@ -20,6 +20,7 @@ function fixture(t) {
     env,
     cli: async (p) => ({ command: `/cli/${p}` }),
     changed: (p) => changed.push(p),
+    renamed: (p) => changed.push(`renamed:${p}`),
     inspect: async (p, opts) => {
       seen.push({ p, ...opts });
       return { state: "ready", email: `${p}@example.test`, plan: "pro" };
@@ -159,13 +160,18 @@ test("Project and Link overrides are independent, inherit dynamically and surviv
   const project = "/projects/milagre";
   const link = "milagre-link:11111111-1111-4111-8111-111111111111";
   f.accounts.assign(project, "claude", a.id);
+  const original = f.accounts.assignmentId(project, "claude");
+  assert.ok(original);
   f.accounts.assign(link, "claude", b.id);
   assert.equal(f.accounts.selected("claude", project), a.id);
   assert.equal(f.accounts.selected("claude", link), b.id);
   f.accounts.select("claude", b.id);
   assert.equal(f.accounts.selected("claude", project), a.id);
   assert.equal(f.accounts.selected("claude", "/projects/other"), b.id);
-  assert.equal(createAccounts(f.options).selected("claude", link), b.id);
+  const restored = createAccounts(f.options);
+  assert.equal(restored.selected("claude", link), b.id);
+  assert.equal(restored.assignmentId(project, "claude"), original);
+  assert.equal(restored.assignmentId(project, "codex"), undefined);
   f.accounts.assign(project, "claude", null);
   assert.equal(f.accounts.selected("claude", project), b.id);
   const scope = await f.accounts.scope(project);
@@ -175,6 +181,49 @@ test("Project and Link overrides are independent, inherit dynamically and surviv
   f.accounts.assign(project, "claude", "default");
   assert.equal(f.accounts.selected("claude", project), "default");
   assert.equal(f.accounts.selected("codex", link), "default");
+  f.accounts.assign(project, "claude", a.id);
+  assert.notEqual(createAccounts(f.options).assignmentId(project, "claude"), original);
+});
+
+test("renaming keeps the account's identity, sign-in and selection, and survives restart", async (t) => {
+  const f = fixture(t);
+  await f.accounts.list();
+  const a = group(await f.accounts.add("claude", "Work"), "claude").accounts[1];
+  f.children[0].child.emit("close", 0);
+  await tick();
+  f.accounts.select("claude", a.id);
+  const env = f.accounts.environment("claude", a.id);
+  f.changed.length = 0;
+  const renamed = group(f.accounts.rename("claude", a.id, "  Client work  "), "claude").accounts[1];
+  assert.deepEqual(f.changed, ["renamed:claude"]);
+  assert.equal(renamed.id, a.id);
+  assert.equal(renamed.label, "Client work");
+  assert.equal(renamed.state, "ready");
+  assert.equal(renamed.email, "claude@example.test");
+  assert.deepEqual(f.accounts.environment("claude", a.id), env);
+  assert.equal(f.accounts.selected("claude"), a.id);
+  assert.throws(() => f.accounts.rename("claude", a.id, " "), /1 to 80/);
+  assert.throws(() => f.accounts.rename("claude", a.id, "x".repeat(81)), /1 to 80/);
+  assert.throws(() => f.accounts.rename("claude", "11111111-1111-4111-8111-111111111111", "Nope"), /not found/);
+
+  const terminal = group(f.accounts.rename("claude", "default", "Personal"), "claude").accounts[0];
+  assert.equal(terminal.label, "Personal");
+  assert.equal(terminal.renamed, true);
+  assert.equal(group(f.accounts.snapshot(), "codex").accounts[0].renamed, undefined);
+  const restarted = createAccounts(f.options);
+  t.after(() => restarted.close());
+  const after = group(restarted.snapshot(), "claude");
+  assert.deepEqual(
+    after.accounts.map(({ id, label, renamed }) => ({ id, label, renamed })),
+    [
+      { id: "default", label: "Personal", renamed: true },
+      { id: a.id, label: "Client work", renamed: undefined },
+    ],
+  );
+  assert.equal(after.selectedId, a.id);
+  const reset = group(restarted.rename("claude", "default", ""), "claude").accounts[0];
+  assert.equal(reset.renamed, undefined);
+  assert.equal(reset.label, "Connected CLI account");
 });
 
 test("removing an explicitly assigned account never falls back to computer defaults", async (t) => {

@@ -392,6 +392,25 @@ export function checkDraftSteps(value) {
   return structuredClone(value);
 }
 
+const PAUSING = new Set(["agent", "ask", "wait"]);
+
+/** Whether going back from `loop` to its step always reaches a step the Run stops at, whichever paths its Ifs take. */
+function pausesEachTime(steps, loop) {
+  const flat = flattenSteps(steps);
+  const at = (id) => flat.findIndex((entry) => entry.step.id === id);
+  const listOf = (entry) => `${entry.parentId}:${entry.branch}`;
+  const around = new Set();
+  for (let entry = flat[at(loop.id)]; entry; entry = flat[at(entry.parentId)]) around.add(listOf(entry));
+  return flat.slice(at(loop.to), at(loop.id)).some((entry) => PAUSING.has(entry.step.kind) && around.has(listOf(entry)));
+}
+
+function loopProblem(steps, loop) {
+  if (!loop.to) return "needs a step to return to";
+  if (!stepsBefore(steps, loop.id).some((step) => step.id === loop.to)) return "returns to a step that isn't before it";
+  if (loop.max == null && !pausesEachTime(steps, loop)) return "with no limit needs an agent, Ask me or Wait for step it always runs again";
+  return null;
+}
+
 /** Every problem with a flow, as `{ stepId, message }`; empty when it can run. */
 export function flowProblems(steps, triggerKind) {
   const problems = [];
@@ -410,12 +429,8 @@ export function flowProblems(steps, triggerKind) {
     }
     if (step.kind === "agent" && !text(step.prompt).trim()) problems.push({ stepId: step.id, message: `"${step.name}" needs a prompt` });
     if (step.kind === "loop") {
-      const earlier = stepsBefore(steps, step.id);
-      const from = earlier.findIndex((item) => item.id === step.to);
-      if (!step.to) problems.push({ stepId: step.id, message: `"${step.name}" needs a step to return to` });
-      else if (from < 0) problems.push({ stepId: step.id, message: `"${step.name}" returns to a step that isn't before it` });
-      else if (step.max == null && !earlier.slice(from).some((item) => item.kind !== "if" && item.kind !== "loop"))
-        problems.push({ stepId: step.id, message: `"${step.name}" with no limit needs a step that waits or asks before it returns` });
+      const problem = loopProblem(steps, step);
+      if (problem) problems.push({ stepId: step.id, message: `"${step.name}" ${problem}` });
     }
     if (step.kind === "if" && !step.field) problems.push({ stepId: step.id, message: `"${step.name}" needs a field to test` });
     const needsIssue = step.kind === "linear-comment" || (step.kind === "wait" && step.until?.kind === "linear-state");
@@ -475,9 +490,10 @@ export function testCondition(step, values) {
   const actual = String(found ?? "")
     .trim()
     .toLowerCase();
-  const expected = String(step.value ?? "")
+  const value = String(step.value ?? "")
     .trim()
     .toLowerCase();
+  const expected = typeof found === "boolean" ? value.replace(/\byes\b/g, "true").replace(/\bno\b/g, "false") : value;
   if (step.test === "contains") return actual.includes(expected);
   const options = expected.split(/\s*(?:,|\bor\b)\s*/).filter(Boolean);
   const matches = options.length > 1 ? options.includes(actual) : actual === expected;

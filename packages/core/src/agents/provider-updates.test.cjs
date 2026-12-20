@@ -78,6 +78,33 @@ test("a Homebrew install is offered Homebrew's release, so a version npm has fir
   assert.deepEqual(asked, ["homebrew-cask", "homebrew-cask"]);
 });
 
+test("an offer rechecks the channel at installation and replaces a stale cached release", async () => {
+  let version = "2.1.300";
+  const providerUpdates = createProviderUpdates({
+    inspect: async (name) => (name === "claude" ? { command: "/bin/claude", version: "2.1.299" } : {}),
+    channelOf: () => ({ kind: "homebrew-cask", token: "claude-code" }),
+    release: async () => ({ version }),
+  });
+  const [offer] = await providerUpdates();
+  version = "2.1.301";
+  let installs = 0;
+  const queue = createCliUpdateQueue({
+    providerUpdates,
+    progress() {},
+    changed() {},
+    install: async () => {
+      installs++;
+      return { ok: true, version };
+    },
+  });
+  const id = crypto.randomUUID();
+  const result = await queue.addOffer("claude", offer.version, id);
+  assert.equal(installs, 0);
+  assert.match(result.error, /no longer available/);
+  assert.equal(queue.outcome(id).status, "failed");
+  assert.equal((await providerUpdates())[0].version, version);
+});
+
 test("one computer serializes requests from multiple clients, joins duplicates and keeps working after a failure", async () => {
   const first = Promise.withResolvers();
   const started = Promise.withResolvers();
@@ -153,4 +180,28 @@ test("a pending target stays visible until settled and a newer target gets its o
   second.resolve({ ok: true });
   await later;
   assert.deepEqual(queue.snapshot([]), []);
+});
+
+test("install outcomes track validation and completion by request even for the same release", async () => {
+  const offer = { provider: "claude", version: "1.2.3", installedVersion: "1.2.2" };
+  const gate = Promise.withResolvers();
+  const queue = createCliUpdateQueue({
+    changed() {},
+    progress() {},
+    providerUpdates: () => gate.promise,
+    install: async () => ({ ok: true, version: "1.2.4" }),
+  });
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const updating = queue.addOffer("claude", offer.version, first);
+  assert.deepEqual(queue.outcome(first), { status: "pending" });
+  assert.equal(queue.outcome(second), null);
+  assert.equal(queue.busy(), true);
+  gate.resolve([offer]);
+  await updating;
+  await assert.rejects(queue.addOffer("claude", offer.version, first), /Invalid CLI update request/);
+  await assert.rejects(queue.addOffer("claude", "1.2.2", second), /no longer available/);
+  assert.equal(queue.outcome(second).status, "failed");
+  assert.deepEqual(queue.outcome(first), { status: "installed", version: "1.2.4" });
+  assert.equal(queue.busy(), false);
 });

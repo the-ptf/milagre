@@ -1,17 +1,25 @@
 import { useEffect, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AlertCircleIcon, Attachment01Icon, Cancel01Icon, Clock01Icon, Image01Icon, LaptopIcon } from "@hugeicons/core-free-icons";
-import { canCancelOutbox, type OutboxItem } from "@milagre/shared/outbox";
+import type { AgentSession } from "@milagre/shared/model";
+import { computerOfKey } from "@milagre/shared/chat-scopes";
+import { canCancelOutbox, taskRecoveryTarget, type RecoveryTarget, type OutboxItem } from "@milagre/shared/outbox";
 import { outbox, outboxChat, useOutbox } from "../lib/outbox";
 import Tooltip from "./primitives/Tooltip";
 
-export function useOfflineTray(owner: string | undefined, sessionId: number | null, offline: boolean) {
+export function useOfflineTray(owner: string | undefined, sessionId: number | null, offline: boolean, chat?: AgentSession) {
   const snapshot = useOutbox();
-  const items = owner ? snapshot.items.filter((item) => item.owner === owner && outboxChat(item) === sessionId && item.status !== "sent") : [];
+  const items = owner
+    ? snapshot.items.flatMap((item) => {
+        const recovery = taskRecoveryTarget(item, computerOfKey(owner), owner, chat);
+        return recovery || (item.owner === owner && outboxChat(item) === sessionId && item.status !== "sent") ? [{ item, recovery }] : [];
+      })
+    : [];
   return { items, error: snapshot.error, loaded: snapshot.loaded, shown: offline || items.length > 0 || Boolean(snapshot.error && owner) };
 }
 
 export function OfflineTray({
+  chat,
   owner,
   sessionId,
   computerName,
@@ -19,6 +27,7 @@ export function OfflineTray({
   chip = true,
   detail,
 }: {
+  chat?: AgentSession;
   owner: string;
   sessionId: number | null;
   computerName: string;
@@ -26,7 +35,7 @@ export function OfflineTray({
   chip?: boolean;
   detail?: string;
 }) {
-  const { items, error: storageError, loaded } = useOfflineTray(owner, sessionId, offline);
+  const { items, error: storageError, loaded } = useOfflineTray(owner, sessionId, offline, chat);
   const [error, setError] = useState("");
   const act = (work: Promise<unknown>) => {
     setError("");
@@ -51,8 +60,8 @@ export function OfflineTray({
       )}
       {items.length > 0 && (
         <ul className="flex flex-col pt-0.5" aria-label={`Waiting for ${computerName}`}>
-          {items.map((item) => (
-            <TrayRow key={item.id} item={item} onAct={act} />
+          {items.map(({ item, recovery }) => (
+            <TrayRow key={item.id} item={item} recovery={recovery} onAct={act} />
           ))}
         </ul>
       )}
@@ -72,12 +81,12 @@ export function OfflineTray({
   );
 }
 
-function TrayRow({ item, onAct }: { item: OutboxItem; onAct: (work: Promise<unknown>) => void }) {
+function TrayRow({ item, recovery, onAct }: { item: OutboxItem; recovery?: RecoveryTarget; onAct: (work: Promise<unknown>) => void }) {
   const failed = item.status === "failed";
   const images = item.attachments.filter((file) => file.imageId);
   const files = item.attachments.filter((file) => !file.imageId);
   const attachment = images.length ? images : files;
-  const status = failed ? item.error : item.status === "sending" ? "Sending…" : "";
+  const status = recovery ? "Unsent in the previous task Chat" : failed ? item.error : item.status === "sending" ? "Sending…" : "";
   const retry = failed && item.phase !== "creating" ? (item.phase === "dispatching" ? "Check delivery" : "Retry") : null;
   return (
     <li data-offline-message={item.id} data-outbox-state={item.status} className="group flex items-start gap-2.5 rounded-card px-2.5 py-2 hover:bg-hover">
@@ -106,10 +115,10 @@ function TrayRow({ item, onAct }: { item: OutboxItem; onAct: (work: Promise<unkn
         <button
           type="button"
           data-offline-retry={item.id}
-          onClick={() => onAct(outbox.retry(item.id))}
+          onClick={() => onAct(recovery ? outbox.recover(item.id, recovery) : outbox.retry(item.id))}
           className="-my-0.5 shrink-0 rounded-control px-2 py-0.5 text-12 font-medium text-ink-2 transition-colors hover:bg-hover-2 hover:text-ink"
         >
-          {retry}
+          {recovery ? "Send to this Chat" : retry}
         </button>
       )}
       {canCancelOutbox(item) && (

@@ -8,9 +8,13 @@ const { createActivityTracker } = require("@milagre/shared/chat-activity");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { notificationChimeChannel, notificationChimeSound, parseNotificationChime } = require("@milagre/shared/notification-chimes");
 const { notificationAllowed, parseNotificationSchedule } = require("@milagre/shared/notification-schedule");
+const { ANGELO_NOTICE_CHAT, ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const validOwner = (owner) => path.isAbsolute(owner) || isLinkScopeKey(owner);
 
 const FOCUS_MS = 15000;
+/** How long a hidden Chat Angelo reports for holds its completion push for Angelo's own notice, and how old a notice may be. */
+const REPLACE_WAIT_MS = 5000;
+const REPLACE_AGE_MS = 30000;
 const MAX_DEVICES = 32;
 const MAX_CHATS = 500;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -55,6 +59,57 @@ function registration(value) {
   };
 }
 
+/**
+ * Whether Angelo may post this hidden Chat's results in its conversation, which notifies on its own: its assistant Chat,
+ * and a task Chat it started on this computer from the owner's message. Its completion push then waits for Angelo's
+ * notice about that completion and goes out only when none comes (a turn the owner started in the Chat itself). `own` is
+ * the Chat's `orchestrator` mark, `angelo` this computer's Angelo.
+ */
+function reportedByAngelo(own, angelo) {
+  if (!own?.hidden || typeof own.taskId !== "string") return false;
+  if (own.taskId === ASSISTANT_TASK_ID) return true;
+  return Boolean(
+    angelo?.tasks?.some((task) => task.id === own.taskId && !task.remoteTaskId) &&
+    angelo.messages?.some((message) => message.role === "user" && message.taskId === own.taskId),
+  );
+}
+
+/**
+ * Angelo's notices that stand in for a Chat's completion push (`source`): a completion waits a moment for one and is
+ * dropped when it comes; a notice that came first is kept briefly for the completion it belongs to.
+ */
+function createReplacements() {
+  const replaced = new Map();
+  const waiting = new Map();
+  return {
+    replace(source, at) {
+      const waiter = waiting.get(source);
+      if (!waiter) return void replaced.set(source, at);
+      waiting.delete(source);
+      waiter(true);
+    },
+    replacedBy(chatId, occurredAt) {
+      const at = replaced.get(chatId);
+      replaced.delete(chatId);
+      if (at !== undefined && at >= occurredAt - REPLACE_AGE_MS) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        const done = (value) => {
+          clearTimeout(timer);
+          if (waiting.get(chatId) === done) waiting.delete(chatId);
+          resolve(value);
+        };
+        const timer = setTimeout(() => done(false), REPLACE_WAIT_MS);
+        waiting.get(chatId)?.(false);
+        waiting.set(chatId, done);
+      });
+    },
+    close() {
+      for (const waiter of waiting.values()) waiter(true);
+      waiting.clear();
+    },
+  };
+}
+
 function createMobilePush({ dataDir, send, context, isChatFocused = () => false, now = Date.now, onError = () => {} }) {
   const file = path.join(dataDir, "mobile-push.json");
   let devices = new Map();
@@ -62,6 +117,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
   const chats = new Map();
   const activity = createActivityTracker({ maxChats: MAX_CHATS });
   const work = new Set();
+  const angeloNotices = createReplacements();
   let writes = Promise.resolve();
   let epoch = 0;
   let closed = false;
@@ -106,8 +162,11 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       const metadata = await context(chatId);
       if (!metadata) return;
       if (!requestId && !completion?.failed && metadata.snoozedUntil > occurredAt) return;
+      const waited = !requestId && metadata.reportedByAngelo;
+      if (waited && (await angeloNotices.replacedBy(chatId, occurredAt))) return;
       const notice = requestId ? attentionNotice(event, metadata) : completionNotice(metadata.chatTitle, completion);
-      const validEvent = () => epoch === version && chats.get(chatId) === run && (requestId ? !run.ended && run.requests.has(requestId) : run.ended);
+      const validEvent = () =>
+        epoch === version && (waited || (chats.get(chatId) === run && (requestId ? !run.ended && run.requests.has(requestId) : run.ended)));
       if (!notice || !validEvent()) return;
       for (const device of devices.values()) {
         if (!(requestId ? device.notifyWhenWaiting : device.notifyOnCompletion) || !notificationAllowed(device.schedule, occurredAt)) continue;
@@ -135,12 +194,24 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
     void task.finally(() => work.delete(task));
   }
   return {
-    notice(chatId, { title, body }) {
+    notice(chatId, { title, body, requestId, source }) {
+      if (chatId === ANGELO_NOTICE_CHAT && typeof source === "string") angeloNotices.replace(source, now());
+      if (requestId?.startsWith("babysit-ready:")) {
+        if (closed || !devices.size) return;
+        const checking = Promise.resolve()
+          .then(() => context(chatId))
+          .then((metadata) => metadata && this.notice(chatId, { title, body }))
+          .catch(report);
+        work.add(checking);
+        void checking.finally(() => work.delete(checking));
+        return;
+      }
       if (closed || !devices.size) return;
       const occurredAt = now();
       const eventId = randomUUID();
+      const angelo = chatId === ANGELO_NOTICE_CHAT;
       for (const device of devices.values()) {
-        if (!device.notifyWhenWaiting || !notificationAllowed(device.schedule, occurredAt)) continue;
+        if (!(angelo ? device.notifyOnCompletion : device.notifyWhenWaiting) || !notificationAllowed(device.schedule, occurredAt)) continue;
         const isCurrent = () => current(device, chatId);
         if (!isCurrent()) continue;
         const sending = Promise.resolve(
@@ -152,7 +223,9 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
               sound: notificationChimeSound(device.chime),
               channelId: notificationChimeChannel(device.chime),
               ttl: 300,
-              data: { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId },
+              data: angelo
+                ? { kind: "milagre-angelo", hostId: device.hostId, eventId }
+                : { kind: "milagre-chat", hostId: device.hostId, projectPath: projectOfKey(chatId), sessionId: sessionIdFromKey(chatId), eventId },
             },
             isCurrent,
           ),
@@ -219,6 +292,7 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
       if (!devices.has(deviceId)) throw new Error("Push device is not registered");
       if (
         chatId !== null &&
+        chatId !== ANGELO_NOTICE_CHAT &&
         (typeof chatId !== "string" ||
           chatId.length > 4096 ||
           !Number.isSafeInteger(sessionIdFromKey(chatId)) ||
@@ -278,9 +352,10 @@ function createMobilePush({ dataDir, send, context, isChatFocused = () => false,
     async close() {
       closed = true;
       epoch++;
+      angeloNotices.close();
       focus.clear();
       await writes;
     },
   };
 }
-module.exports = { createMobilePush, FOCUS_MS };
+module.exports = { createMobilePush, reportedByAngelo, FOCUS_MS };

@@ -95,7 +95,6 @@ export const SIGN_IN_IMPORT_DIALOG = {
       : `${from} had no sign-ins to bring in.`,
   failedLine: (count: number) => `${count} ${count === 1 ? "cookie" : "cookies"} couldn't be read and stayed out.`,
   done: "Done",
-  panelButton: "Import sign-ins from your browser",
 } as const;
 
 export const SAVE_LOGIN = {

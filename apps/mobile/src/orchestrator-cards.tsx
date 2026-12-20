@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Alert02Icon, CheckmarkCircle02Icon, GitMergeIcon, GitPullRequestIcon, HourglassIcon, Image01Icon } from "./icon-data";
+import { LaptopIcon, Alert02Icon, CheckmarkCircle02Icon, GitMergeIcon, GitPullRequestIcon, HourglassIcon, Image01Icon } from "./icon-data";
 import { roleById, type OrchestratorRole, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import type { AgentModels } from "@milagre/shared/model";
@@ -18,6 +18,7 @@ export type Projects = readonly { path: string; name?: string }[];
 
 export function TaskMark({ item }: { item: BoardItem }) {
   const { colors } = useTheme();
+  if (item.away) return <Icon icon={LaptopIcon} tone="ink3" size={16} />;
   if (item.kind === "deciding" || item.kind === "loading" || item.kind === "remote") return <SpinnerRing size={16} />;
   if (item.kind === "waiting") return <Icon icon={HourglassIcon} tone="ink3" size={16} />;
   if (item.kind === "failed" || item.mark === "failed") return <Icon icon={Alert02Icon} tone="red" size={16} />;

@@ -48,7 +48,7 @@ function chatLiveSignal(channel, payload) {
   if (payload.state || payload.stateTooLarge || typeof payload.version === "number") return ["project", LIVE_DELAY.runs];
   return [payload.event?.type === "subagent-update" ? "project" : "runs"];
 }
-const SIGNALS = { "keybindings:changed": "keybindings", "routines:changed": "routines" };
+const SIGNALS = { "keybindings:changed": "keybindings", "routines:changed": "routines", "babysit:changed": "routines" };
 const SIGNAL_ORDER = [
   "accounts",
   "usage",
@@ -79,27 +79,37 @@ const OWNER_SIGNALS = {
   "pull-requests:list-changed": "pr-list",
 };
 
-async function startMobileBridge({
-  dataDir,
-  port = 8787,
-  token,
-  compressAbove = 1024,
-  pingMs = 25000,
-  queueWaitMs = MAX_WAIT,
-  allowedRoot,
-  attachmentQuota = ATTACHMENT_QUOTA,
-  phoneRoutes,
-}) {
-  if (!/^[a-f0-9]{64}$/.test(token ?? "")) throw new Error("Bridge token must be 32 random bytes encoded as hex");
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid bridge port");
-  const confine = allowedRoot === undefined ? null : createConfinement({ allowedRoot, uploadsDir: path.join(dataDir, "mobile-attachments") });
-  if (!Number.isSafeInteger(attachmentQuota) || attachmentQuota < 0) throw new Error("Invalid attachment quota");
-  await confine?.root();
-  const expected = Buffer.from(`Bearer ${token}`);
-  const client = await connect({ dataDir });
-  const hostRuns = sharedRead(() => client.call("chat:runs"));
-  await client.call("daemon:state-patches", [{ transcripts: false, archivedSubagents: false, messages: false }]).catch(() => {});
-  const validScope = (owner) => typeof owner === "string" && (isLinkScopeKey(owner) || path.isAbsolute(owner));
+function bridgeReply(req, res, compressAbove) {
+  return (status, value, { etag = false } = {}) => {
+    const body = JSON.stringify({ v: 1, ...value });
+    const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    if (etag && status === 200) {
+      headers.etag = `"${createHash("sha1").update(body).digest("base64url")}"`;
+      if (req.headers["if-none-match"] === headers.etag) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+    }
+    if (body.length < compressAbove || !/\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
+      res.writeHead(status, headers);
+      res.end(body);
+      return;
+    }
+    zlib.gzip(body, { level: 6 }, (error, zipped) => {
+      if (res.destroyed) return;
+      if (error) {
+        res.writeHead(status, headers);
+        res.end(body);
+        return;
+      }
+      res.writeHead(status, { ...headers, "content-encoding": "gzip", vary: "accept-encoding" });
+      res.end(zipped);
+    });
+  };
+}
+
+function bridgeProjectCache(client) {
   const HELD_PROJECTS = 4;
   const heldProjects = new Map();
   async function readHeld(owner) {
@@ -128,10 +138,20 @@ async function startMobileBridge({
     const state = held.project.state;
     if (typeof payload.version === "number") {
       if (payload.resync || payload.epoch !== held.epoch || payload.base !== held.version) heldProjects.delete(owner);
-      else Object.assign(held, { version: payload.version, project: { ...held.project, state: applyStatePatch(state, payload.patch) } });
+      else
+        Object.assign(held, {
+          version: payload.version,
+          project: {
+            ...held.project,
+            state: applyStatePatch(state, payload.patch),
+          },
+        });
     } else if (payload.state) heldProjects.delete(owner);
     else if (payload.event?.type === "subagent-update")
-      held.project = { ...held.project, state: applyAgentEvent(state, {}, owner, payload.chatId, payload.event).state };
+      held.project = {
+        ...held.project,
+        state: applyAgentEvent(state, {}, owner, payload.chatId, payload.event).state,
+      };
   }
   const SNAPSHOT_HISTORY = 8;
   const snapshotEpoch = randomUUID();
@@ -151,6 +171,89 @@ async function startMobileBridge({
     }
     return { epoch: snapshotEpoch, version, snapshot: result };
   }
+  return { changes, heldProjects, heldProject, readHeld, followState, numberSnapshot };
+}
+function signal(entry, type, delay = LIVE_DELAY[type]) {
+  entry.kinds.add(type);
+  const due = Date.now() + delay;
+  if (entry.timer && entry.due <= due) return;
+  clearTimeout(entry.timer);
+  entry.due = due;
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    const types = SIGNAL_ORDER.filter((kind) => entry.kinds.has(kind));
+    if (entry.kinds.has("project")) types.push("project");
+    else if (entry.kinds.has("runs")) types.push("runs");
+    entry.kinds.clear();
+    if (entry.socket.readyState === WebSocket.OPEN) for (const type of types) entry.socket.send(JSON.stringify({ type }));
+  }, delay);
+}
+
+function bridgeFleetPolicy(fleetAccess, fleetPullRequests, notify) {
+  const { HEADER: fleetHeader, createFleetPolicy } = require("./fleet-policy.cjs");
+  const { isSealed } = require("./sealed-channel.cjs");
+  const policies = new Map();
+  function fleetPolicy(req) {
+    const key = req.headers[fleetHeader];
+    if (!key) return null;
+    if (!isSealed(req) || typeof key !== "string") throw failure(403, "Invalid Fleet connection.");
+    if (!fleetAccess?.(key, "phone")) {
+      fleetPolicy.drop(key);
+      throw failure(403, "Fleet access expired.");
+    }
+    if (!policies.has(key))
+      policies.set(
+        key,
+        createFleetPolicy(
+          () => fleetAccess?.(key, "phone"),
+          fleetPullRequests,
+          () => notify(policies.get(key)),
+        ),
+      );
+    return policies.get(key);
+  }
+
+  fleetPolicy.drop = (key) => {
+    policies.get(key)?.close();
+    policies.delete(key);
+  };
+  fleetPolicy.close = () => {
+    for (const key of policies.keys()) fleetPolicy.drop(key);
+  };
+  return fleetPolicy;
+}
+
+function confinedMedia(confine) {
+  if (!confine) return undefined;
+  return async (scope, file) => {
+    await confine.check(scope);
+    await confine.check(file, { uploads: true });
+  };
+}
+async function startMobileBridge({
+  dataDir,
+  port = 8787,
+  token,
+  compressAbove = 1024,
+  pingMs = 25000,
+  queueWaitMs = MAX_WAIT,
+  allowedRoot,
+  attachmentQuota = ATTACHMENT_QUOTA,
+  phoneRoutes,
+  fleetAccess,
+  fleetPullRequests,
+}) {
+  if (!/^[a-f0-9]{64}$/.test(token ?? "")) throw new Error("Bridge token must be 32 random bytes encoded as hex");
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid bridge port");
+  const confine = allowedRoot === undefined ? null : createConfinement({ allowedRoot, uploadsDir: path.join(dataDir, "mobile-attachments") });
+  if (!Number.isSafeInteger(attachmentQuota) || attachmentQuota < 0) throw new Error("Invalid attachment quota");
+  await confine?.root();
+  const expected = Buffer.from(`Bearer ${token}`);
+  const client = await connect({ dataDir });
+  const hostRuns = sharedRead(() => client.call("chat:runs"));
+  await client.call("daemon:state-patches", [{ transcripts: false, archivedSubagents: false, messages: false }]).catch(() => {});
+  const validScope = (owner) => typeof owner === "string" && (isLinkScopeKey(owner) || path.isAbsolute(owner));
+  const { changes, heldProjects, heldProject, readHeld, followState, numberSnapshot } = bridgeProjectCache(client);
   async function withMessages(owner, scope, { marks = false } = {}) {
     const read = await client.call("chat:all-messages", [owner, { marks, withState: true }]);
     const fill = (item) => {
@@ -168,7 +271,14 @@ async function startMobileBridge({
     return {
       link: {
         ...link,
-        projects: link.link.projectIds.map((id) => projects.find((project) => project.id === id) ?? { id, path: "", name: "Unavailable Project" }),
+        projects: link.link.projectIds.map(
+          (id) =>
+            projects.find((project) => project.id === id) ?? {
+              id,
+              path: "",
+              name: "Unavailable Project",
+            },
+        ),
       },
     };
   }
@@ -239,28 +349,18 @@ async function startMobileBridge({
     if (closed) throw failure(503, "Bridge is closing");
   }
   const live = new Set();
-  const wss = new WebSocketServer({ noServer: true, clientTracking: false, perMessageDeflate: false, maxPayload: 4096 });
-  function signal(entry, type, delay = LIVE_DELAY[type]) {
-    entry.kinds.add(type);
-    const due = Date.now() + delay;
-    if (entry.timer && entry.due <= due) return;
-    clearTimeout(entry.timer);
-    entry.due = due;
-    entry.timer = setTimeout(() => {
-      entry.timer = null;
-      const types = SIGNAL_ORDER.filter((kind) => entry.kinds.has(kind));
-      if (entry.kinds.has("project")) types.push("project");
-      else if (entry.kinds.has("runs")) types.push("runs");
-      entry.kinds.clear();
-      if (entry.socket.readyState === WebSocket.OPEN) for (const type of types) entry.socket.send(JSON.stringify({ type }));
-    }, delay);
-  }
+  const wss = new WebSocketServer({
+    noServer: true,
+    clientTracking: false,
+    perMessageDeflate: false,
+    maxPayload: 4096,
+  });
   function drop(entry) {
     live.delete(entry);
     clearTimeout(entry.timer);
     clearInterval(entry.heartbeat);
   }
-  function accept(socket, projectPath) {
+  function accept(socket, projectPath, policy) {
     if (closed) {
       socket.close(1001, "Mobile host stopped");
       return;
@@ -270,7 +370,15 @@ async function startMobileBridge({
       drop(oldest);
       oldest.socket.close(1013, "Too many live connections");
     }
-    const entry = { socket, projectPath, kinds: new Set(), timer: null, due: 0, alive: true };
+    const entry = {
+      socket,
+      projectPath,
+      policy,
+      kinds: new Set(),
+      timer: null,
+      due: 0,
+      alive: true,
+    };
     entry.heartbeat = setInterval(() => {
       if (!entry.alive) {
         drop(entry);
@@ -292,6 +400,7 @@ async function startMobileBridge({
     hostRuns.changed();
     followState(channel, payload);
     for (const entry of live) {
+      if (entry.policy && !entry.policy.event(channel, payload)) continue;
       const immediate = SIGNALS[channel] ?? (confine ? undefined : OWNER_SIGNALS[channel]) ?? librarySignal(channel, payload, entry);
       if (immediate) signal(entry, immediate, 0);
       if (channel === "pull-requests:changed") signal(entry, "pulls", LIVE_DELAY.project);
@@ -312,22 +421,32 @@ async function startMobileBridge({
   });
   async function serveMedia(target, res) {
     const { handle, type, size } = await openMedia(
-      { scope: target.searchParams.get("projectPath"), requested: target.searchParams.get("path") },
+      {
+        scope: target.searchParams.get("projectPath"),
+        requested: target.searchParams.get("path"),
+      },
       {
         dataDir,
         scopeRoots,
         chatImage: (scope, file) => client.call("project:chat-image", [scope, file]),
-        check: confine
-          ? async (scope, file) => {
-              await confine.check(scope);
-              await confine.check(file, { uploads: true });
-            }
-          : undefined,
+        check: confinedMedia(confine),
       },
     );
     try {
-      res.writeHead(200, { "content-type": type, "content-length": size, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
-      await pipeline(handle.createReadStream({ start: 0, end: Math.max(size - 1, 0), autoClose: true }), res);
+      res.writeHead(200, {
+        "content-type": type,
+        "content-length": size,
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+      });
+      await pipeline(
+        handle.createReadStream({
+          start: 0,
+          end: Math.max(size - 1, 0),
+          autoClose: true,
+        }),
+        res,
+      );
     } catch (error) {
       await handle.close().catch(() => {});
       if (res.headersSent) {
@@ -337,7 +456,11 @@ async function startMobileBridge({
       throw error;
     }
   }
+  const fleetPolicy = bridgeFleetPolicy(fleetAccess, fleetPullRequests, (policy) => {
+    for (const entry of live) if (entry.policy === policy) signal(entry, "pr-list", 0);
+  });
   const routes = createMobileRoutes({
+    fleetPolicy,
     readScope,
     hostRuns,
     withMessages,
@@ -350,35 +473,10 @@ async function startMobileBridge({
     attachmentQuota,
     phoneRoutes,
     serveMedia,
+    dataDir,
   });
   const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 8192 }, (req, res) => {
-    const reply = (status, value, { etag = false } = {}) => {
-      const body = JSON.stringify({ v: 1, ...value });
-      const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
-      if (etag && status === 200) {
-        headers.etag = `"${createHash("sha1").update(body).digest("base64url")}"`;
-        if (req.headers["if-none-match"] === headers.etag) {
-          res.writeHead(304, headers);
-          res.end();
-          return;
-        }
-      }
-      if (body.length < compressAbove || !/\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
-        res.writeHead(status, headers);
-        res.end(body);
-        return;
-      }
-      zlib.gzip(body, { level: 6 }, (error, zipped) => {
-        if (res.destroyed) return;
-        if (error) {
-          res.writeHead(status, headers);
-          res.end(body);
-          return;
-        }
-        res.writeHead(status, { ...headers, "content-encoding": "gzip", vary: "accept-encoding" });
-        res.end(zipped);
-      });
-    };
+    const reply = bridgeReply(req, res, compressAbove);
     void (async () => {
       admit(req);
       await slot(res);
@@ -388,6 +486,7 @@ async function startMobileBridge({
       }
       try {
         const target = new URL(req.url, url);
+        fleetPolicy(req)?.route(req.method, target);
         let result;
         const route = req.method === "GET" ? routes.get[target.pathname] : undefined;
         if (route) {
@@ -407,6 +506,7 @@ async function startMobileBridge({
   server.on("upgrade", (req, socket, head) => {
     socket.on("error", () => {});
     let projectPath;
+    let policy;
     const refuse = (error) => {
       const status = error.status ?? 400;
       const body = JSON.stringify({ v: 1, error: { message: error.message } });
@@ -417,6 +517,8 @@ async function startMobileBridge({
     try {
       admit(req, LIVE_ORIGIN);
       const target = new URL(req.url, url);
+      policy = fleetPolicy(req);
+      policy?.route("GET", target);
       if (target.pathname !== "/live") throw failure(404, "Unknown endpoint");
       projectPath = target.searchParams.get("projectPath");
       if (!(projectPath === "" && !confine) && !validScope(projectPath)) throw failure(400, "Choose a valid Project or Link");
@@ -425,18 +527,19 @@ async function startMobileBridge({
       return;
     }
     if (!confine) {
-      wss.handleUpgrade(req, socket, head, (ws) => accept(ws, projectPath));
+      wss.handleUpgrade(req, socket, head, (ws) => accept(ws, projectPath, policy));
       return;
     }
     confine
       .check(projectPath)
       .then(() => {
         if (closed) throw failure(503, "Bridge is closing");
-        wss.handleUpgrade(req, socket, head, (ws) => accept(ws, projectPath));
+        wss.handleUpgrade(req, socket, head, (ws) => accept(ws, projectPath, policy));
       })
       .catch(refuse);
   });
   async function close() {
+    fleetPolicy.close();
     closed ??= new Promise((resolve) => {
       for (const turn of waiting.slice()) turn.reject(failure(503, "Bridge is closing"));
       server.close(resolve);
@@ -467,6 +570,6 @@ async function startMobileBridge({
     await close();
     throw error;
   }
-  return { url, close, lost };
+  return { url, close, lost, dropFleetDevice: fleetPolicy.drop };
 }
 module.exports = { startMobileBridge, forPhone, forChatList, runsForPhone, projectRuns, projectRunsForPhone, sharedRead, METHODS };

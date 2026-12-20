@@ -54,7 +54,7 @@ test("replacement and Stop reject late output and stop only the side session", a
   assert.equal(sessions[1].closed, true);
 });
 
-test("completion closes its process, retains a readable answer, and a later ask takes fresh context", async (t) => {
+test("completion closes its process, retains a readable answer, and a later ask takes fresh context and its own tools", async (t) => {
   let context = "First context";
   const f = fixture(t, { contextFor: async () => ({ provider: "kiro", model: "m", transcript: context }) });
   await f.btw.ask(request);
@@ -65,10 +65,12 @@ test("completion closes its process, retains a readable answer, and a later ask 
   await waitUntil(() => f.sessions[0].closed);
   assert.equal(f.btw.read(request.chatId).text, "Answer");
   context = "New context";
-  await f.btw.ask(request);
+  const tool = { name: "orchestrator_propose_idea", readOnly: true };
+  await f.btw.ask(request, { tools: [tool] });
   await waitUntil(() => f.sessions[1]?.turns.length);
   assert.match(f.sessions[1].turns[0].prompt, /New context/);
   assert.doesNotMatch(f.sessions[1].turns[0].prompt, /First context/);
+  assert.deepEqual([f.sessions[0].options.tools, f.sessions[1].options.tools], [[], [tool]]);
 });
 
 test("Stop during launch closes the new process before sending a prompt", async (t) => {
@@ -109,3 +111,56 @@ for (const provider of ["claude", "codex"]) {
     assert.equal(f.sessions[0].turns[0].prompt, request.prompt);
   });
 }
+
+test("a dismissal clears only the answer it was shown, never a newer one from another device", async (t) => {
+  const { btw, sessions } = fixture(t);
+  const shown = await btw.ask(request);
+  await waitUntil(() => sessions[0]?.turns.length);
+  sessions[0].options.emit({ type: "text-delta", text: "First answer" });
+  sessions[0].options.emit({ type: "turn-completed" });
+  const newer = await btw.ask({ ...request, prompt: "Asked on the phone" });
+  await waitUntil(() => sessions[1]?.turns.length);
+  sessions[1].options.emit({ type: "text-delta", text: "Newer answer" });
+  sessions[1].options.emit({ type: "turn-completed" });
+  const stale = await btw.stop(request.chatId, { clear: true, requestId: shown.requestId });
+  assert.equal(stale.requestId, newer.requestId);
+  assert.equal(btw.read(request.chatId).text, "Newer answer");
+  assert.equal(btw.read(request.chatId).status, "completed");
+  assert.equal(await btw.stop(request.chatId, { clear: true, requestId: newer.requestId }), null);
+  assert.equal(btw.read(request.chatId), null);
+});
+
+test("an idle ask leaves the owner's side question running, even one still loading its context", async (t) => {
+  let release;
+  const loading = new Promise((resolve) => (release = resolve));
+  let calls = 0;
+  const f = fixture(t, {
+    contextFor: async () => {
+      calls += 1;
+      if (calls === 1) await loading;
+      return { provider: "claude", model: "model", transcript: "Saved context" };
+    },
+  });
+  const owner = f.btw.ask(request);
+  const automatic = f.btw.ask({ ...request, prompt: "Look for follow-ups" }, { idle: true });
+  release();
+  assert.equal((await owner).question, "What is this?");
+  assert.equal(await automatic, null);
+  await waitUntil(() => f.sessions[0]?.turns.length);
+  assert.equal(f.btw.read(request.chatId).status, "running");
+  assert.equal(f.sessions.length, 1);
+  assert.equal(f.sessions[0].closed, false);
+});
+
+test("an idle ask leaves an answer the owner hasn't dismissed, and runs once it's gone", async (t) => {
+  const f = fixture(t);
+  const automatic = () => f.btw.ask({ ...request, prompt: "Look for follow-ups" }, { idle: true });
+  const { requestId } = await f.btw.ask(request);
+  await waitUntil(() => f.sessions[0]?.turns.length);
+  f.sessions[0].options.emit({ type: "text-delta", text: "The answer" });
+  f.sessions[0].options.emit({ type: "turn-completed" });
+  assert.equal(await automatic(), null);
+  assert.deepEqual([f.btw.read(request.chatId).requestId, f.btw.read(request.chatId).text], [requestId, "The answer"]);
+  await f.btw.stop(request.chatId, { clear: true });
+  assert.equal((await automatic()).question, "Look for follow-ups");
+});

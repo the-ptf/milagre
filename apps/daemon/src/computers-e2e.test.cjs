@@ -318,7 +318,9 @@ test("the window's routing drives a real Mac: its Project and chats named by com
   const uncached = await call("computers:invoke", id, "chat:messages", [projectKey, chatId + 99, { turns: 20 }]);
   assert.deepEqual(uncached.messages, [], "a chat with no copy reads empty");
   assert.ok(Date.now() - started < 8000, "and promptly, without waiting on the offline computer");
-  await assert.rejects(call("computers:invoke", id, "chat:patch", [projectKey, chatId, { title: "x" }]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", id, "chat:patch", [projectKey, chatId, { title: "x" }]), {
+    message: "studio is offline. Your command was not sent.",
+  });
   // Opening a remote Project goes only to the computer: this Mac's own recent-projects list is written by its own host.
   await assert.rejects(fs.stat(path.join(dataDir, "recent-projects.json")), { code: "ENOENT" });
   await call("computers:remove", id);

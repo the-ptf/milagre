@@ -16,10 +16,7 @@ const ipcRenderer = {
   /** @type {typeof electronIpc.invoke} */
   invoke: (channel, ...args) => (hostConnected ? electronIpc.invoke(channel, ...args) : hostReady.then(() => electronIpc.invoke(channel, ...args))),
   /** @type {typeof electronIpc.send} */
-  send: (channel, ...args) => {
-    if (hostConnected) electronIpc.send(channel, ...args);
-    else void hostReady.then(() => electronIpc.send(channel, ...args));
-  },
+  send: (channel, ...args) => void (hostConnected ? electronIpc.send(channel, ...args) : hostReady.then(() => electronIpc.send(channel, ...args))),
 };
 
 const NOT_REMOTE = "Not available on a remote computer";
@@ -35,7 +32,6 @@ const LOCAL_ONLY = new Set([
   "runtime:restart-host",
   "chat:limit-switch",
   "agent:update-cli",
-  "agent:provider-updates",
   "linear:connect",
   "linear:cancel",
   "linear:disconnect",
@@ -56,6 +52,7 @@ const LOCAL_ONLY_PREFIXES = [
   "canvas:",
   "computers:",
   "devices:",
+  "fleet:",
   "editor:",
   "image:",
   "floating-inbox:",
@@ -91,30 +88,13 @@ function simulatorBridge(invoke) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "simulators" | "baguette">}
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats" | "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
  */
-function simulatorBridges(invoke) {
-  return { simulators: simulatorBridge(invoke), baguette: { status: () => invoke("baguette:status") } };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats">}
- */
-function chatSearchBridge(invoke) {
+function chatActionsBridge(invoke, listen) {
   return {
     searchChats: (scope, query, options) => invoke("chat:search", scope, query, options),
     searchAllChats: (query, options) => invoke("chats:search", query, options),
-  };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
- */
-function makeSideQuestionBridge(invoke, listen) {
-  return {
     deleteChat: (projectPath, sessionId) => invoke("chat:delete", projectPath, sessionId),
     forkChat: (projectPath, sessionId, options) => invoke("chat:fork", projectPath, sessionId, options),
 
@@ -142,11 +122,13 @@ function backgroundAgentBridge(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "getInstallOutcome" | "installProviderOffer" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
  */
 function cliUpdateBridge(invoke, listen) {
   return {
     getProviderUpdates: () => invoke("agent:provider-updates"),
+    installProviderOffer: (provider, version, requestId) => invoke("agent:install-offer", provider, version, requestId),
+    getInstallOutcome: (requestId) => invoke("agent:install-outcome", requestId),
     updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
     onProviderUpdatesChanged: (callback) => listen("provider-updates:changed", () => callback()),
     onCliProgress: (callback) => listen("agent:cli-progress", callback),
@@ -156,13 +138,14 @@ function cliUpdateBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "onAccountsChanged" | "connectors" | "secrets">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "renameAccount" | "onAccountsChanged" | "connectors" | "secrets">}
  */
 function accountsBridge(invoke, listen) {
   return {
     listAccounts: (refresh = false) => invoke("accounts:list", refresh),
     accountAction: (action, provider, value) => invoke(`accounts:${action}`, provider, value),
     submitAccountCode: (provider, accountId, code) => invoke("accounts:code", provider, accountId, code),
+    renameAccount: (provider, accountId, label) => invoke("accounts:rename", provider, accountId, label),
     onAccountsChanged: (callback) => listen("accounts:changed", () => callback()),
     connectors: connectorsBridge(invoke, listen),
     secrets: secretsBridge(invoke, listen),
@@ -192,17 +175,25 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "startRealtimeCall" | "runRealtimeTool" | "recordRealtimeTurn" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator" | "resolveIdea">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
+    fleetSetting: (enabled) => invoke("fleet:setting", enabled),
+    onFleetSetting: (callback) => listen("fleet:setting", callback),
+    fleetCommand: (action) => invoke("fleet:command", action),
+    fleetConnect: (id) => invoke("fleet:connect", id),
     readBabysitSettings: () => invoke("babysit:settings:read"),
     saveBabysitSettings: (patch) => invoke("babysit:settings:save", patch),
     onBabysitSettings: (callback) => listen("babysit:settings", callback),
+    readBabysitStatus: (chatId) => invoke("babysit:status", chatId),
+    babysitAct: (chatId, action, input) => invoke("babysit:act", chatId, action, input),
+    onBabysitChanged: (callback) => listen("babysit:changed", callback),
     readDoneSettings: () => invoke("done:settings:read"),
     saveDoneSettings: (patch) => invoke("done:settings:save", patch),
     onDoneSettings: (callback) => listen("done:settings", callback),
     resolveWorkSuggestion: (id, action) => invoke("orchestrator:suggestion:resolve", id, action),
+    resolveIdea: (messageId, action) => invoke("orchestrator:idea:resolve", messageId, action),
     readOrchestrator: () => invoke("orchestrator:read"),
     readOrchestratorProjects: () => invoke("orchestrator:projects"),
     readOrchestratorComputers: () => invoke("orchestrator:computers"),
@@ -213,6 +204,9 @@ function hostSettingsBridge(invoke, listen) {
     speakLine: (text, options) => invoke("voice:synthesize", text, options),
     cancelSpeech: () => invoke("voice:cancel"),
     warmOrchestratorCall: (options) => invoke("orchestrator:call:warm", options),
+    startRealtimeCall: (options) => invoke("orchestrator:realtime:start", options),
+    runRealtimeTool: (call, name, args) => invoke("orchestrator:realtime:tool", call, name, args),
+    recordRealtimeTurn: (call, heard, said) => invoke("orchestrator:realtime:turn", call, heard, said),
     openOrchestratorAssistant: () => invoke("orchestrator:assistant:open"),
     pickOrchestratorProject: (taskId, projectPath) => invoke("orchestrator:task:project", taskId, projectPath),
     showOrchestratorTaskInSidebar: (taskId, shown) => invoke("orchestrator:task:sidebar", taskId, shown),
@@ -227,6 +221,7 @@ function hostSettingsBridge(invoke, listen) {
     changeOrchestratorTaskChecks: (taskId, change) => invoke("orchestrator:task:checks", taskId, change),
     messageOrchestratorTask: (taskId, text) => invoke("orchestrator:task:message", taskId, text),
     readOrchestratorMessageImages: (messageId) => invoke("orchestrator:message:images", messageId),
+    stopOrchestratorMessage: (messageId) => invoke("orchestrator:message:stop", messageId),
     importOrchestratorMemory: () => invoke("orchestrator:memory:import"),
     saveOrchestratorMemory: (notes) => invoke("orchestrator:memory:save", notes),
     forgetOrchestratorMemory: () => invoke("orchestrator:memory:forget"),
@@ -297,17 +292,6 @@ function connectorsBridge(invoke, listen) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "revealInFolder" | "revealFile">}
- */
-function revealBridges(invoke) {
-  return {
-    revealInFolder: (folder) => invoke("project:reveal", folder),
-    revealFile: (root, file) => invoke("file:reveal", { root, path: file }),
-  };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (...args: any[]) => void) => () => void} listen
  * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readPullRequest" | "readPullRequests" | "readPullRequestSnapshot" | "listOpenPullRequests" | "listPullRequests" | "readPullRequestChecks" | "onPullRequestsChanged" | "onPullRequestListChanged" | "readPrReview" | "readPrReviewCounts" | "fixPrReviewFinding" | "setPrReviewStatus" | "readPrReviewSettings" | "savePrReviewSettings" | "onPrReviewsChanged" | "onPrReviewSettings">}
  */
@@ -338,7 +322,7 @@ function pullRequestBridges(invoke, listen) {
  */
 function issueBridges(invoke) {
   return {
-    listLinearIssues: (query, options) => invoke("linear:issues", { query, fresh: options?.fresh === true, workspace: options?.workspace }),
+    listLinearIssues: (query, opts) => invoke("linear:issues", { query, today: opts?.today, fresh: opts?.fresh === true, workspace: opts?.workspace }),
     readWorktreeLinearIssues: (projectPath) => invoke("linear:worktree-issues", projectPath),
     listGithubIssues: (projectPath, query, options) => invoke("github:issues", { projectPath, query, fresh: options?.fresh === true }),
   };
@@ -409,7 +393,6 @@ function computerUseBridge(invoke, listen) {
  */
 function makeBridge(invoke, listen, send) {
   return {
-    ...simulatorBridges(invoke),
     chatDocuments: chatDocumentsBridge(invoke, listen),
     computerUse: computerUseBridge(invoke, listen),
     simlock: {
@@ -504,7 +487,7 @@ function makeBridge(invoke, listen, send) {
     onAutoUpdate: (callback) => listen("app-update:auto", callback),
     readHostUpdate: () => invoke("app-update:state"),
     checkHostUpdate: () => invoke("app-update:check"),
-    installHostUpdate: () => invoke("app-update:install"),
+    installHostUpdate: (version) => (version === undefined ? invoke("app-update:install") : invoke("app-update:install-version", version)),
     readComputerResources: (options) => invoke("computer:resources:read", options),
     readIdleWorktrees: () => invoke("storage:worktrees"),
     removeIdleWorktree: (request) => invoke("storage:remove-worktree", request),
@@ -557,7 +540,6 @@ function makeBridge(invoke, listen, send) {
     onWorktreeRenamed: (callback) => listen("worktree:renamed", callback),
     refreshDiffs: (projectPath, worktreeIds) => invoke("worktree:refresh-diffs", projectPath, worktreeIds),
     ...pullRequestBridges(invoke, listen),
-    ...revealBridges(invoke),
     copyImage: (file) => invoke("image:copy", file),
     saveImage: (file, name) => invoke("image:save", file, name),
     showImageMenu: (file, name) => invoke("image:menu", file, name),
@@ -661,7 +643,7 @@ function makeBridge(invoke, listen, send) {
     patchChat: (projectPath, sessionId, patch) => invoke("chat:patch", projectPath, sessionId, patch),
 
     detachChat: (projectPath, sessionId) => invoke("chat:detach", projectPath, sessionId),
-    ...makeSideQuestionBridge(invoke, listen),
+    ...chatActionsBridge(invoke, listen),
     archiveSubagent: (projectPath, sessionId, id, archived) => invoke("chat:archive-subagent", projectPath, sessionId, id, archived),
     archiveFinishedSubagents: (projectPath, sessionId) => invoke("chat:archive-finished-subagents", projectPath, sessionId),
     addGitNote: (chatId, body) => invoke("chat:git-note", chatId, body),
@@ -670,7 +652,6 @@ function makeBridge(invoke, listen, send) {
     getMessage: (scope, id) => invoke("chat:message", scope, id),
     readState: (scope) => invoke("state:read", scope),
     readChatMessages: (scope, chatId, options) => invoke("chat:messages", scope, chatId, options),
-    ...chatSearchBridge(invoke),
     readSubagent: (scope, chatId, agentId) => invoke("chat:subagent", scope, chatId, agentId),
     readTaskOutput: (chatId, taskId) => invoke("chat:task-output", chatId, taskId),
     listAccountScopes: () => invoke("accounts:scopes"),
@@ -697,7 +678,7 @@ function makeBridge(invoke, listen, send) {
     setReleaseChannel: (channel) => invoke("update:set-channel", channel),
     getAppIcon: () => invoke("app-icon:get"),
     setAppIcon: (icon) => invoke("app-icon:set", icon),
-    installUpdate: () => invoke("update:install"),
+    installUpdate: (version) => (version === undefined ? invoke("update:install") : invoke("update:install-version", version)),
     onUpdateState: (callback) => listen("update:state", callback),
     getPhoneStatus: () => invoke("phone:status"),
     setPhoneEnabled: (enabled) => invoke("phone:set-enabled", enabled),
@@ -778,9 +759,8 @@ function dispatchComputerEvent(_event, event) {
   if (set) for (const callback of Array.from(set)) callback(event.payload);
 }
 function syncComputerListener() {
-  const wanted = computerSubscribers.size > 0 || anyComputerSubscribers.size > 0;
   ipcRenderer.removeListener("computers:event", dispatchComputerEvent);
-  if (wanted) ipcRenderer.on("computers:event", dispatchComputerEvent);
+  if (computerSubscribers.size > 0 || anyComputerSubscribers.size > 0) ipcRenderer.on("computers:event", dispatchComputerEvent);
 }
 /** @param {string} id @param {string} channel @param {(payload: any) => void} callback */
 function listenComputer(id, channel, callback) {
@@ -853,6 +833,7 @@ async function takeChatLinks(callback) {
 /** @type {Window["milagre"] & import("../app/src/lib/chat-link-open").ChatLinkBridge} */
 const bridge = {
   ...local,
+  holdUpdateQuit: (pending) => ipcRenderer.sendSync("update:hold-quit", pending),
   on: remote,
   computers: {
     list: () => ipcRenderer.invoke("computers:list"),
@@ -861,6 +842,7 @@ const bridge = {
     cancelAdd: () => ipcRenderer.invoke("computers:cancel-add"),
     rename: (id, name) => ipcRenderer.invoke("computers:rename", id, name),
     remove: (id) => ipcRenderer.invoke("computers:remove", id),
+    redial: (id) => ipcRenderer.invoke("computers:redial", id),
     setEnabled: (on) => ipcRenderer.invoke("computers:set-enabled", on),
     invoke: (id, method, args) => ipcRenderer.invoke("computers:invoke", id, method, args),
     remember: (id, entry) => ipcRenderer.invoke("computers:remember", id, entry),
@@ -874,7 +856,7 @@ const bridge = {
     void takeChatLinks(callback);
     return stop;
   },
-  onComputerAddPending: (callback) => listenHere("computers:pending", () => callback()),
+  onComputerAddPending: (callback) => listenHere("computers:pending", (payload) => callback(typeof payload?.code === "string" ? payload.code : null)),
   onComputerEvent: (callback) => listenAnyComputer(callback),
   dictation: {
     status: () => ipcRenderer.invoke("app:dictation-status"),
@@ -912,6 +894,7 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   onOpenTab: (callback) => listenHere("browser-panel:open-tab", callback),
   onKey: (callback) => listenHere("browser-panel:key", callback),
   onViewed: (callback) => listenHere("browser-panel:viewed", callback),
+  onHistory: (callback) => listenHere("browser-panel:history", callback),
   onOpenUrl: (callback) => listenHere("browser-panel:open-url", callback),
   onClosePage: (callback) => listenHere("browser-panel:close-page", callback),
   onCloseChatPages: (callback) => listenHere("browser-panel:close-chat-pages", callback),
@@ -941,24 +924,29 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   openPrivacySettings: (pane) => windowOnly("browser-panel:open-privacy-settings", pane),
 });
 
+contextBridge.exposeInMainWorld("milagreHaptics", { tap: () => electronIpc.send("haptics:tap") });
+
 contextBridge.exposeInMainWorld("milagrePreferences", {
   get: (key) => ipcRenderer.sendSync("preferences:storage", "get", key),
   set: (key, value) => ipcRenderer.sendSync("preferences:storage", "set", key, value),
-  onChanged: (listener) => {
-    ipcRenderer.on("preferences:changed", (_event, change) => listener(change));
-  },
+  onChanged: (listener) => void ipcRenderer.on("preferences:changed", (_event, change) => listener(change)),
 });
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "isTaskChat" | "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette" | "revealInFolder" | "revealFile">}
  */
 function utilityBridge(invoke) {
   return {
+    isTaskChat: (projectPath, sessionId, taskId) => invoke("chat:task-target", projectPath, sessionId, taskId),
+    simulators: simulatorBridge(invoke),
+    baguette: { status: () => invoke("baguette:status") },
     validation: validationBridge(invoke),
     dictationCorrections: (cwd) => invoke("dictation:corrections", cwd),
     setDictationCorrection: (cwd, heard, spelling) => invoke("dictation:correct", cwd, heard, spelling),
     readAttachment: (file) => invoke("attachment:preview", file),
     readAttachmentChunk: (file, offset, version = "") => invoke("attachment:read", file, offset, version),
+    revealInFolder: (folder) => invoke("project:reveal", folder),
+    revealFile: (root, file) => invoke("file:reveal", { root, path: file }),
   };
 }

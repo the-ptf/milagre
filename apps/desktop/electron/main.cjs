@@ -5,6 +5,7 @@ const { createEditorOpener } = require("./editor-open.cjs");
 const { createHostMethods } = require("./host-methods.cjs");
 const { createMainWindow } = require("./main-window.cjs");
 const { registerQuitFlow } = require("./quit-flow.cjs");
+const { registerHaptics } = require("./haptics.cjs");
 const {
   app,
   clipboard,
@@ -38,6 +39,19 @@ function hasOpenedProjectsBefore() {
 }
 const { pathToFileURL } = require("node:url");
 const { connectDesktopRuntime } = require("./daemon-runtime.cjs");
+const { ANGELO_NOTICE_PREFIX } = require("@milagre/shared/orchestrator");
+const angeloNotice = (notice) => String(notice?.requestId ?? "").startsWith(ANGELO_NOTICE_PREFIX);
+
+/**
+ * The notice to show for a host event, this computer's or a paired one's: a waiting notice follows Notify when waiting. A
+ * reply from this computer's Angelo follows Notify when done, which the notifier checks; another computer's Angelo isn't
+ * the conversation this one opens.
+ */
+function waitingNotice(channel, payload, notifyWhenWaiting) {
+  if (channel === "computers:event")
+    return payload.channel === "notification:waiting" && notifyWhenWaiting && !angeloNotice(payload.payload) ? payload.payload : null;
+  return channel === "notification:waiting" && (notifyWhenWaiting || angeloNotice(payload)) ? payload : null;
+}
 const { ensureDaemon } = require("@milagre/daemon/bootstrap");
 const { loadLoginEnvironment } = require("@milagre/core/agents/environment");
 const { detectEditors, openInEditor, requireWorktreeRoot } = require("@milagre/core/editors");
@@ -253,7 +267,6 @@ async function startDesktop() {
     windows: () => BrowserWindow.getAllWindows(),
     setDockIcon: (image) => background.setDockIcon(image),
   });
-  const appIcon = appIcons.store;
   const { createReleaseChannelStore, prepareUpdater } = require("./release-channel.cjs");
   const { createAppUpdates, createAutoInstall, deferUpdater, stageNativeUpdate, watchAppUpdates } = require("./app-updates.cjs");
   const updateLog = require("./update-log.cjs").createUpdateLog(path.join(app.getPath("userData"), "updates.log"));
@@ -262,13 +275,13 @@ async function startDesktop() {
     loaded.logger = updateLog.logger;
     return loaded;
   });
-  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json") });
+  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json"), version: app.getVersion() });
   const updates = createAppUpdates({
     updater,
     enabled: app.isPackaged,
     prepare: () => prepareUpdater(updater.loaded(), releaseChannel.get()),
     stage: () => (process.platform === "darwin" ? stageNativeUpdate(updater.loaded(), require("electron").autoUpdater) : Promise.resolve()),
-    stopHost: () => runtime.close({ stopHost: true }),
+    stopHost: () => stopForUpdate(),
     resumeHost: () => runtime.reopen(),
     prepareQuit: () => prepareQuit(),
     relaunch: () => {
@@ -292,6 +305,7 @@ async function startDesktop() {
     return next;
   });
   ipcMain.handle("update:install", () => updates.install());
+  ipcMain.handle("update:install-version", (_event, version) => updates.installVersion(version));
   const readAutoUpdate = () =>
     void runtime
       ?.invoke("app-update:auto:read", [])
@@ -315,7 +329,7 @@ async function startDesktop() {
           .invoke("computers:browser-pages", [
             {
               port: request.port,
-              prefix: request.prefix,
+              prefix: request.remotePrefix,
               pages: remote.map((page) => ({ id: page.id, chatKey: page.chatId, title: page.title, url: page.url })),
             },
           ])
@@ -516,7 +530,6 @@ async function startDesktop() {
         }
         if (channel === "computers:event") {
           if (payload.channel === "agent:event") notifier.observe(payload.payload.chatId, payload.payload.event);
-          if (payload.channel === "notification:waiting" && notifyWhenWaiting && notificationsSupported()) notifier.notify(payload.payload);
         }
         routeBrowserPanelClose(channel, payload, {
           closePage: (chatKey, targetId) => panelPages.closePage(chatKey, targetId),
@@ -525,7 +538,8 @@ async function startDesktop() {
         });
         if (channel === "computers:forgotten") notifier.forgetComputer(payload.computerId);
         if (channel === "agent:event") notifier.observe(payload.chatId, payload.event);
-        if (channel === "notification:waiting" && notifyWhenWaiting && notificationsSupported()) notifier.notify(payload);
+        const notice = waitingNotice(channel, payload, notifyWhenWaiting);
+        if (notice && notificationsSupported()) notifier.notify(notice);
         if (channel === "phone:paired") void deviceNotices.paired(payload);
         if (channel === "app-update:auto") updates.setAuto(payload?.autoUpdate === true);
         if (channel === "keybindings:changed" && payload?.rules) setForwardedRules(payload.rules);
@@ -656,7 +670,7 @@ async function startDesktop() {
       windowChrome,
       appIconFile,
       publicDir,
-      appIcon,
+      appIcon: appIcons.store,
       OPAQUE_BACKGROUND,
       hasOpenedProjectsBefore,
       simpleIntro,
@@ -698,7 +712,7 @@ async function startDesktop() {
     else void updates.check();
   });
 
-  const { prepareQuit, confirmQuit } = registerQuitFlow({
+  const { prepareQuit, confirmQuit, stopForUpdate } = registerQuitFlow({
     app,
     dialog,
     BrowserWindow,
@@ -713,6 +727,7 @@ async function startDesktop() {
     },
   });
 }
+registerHaptics(electron.ipcMain);
 void startDesktop().catch((error) => {
   console.error("Milagre could not start:", error);
   void app.whenReady().then(() => {

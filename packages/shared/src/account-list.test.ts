@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AccountsSnapshot, ProjectAccountScope } from "./model";
-import { accountRows, accountStatus, accountTitle, openAccounts, projectChoices, switchOrder, terminalRows, toggleTarget } from "./account-list.ts";
+import {
+  accountRows,
+  accountStatus,
+  accountTitle,
+  listedTerminalRows,
+  openAccounts,
+  projectChoices,
+  switchOrder,
+  terminalRows,
+  toggleTarget,
+} from "./account-list.ts";
 
 const snapshot: AccountsSnapshot = {
   providers: [
@@ -51,14 +61,60 @@ test("the terminal's own login reads as the CLI login, with its plan", () => {
   assert.equal(accountTitle("antigravity", snapshot.providers[1]!.accounts[0]!), "Antigravity · Main");
 });
 
+test("a renamed default account shows the name it was given, still as the CLI login", () => {
+  const cli = { ...snapshot.providers[0]!.accounts[0]!, label: "Personal", renamed: true as const };
+  assert.equal(accountTitle("codex", cli), "Codex · Personal");
+  assert.equal(accountStatus("codex", cli).label, "CLI login · Plus");
+  assert.equal(accountTitle("antigravity", { ...snapshot.providers[1]!.accounts[0]!, label: "Lab", renamed: true }), "Antigravity · Lab");
+});
+
 test("providers Milagre signs in are listed; the rest sit under the terminal section", () => {
   assert.deepEqual(
     accountRows(snapshot).map((row) => `${row.provider}:${row.account.id}:${row.isDefault}`),
-    ["codex:default:false", "codex:personal:true", "codex:work:false", "antigravity:default:true"],
+    ["codex:default:false", "codex:personal:true", "codex:work:false"],
+    "a provider that is not installed stays out of the list, even one Milagre installs; Add account offers it",
   );
+  const signedOut: AccountsSnapshot = {
+    providers: [
+      {
+        provider: "claude",
+        installed: true,
+        selectedId: "default",
+        accounts: [
+          { id: "default", provider: "claude", label: "Connected CLI account", state: "signed-out" },
+          { id: "work", provider: "claude", label: "Work", state: "signed-out" },
+        ],
+      },
+      {
+        provider: "opencode",
+        installed: true,
+        selectedId: "default",
+        accounts: [{ id: "default", provider: "opencode", label: "OpenCode", state: "signed-out" }],
+      },
+    ],
+  };
+  assert.deepEqual(
+    accountRows(signedOut).map((row) => row.account.id),
+    ["work"],
+    "a built-in login that is not signed in is hidden; an added account whose sign-in expired stays to re-authenticate",
+  );
+  assert.deepEqual(listedTerminalRows(signedOut), [], "a terminal provider is listed only while signed in");
   assert.deepEqual(
     terminalRows(snapshot).map((row) => `${row.provider}:${row.detail}`),
     ["kiro:k@x.dev", "grok:Not installed", "claude:Not installed"],
+  );
+  assert.deepEqual(
+    listedTerminalRows(snapshot).map((row) => row.provider),
+    ["kiro"],
+    "a terminal provider that is not installed stays out of the list; Add account still offers it",
+  );
+  const pi = (state: "ready" | "error" | "unknown"): AccountsSnapshot => ({
+    providers: [{ provider: "pi", installed: true, selectedId: "default", accounts: [{ id: "default", provider: "pi", label: "Pi", state }] }],
+  });
+  assert.deepEqual(
+    (["ready", "error", "unknown"] as const).map((state) => listedTerminalRows(pi(state)).length),
+    [1, 0, 0],
+    "Pi has no sign-in of its own: it is listed only once it has a model to run",
   );
 });
 

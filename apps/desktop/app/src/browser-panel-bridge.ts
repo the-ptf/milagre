@@ -21,6 +21,8 @@ export type BrowserPanelBridge = {
   onOpenTab: (callback: (request: { from: number; url: string }) => void) => () => void;
   /** ⌘L, ⌘R or ⌘W pressed inside the page with webContents id `from`. */
   onKey: (callback: (request: { from: number; key: "l" | "r" | "w" }) => void) => () => void;
+  /** A swipe on the window (a mouse's back or forward button through Logi Options+): -1 back, 1 forward, at window point x, y. */
+  onHistory?: (callback: (request: { step: -1 | 1; x: number; y: number }) => void) => () => void;
   /** The agent opened a page in a Chat's Browser panel (browser_open). */
   onOpenUrl?: (callback: (request: { chatKey: string; url: string }) => void) => () => void;
   onClosePage?: (callback: (request: { contentsId: number; chatKey: string }) => void) => () => void;

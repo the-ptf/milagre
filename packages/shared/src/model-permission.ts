@@ -3,7 +3,7 @@ import type { ModelProvider } from "./model.ts";
 
 export interface PermissionRequest {
   requestId: string;
-  kind: "command" | "edit" | "other" | "delegation" | "setup";
+  kind: "command" | "edit" | "other" | "delegation" | "setup" | "merge";
   setup?: { projectPath: string; source: string; computer: string };
   tool: string;
   title: string;
@@ -24,4 +24,4 @@ export interface PermissionRequest {
   delegation?: { target: string; message: string; negotiation: boolean; computer?: string };
 }
 
-export type PermissionDecision = "allow" | "allow-for-chat" | "deny";
+export type PermissionDecision = "approve-merge" | "allow" | "allow-for-chat" | "deny";

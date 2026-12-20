@@ -1,13 +1,15 @@
 const { defaultExec, ghMessage, ghOptions, retryTransient } = require("../pull-request-review.cjs");
+const { currentChecks } = require("../pull-request.cjs");
 
 // Babysit PRs: read a watched PR's state through gh and compare two readings to decide what is new and whether
 
 const BABYSIT_MARKER = "<!-- milagre-babysit -->";
 
 const VIEW_FIELDS = "state,isDraft,reviewDecision,mergeStateStatus,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,comments,reviews";
-const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!){
+const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){
   repository(owner:$owner,name:$name){pullRequest(number:$number){
-    reviewThreads(first:100){nodes{id isResolved comments(first:50){nodes{id body author{login}}}}}
+    headRefOid updatedAt reviewDecision mergeStateStatus
+    reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:50){nodes{id body author{login}}}}}
   }}
 }`;
 
@@ -41,7 +43,7 @@ function classifyChecks(rollup) {
   const failing = new Set();
   const names = new Set();
   let pending = 0;
-  for (const check of Array.isArray(rollup) ? rollup : []) {
+  for (const check of currentChecks(rollup)) {
     if (!check || typeof check !== "object") continue;
     if (typeof check.context === "string" && typeof check.state === "string") {
       names.add(check.context);
@@ -56,7 +58,47 @@ function classifyChecks(rollup) {
   return { failingChecks: [...failing].filter(Boolean), pendingChecks: pending, totalChecks: names.size };
 }
 
-async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, env = process.env, settings, retry } = {}) {
+const mergeStateReady = (state) => ["CLEAN", "HAS_HOOKS"].includes(state);
+
+function verifyMergeRead(view, pr) {
+  if (
+    !view.updatedAt ||
+    pr?.updatedAt !== view.updatedAt ||
+    !view.headRefOid ||
+    pr.headRefOid !== view.headRefOid ||
+    pr.reviewDecision === undefined ||
+    text(pr.reviewDecision) !== text(view.reviewDecision) ||
+    !mergeStateReady(pr.mergeStateStatus)
+  )
+    throw new Error("GitHub couldn't confirm this PR is still ready. Check it again before merging.");
+}
+
+async function readThreads(gh, { host, owner, name, number }, confirming) {
+  const args = ["api", "graphql", "--hostname", host, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${THREADS_QUERY}`];
+  const threads = [];
+  const seen = new Set();
+  let after;
+  for (;;) {
+    const reply = JSON.parse(await gh(after ? [...args, "-f", `after=${after}`] : args));
+    if (reply?.errors?.length) throw new Error(text(reply.errors[0]?.message) || "GitHub didn't answer.");
+    const pr = reply?.data?.repository?.pullRequest;
+    if (confirming) verifyMergeRead(confirming, pr);
+    const page = pr?.reviewThreads;
+    if (
+      !Array.isArray(page?.nodes) ||
+      typeof page.pageInfo?.hasNextPage !== "boolean" ||
+      page.nodes.some((thread) => !text(thread?.id) || typeof thread.isResolved !== "boolean")
+    )
+      throw new Error("GitHub returned incomplete review threads.");
+    threads.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) return threads;
+    after = text(page.pageInfo.endCursor);
+    if (!after || seen.has(after)) throw new Error("GitHub could not finish listing review threads.");
+    seen.add(after);
+  }
+}
+
+async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, env = process.env, settings, retry, confirming = false } = {}) {
   const { host, owner, name } = splitRepo(repo);
   const options = ghOptions(undefined, env);
   async function gh(args) {
@@ -67,11 +109,9 @@ async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, e
     }
   }
 
-  const view = JSON.parse(await gh(["pr", "view", String(number), "-R", repo, "--json", VIEW_FIELDS]));
-  const threadsReply = JSON.parse(
-    await gh(["api", "graphql", "--hostname", host, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${THREADS_QUERY}`]),
-  );
-  if (threadsReply?.errors?.length) throw new Error(text(threadsReply.errors[0]?.message) || "GitHub didn't answer.");
+  const fields = confirming ? `${VIEW_FIELDS},updatedAt` : VIEW_FIELDS;
+  const view = JSON.parse(await gh(["pr", "view", String(number), "-R", repo, "--json", fields]));
+  const threads = await readThreads(gh, { host, owner, name, number }, confirming ? view : null);
 
   const comments = new Map();
   const add = (id, body, author, threadId, review = false) => {
@@ -80,7 +120,7 @@ async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, e
   for (const node of view.comments ?? []) add(text(node?.id), text(node?.body), login(node?.author), null);
   for (const node of view.reviews ?? []) if (text(node?.body).trim()) add(text(node?.id), text(node.body), login(node?.author), null, true);
   const unresolvedThreads = [];
-  for (const thread of threadsReply?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []) {
+  for (const thread of threads) {
     const threadId = text(thread?.id);
     if (thread?.isResolved === false && threadId) unresolvedThreads.push(threadId);
     for (const node of thread?.comments?.nodes ?? []) add(text(node?.id), text(node?.body), login(node?.author), threadId);
@@ -141,20 +181,47 @@ function diffSnapshots(prev, next, settings) {
 
   let stop = null;
   if (next.state !== "OPEN") stop = "closed";
-  else if (
-    settings?.stopWhenGreen &&
-    prev &&
-    !next.isDraft &&
-    next.mergeable !== "CONFLICTING" &&
-    next.failingChecks.length === 0 &&
-    next.pendingChecks === 0 &&
-    next.unresolvedThreads.length === 0 &&
-    (next.reviewDecision === "APPROVED" || next.reviewDecision === null) &&
-    (next.totalChecks > 0 || next.reviewDecision === "APPROVED")
-  ) {
-    stop = "green";
-  }
+  else if (settings?.stopWhenGreen && prev && isGreen(next)) stop = "green";
   return { changes, stop };
 }
 
-module.exports = { parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, BABYSIT_MARKER };
+/** Whether an open PR has nothing left between it and merging: no conflicts, failing or pending checks, open threads or requested changes, and at least one check or an approval. */
+function isGreen(snapshot) {
+  return Boolean(
+    snapshot?.state === "OPEN" &&
+    !snapshot.isDraft &&
+    snapshot.mergeable !== "CONFLICTING" &&
+    snapshot.failingChecks?.length === 0 &&
+    snapshot.pendingChecks === 0 &&
+    snapshot.unresolvedThreads?.length === 0 &&
+    (snapshot.reviewDecision === "APPROVED" || snapshot.reviewDecision === null) &&
+    (snapshot.totalChecks > 0 || snapshot.reviewDecision === "APPROVED"),
+  );
+}
+
+async function mergeWatchedPullRequest({ repo, number, head }, { exec = defaultExec, env = process.env } = {}) {
+  const { host, owner, name } = splitRepo(repo);
+  if (!/^[a-f0-9]{40}$/i.test(head) || ![host, owner, name].every((part) => /^[a-z0-9][a-z0-9_.-]*$/i.test(part)) || !Number.isSafeInteger(number))
+    throw new Error("The watched PR needs a valid repository, number and head commit.");
+  const args = ["api", "--hostname", host, "--method", "PUT", `repos/${owner}/${name}/pulls/${number}/merge`, "-f", "merge_method=squash", "-f", `sha=${head}`];
+  const result = await exec("gh", args, ghOptions(undefined, env)).catch((error) => {
+    throw new Error(ghMessage(error), { cause: error });
+  });
+  const response = JSON.parse(result.stdout);
+  if (response.merged !== true) throw new Error(response.message || "GitHub did not merge this PR.");
+}
+
+function readyToMerge(snapshot) {
+  return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
+}
+
+module.exports = {
+  readyToMerge,
+  mergeStateReady,
+  mergeWatchedPullRequest,
+  parsePullRequestUrl,
+  readPullRequestSnapshot,
+  diffSnapshots,
+  isGreen,
+  BABYSIT_MARKER,
+};

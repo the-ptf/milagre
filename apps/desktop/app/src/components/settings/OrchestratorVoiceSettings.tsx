@@ -6,6 +6,7 @@ import { IconButton } from "../primitives/Button";
 import { speakLine } from "../../lib/call-voice";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
+import { RealtimeVoiceSettings, VOICE_SELECT } from "./RealtimeVoiceSettings";
 
 const SAMPLES: Record<CallLanguage, string> = {
   en: "Dark mode is asking whether to follow the phone's setting. Want me to answer it?",
@@ -30,13 +31,6 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
   const row = (language: CallLanguage, label: string, description: string) => (
     <Row label={label} description={description}>
       <span className="flex items-center gap-1.5">
-        <Select<string>
-          label={label}
-          width={180}
-          value={settings.callVoices[language]}
-          options={CALL_VOICES[language].map((voice) => ({ value: voice.id, label: voice.name, description: voice.description }))}
-          onChange={(voice) => save({ callVoices: { ...settings.callVoices, [language]: voice } })}
-        />
         <IconButton
           icon={PlayIcon}
           label="Play a sample"
@@ -46,16 +40,23 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
             void playSample(language, settings.callVoices[language], settings.callSpeed).finally(() => setPlaying(null));
           }}
         />
+        <Select<string>
+          label={label}
+          {...VOICE_SELECT}
+          value={settings.callVoices[language]}
+          options={CALL_VOICES[language].map((voice) => ({ value: voice.id, label: voice.name, description: voice.description }))}
+          onChange={(voice) => save({ callVoices: { ...settings.callVoices, [language]: voice } })}
+        />
       </span>
     </Row>
   );
   const language = settings.callLanguage;
   return (
-    <Group title="Voice calls">
+    <Group>
       <Row label="Language" description="What you speak and what it answers">
         <Select<CallLanguage>
           label="Language"
-          width={180}
+          {...VOICE_SELECT}
           value={language}
           options={CALL_LANGUAGES.map((entry) => ({ value: entry.value, label: entry.label }))}
           onChange={(callLanguage) => save({ callLanguage })}
@@ -65,12 +66,13 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
       <Row label="Speed">
         <Select<string>
           label="Speed"
-          width={180}
+          {...VOICE_SELECT}
           value={String(settings.callSpeed)}
           options={CALL_SPEEDS.map((speed) => ({ value: String(speed), label: speed === 1 ? "Normal" : `${speed}×` }))}
           onChange={(speed) => save({ callSpeed: Number(speed) })}
         />
       </Row>
+      <RealtimeVoiceSettings settings={settings} save={save} />
     </Group>
   );
 }

@@ -15,6 +15,8 @@ import { MODEL_CATALOG } from "/src/model";
 import "/src/styles.css";
 // The sidebar lists the open Project's group from these recents.
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listRecentProjects: async () => [{ path: "/work/agent-sessions-pr2", name: "agent-sessions-pr2" }],
   readProject: async (path) => ({ path, name: path, state: { sessions: {}, worktrees: {}, messages: [] } }),
   listProjects: async () => [], listNamedLinks: async () => [], getProjectImage: async () => null,

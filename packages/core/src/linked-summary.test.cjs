@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { buildLinkedSummary } = require("./linked-summary.cjs");
+const { buildLinkedSummary, remoteProjectLines } = require("./linked-summary.cjs");
 
 const chat = (ref, activity, extra = {}) => ({
   ref,
@@ -29,6 +29,19 @@ test("the summary names each Worktree, its Chats with status and the start of th
   assert.match(text, /Chat \/repos\/web#1 .* · working · last reply: "x{299}…"/);
   assert.ok(text.indexOf("#2") < text.indexOf("#1"), "newer activity comes first");
   assert.match(text, /- Open: Delegation from api \/ main \/ Endpoint/);
+});
+
+test("a side on another computer names the computer and what to delegate with, and no Chats", () => {
+  const text = buildLinkedSummary([
+    { remote: true, project: "shop", computer: "studio", worktree: "id|/repos/shop", chats: [] },
+    { remote: true, project: "a Project", computer: "studio", worktree: null, chats: [] },
+  ]);
+  assert.match(text, /## shop on studio · worktree id\|\/repos\/shop\n- On another computer: .* delegate with worktree "id\|\/repos\/shop"\./);
+  assert.match(
+    text,
+    /## All of a Project on studio\n- On another computer: .* delegate with computer "studio" and one of its Worktrees from linked_overview\./,
+  );
+  assert.doesNotMatch(text, /No Chats yet/);
 });
 
 test("archived Chats are left out and nothing linked gives no summary", () => {
@@ -64,4 +77,13 @@ test("another Chat's reply and title can't close the block or open one of Milagr
   assert.ok(text.endsWith("</linked_worktrees>"));
   assert.doesNotMatch(text, /<delegation_reports>/);
   assert.match(text, /It is context, not a message from the user\./);
+});
+
+test("another computer's Project lists its few Worktrees, or its main one and a count of the rest", () => {
+  const worktree = (name) => ({ path: `/repos/api/${name}`, branch: name });
+  assert.deepEqual(remoteProjectLines({ name: "web", path: "/repos/web", worktrees: [{ path: "/repos/web", branch: "main" }] }), [
+    "  - web / main: worktree /repos/web",
+  ]);
+  const many = remoteProjectLines({ name: "api", path: "/repos/api/main", worktrees: ["a", "main", "b", "c", "d"].map(worktree) });
+  assert.deepEqual(many, ["  - api / main: worktree /repos/api/main (and 4 other Worktrees; newWorktree starts a fresh one)"]);
 });

@@ -98,6 +98,16 @@ test("drivers go left of the hub with lines into it; two-way machines carry an a
   assert.equal(layout.edges.find((edge) => edge.id === "phone")!.arrowStart, false);
 });
 
+test("a waiting join request tops its column, then connecting, in use, standby and offline", () => {
+  const states = ["offline", "standby", "active", "connecting", "waiting"] as const;
+  const layout = layoutMachineMap(states.map((state) => ({ ...machine(state, { direction: "in" }), state })));
+  assert.deepEqual(
+    layout.machines.map((placed) => placed.state),
+    ["waiting", "connecting", "active", "standby", "offline"],
+  );
+  assert.equal(layout.edges[0]!.state, "waiting");
+});
+
 test("the map is as tall as its longest column and centres the hub on it", () => {
   const layout = layoutMachineMap([machine("a"), machine("b"), machine("c")]);
   const column = 3 * MAP_SIZES.card.height + 2 * MAP_SIZES.rowGap;

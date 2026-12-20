@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { AlertCircleIcon, Attachment01Icon, Cancel01Icon, Clock01Icon, Image01Icon, LaptopIcon } from "./icon-data";
-import { canCancelOutbox, type OutboxItem } from "@milagre/shared/outbox";
+import type { AgentSession } from "@milagre/shared/model";
+import { canCancelOutbox, taskRecoveryTarget, type RecoveryTarget, type OutboxItem } from "@milagre/shared/outbox";
 import { outbox, useOutbox } from "./outbox";
 import { useTheme } from "./theme";
 import { Icon } from "./icons";
@@ -12,7 +13,15 @@ import { pressStyle } from "./primitives/press-style";
 
 const ledgeOverlap = space.xl;
 
-export type OfflineTrayTarget = { computerId: string; owner: string; sessionId: number | null; computerName: string; offline: boolean };
+export type OfflineTrayTarget = {
+  chat?: AgentSession | null;
+  computerId: string;
+  owner: string;
+  sessionId: number | null;
+  computerName: string;
+  /** "checking" until its computer first answers a restored Chat: messages still queue, but it isn't known to be offline. */
+  offline: boolean | "checking";
+};
 
 const outboxChat = (item: OutboxItem) => item.sessionId ?? item.request.sessionId ?? null;
 const ofChat = (item: OutboxItem, target: OfflineTrayTarget) =>
@@ -20,7 +29,10 @@ const ofChat = (item: OutboxItem, target: OfflineTrayTarget) =>
 
 function useTray(target: OfflineTrayTarget) {
   const snapshot = useOutbox();
-  const items = snapshot.items.filter((item) => ofChat(item, target) && item.status !== "sent");
+  const items = snapshot.items.flatMap((item) => {
+    const recovery = taskRecoveryTarget(item, target.computerId, target.owner, target.chat);
+    return recovery || (ofChat(item, target) && item.status !== "sent") ? [{ item, recovery }] : [];
+  });
   return { snapshot, items, shown: target.offline || items.length > 0 || Boolean(snapshot.error) };
 }
 
@@ -79,6 +91,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
     for (const id of delivered) void outbox.remove(id).catch(() => {});
   }, [delivered.join()]);
   const message = snapshot.error || error;
+  const checking = target.offline === "checking";
   return (
     <View accessibilityLabel={`Waiting for ${target.computerName}`}>
       {!!message && (
@@ -89,14 +102,14 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
           {!!snapshot.error && snapshot.loaded && <TextAction label="Retry saving" onPress={() => act(outbox.retryStorage())} />}
         </View>
       )}
-      {items.map((item) => (
-        <Row key={item.id} item={item} onAct={act} />
+      {items.map(({ item, recovery }) => (
+        <Row key={item.id} item={item} recovery={recovery} onAct={act} />
       ))}
       {target.offline && chip && (
         <View style={{ flexDirection: "row", paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm }}>
           <View
             accessible
-            accessibilityLabel={`${target.computerName} is offline`}
+            accessibilityLabel={checking ? `Connecting to ${target.computerName}` : `${target.computerName} is offline`}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -113,8 +126,8 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
             <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink, fontSize: type.subheadline, fontWeight: "500" }}>
               {target.computerName}
             </Text>
-            <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: colors.ink4 }} />
-            <Text style={{ color: colors.ink3, fontSize: type.subheadline }}>offline</Text>
+            <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: checking ? colors.orange : colors.ink4 }} />
+            <Text style={{ color: colors.ink3, fontSize: type.subheadline }}>{checking ? "connecting…" : "offline"}</Text>
           </View>
         </View>
       )}
@@ -122,7 +135,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
   );
 }
 
-function Row({ item, onAct }: { item: OutboxItem; onAct: (work: Promise<unknown>) => void }) {
+function Row({ item, recovery, onAct }: { item: OutboxItem; recovery?: RecoveryTarget; onAct: (work: Promise<unknown>) => void }) {
   const { colors } = useTheme();
   const failed = item.status === "failed";
   const images = item.attachments.filter((file) => file.imageId);
@@ -134,7 +147,7 @@ function Row({ item, onAct }: { item: OutboxItem; onAct: (work: Promise<unknown>
         ? files[0]!.name
         : `${files.length} files`
       : "";
-  const status = failed ? item.error : item.status === "sending" ? "Sending…" : "";
+  const status = recovery ? "Unsent in the previous task Chat" : failed ? item.error : item.status === "sending" ? "Sending…" : "";
   const retry = failed && item.phase !== "creating" ? (item.phase === "dispatching" ? "Check delivery" : "Retry") : null;
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingLeft: space.md, paddingTop: 8, paddingBottom: 6 }}>
@@ -156,9 +169,13 @@ function Row({ item, onAct }: { item: OutboxItem; onAct: (work: Promise<unknown>
             </Text>
           </View>
         )}
-        {retry && (
+        {(retry || recovery) && (
           <View style={{ flexDirection: "row", paddingTop: 2 }}>
-            <TextAction label={retry} onPress={() => onAct(outbox.retry(item.id))} />
+            {recovery ? (
+              <TextAction label="Send to this Chat" onPress={() => onAct(outbox.recover(item.id, recovery))} />
+            ) : (
+              <TextAction label={retry!} onPress={() => onAct(outbox.retry(item.id))} />
+            )}
           </View>
         )}
       </View>

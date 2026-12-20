@@ -1,5 +1,3 @@
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { computerOfKey, qualifyKey, unqualifyKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
@@ -36,38 +34,6 @@ function reportBody(outcome, reply) {
   if (outcome === "done") return reply || "The receiving agent finished without a reply.";
   const ended = outcome === "cancelled" ? "was stopped" : "failed";
   return reply ? `${reply}\n\nThe turn that handled this Delegation ${ended}.` : `The turn that handled this Delegation ${ended}.`;
-}
-
-function jsonFileStore(file) {
-  let queue = Promise.resolve();
-  let counter = 0;
-  return {
-    async load() {
-      try {
-        const data = JSON.parse(await fs.readFile(file, "utf8"));
-        const list = (key) => (Array.isArray(data?.[key]) ? data[key] : []);
-        return { delegations: list("delegations"), negotiations: list("negotiations"), grants: list("grants") };
-      } catch (error) {
-        if (error.code === "ENOENT" || error instanceof SyntaxError) return { delegations: [], negotiations: [], grants: [] };
-        throw error;
-      }
-    },
-    save(data) {
-      const text = JSON.stringify(data, null, 2);
-      queue = queue
-        .catch(() => {})
-        .then(async () => {
-          await fs.mkdir(path.dirname(file), { recursive: true });
-          const temporary = `${file}.${process.pid}.${++counter}.tmp`;
-          await fs.writeFile(temporary, text);
-          await fs.rename(temporary, file);
-        });
-      return queue;
-    },
-    idle() {
-      return queue.catch(() => {});
-    },
-  };
 }
 
 class Delegations {
@@ -248,7 +214,7 @@ class Delegations {
     }
     const toLabel = `${prepared.label} on ${target.name}`;
     const card = { target: toLabel, message, negotiation: false, computer: target.name };
-    const decision = prepared.raisedMode ? await this.raiseApproval(fromChat, prepared.raisedMode, card) : "allow";
+    const decision = await (prepared.raisedMode ? this.raiseApproval(fromChat, prepared.raisedMode, card) : this.remoteApproval(fromChat, target, card, place));
     if (decision === "deny") throw new Error("The user denied this Delegation. Don't send it again unless they ask.");
     if (decision === "cancelled") throw new Error("The approval card closed before the user answered, so nothing was sent.");
     const delegation = this.record({
@@ -492,22 +458,29 @@ class Delegations {
     return this.delivered.get(chatKey);
   }
 
-  async approval(fromChat, linkIds, delegation) {
-    const grant = `${fromChat}\0${linkIds[0]}`;
+  approval(fromChat, linkIds, delegation) {
     if (callerMode(this.ports.permissionMode(fromChat)) !== "ask" || linkIds.some((id) => this.data.grants.includes(`${fromChat}\0${id}`))) return "allow";
-    const decision = await this.ports.approve(fromChat, {
-      requestId: this.id(),
-      kind: "delegation",
-      tool: "Delegation",
-      title: delegation.negotiation ? `Open a Negotiation with ${delegation.target}?` : `Send a Delegation to ${delegation.target}?`,
-      allowForChat: true,
-      delegation,
-    });
-    if (decision === "allow-for-chat") {
-      this.data.grants.push(grant);
-      await this.persist();
-    }
-    return decision === "allow-for-chat" ? "allow" : decision;
+    const card = delegation.negotiation ? { title: `Open a Negotiation with ${delegation.target}?`, delegation } : { delegation };
+    return this.askOnce(fromChat, `${fromChat}\0${linkIds[0]}`, card);
+  }
+
+  async remoteApproval(fromChat, computer, delegation, { worktree, newWorktree }) {
+    const linkIds = newWorktree ? [] : ((await this.ports.remoteLinkIds?.(fromChat, computer.id, worktree)) ?? []);
+    if (linkIds.some((id) => this.data.grants.includes(`${fromChat}\0${id}`))) return "allow";
+    return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation }, true);
+  }
+
+  ask(fromChat, request, everyMode = false) {
+    return this.ports.approve(fromChat, { requestId: this.id(), kind: "delegation", tool: "Delegation", ...request }, { everyMode });
+  }
+
+  async askOnce(fromChat, grant, card, everyMode = false) {
+    if (this.data.grants.includes(grant)) return "allow";
+    const decision = await this.ask(fromChat, { title: `Send a Delegation to ${card.delegation.target}?`, allowForChat: true, ...card }, everyMode);
+    if (decision !== "allow-for-chat") return decision;
+    this.data.grants.push(grant);
+    await this.persist();
+    return "allow";
   }
 
   async raisedMode(fromChat, toChat) {
@@ -517,10 +490,7 @@ class Delegations {
 
   raiseApproval(fromChat, mode, delegation) {
     const modeName = mode === "full" ? "Full permission" : "Auto mode";
-    return this.ports.approve(fromChat, {
-      requestId: this.id(),
-      kind: "delegation",
-      tool: "Delegation",
+    return this.ask(fromChat, {
       title: delegation.negotiation
         ? `Open a Negotiation with ${delegation.target} in ${modeName}?`
         : `Send a Delegation to ${delegation.target} in ${modeName}?`,
@@ -1028,4 +998,4 @@ class Delegations {
   }
 }
 
-module.exports = { Delegations, jsonFileStore };
+module.exports = { Delegations };

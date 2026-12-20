@@ -17,7 +17,23 @@ import type { CheckpointRestoreContext } from "./checkpoint-restore.mjs";
 
 import type { HandoffContext } from "./handoff.mjs";
 import type { MessageEditContext } from "./message-edit.mjs";
-import type { FlowApproval, FlowPullRequestPreview, FlowReceipt } from "./model-flow-approval.ts";
+import type { RoutineFlow, FlowRun } from "./model-flow.ts";
+export type {
+  FlowField,
+  FlowStep,
+  FlowStepKind,
+  FlowAgentStep,
+  FlowIfStep,
+  FlowLoopStep,
+  FlowAskStep,
+  FlowWaitStep,
+  FlowPullRequestStep,
+  FlowCommentStep,
+  RoutineFlow,
+  FlowStepStatus,
+  FlowStepRun,
+  FlowRun,
+} from "./model-flow.ts";
 export type { FlowApproval, FlowPullRequestPreview, FlowReceipt } from "./model-flow-approval.ts";
 import type { PermissionDecision, PermissionRequest } from "./model-permission.ts";
 export type { PermissionDecision, PermissionRequest } from "./model-permission.ts";
@@ -129,29 +145,9 @@ export interface Worktree {
   sharedChat?: { linkId: string; sessionId: number };
 }
 
-export interface ChatSummary {
-  count: number;
-  /** The first and last message in the Project's order: when the Chat started, and its latest activity. */
-  firstId?: number;
-  lastId?: number;
-  /** When the Chat last got a message or a reply ended (ms since epoch); absent until that happens on a host that keeps it. */
-  lastAt?: number;
-  /** When the Chat got its first message (ms since epoch), so Chats of different Projects can be ordered by age; absent on a Chat that began before the host kept it. */
-  firstAt?: number;
-  /** The first line of the first thing the user wrote, which names a Chat that has no title. */
-  titleLine?: string;
-  /** How many images that first message carried, so `[Image #N]` in the title line is known to name them; absent when none or not counted. */
-  titleImages?: number;
-  lastOutcome?: "completed" | "failed" | "cancelled";
-  pullRequests?: string[];
-  lastModel?: string;
-  openHandoff?: number;
-  /** The clientMessageId of the Chat's last few sends, so a window without messages finds the Chat its preview became. */
-  clientMessageIds?: string[];
-  /** The Linear issue the Chat's first message is the card of (key and workspace), so a comment on it finds the Chat. */
-  linearIssue?: string;
-  linearWorkspace?: string;
-}
+import type { ChatSummary } from "./chat-summary.d.mts";
+
+export type { ChatSummary };
 
 export interface AgentSession {
   id: number;
@@ -455,157 +451,6 @@ export type RoutineEvent =
 export type RoutineRunStatus = "running" | "acted" | "quiet" | "failed" | "skipped-busy" | "missed" | "ended";
 
 /**
- * A field a flow step gives the steps after it. `choice` takes one of `choices`; `yes-no` is a boolean; `link` an http(s)
- * URL. Later steps read it as `{{<stepId>.<name>}}`.
- */
-export interface FlowField {
-  name: string;
-  type: "text" | "choice" | "yes-no" | "number" | "link";
-  choices?: string[];
-  description?: string;
-}
-
-export type FlowStep = FlowAgentStep | FlowIfStep | FlowLoopStep | FlowAskStep | FlowWaitStep | FlowPullRequestStep | FlowCommentStep;
-export type FlowStepKind = FlowStep["kind"];
-
-/**
- * A turn in a Chat. `chat: "run"` uses the Run's Chat (made by the first agent step, in the Run's Worktree); `own` starts a
- * Chat of its own in the same Worktree. The agent hands `output` back through the flow_step_output tool. `retries` is how
- * many more turns it gets after a failed one; `onInvalid: "ask-once"` sends one follow-up when a turn ended without a valid
- * output.
- */
-export interface FlowAgentStep {
-  id: string;
-  name: string;
-  kind: "agent";
-  prompt: string;
-  provider?: ModelProvider;
-  model?: string;
-  effort?: EffortLevel;
-  permissionMode?: PermissionMode;
-  chat: "run" | "own";
-  output: FlowField[];
-  retries: number;
-  onInvalid: "ask-once" | "stop";
-}
-
-export interface FlowIfStep {
-  id: string;
-  name: string;
-  kind: "if";
-  /** `<stepId>.<field>` or `trigger.<path>`. */
-  field: string;
-  test: "is" | "is-not" | "contains" | "is-set";
-  value?: string;
-  yes: FlowStep[];
-  otherwise: FlowStep[];
-}
-
-/**
- * Goes back to an earlier step while a field test holds. `max` is how many times it may go back; null means no limit.
- * The steps from `to` up to this one run again, and their previous output is cleared.
- */
-export interface FlowLoopStep {
-  id: string;
-  name: string;
-  kind: "loop";
-  /** An earlier step's id. */
-  to: string;
-  field: string;
-  test: "is" | "is-not" | "contains" | "is-set";
-  value?: string;
-  max: number | null;
-}
-
-export interface FlowAskStep {
-  id: string;
-  name: string;
-  kind: "ask";
-  message: string;
-  expiresInHours: number;
-}
-
-export interface FlowWaitStep {
-  id: string;
-  name: string;
-  kind: "wait";
-  until: { kind: "time"; minutes: number } | { kind: "linear-state"; state: string } | { kind: "pr-review" };
-  /** For a Linear state or a review: how long to wait before the step fails. */
-  timeoutHours: number;
-}
-
-export interface FlowPullRequestStep {
-  id: string;
-  name: string;
-  kind: "pull-request";
-  title: string;
-  body: string;
-  base?: string;
-  draft: boolean;
-  askFirst: boolean;
-}
-
-export interface FlowCommentStep {
-  id: string;
-  name: string;
-  kind: "linear-comment";
-  body: string;
-}
-
-/**
- * A Routine's flow: the published steps every new Run uses (`revision` counts publishes) and the draft being edited. A Run
- * keeps a copy of the steps it started with, so publishing never changes a Run in progress.
- */
-export interface RoutineFlow {
-  revision: number;
-  steps: FlowStep[];
-  publishedAt: number;
-  draft?: { steps: FlowStep[]; updatedAt: number };
-}
-
-export type FlowStepStatus = "pending" | "running" | "waiting" | "done" | "failed" | "skipped" | "not-run";
-
-/** A step's part of a Run. `tries` are the turns that failed before this one; `taken` is the path an If took. */
-export interface FlowStepRun {
-  status: FlowStepStatus;
-  startedAt?: number;
-  endedAt?: number;
-  chatId?: string;
-  output?: Record<string, string | number | boolean>;
-  error?: string;
-  /** What the step says it did, in a few words: "complexity large, area relay", "Opened draft #861". */
-  summary?: string;
-  tries?: Array<{ startedAt: number; endedAt: number; error: string; chatId?: string }>;
-  taken?: "yes" | "otherwise";
-  /** How many times a loop step has gone back. */
-  loops?: number;
-  note?: string;
-  askedForOutput?: boolean;
-  turnEnded?: boolean;
-  approval?: FlowApproval;
-  receipt?: FlowReceipt;
-  intentAt?: number;
-  intentPreview?: FlowPullRequestPreview;
-  waitUntil?: number;
-  checkedAt?: number;
-}
-
-/**
- * A flow Run's progress, on its RoutineRun. `steps` is the revision it started on. `status` is `waiting` while a step waits
- * for approval or a wait; `paused` once the owner paused it (the step under way finishes, the next one doesn't start).
- */
-export interface FlowRun {
-  revision: number;
-  steps: FlowStep[];
-  state: Record<string, FlowStepRun>;
-  status: "running" | "waiting" | "paused" | "done" | "failed" | "ended";
-  /** A simulation: agents use sample or saved fields; actions and waits are skipped and approvals pass. */
-  dryRun?: boolean;
-  /** Set while paused and asked to pause. */
-  pauseRequested?: boolean;
-}
-
-/**
  * The model a Run in a Chat of its own retries on, once, when its attempt fails for a provider-side reason (the model at
  * capacity, a rate or usage limit, the agent exiting unexpectedly). A Routine without one retries on another installed
  * provider's recommended model.
@@ -694,7 +539,7 @@ export type RoutineRunContext = {
    * A Babysit PRs Run: the level it went at (1 when the Worktree is on another branch, which `offBranch` says) and whether it
    * may resolve threads (the setting, at a level that replies).
    */
-  babysit?: { level: number; resolveThreads: boolean; offBranch?: boolean };
+  babysit?: { level: number; resolveThreads: boolean; runner?: boolean; offBranch?: boolean };
   quiet?: boolean;
   summary?: string;
 };
@@ -1067,6 +912,7 @@ export interface ChatSendRequest {
   /** While busy: wait for the current turn, or steer it (stop and send when steering isn't supported). Omitted preserves legacy/provider behavior. */
   delivery?: "queue" | "now";
   clientMessageId?: string;
+  expectedTaskId?: string;
   /** The chat to send to, or null for a new chat in the worktree. */
   sessionId: number | null;
   worktreeId: number;
@@ -1086,8 +932,6 @@ export interface ChatSendRequest {
   fastMode?: boolean;
   /** How long Claude's replies run; Claude only, Codex ignores it. */
   replies?: "concise" | "normal";
-  /** Apply bundled TLDR writing rules to both providers. Defaults to true. */
-  tldrEnabled?: boolean;
   /** A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent. */
   prAction?: { action: PullRequestBlocker; pr: number; url: string; projectId?: string };
   /** The first message of a Chat started from an issue. Milagre reads the issue and writes the body, prompt and context itself. */
@@ -1102,10 +946,7 @@ export interface ChatSendRequest {
 
 export type SentFrom = "phone" | "tablet" | "computer";
 
-export interface EditorInfo {
-  id: string;
-  name: string;
-}
+export type EditorInfo = { id: string; name: string };
 
 export interface WorktreeRequest {
   projectPath: string;

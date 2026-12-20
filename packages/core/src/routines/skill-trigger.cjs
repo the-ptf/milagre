@@ -1,45 +1,41 @@
-const crypto = require("node:crypto");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { renderRoutinePrompt } = require("@milagre/shared/routine-prompt");
+const { invokedSkills } = require("../skills.cjs");
 
-let bound = null;
-
-function bindSkillRoutines(store) {
-  bound = store;
-  return store;
-}
-
-function skillPrompt(template, event) {
-  const name = String(event?.name ?? "");
-  const text = String(event?.text ?? "");
+function skillPrompt(template, { name, text }) {
   return renderRoutinePrompt(template, { "skill.name": name, "skill.text": text }, { "skill.text": `message that used /${name}` });
 }
 
-function enqueueSkillUses(store, request, names) {
-  if (!store || request?.routineRun || !Array.isArray(names) || names.length === 0) return [];
-  const projectPath = typeof request.chatId === "string" ? projectOfKey(request.chatId) : "";
-  const wanted = new Set(names.map((name) => String(name).toLowerCase()));
-  const stamp = request.messageId ?? crypto.randomUUID();
-  const text = typeof request.prompt === "string" ? request.prompt : "";
-  const items = [];
-  for (const routine of store.list()) {
-    const trigger = routine.trigger;
-    if (trigger?.kind !== "skill" || !routine.enabled || routine.completedAt) continue;
-    if (!wanted.has(String(trigger.name).toLowerCase())) continue;
-    const target = routine.target;
-    if (target?.kind === "new-chat") {
-      if (target.projectPath !== projectPath) continue;
-    } else if (target?.kind !== "orchestrator") continue;
-    items.push({
-      routineId: routine.id,
-      event: { kind: "skill", key: `skill:${String(trigger.name).toLowerCase()}:${stamp}`, name: trigger.name, text },
-    });
+/** An event for each Routine whose skill a sent message uses. `text` is what was typed, without what Milagre adds to it. */
+function skillUses(store, { chatId, messageId, text }) {
+  const projectPath = projectOfKey(chatId);
+  const listening = store
+    .list()
+    .filter(
+      ({ trigger, target, enabled, completedAt }) =>
+        trigger.kind === "skill" && enabled && !completedAt && (target.kind === "orchestrator" || target.projectPath === projectPath),
+    );
+  const used = invokedSkills(
+    text,
+    listening.map((routine) => routine.trigger.name),
+  );
+  return listening
+    .filter((routine) => used.has(routine.trigger.name.toLowerCase()))
+    .map(({ id, trigger: { name } }) => ({
+      routineId: id,
+      event: { kind: "skill", key: `skill:${name.toLowerCase()}:${chatId}:${messageId}`, name, text },
+    }));
+}
+
+/** Queues those Runs. A failure never stops the message that used the skill. */
+function noteSkillUses(store, scheduler, use) {
+  try {
+    const items = skillUses(store, use);
+    return items.length ? scheduler.enqueueEvents(items) : [];
+  } catch (error) {
+    console.warn("[routines] couldn't start a skill's Routines", error);
+    return [];
   }
-  return items.length ? store.enqueueMany(items) : [];
 }
 
-function noteSkillUses(request, names) {
-  return enqueueSkillUses(bound, request, names);
-}
-
-module.exports = { bindSkillRoutines, enqueueSkillUses, noteSkillUses, skillPrompt };
+module.exports = { noteSkillUses, skillPrompt };

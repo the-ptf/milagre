@@ -369,6 +369,11 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
   assert.equal(more.items.length, 198);
   assert.equal(calls.findLast((call) => call.q).args.includes("after=1"), true);
 
+  const todayList = createPullRequestList({ exec, now: () => at });
+  const today = await todayList.list({ projects: only, state: "merged", updatedSince: Date.parse(minutes(4800)) });
+  assert.equal(today.items.length, 297, "Today reads past the second page and stops once updates predate midnight");
+  todayList.close();
+
   newest = 1000;
   at = 31_000;
   await list.list({ projects: only, state: "merged", force: true });
@@ -379,6 +384,164 @@ test("merged PRs read their newest 99 from one search, and the next 99 when aske
 });
 
 const minutes = (count) => new Date(Date.UTC(2026, 10, 1) + count * 60_000).toISOString();
+
+test("a merged count needs every configured GitHub origin, including ones missing from a partial lookup", async () => {
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) {
+      const data = query.includes('name:"web-old"') ? { r0: { nameWithOwner: "acme/web" } } : {};
+      return Object.assign(new Error("gh: unknown repository"), { stdout: JSON.stringify({ data }) });
+    }
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(1, { state: "MERGED" })] } } };
+  });
+  const updatedSince = Date.parse(minutes(0));
+  for (const [selected, expected, count] of [
+    [projects, null, 1],
+    [[projects[2]], null, 0],
+    [[projects[0], projects[1], ...projects.slice(3)], updatedSince, 1],
+    [projects.slice(3), updatedSince, 0],
+  ]) {
+    const list = createPullRequestList({ exec });
+    const read = () => list.list({ projects: selected, state: "merged", updatedSince });
+    const first = await read();
+    assert.equal(first.items.length, count);
+    assert.equal(first.coveredSince, expected);
+    assert.equal((await read()).coveredSince, expected);
+    list.close();
+  }
+});
+
+test("Today waits for stale merged rows and never certifies a quiet failure", async () => {
+  let at = 0;
+  let newest = 1;
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    if (!newest) return badGateway();
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(newest, { state: "MERGED", updatedAt: minutes(newest) })] } } };
+  });
+  const list = createPullRequestList({ exec, now: () => at, retry: noWait });
+  const options = { projects: [projects[0]], state: "merged" };
+  const updatedSince = Date.parse(minutes(0));
+  const today = () => list.list({ ...options, updatedSince });
+  await list.list(options);
+  at = 31_000;
+  newest = 2;
+  assert.ok((await today()).items.some(({ number }) => number === 2));
+  newest = 0;
+  const quiet = await list.list({ ...options, force: true });
+  assert.deepEqual(quiet.errors, []);
+  assert.ok(quiet.items.length);
+  assert.equal((await today()).coveredSince, null);
+  newest = 3;
+  const recovered = await today();
+  assert.equal(recovered.coveredSince, updatedSince);
+  assert.ok(recovered.items.some(({ number }) => number === 3));
+  list.close();
+});
+
+test("quiet open PR failures notify subscribers once and recover with identical rows", async () => {
+  let down = false;
+  const { exec } = fakeGh((query, q) => {
+    if (isStats(query)) return { data: {} };
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    if (down) return badGateway();
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(1)] } } };
+  });
+  const changes = [];
+  const list = createPullRequestList({ exec, retry: noWait, onChange: (state) => changes.push(state) });
+  const read = () => list.list({ projects: [projects[0]], force: true });
+  const first = await read();
+  changes.length = 0;
+  down = true;
+  const quiet = await read();
+  assert.deepEqual(quiet.errors, []);
+  assert.deepEqual(quiet.items, first.items);
+  assert.equal(quiet.refreshFailed, true);
+  await read();
+  assert.deepEqual(changes, ["open"]);
+  down = false;
+  assert.ok(!(await read()).refreshFailed);
+  assert.deepEqual(changes, ["open", "open"]);
+  list.close();
+});
+
+test("concurrent merged windows share each continuation and stop at their own cutoffs", async () => {
+  const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    const nodes = [slim(page + 1, { state: "MERGED", updatedAt: minutes(10 - page * 5) })];
+    return { data: { search: { nodes, pageInfo: { hasNextPage: page < 2, endCursor: String(page + 1) } } } };
+  });
+  const list = createPullRequestList({ exec });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const cutoffs = [8, 8, 2].map((n) => Date.parse(minutes(n)));
+  const windows = await Promise.all(cutoffs.map((updatedSince) => list.list({ ...options, updatedSince })));
+  assert.deepEqual(
+    windows.map((result) => result.coveredSince),
+    cutoffs,
+  );
+  assert.equal(calls.filter((call) => call.args.includes("after=1")).length, 1);
+  assert.equal(calls.filter((call) => call.args.includes("after=2")).length, 1);
+  assert.equal(windows[2].pages, 3);
+  list.close();
+});
+
+test("a Today read notifies other merged lists only when pagination changes rows", async () => {
+  const { exec } = fakeGh((query, q, args) => {
+    if (isStats(query)) return { data: {} };
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const first = !args.includes("after=next");
+    const nodes = [slim(first ? 1 : 2, { state: "MERGED", updatedAt: minutes(first ? 10 : -1) })];
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: first, endCursor: "next" } } } };
+  });
+  const changes = [];
+  const list = createPullRequestList({ exec, onChange: (state) => changes.push(state) });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  changes.length = 0;
+  const today = () => list.list({ ...options, updatedSince: Date.parse(minutes(0)) });
+  assert.equal((await today()).items.length, 2);
+  assert.deepEqual(changes, ["merged"]);
+  await today();
+  assert.deepEqual(changes, ["merged"]);
+  list.close();
+});
+
+test("Today pages from the refreshed first page even with retained history and a failed continuation", async () => {
+  let today = false;
+  let fail = false;
+  const { exec } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    if (fail && page === 1) return new Error("gh: unavailable");
+    const nodes = Array.from({ length: 99 }, (_, index) => {
+      const n = page * 99 + index;
+      return slim((today ? 1000 : 0) + n, { state: "MERGED", updatedAt: minutes((today ? 120 : -1) - n) });
+    });
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } } } };
+  });
+  for (const more of [false, true]) {
+    today = false;
+    const list = createPullRequestList({ exec, retry: noWait });
+    const options = { projects: [projects[0]], state: "merged" };
+    await list.list(options);
+    if (more) await list.list({ ...options, more });
+    today = true;
+    fail = true;
+    const updatedSince = Date.parse(minutes(1));
+    const partial = await list.list({ ...options, updatedSince, force: true });
+    assert.equal(partial.coveredSince, null);
+    fail = false;
+    const result = await list.list({ ...options, updatedSince });
+    assert.equal(result.coveredSince, updatedSince);
+    assert.equal(result.items.filter((row) => Date.parse(row.updatedAt) >= updatedSince).length, 120);
+    list.close();
+  }
+});
 
 test("merged PRs past GitHub's 1000 search results page through each repository instead", async () => {
   const { exec, calls } = fakeGh((query, q, args) => {
@@ -587,6 +750,76 @@ test("a page asked for while the list is read again lands in the new read", asyn
   release();
   assert.equal((await scrolled).items.length, 198);
   assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 198, "the page is kept by the read that replaced it");
+});
+
+test("an older pagination failure leaves a refreshed merged window available", async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let fresh = false;
+  const { exec: answer } = fakeGh((query, q) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const nodes = [slim(fresh ? 2 : 1, { state: "MERGED", updatedAt: minutes(2) })];
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo: { hasNextPage: !fresh, endCursor: "old" } } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("after=old")) {
+      started.resolve();
+      await release.promise;
+      throw new Error("gh: old page failed");
+    }
+    return answer(command, args, options);
+  };
+  const list = createPullRequestList({ exec, now: () => Date.parse(minutes(3)), retry: noWait });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const older = list.list({ ...options, more: true });
+  await started.promise;
+  fresh = true;
+  await list.list({ ...options, force: true });
+  release.resolve();
+  assert.deepEqual((await older).errors, []);
+  const updatedSince = Date.parse(minutes(1));
+  const today = await list.list({ ...options, updatedSince });
+  assert.deepEqual(today.errors, []);
+  assert.equal(today.coveredSince, updatedSince);
+  list.close();
+});
+
+test("an older page landing after refresh cannot skip the fresh merged window", async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let fresh = false;
+  const { exec: answer } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (!q) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const after = args.find((arg) => arg.startsWith("after="));
+    const number = after === "after=old" ? 1 : after === "after=new" ? 3 : fresh ? 4 : 2;
+    const nodes = [slim(number, { state: "MERGED", updatedAt: minutes(number - 2) })];
+    const pageInfo = { hasNextPage: !after, endCursor: fresh ? "new" : "old" };
+    return { data: { viewer: { login: "dana" }, search: { nodes, pageInfo } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("after=old")) {
+      started.resolve();
+      await release.promise;
+    }
+    return answer(command, args, options);
+  };
+  const list = createPullRequestList({ exec, now: () => Date.parse(minutes(3)) });
+  const options = { projects: [projects[0]], state: "merged" };
+  await list.list(options);
+  const older = list.list({ ...options, more: true });
+  await started.promise;
+  fresh = true;
+  await list.list({ ...options, force: true });
+  release.resolve();
+  await older;
+  const updatedSince = Date.parse(minutes(1));
+  const today = await list.list({ ...options, updatedSince });
+  assert.equal(today.coveredSince, updatedSince);
+  assert.ok(today.items.some(({ number }) => number === 3));
+  list.close();
 });
 
 test("lists read under one GitHub sign-in are dropped when gh signs in as someone else", async () => {

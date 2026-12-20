@@ -159,7 +159,7 @@ export function PreviewRail({
           })}
         </nav>
 
-        {showPreview ? (
+        {showPreview && displayedId ? (
           <div
             aria-hidden="true"
             style={{ gridTemplateRows: rowTemplate, bottom: "var(--composer-dock, 0px)" }}

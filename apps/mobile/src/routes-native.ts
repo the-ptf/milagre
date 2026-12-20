@@ -1,8 +1,10 @@
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
+import { requireFleetSetting } from "./fleet-setting";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { b64url } from "@milagre/shared/relay-crypto";
-import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
+import { closingWhenIdle, createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import { createRouteSupervisor, PROBE_TIMEOUT, type RouteSupervisor } from "./routes";
@@ -41,6 +43,7 @@ function entry(id: string, token: string): Entry {
     probe,
     async openLan(endpoint, lan, onLost) {
       const identity = await phoneIdentity();
+      requireFleetSetting(created.token);
       const transport = createRelayTransport({
         relay: endpoint,
         hostId: lan.hostId,
@@ -50,6 +53,7 @@ function entry(id: string, token: string): Entry {
         random: phoneRandom,
         name: phoneName,
         onLost,
+        waitForApproval: false,
       });
       try {
         await transport.ready();
@@ -57,7 +61,7 @@ function entry(id: string, token: string): Entry {
         transport.close();
         throw error;
       }
-      return transport;
+      return closingWhenIdle(transport);
     },
   });
   entries.set(id, created);
@@ -69,6 +73,7 @@ export const lanRoutes = {
     const { supervisor } = entry(host.id, host.token);
     return {
       current: () => {
+        requireFleetSetting(host.token);
         const route = supervisor.current();
         return route.kind === "lan" ? route.transport : null;
       },
@@ -92,6 +97,9 @@ export const lanRoutes = {
   },
   subscribe(id: string, listener: () => void) {
     return entry(id, entries.get(id)?.token ?? "").supervisor.subscribe(() => listener());
+  },
+  forgetFleet() {
+    for (const [id, found] of entries) if (found.token === FLEET_CHANNEL_TOKEN) lanRoutes.forget(id);
   },
   forget(id: string) {
     entries.get(id)?.supervisor.close();

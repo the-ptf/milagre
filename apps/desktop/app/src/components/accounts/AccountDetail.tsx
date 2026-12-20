@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Delete02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
-import { TERMINAL_SIGN_IN, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
+import { type AccountAssignment, TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import type { MilagreBridge } from "../../electron";
@@ -9,6 +10,7 @@ import { Icon } from "../primitives/Icon";
 import { DefaultChip, DetailHeader, DetailRow, ProviderTile, StatusLine, TerminalCommand } from "./account-parts";
 import { AccountProjects } from "./AccountProjects";
 import { AccountUsage } from "./AccountUsage";
+import { RenameField } from "../sidebar/RenameField";
 import type { AccountAction } from "./use-accounts";
 
 function SignInAction({
@@ -44,6 +46,54 @@ function SignInAction({
   );
 }
 
+function AccountName({
+  provider,
+  account,
+  busy,
+  rename,
+}: {
+  provider: ModelProvider;
+  account: ProviderAccount;
+  busy: boolean;
+  rename: (label: string) => void;
+}) {
+  const [mode, setMode] = useState<"idle" | "editing" | "cancelled">("idle");
+  const name = accountName(provider, account);
+  const builtIn = account.id === "default" ? accountName(provider, { ...account, renamed: undefined }) : undefined;
+  return (
+    <span className="flex min-w-0 items-baseline gap-0.5">
+      <span className="shrink-0">{providerName(provider)} ·</span>
+      {mode === "editing" ? (
+        <RenameField
+          initial={name}
+          label="Account name"
+          maxLength={80}
+          placeholder={builtIn}
+          fit
+          className="min-w-[4ch] rounded-inline px-1 ring-1 ring-line-strong ring-inset"
+          onDone={(next) => {
+            setMode(next === null ? "cancelled" : "idle");
+            if (next === null || next === name || (!next && !account.renamed)) return;
+            rename(next);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          data-account-name
+          autoFocus={mode === "cancelled"}
+          title="Rename"
+          disabled={busy}
+          onClick={() => setMode("editing")}
+          className="min-w-0 cursor-text truncate rounded-inline px-1 text-left transition-colors duration-fast hover:bg-hover"
+        >
+          {name}
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function AccountDetail({
   provider,
   account,
@@ -56,8 +106,9 @@ export function AccountDetail({
   scopes,
   scopesError,
   act,
+  rename,
   reload,
-  reloadScopes,
+  afterAssignment,
   onSnapshot,
 }: {
   provider: ModelProvider;
@@ -71,8 +122,9 @@ export function AccountDetail({
   scopes: ProjectAccountScope[] | null;
   scopesError: string;
   act: (action: AccountAction, provider: ModelProvider, value: string) => void;
+  rename: (provider: ModelProvider, id: string, label: string) => void;
   reload: () => void;
-  reloadScopes: () => Promise<void>;
+  afterAssignment: (assignment: AccountAssignment) => Promise<void>;
   onSnapshot: (next: AccountsSnapshot) => void;
 }) {
   const group = snapshot.providers.find((entry) => entry.provider === provider)!;
@@ -88,7 +140,7 @@ export function AccountDetail({
     <section aria-label={accountTitle(provider, account)} data-account-detail={`${provider}:${account.id}`} className="min-w-0">
       <DetailHeader
         icon={<ProviderTile provider={provider} size={40} />}
-        title={accountTitle(provider, account)}
+        title={<AccountName provider={provider} account={account} busy={busy} rename={(label) => rename(provider, account.id, label)} />}
         status={<StatusLine tone={status.tone} label={status.label} />}
       />
       {!installed && provider === "antigravity" ? (
@@ -127,7 +179,14 @@ export function AccountDetail({
             </div>
           </DetailRow>
           {account.state === "ready" && <AccountUsage provider={provider} accountId={account.id} plan={plan} usage={usage} />}
-          <AccountProjects provider={provider} accountId={account.id} snapshot={snapshot} scopes={scopes} scopesError={scopesError} onChanged={reloadScopes} />
+          <AccountProjects
+            provider={provider}
+            accountId={account.id}
+            snapshot={snapshot}
+            scopes={scopes}
+            scopesError={scopesError}
+            onChanged={afterAssignment}
+          />
           {account.id !== "default" && (
             <DetailRow label="Remove" description="Takes it out of Milagre; its local profile stays. Projects on it will need another account.">
               <div className="flex justify-end">

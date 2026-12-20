@@ -15,12 +15,14 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
-import { IconButton, PullDown } from "./ui";
+import { IconButton, ProgressRing, PullDown } from "./ui";
 
 export type OrchestratorImage = { id: string; name: string; dataUrl: string };
 type Picked = Attachment & { image: OrchestratorImage };
 type ImageSource = "photos" | "camera" | "paste" | "video";
 export type OrchestratorVideoItem = OrchestratorVideo & { id: string };
+type OrchestratorVideoUpload = { id: string; name: string; progress: number };
+const NO_UPLOADS: readonly OrchestratorVideoUpload[] = [];
 
 const SEND_CHARS = 900 * 1024;
 const TOO_BIG = "These photos are too big to send together. Remove one and try again.";
@@ -33,6 +35,7 @@ export function useOrchestratorImages(client: Client) {
     recorded.current = next;
     setVideos(next);
   };
+  const [uploads, setUploads] = useState<OrchestratorVideoUpload[]>([]);
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
   const committed = useRef<Picked[]>([]);
@@ -42,16 +45,25 @@ export function useOrchestratorImages(client: Client) {
   };
   /** Saves each video on the computer at once, so sending doesn't wait, keeping every one that made it; resolves to the first failure. */
   async function keepUploads(movies: Attachment[]): Promise<string> {
-    for (const movie of movies) {
-      if (!movie.base64) continue;
-      try {
-        const file = await client.upload(ANGELO_UPLOAD_SCOPE, movie.name, movie.base64);
-        keepVideos(withOrchestratorVideo(recorded.current, { id: file.path, name: movie.name, path: file.path }));
-      } catch (failure) {
-        return (failure as Error).message;
+    const queued = movies.filter((movie) => movie.base64);
+    setUploads(queued.map((movie) => ({ id: movie.id, name: movie.name, progress: 0 })));
+    try {
+      for (const movie of queued) {
+        const progress = (sent: number, total: number) =>
+          setUploads((current) => current.map((item) => (item.id === movie.id ? { ...item, progress: total ? sent / total : 0 } : item)));
+        try {
+          const file = await client.upload(ANGELO_UPLOAD_SCOPE, movie.name, movie.base64!, progress);
+          keepVideos(withOrchestratorVideo(recorded.current, { id: file.path, name: movie.name, path: file.path }));
+        } catch (failure) {
+          return (failure as Error).message;
+        } finally {
+          setUploads((current) => current.filter((item) => item.id !== movie.id));
+        }
       }
+      return "";
+    } finally {
+      setUploads([]);
     }
-    return "";
   }
   /** Why these photos can't all go: too many, or too large to send together. */
   function photoProblem(next: Picked[]) {
@@ -101,6 +113,7 @@ export function useOrchestratorImages(client: Client) {
   return {
     items,
     videos,
+    uploads,
     error,
     picking,
     attach,
@@ -171,35 +184,34 @@ export function OrchestratorImageStrip({ items, disabled, onRemove }: { items: A
 
 export function OrchestratorVideoStrip({
   videos,
+  uploads = NO_UPLOADS,
   disabled,
   onRemove,
 }: {
   videos: readonly OrchestratorVideo[];
+  uploads?: readonly OrchestratorVideoUpload[];
   disabled?: boolean;
   onRemove?: (id: string) => void;
 }) {
   const { colors } = useTheme();
-  if (!videos.length) return null;
+  if (!videos.length && !uploads.length) return null;
+  const chip = {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.xs,
+    maxWidth: "100%",
+    minHeight: 32,
+    paddingLeft: space.md,
+    borderRadius: radius.full,
+    backgroundColor: colors.field,
+  } as const;
+  const caption = { fontSize: type.footnote, lineHeight: lineHeight.footnote, color: colors.ink2, flexShrink: 1 } as const;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: space.xs }}>
       {videos.map((video) => (
-        <View
-          key={video.path}
-          accessibilityLabel={`Video ${video.name}`}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space.xs,
-            maxWidth: "100%",
-            minHeight: 32,
-            paddingLeft: space.md,
-            paddingRight: onRemove ? 0 : space.md,
-            borderRadius: radius.full,
-            backgroundColor: colors.field,
-          }}
-        >
+        <View key={video.path} accessibilityLabel={`Video ${video.name}`} style={[chip, { paddingRight: onRemove ? 0 : space.md }]}>
           <Icon icon={Video01Icon} tone="ink2" size={16} />
-          <Text numberOfLines={1} style={{ fontSize: type.footnote, lineHeight: lineHeight.footnote, color: colors.ink2, flexShrink: 1 }}>
+          <Text numberOfLines={1} style={caption}>
             {video.name}
           </Text>
           {onRemove ? (
@@ -207,6 +219,20 @@ export function OrchestratorVideoStrip({
           ) : null}
         </View>
       ))}
+      {uploads.map((item) => {
+        const percent = Math.round(item.progress * 100);
+        return (
+          <View key={item.id} style={[chip, { paddingRight: space.md }]}>
+            <ProgressRing size={26} stroke={2} progress={item.progress} accessibilityLabel={`Uploading ${item.name}`}>
+              <Icon icon={Video01Icon} tone="ink3" size={12} />
+            </ProgressRing>
+            <Text numberOfLines={1} style={[caption, { flexShrink: 1 }]}>
+              {item.name}
+            </Text>
+            <Text style={[caption, { color: colors.ink3, fontVariant: ["tabular-nums"] }]}>{`${percent}%`}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }

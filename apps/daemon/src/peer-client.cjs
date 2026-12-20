@@ -1,7 +1,7 @@
 const { EventEmitter } = require("node:events");
 const { randomBytes } = require("node:crypto");
 const zlib = require("node:zlib");
-const { phoneHello, phoneFinish, fromB64url } = require("@milagre/shared/relay-crypto");
+const { phoneHello, phoneFinish, phonePairingCode, fromB64url } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter, MAX_FRAME_BYTES } = require("@milagre/shared/peer-frames");
 const { deadlineFor } = require("./client.cjs");
 const { createPeerStreams } = require("./peer-streams.cjs");
@@ -13,6 +13,7 @@ const PENDING = 0x05;
 const HANDSHAKE_MS = 15_000;
 const PING_MS = 20_000;
 const SILENCE_MS = 45_000;
+const ANSWER_MS = 3_000;
 const ALLOW_MS = 11 * 60_000;
 const CLOSE_BY_HOST = 1000;
 const CLOSE_HOST_OFFLINE = 4404;
@@ -71,7 +72,41 @@ function openMessage(channel, bytes) {
   if (plain[0] !== 0x02) return JSON.parse(decoder.decode(plain));
   return JSON.parse(zlib.inflateRawSync(plain.subarray(1), { maxOutputLength: MAX_INFLATED_FRAME }).toString("utf8"));
 }
+function lostResponse(request, error) {
+  if (request.id && request.method === "app-update:install-version") request.resolve({ delivery: "unknown" });
+  else if (request.id && request.method === "agent:install-offer") request.resolve({ ok: false, delivery: "unknown" });
+  else request.reject(error);
+}
 const defaultRandom = (n) => new Uint8Array(randomBytes(n));
+
+async function readAllPages(call, { pageId, pageCount }, maxPagedChars) {
+  if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > MAX_PAGES) throw new Error("The daemon sent an invalid paged response");
+  const parts = [];
+  let chars = 0;
+  for (let index = 0; index < pageCount; index++) {
+    const part = await call("daemon:result-page", [pageId, index]);
+    if (typeof part !== "string") throw new Error("The daemon sent an invalid paged response");
+    chars += part.length;
+    if (chars > maxPagedChars) throw new Error("The daemon's paged response is too large");
+    parts.push(part);
+  }
+  return JSON.parse(parts.join(""));
+}
+
+/** Resolves true when `waiters` hears a frame within `ms` of `ping()`, false otherwise. */
+function answersWithin(waiters, ping, ms) {
+  return new Promise((resolve) => {
+    const answered = (yes) => {
+      clearTimeout(timer);
+      waiters.delete(heard);
+      resolve(yes);
+    };
+    const heard = () => answered(true);
+    const timer = setTimeout(() => answered(false), ms);
+    waiters.add(heard);
+    ping();
+  });
+}
 const defaultSocket = (url) => new WebSocket(url);
 
 /**
@@ -79,11 +114,11 @@ const defaultSocket = (url) => new WebSocket(url);
  * wss://relay.milagre.cloud) or the LAN (ws://<address>:8798); both serve /v1/phone?id=<hostId>. The hello carries
  * `kind: "desktop"` and this Mac's `name`; `hostKey` is the Mac's box key pinned from its link. Resolves with a client
  * shaped like @milagre/daemon/client's `connect` (call, close, status, "event", "close"), so daemon-runtime.cjs drives
- * it as it drives the socket. Rejects with a PeerError. `onPending()` runs once if the Mac holds this first pairing for
- * its owner's Allow; `signal` cancels the attempt ("cancelled").
+ * it as it drives the socket. Rejects with a PeerError. `onPending(code)` runs once if the Mac holds this first pairing for
+ * its owner's Allow, with the six digits that Mac shows beside the request; `signal` cancels the attempt ("cancelled").
  * @param {{
  *   url: string; hostId: string; hostKey: string; token: string; identity: any; name?: string;
- *   onPending?: () => void; signal?: AbortSignal; random?: (n: number) => Uint8Array; createSocket?: (url: string) => any;
+ *   onPending?: (code: string) => void; signal?: AbortSignal; random?: (n: number) => Uint8Array; createSocket?: (url: string) => any;
  *   timeoutMs?: number; maxPagedChars?: number; acceptStream?: (target: string, port: number) => import("node:net").Socket;
  * }} options
  */
@@ -122,6 +157,8 @@ async function connectPeer({
     /** @type {(beforeClose?: () => void) => void} */
     closeWhenIdle: () => {},
     keepOpen: () => {},
+    /** @type {(ms?: number) => Promise<boolean>} */
+    ping: async () => false,
     /** @type {(target: string, port: number) => Promise<import("node:stream").Duplex>} */
     openStream: async () => {
       throw new Error("Not connected");
@@ -129,6 +166,7 @@ async function connectPeer({
   });
   const pending = new Map();
   const queued = [];
+  const listening = new Set();
   const reader = createFrameReader("evt");
   const writer = createFrameWriter("rpc");
   /** @type {import("@milagre/shared/relay-crypto").Channel | null} */
@@ -174,7 +212,7 @@ async function connectPeer({
     } catch {}
     for (const request of [...pending.values(), ...queued]) {
       clearTimeout(request.timeout);
-      request.reject(new Error("Daemon connection closed"));
+      lostResponse(request, new Error("Daemon connection closed"));
     }
     pending.clear();
     queued.length = 0;
@@ -198,6 +236,7 @@ async function connectPeer({
   function heard() {
     clearTimeout(silence);
     silence = setTimeout(() => end(new PeerError("lost")), SILENCE_MS);
+    for (const answered of listening) answered();
   }
   function tick() {
     if (client.closed || !channel) return;
@@ -209,7 +248,7 @@ async function connectPeer({
     if (allowDeadline) return;
     allowDeadline = setTimeout(() => end(new PeerError("unknown-phone")), ALLOW_MS);
     try {
-      onPending?.();
+      onPending?.(phonePairingCode({ phone: identity, host }));
     } catch {}
   }
   function receive(frame) {
@@ -229,20 +268,10 @@ async function connectPeer({
     else request.resolve(frame.result);
     closeIfIdle();
   }
-  async function readPages({ pageId, pageCount }) {
+  async function readPages(pages) {
     paging++;
     try {
-      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > MAX_PAGES) throw new Error("The daemon sent an invalid paged response");
-      const parts = [];
-      let chars = 0;
-      for (let index = 0; index < pageCount; index++) {
-        const part = await client.call("daemon:result-page", [pageId, index]);
-        if (typeof part !== "string") throw new Error("The daemon sent an invalid paged response");
-        chars += part.length;
-        if (chars > maxPagedChars) throw new Error("The daemon's paged response is too large");
-        parts.push(part);
-      }
-      return JSON.parse(parts.join(""));
+      return await readAllPages(client.call, pages, maxPagedChars);
     } finally {
       paging--;
       closeIfIdle();
@@ -336,7 +365,7 @@ async function connectPeer({
           pending.delete(request.id);
           const index = queued.indexOf(request);
           if (index >= 0) queued.splice(index, 1);
-          reject(new Error(`Timed out: ${method}. It may still be running; do not retry a mutation without checking state.`));
+          lostResponse(request, new Error(`Timed out: ${method}. It may still be running; do not retry a mutation without checking state.`));
           drain();
           closeIfIdle();
         },
@@ -361,6 +390,8 @@ async function connectPeer({
   client.keepOpen = () => {
     whenIdle = null;
   };
+  client.ping = (ms = ANSWER_MS) =>
+    client.closed || !channel ? Promise.resolve(false) : answersWithin(listening, () => channel && send(channel.seal({ t: "ping" })), ms);
 
   await opened;
   let status;

@@ -79,7 +79,7 @@ A page in a Chromium browser on the host that a **Chat** may view and control. I
 _Avoid_: tab (a browser's own UI term), session (the page's sign-in state is part of it, not a separate thing)
 
 **Terminal**:
-An interactive shell the user opens in a **Chat**. It starts in that **Chat**'s **Worktree** (or a shared Chat's workspace folder before its first Worktree is created) with the user's own environment and the shell chosen for that computer. Automatic selection uses installed zsh on Linux or the user's login shell otherwise; changing the choice applies only to new **Terminals**. It belongs to the **Chat**: other **Chats**, even in the same **Worktree**, do not see it, and the **Chat**'s agent neither reads nor types in it. A **Chat** can have several. A **Terminal** keeps running when the desktop app closes, and ends when its shell exits or its **Chat** is archived. See [host](docs/host.md).
+An interactive shell the user opens in a **Chat**. It starts in that **Chat**'s **Worktree** (or a shared Chat's workspace folder before its first Worktree is created) with the user's own environment and the shell chosen for that computer. Automatic selection uses installed zsh on Linux or the user's login shell otherwise; changing the choice applies only to new **Terminals**. It belongs to the **Chat** that opened it. With **Workspace tabs** on, that device shows the same Terminal drawer below every tab of the Worktree or Link. Otherwise each Chat shows only its own Terminals. The **Chat**'s agent neither reads nor types in it. A **Chat** can have several. A **Terminal** keeps running when the desktop app closes, and ends when its shell exits or its **Chat** is archived. See [host](docs/host.md).
 _Avoid_: console, shell (the program running inside a **Terminal**)
 
 **Workspace tab**:
@@ -137,13 +137,13 @@ _Avoid_: reminder, cron job
 A **Heartbeat** Milagre adds to a **Chat** that opened a PR, when Babysit PRs is on. It checks the PR itself and wakes the agent only when something changed.
 
 **Trigger**:
-What fires a **Routine**: a schedule, a Linear event or a webhook. Used loosely for a **Routine** whose target is a new **Chat**.
+What fires a **Routine**: a schedule, a Linear event, a webhook, or a skill of its own that a **Chat** uses. Used loosely for a **Routine** whose target is a new **Chat**.
 
 **Run**:
 One firing of a **Routine**. It acts, is quiet, fails, or is skipped because its **Chat** was busy or the **Computer** missed its time.
 
 **Flow**:
-A **Routine** whose **Runs** go step by step instead of one turn on one prompt: agent steps (each a turn in a **Run Chat** that hands back typed fields), Ifs that pick a path, approvals, waits, and actions (open a pull request, comment on Linear). Edited as a draft and published as numbered revisions; a **Run** keeps the revision it started on ([routines](docs/routines.md)).
+A **Routine** whose **Runs** go step by step instead of one turn on one prompt: agent steps (each a turn in a **Run Chat** that hands back typed fields), Ifs that pick a path, Loops that go back to an earlier step, approvals, waits, and actions (open a pull request, comment on Linear). Edited as a draft and published as numbered revisions; a **Run** keeps the revision it started on ([routines](docs/routines.md)).
 
 **Step**:
 One part of a **Flow**. An agent step hands its fields back with `flow_step_output`; later steps read them as `{{step.field}}`.
@@ -156,6 +156,10 @@ A dry **Run** of a **Flow**'s draft on the last issue it ran on: actions are ski
 
 **Angelo**:
 An Experimental bot the user talks to in one conversation. It answers questions about its work and starts each request as a **Task Chat** in the **Project**, on the model, **Account** and computer it picks, after expanding the request into a brief. Code, settings files and MCP tools still call it `orchestrator`; the user-chosen name defaults to Angelo.
+
+**Idea**:
+Work **Angelo** proposes on its own, as one of its messages in the conversation with Do it and Not now under it. It only reads until the user says Do it, which starts it as a **Task Chat**.
+_Avoid_: suggestion (that is the composer offer from another **Chat**), proposal
 
 **Task Chat**:
 A **Chat** that **Angelo** started. It stays in **Angelo**'s task list and out of the sidebar until the user moves it to the sidebar.

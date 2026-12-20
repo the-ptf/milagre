@@ -1,4 +1,7 @@
+import type { DesignOption } from "./design-choice.d.mts";
+export type { DesignOption };
 import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
+import type { IdeaSettings, OrchestratorIdea, OrchestratorIdeas } from "./orchestrator-ideas.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
 export type TaskOutcome = "pull-request" | "merged" | "reply";
@@ -18,7 +21,7 @@ export interface OrchestratorRole {
   instructions: string | null;
 }
 
-export interface OrchestratorSettings {
+export interface OrchestratorSettings extends IdeaSettings {
   enabled: boolean;
   autopilot: AutopilotMode;
   vetoSeconds: number;
@@ -44,13 +47,30 @@ export interface OrchestratorSettings {
   callSpeed: number;
   /** The one language a call is held in. */
   callLanguage: "en" | "pt";
+  /** Calls talk through an OpenAI Realtime model, with the key in REALTIME_KEY_SECRET on the host, instead of Whisper, the router and Kokoro. */
+  realtimeVoice: boolean;
+  /** Which Realtime model, an id from REALTIME_MODELS. */
+  realtimeModel: string;
   name: string;
   boardHidden: boolean;
+  todayOpenOnGithub: boolean;
   /** Offer independent work above the Chat composer for the owner to accept. */
   suggestSeparateWorkInChats: boolean;
   suggestionScope: "personal" | "all";
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
+  /** Babysit the PRs Angelo's own task Chats open, even with Babysit PRs off. */
+  babysitTasks: boolean;
+  /** Hand new sidebar Chat PRs to Angelo when Babysit PRs is on. Turning this off leaves existing watches and retries in place. Pause or stop each watch separately. */
+  babysitSidebarChats: boolean;
+  /** When Angelo takes a sidebar Chat's PR: once the Chat is idle, after asking in the Chat, or right away (reporting only while the Chat works). */
+  babysitTakeOver: BabysitTakeOver;
+  /** Give babysitting passes Angelo's memory of the owner. */
+  babysitMemory: boolean;
+  /** Learn from the owner's answers while babysitting and from code review comments on their PRs. */
+  babysitLearn: boolean;
+  /** Notify the owner when a babysat PR is ready to merge. */
+  babysitNotifyReady: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
   autoStart: boolean;
   /** Whole seconds, 0 to 600, a briefed task waits with Start now and Cancel before it starts on its own. */
@@ -88,6 +108,12 @@ export interface OrchestratorSendOptions {
   videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
+  /** The idea a call or Glasses mode just asked about: a clear yes or no in this message decides it. */
+  idea?: string;
+  /** The temporary id the app showed the message under while it was on its way, kept on the saved message. */
+  sentAs?: string;
+  /** A call sent the words before its continuation hold ran out: what they set off waits this long, unless they are stopped. */
+  holdMs?: number;
 }
 
 /** The Orchestrator Routine whose Run sent a message or started a task. */
@@ -97,6 +123,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  review?: boolean;
   sourceChatId?: string;
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
@@ -104,6 +131,8 @@ export interface OrchestratorTask {
   handoff?: string | null;
   /** The merged PRs, by URL, that already moved its Chat to Done: reopening the Chat keeps it open until another merges. */
   mergedDone?: string[];
+  /** When Angelo asked the task to look for related work, once. */
+  followUpAt?: number;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -127,6 +156,8 @@ export interface OrchestratorTask {
   request: string | null;
   scopeQuestion?: string;
   scopeProjectPath?: string;
+  /** The Project the task runs in whatever routing picks, as for an idea the owner said Do it to. */
+  pinnedProjectPath?: string;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
@@ -137,6 +168,8 @@ export interface OrchestratorTask {
   rulesApproved: boolean;
   /** Times Angelo sent the agent back because a rule check failed after its turn. */
   fixRounds: number;
+  /** Times the owner moved this task to another Project, role, Chat or computer. */
+  reroutes: number;
   state: OrchestratorTaskState;
   /** While `state` is "routing" after the route is decided: what starting it is doing now. */
   step?: OrchestratorStartStep | null;
@@ -195,7 +228,7 @@ export interface OrchestratorBrief {
   prompt: string;
 }
 
-export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
+export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled" | "idea";
 
 export interface OrchestratorMessage {
   sourceChatId?: string | null;
@@ -214,6 +247,8 @@ export interface OrchestratorMessage {
   replyTo: { id: string; text: string } | null;
   /** The voice call it was said in: the thread folds a call's messages into one row. */
   call?: string | null;
+  /** The temporary id the sending app showed it under before the host saved it. */
+  sentAs?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
   /** While a message waits, what Angelo is doing about it in a few words ("Searching the web for…"). */
@@ -228,8 +263,12 @@ export interface OrchestratorMessage {
   sources?: ReplySource[];
   /** On Angelo replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
+  /** A result Angelo reports back after its first reply to `answers` (a call's handoff, a task's start): shown on its own and spoken on a live call. */
+  report?: boolean;
   /** A message an Orchestrator Routine's Run sent, in place of the owner. */
   routine?: OrchestratorRoutineRef | null;
+  /** On an idea Angelo proposed: what it would do and what the owner said to it. */
+  idea?: OrchestratorIdea | null;
 }
 
 export interface OrchestratorMemoryNote {
@@ -264,6 +303,8 @@ export interface OrchestratorProject {
 export interface OrchestratorComputer {
   id: string;
   name: string;
+  /** The computer's global id, the same one the phone and every paired computer see. */
+  hostId?: string;
   online: boolean;
   cpu: number | null;
   memoryFree: number | null;
@@ -294,6 +335,8 @@ export interface OrchestratorSnapshot {
   assistant?: OrchestratorAssistant | null;
   /** The hidden Chat Angelo runs commands in, one per Project, by Project path; absent from older computers. */
   runners?: Record<string, OrchestratorAssistant>;
+  /** Ideas waiting for quiet hours to end or for tomorrow; absent from older computers. */
+  ideas?: OrchestratorIdeas;
 }
 
 export interface OrchestratorAssistant {
@@ -307,6 +350,8 @@ export function normalizeOrchestratorRunners(raw: unknown): Record<string, Orche
 
 /** The task id Angelo's own Chat carries in `session.orchestrator`: it belongs to no task. */
 export const ASSISTANT_TASK_ID: "orchestrator-assistant";
+export const ANGELO_NOTICE_CHAT: "milagre-angelo";
+export const ANGELO_NOTICE_PREFIX: "angelo:";
 
 export const ORCHESTRATOR_MASCOT: {
   readonly version: 1;
@@ -319,12 +364,16 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+/** The longest prompt a task keeps; words past it are cut. */
+export const ORCHESTRATOR_MAX_PROMPT: number;
 export const ORCHESTRATOR_MAX_VIDEOS: number;
 export const ANGELO_UPLOAD_SCOPE: string;
 export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
 export function withOrchestratorVideo<Video extends OrchestratorVideo>(list: readonly Video[], video: Video): Video[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
+export type BabysitTakeOver = "idle" | "ask" | "now";
+export const BABYSIT_TAKE_OVER: readonly BabysitTakeOver[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
 export const VETO_SECONDS: readonly number[];
 export const TASK_OUTCOMES: readonly { value: TaskOutcome; label: string; description: string }[];
@@ -333,6 +382,24 @@ export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label:
 export function taskPermissionMode(setting: TaskPermissionMode, sent: unknown): "ask" | "auto" | "full";
 export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
+/** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
+export function designPickText(titles: readonly string[] | null | undefined): string | null;
+/** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
+export function designsOffered(session: { summary?: { designOptions?: DesignOption[] } } | null | undefined): readonly DesignOption[];
+/** The pick a task waits on: the options and the line that explains it, the agent's block reason when it gave one. */
+export interface DesignPick {
+  options: readonly DesignOption[];
+  note: string;
+}
+/**
+ * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
+ * waits on, which designs and why. `waiting`: it asks something else first. `blocked`: the agent's own reason, which
+ * the card shows beside the options instead of the generic line.
+ */
+export function taskDesignPick(
+  offered: readonly DesignOption[],
+  input: { column: BoardColumn; pullRequest: BoardPullRequest; waiting: boolean; blocked?: string | null },
+): { text: string | null; pick: DesignPick | null };
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
 export const START_DELAY_MAX_SECONDS: number;
@@ -381,6 +448,8 @@ export function boardColumn(input: {
   active?: boolean;
   outcome?: TaskOutcome;
   placed?: BoardColumn | null;
+  /** Its Chat offered designs and waits for the owner to pick one: a finished task without a PR then needs them. */
+  picking?: boolean;
 }): BoardColumn;
 export function placedColumn(session: TaskChatSession | null | undefined): BoardColumn | null;
 export function isIrreversible(input?: { tool?: string; command?: string; text?: string }): boolean;
@@ -442,4 +511,5 @@ export interface DirectRunChat {
   ultracode: boolean;
 }
 
-export type OrchestratorSendResult = OrchestratorTask | DirectRunChat;
+/** null when the message answered one of Angelo's ideas with a no. */
+export type OrchestratorSendResult = OrchestratorTask | DirectRunChat | null;

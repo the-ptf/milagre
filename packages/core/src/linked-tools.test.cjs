@@ -8,18 +8,21 @@ const { createLinkedReads, inputSchema, linkedToolDefinitions, replyAfter, runTo
 const { createLinkedMcpServer } = require("./linked-mcp-server.cjs");
 const { configuredHelper } = require("./git/test-helpers.cjs");
 
-test("a lookup continues through in-turn answers and stops at the next independent request", () => {
+test("a lookup continues through in-turn answers and a later request that steered it says how that turn ended", () => {
   const ask = { session_id: 2, role: "user", body: "Which PRs merged?", clientMessageId: "lookup" };
   const question = { session_id: 2, role: "assistant", body: "Which repository?" };
   const answer = { session_id: 2, role: "user", body: "Milagre", answered: [] };
   const next = { session_id: 2, role: "user", body: "Milagre restarted. Continue where you left off." };
   const result = { session_id: 2, role: "assistant", outcome: "completed", body: "Two PRs merged." };
   assert.deepEqual(replyAfter([ask, question, answer, result], 2, "lookup"), { outcome: "completed", text: result.body });
-  assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: null, text: "" });
+  assert.equal(replyAfter([ask, question, answer, next], 2, "lookup"), null, "the steered turn is still running");
+  assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: "steered", text: "", ended: "completed" });
   assert.deepEqual(replyAfter([ask, { ...question, body: "Checking…" }, next, result], 2, "lookup"), {
-    outcome: "failed",
-    text: "the lookup was interrupted before Chat saved a result",
+    outcome: "steered",
+    text: "Checking…",
+    ended: "completed",
   });
+  assert.equal(replyAfter([ask, next, { ...result, outcome: "cancelled" }], 2, "lookup").ended, "cancelled");
   assert.equal(replyAfter([ask, next, result], 2, "lookup", true).outcome, "failed");
 });
 
@@ -71,7 +74,12 @@ async function linkedRepo(t) {
   };
   const reads = createLinkedReads({
     sides: async (chatId) =>
-      chatId === "api#1" ? [{ project_id: "web-id", worktree_path: web, link_id: "link", projectPath: web, projectName: "web", sourceWorktree: "/api" }] : [],
+      chatId === "api#1"
+        ? [
+            { project_id: "web-id", worktree_path: web, link_id: "link", projectPath: web, projectName: "web", sourceWorktree: "/api" },
+            { ...STUDIO_SIDE, sourceWorktree: "/api" },
+          ]
+        : [],
     state: async () => state,
     runs: () => ({ [`${web}#2`]: { approvals: [{}], questions: [] } }),
     receiveOnly: (key) => key === `${web}#2`,
@@ -79,6 +87,39 @@ async function linkedRepo(t) {
   });
   return { web, hidden, reads };
 }
+
+const STUDIO = "0b6f3c2e-1d4a-4c8e-9f00-2a1b3c4d5e6f";
+const STUDIO_SIDE = {
+  remote: true,
+  host: "studio-host",
+  computerId: STUDIO,
+  computerName: "studio",
+  project_id: "/Users/studio/shop/.git",
+  worktree_path: "/Users/studio/shop-checkout",
+  link_id: "fleet",
+  link_ids: ["fleet"],
+};
+
+test("a Worktree on another computer is listed with its delegate key, and every read of it points to delegate", async (t) => {
+  const { reads } = await linkedRepo(t);
+  const key = `${STUDIO}|/Users/studio/shop-checkout`;
+  const overview = await reads.overview("api#1");
+  assert.match(overview, /## web · branch main/);
+  assert.ok(
+    overview.includes(
+      `## shop-checkout on studio · worktree ${key}\n- On another computer: its Chats and files can't be read from here. To ask its agent, delegate with worktree "${key}".`,
+    ),
+    overview,
+  );
+  const refusal = `That Worktree is on studio. Ask its agent with delegate (worktree: "${key}").`;
+  for (const worktree of [key, "/Users/studio/shop-checkout"]) {
+    await assert.rejects(reads.readFile("api#1", worktree, "README.md"), { message: refusal });
+    await assert.rejects(reads.git("api#1", worktree, "status"), { message: refusal });
+    await assert.rejects(reads.search("api#1", worktree, "health"), { message: refusal });
+  }
+  await assert.rejects(reads.readChat("api#1", `${STUDIO}|/Users/studio/shop#3`), { message: refusal });
+  await assert.rejects(reads.readChat("api#1", "0b6f3c2e-1d4a-4c8e-9f00-000000000000|/x#1"), /isn't in a linked Worktree/);
+});
 
 for (const kind of ["external diff", "textconv", "fsmonitor", "clean", "process"]) {
   test(`linked Git never executes a configured ${kind} helper`, async (t) => {

@@ -4,6 +4,7 @@ import type { AgentRuns } from "@milagre/shared/agent-runs";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import {
   boardCards,
+  withTaskConnection,
   boardCounts,
   caretPoint,
   canReplyTo,
@@ -42,6 +43,7 @@ function task(id: string, patch: Partial<OrchestratorTask> = {}): OrchestratorTa
     checks: [],
     rulesApproved: false,
     fixRounds: 0,
+    reroutes: 0,
     state: "started",
     error: null,
     createdAt: NOW,
@@ -61,7 +63,7 @@ test("tasks still routing, without a Project or failed get their own cards befor
     [
       task("t1", { state: "routing", projectPath: null, sessionId: null }),
       task("t2", { state: "needs-project", projectPath: null, sessionId: null, createdAt: NOW - 1 }),
-      task("t3", { state: "failed", error: "No role has a model", createdAt: NOW - 2 }),
+      task("t3", { state: "failed", sessionId: null, error: "No role has a model", createdAt: NOW - 2 }),
     ],
     {},
     {},
@@ -251,7 +253,21 @@ test("a task placed on a paired computer reads its Chat under that computer's ke
   assert.equal(taskChatKey(remote), "studio|/r/app#4");
   assert.deepEqual(taskProjectPaths([remote]), ["studio|/r/app"]);
   const states = { "studio|/r/app": { sessions: { 4: { id: 4, done_at: NOW } } } };
-  assert.equal(boardCards([remote], states, {}, NOW)[0]!.column, "done");
+  const card = boardCards([remote], states, {}, NOW)[0]!;
+  assert.equal(card.column, "done");
+  const computer = { id: "studio", name: "Studio" };
+  const offline = withTaskConnection({ ...card, run: {} as NonNullable<typeof card.run> }, [{ ...computer, state: "offline" }]);
+  assert.equal(offline.detail, "Studio isn't connected");
+  assert.equal(offline.run, undefined);
+  assert.equal(offline.key, "studio|/r/app#4");
+  assert.equal(offline.session, card.session);
+  const failed = boardCards([{ ...remote, state: "failed", error: "First send failed" }], states, {}, NOW)[0]!;
+  assert.equal(failed.kind, "failed");
+  assert.equal(failed.detail, "First send failed");
+  assert.equal(failed.key, "studio|/r/app#4");
+  assert.equal(failed.session, card.session);
+  assert.equal(withTaskConnection(failed, [{ ...computer, state: "offline" }]).offline, "Studio");
+  assert.equal(withTaskConnection(card, [{ ...computer, state: "online" }]), card);
 });
 
 test("ages read as now, minutes, hours and days", () => {
@@ -311,6 +327,32 @@ test("the board uses verified PR state and explains unmet outcomes", () => {
   assert.equal(accepted.column, "done", "marking the Chat Done accepts it without a PR");
   assert.doesNotMatch(accepted.detail, /no PR verified/);
   assert.equal(boardCards([task("t1")], withPr as never, { "/p/app#1": run() } as AgentRuns, NOW, prSnapshot("OPEN") as never)[0]!.column, "running");
+});
+
+test("a finished task whose Chat offered designs asks for a pick instead of a missing PR, whatever its outcome", () => {
+  const offered = (summary: object, session: object = {}) => ({
+    "/p/app": { sessions: { 1: { id: 1, ...session, summary: { lastOutcome: "completed", count: 4, ...summary } } } },
+  });
+  const options = [
+    { id: "list-a", title: "Compact list" },
+    { id: "list-b", title: "Grouped rows" },
+  ];
+  const picking = offered({ designOptions: options });
+  const card = boardCards([task("t1")], picking, {}, NOW)[0]!;
+  assert.equal(card.column, "needs");
+  assert.equal(card.detail, "Pick a design to continue: 2 options are waiting (Compact list or Grouped rows).");
+  assert.deepEqual(card.designPick, { options, note: "2 options are waiting for your choice. The task goes on from the one you choose." });
+  const reply = boardCards([task("t1", { outcome: "reply" })], picking, {}, NOW)[0]!;
+  assert.deepEqual([reply.column, reply.designPick?.options.length], ["needs", 2], "a reply-only task waits on the pick too");
+  const working = boardCards([task("t1")], picking, { "/p/app#1": run() } as AgentRuns, NOW)[0]!;
+  assert.deepEqual([working.column, working.designPick], ["running", null]);
+  assert.match(boardCards([task("t1")], offered({}), {}, NOW)[0]!.detail, /no PR verified/);
+  const said = boardCards([task("t1")], offered({ designOptions: options }, { orchestrator: { blocked: { reason: "Pick A or B." } } }), {}, NOW)[0]!;
+  assert.deepEqual(
+    [said.detail, said.designPick],
+    ["Blocked: Pick A or B.", { options, note: "Blocked: Pick A or B." }],
+    "the agent's block keeps its words on the board and on the pick card, beside the options",
+  );
 });
 
 test("a task's PR reads from its Project's snapshot and meets the recorded outcome", () => {

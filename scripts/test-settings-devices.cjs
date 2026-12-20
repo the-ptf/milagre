@@ -37,6 +37,8 @@ window.milagre = new Proxy({
   resetPhoneAccess: () => ipcRenderer.invoke("phone:reset"),
   openPhonePairing: () => ipcRenderer.invoke("phone:open-pairing"),
   listDevices: () => ipcRenderer.invoke("devices:list"),
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   removeDevice: (key) => ipcRenderer.invoke("devices:remove", key),
   acknowledgeDevices: (keys) => ipcRenderer.invoke("devices:acknowledge", keys),
   onPhoneStatus: (callback) => {

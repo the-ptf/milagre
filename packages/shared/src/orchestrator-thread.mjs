@@ -85,7 +85,7 @@ export function askedAfter(rows, tasks) {
  */
 export function workingLine(pending, placing, opening = null) {
   if (pending?.call) return null;
-  if (pending) return { since: pending.at, status: workingStatus(pending) };
+  if (pending) return { since: pending.at, status: workingStatus(pending), messageId: pending.id };
   if (placing) return { since: placing.createdAt, status: workingStatus(null, placing) };
   return opening?.status ? { since: opening.task.createdAt, status: opening.status } : null;
 }
@@ -163,6 +163,8 @@ export function threadTimeLabel(at, now = Date.now(), locale = undefined) {
 
 const isStart = (message) => message.role === "event" && message.kind === "started";
 const aboutTask = (message) => message.role !== "user" && Boolean(message.taskId);
+/** A task's message, or a result Angelo reported back after the turn moved on: it shows even while its call's row is folded. */
+const ownRow = (message) => aboutTask(message) || message.report === true;
 
 /** The latest unanswered choice, including spoken messages that the thread folds into a call row. */
 export function openChoice(messages) {
@@ -173,8 +175,8 @@ export function openChoice(messages) {
 /**
  * The conversation as rows: a time line before the first message and after any 15 minute gap, then each message. A task
  * shows its start once: the "Started" line is dropped when its brief already says so, and starts in a row fold into one
- * `started` row. A call is one row; the tasks it starts also get their own rows after it, so a live call, whose row is
- * hidden, still shows each task the moment Angelo makes it.
+ * `started` row. A call is one row; the tasks it starts and the results Angelo reports back later also get their own
+ * rows after it, so a live call, whose row is hidden, still shows each the moment it lands.
  */
 export function threadRows(messages, now = Date.now(), locale = undefined) {
   const briefed = new Set(messages.flatMap((message) => (message.role === "bot" && message.brief && message.taskId ? [message.taskId] : [])));
@@ -189,7 +191,7 @@ export function threadRows(messages, now = Date.now(), locale = undefined) {
     if (joins) {
       open.messages.push(message);
       last = message.at;
-      if (!aboutTask(message) && message.id !== choice) continue;
+      if (!ownRow(message) && message.id !== choice) continue;
     }
     if (last === null || message.at - last >= GAP_MS) rows.push({ type: "time", key: `time-${message.id}`, label: threadTimeLabel(message.at, now, locale) });
     last = message.at;

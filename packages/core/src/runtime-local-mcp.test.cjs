@@ -148,7 +148,7 @@ test("host MCP registers Worktrees, prepares setup, starts Chats in Ask mode and
     await call(connection, "worktree_create", { projectPath: f.project, baseBranch: "main", prompt: "MCP task", requestId: "worktree-1" }),
     created,
   );
-  const tree = (await call(connection, "worktree_list", { projectPath: f.project })).find((item) => item.id === created.worktreeId);
+  const tree = (await call(connection, "worktree_list", { projectPath: f.project })).worktrees.find((item) => item.id === created.worktreeId);
   assert.ok(tree.path.startsWith(path.join(f.directory, "worktrees")));
   assert.ok(f.events.some((event) => event.channel === "project:state"));
   const chat = await call(connection, "chat_create", { projectPath: f.project, worktreeId: created.worktreeId, requestId: "chat-1" });
@@ -296,7 +296,7 @@ test("host MCP removes a clean Worktree it made, and keeps one with uncommitted 
   );
   const connection = await f.runtime.invoke("local-mcp:create", [{ label: "Cleaner", grants }]);
   const created = await call(connection, "worktree_create", { projectPath: f.project, baseBranch: "main", prompt: "", requestId: "worktree-1" });
-  const tree = (await call(connection, "worktree_list", { projectPath: f.project })).find((item) => item.id === created.worktreeId);
+  const tree = (await call(connection, "worktree_list", { projectPath: f.project })).worktrees.find((item) => item.id === created.worktreeId);
   await fs.writeFile(path.join(tree.path, "draft.txt"), "work in progress");
   await assert.rejects(call(connection, "worktree_remove", { projectPath: f.project, worktreeId: created.worktreeId }), /1 uncommitted file, so it is kept/);
   assert.ok((await fs.stat(tree.path)).isDirectory(), "kept");
@@ -306,7 +306,7 @@ test("host MCP removes a clean Worktree it made, and keeps one with uncommitted 
   assert.equal(removed.branchDeleted, true);
   await assert.rejects(fs.stat(tree.path), { code: "ENOENT" });
   assert.equal(
-    (await call(connection, "worktree_list", { projectPath: f.project })).some((item) => item.id === created.worktreeId),
+    (await call(connection, "worktree_list", { projectPath: f.project })).worktrees.some((item) => item.id === created.worktreeId),
     false,
   );
   await assert.rejects(call(connection, "worktree_remove", { projectPath: f.project, worktreeId: 1 }), /Milagre didn't create this Worktree/);
@@ -403,7 +403,7 @@ test("a running Chat can add a Project mid-chat, create Worktrees in it, and del
     { id: path.join(f.project, ".git"), path: f.project, name: "project", inScope: true },
   ]);
   const wt = await call(agent, "worktree_create", { projectPath: second, baseBranch: "main", requestId: "second-wt" });
-  const tree = (await call(agent, "worktree_list", { projectPath: second })).find((item) => item.id === wt.worktreeId);
+  const tree = (await call(agent, "worktree_list", { projectPath: second })).worktrees.find((item) => item.id === wt.worktreeId);
   const delegateTool = f.sessions[0].options.linked.tools.find((tool) => tool.name === "delegate");
   const delegated = await delegateTool.run({ worktree: tree.path, chat: "new", message: "Implement shared types" });
   assert.match(delegated, /Delegation sent to second-repo/);
@@ -415,7 +415,7 @@ test("a running Chat can add a Project mid-chat, create Worktrees in it, and del
     outsideProjects.map((item) => item.path),
     [second, f.project],
   );
-  assert.ok((await call(external, "worktree_list", { projectPath: second })).some((item) => item.id === wt.worktreeId));
+  assert.ok((await call(external, "worktree_list", { projectPath: second })).worktrees.some((item) => item.id === wt.worktreeId));
 
   // An Ask-mode Chat prompts on a Milagre card for an out-of-scope Project, persists Always allow, and loses the grant on project:forget.
   const askTurn = await f.runtime.invoke("chat:send", [
@@ -432,7 +432,7 @@ test("a running Chat can add a Project mid-chat, create Worktrees in it, and del
     (event) => event.channel === "agent:event" && event.payload?.chatId === askChatId && event.payload.event?.type === "permission-request",
   );
   await f.runtime.invoke("agent:respond-permission", [{ chatId: askChatId, requestId: reqEvent.payload.event.requestId, decision: "allow-for-chat" }]);
-  assert.ok((await pendingList).some((item) => item.id === wt.worktreeId));
+  assert.ok((await pendingList).worktrees.some((item) => item.id === wt.worktreeId));
   await f.runtime.invoke("project:forget", [second]);
   const afterForget = call(askAgent, "worktree_list", { projectPath: second });
   await waitUntil(() =>
@@ -475,7 +475,7 @@ test("MCP validateProject accepts the Chats home", async (t) => {
   await waitUntil(() => f.sessions.length === 1 && f.sessions[0].turns.length === 1);
   const agent = { url: await f.sessions[0].options.linked.url(), token: "" };
   // The project-less Chat's own tools work on the home, while project_list still leaves it out.
-  const listed = await call(agent, "chat_list", { projectPath: home });
+  const listed = (await call(agent, "chat_list", { projectPath: home })).chats;
   assert.ok(listed.some((chat) => chat.chatId === `${home}#${session.id}`));
   assert.ok(!(await call(agent, "project_list")).some((item) => item.path === home));
   assert.ok((await call(agent, "project_list")).some((item) => item.path === f.project));

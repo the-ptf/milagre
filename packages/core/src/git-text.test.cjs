@@ -4,6 +4,11 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+
+const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), "git-text-test-"));
+process.env.TMPDIR = process.env.TEMP = process.env.TMP = isolatedTmp;
+test.after(() => fs.rmSync(isolatedTmp, { recursive: true, force: true }));
+
 const {
   DIFF_LIMIT,
   GENERATION_FAILED,
@@ -256,7 +261,7 @@ test("generateGitText fails with the note when neither agent answers", async () 
   assert.equal(GENERATION_FAILED, "Couldn't write a message. Type one to continue.");
 });
 
-test("claudeModel makes one Haiku 4.5 turn with no tools, settings or saved session", async () => {
+test("claudeModel makes one Haiku 4.5 turn with no tools, MCP servers, settings or saved session", async () => {
   const calls = [];
   const loadSdk = async () => ({
     query: (request) => {
@@ -267,7 +272,7 @@ test("claudeModel makes one Haiku 4.5 turn with no tools, settings or saved sess
       })();
     },
   });
-  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk });
+  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, managed: () => false });
   const text = await call({ system: "SYSTEM", prompt: "PROMPT", signal: new AbortController().signal });
   assert.equal(text, REPLY);
   const { prompt, options } = calls[0];
@@ -275,6 +280,9 @@ test("claudeModel makes one Haiku 4.5 turn with no tools, settings or saved sess
   assert.equal(options.model, "claude-haiku-4-5");
   assert.equal(options.systemPrompt, "SYSTEM");
   assert.deepEqual(options.tools, []);
+  assert.equal(options.strictMcpConfig, true);
+  await claudeModel({ getCommand: async () => "/bin/claude", loadSdk, managed: () => true })({ system: "", prompt: "", signal: new AbortController().signal });
+  assert.equal(calls[1].options.strictMcpConfig, false, "Claude won't start with strict MCP beside an organization's managed-mcp.json");
   assert.equal(options.maxTurns, 1);
   assert.deepEqual(options.settingSources, []);
   assert.equal(options.persistSession, false);
@@ -571,11 +579,12 @@ test("claudeModel.prepare claims a prewarmed process, and falls back to a fresh 
       return spare;
     },
   });
-  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, model: "claude-haiku-5-5" });
+  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, model: "claude-haiku-5-5", managed: () => false });
   call.prepare("SYSTEM");
   assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
   assert.equal(queries.length, 0);
   assert.equal(spares[0].options.systemPrompt, "SYSTEM");
+  assert.equal(spares[0].options.strictMcpConfig, true);
   assert.equal(spares[0].claims[0].prompt, "PROMPT");
   assert.equal(spares[0].claims[0].options.model, "claude-haiku-5-5");
 

@@ -1,10 +1,12 @@
 import { isSnoozed } from "@milagre/shared/snooze";
-import { chatOf, foldTabbedChats, strongestMark, tabId, tabWorktree, workspaceKey, type TabSet } from "@milagre/shared/workspace-tabs";
+import { chatOf, foldTabbedChats, openTab, strongestMark, tabId, tabWorktree, workspaceKey, type TabSet } from "@milagre/shared/workspace-tabs";
 
-/** On a phone a Chat's Browser and Terminal tabs stand for all its pages and Terminals: their sheets list them. */
 export const PHONE_PAGES = "pages";
-export const PHONE_TERMINALS = "terminals";
 export const TAB_SWITCH = "tab";
+
+export function withChangesTab(set: TabSet) {
+  return openTab(set, { kind: "diff" }, { after: set.tabs[0] && tabId(set.tabs[0]), focus: false, unread: false });
+}
 
 /** A Link's Chats share one tab set: phone snapshots give each Link Chat a Worktree of its own, so tabs key the Link instead. */
 export const LINK_TABS = "link";
@@ -13,6 +15,9 @@ type ChatTabs = `chat:${number}`;
 export type TabScope = number | typeof LINK_TABS | ChatTabs;
 const chatTabs = (chatId: number): ChatTabs => `chat:${chatId}`;
 const ownerOf = (scope: TabScope) => (typeof scope === "string" && scope !== LINK_TABS ? Number(scope.slice("chat:".length)) : undefined);
+
+export const phoneWorkspace = (where: { hostId: string; projectPath: string; worktreeId: TabScope }) =>
+  `${where.hostId}|${scopeKey(where.projectPath, where.worktreeId)}`;
 
 export const inScope = (session: { id: number; worktree_id?: number }, scope: TabScope) =>
   scope === LINK_TABS || (typeof scope === "number" ? session.worktree_id === scope : session.id === ownerOf(scope));

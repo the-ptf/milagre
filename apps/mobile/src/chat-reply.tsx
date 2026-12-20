@@ -631,11 +631,18 @@ export const ChatReply = memo(function ChatReply({
   );
 });
 
-function selectableReplyText({ key, onShowActions, ...markdown }: ComponentProps<typeof Markdown> & { key?: string; onShowActions?: () => void }) {
+function selectableReplyText({ key, onShowActions, ...markdown }: ComponentProps<typeof Markdown> & { key?: string }) {
   return (
     <MessageActions key={key} text={markdown.text} markdown onPress={onShowActions}>
       {(openActions, swap) =>
-        swap(<Markdown {...markdown} selectable={selectableMessageText} messageActions={messageActionProps(openActions, undefined, onShowActions)} />)
+        swap(
+          <Markdown
+            {...markdown}
+            selectable={selectableMessageText}
+            onShowActions={onShowActions}
+            messageActions={messageActionProps(openActions, undefined, onShowActions)}
+          />,
+        )
       }
     </MessageActions>
   );

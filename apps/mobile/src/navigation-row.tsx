@@ -380,21 +380,19 @@ function NavigationDoneRow({ item, view, copy }: RowProps<"done" | "snoozed">) {
           onPress={() => void enter(item.hostId, item.path, item.chat.id)}
           style={{ flex: 1 }}
         >
-          <View style={[s.doneRow, { paddingRight: 0 }]}>
+          <View style={s.doneRow}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text numberOfLines={1} style={{ flex: 1, fontSize: type.callout, lineHeight: lineHeight.callout, color: colors.ink3 }}>
-                  {item.title}
-                </Text>
-                {countdown ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <Icon icon={done ? HourglassIcon : AlarmClockIcon} tone="ink3" size={12} />
-                    <Text style={[s.detail, { fontWeight: "500", fontVariant: ["tabular-nums"] }]}>{countdown}</Text>
-                  </View>
-                ) : null}
-              </View>
+              <Text numberOfLines={1} style={{ fontSize: type.callout, lineHeight: lineHeight.callout, color: colors.ink3 }}>
+                {item.title}
+              </Text>
               {item.many && <ComputerTag name={item.hostName} offline={offline} />}
             </View>
+            {countdown ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Icon icon={done ? HourglassIcon : AlarmClockIcon} tone="ink3" size={12} />
+                <Text style={[s.detail, { fontWeight: "500", fontVariant: ["tabular-nums"] }]}>{countdown}</Text>
+              </View>
+            ) : null}
           </View>
         </PullDown>
         {!offline && (

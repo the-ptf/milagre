@@ -1,15 +1,6 @@
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
 import { useEffect, useRef } from "react";
-import {
-  ComputerTerminal01Icon,
-  File01Icon,
-  FileDiffIcon,
-  Globe02Icon,
-  GitPullRequestIcon,
-  LibraryIcon,
-  PaintBoardIcon,
-  PlusSignIcon,
-} from "@hugeicons/core-free-icons";
+import { File01Icon, FileDiffIcon, Globe02Icon, GitPullRequestIcon, LibraryIcon, PaintBoardIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import {
   chatOf,
@@ -28,7 +19,6 @@ import {
 import type { AgentSession } from "../../model";
 import { sessionIdFromKey } from "../../lib/agent-runs";
 import { addressText, chatBrowser, openedByAgent, useAllChatBrowsers } from "../../lib/browser-panel";
-import { chatTerminals } from "../../lib/terminal-store";
 import { hostTabs, onTabRequest, setStage } from "../../lib/workspace-stage";
 import { isModalOpen } from "../../lib/modal";
 import { tabSet, updateTabSet } from "../../lib/workspace-tabs-store";
@@ -56,7 +46,6 @@ const KIND_ICON: Record<Exclude<OpenTab["kind"], "chat">, IconSvgElement> = {
   new: PlusSignIcon,
   browser: Globe02Icon,
   designs: PaintBoardIcon,
-  terminal: ComputerTerminal01Icon,
   diff: FileDiffIcon,
   pr: GitPullRequestIcon,
 };
@@ -66,7 +55,7 @@ export const designPageIcon = (page: string): IconSvgElement => (page === "canva
 
 export const pageIcon = (tab: OpenTab) => (tab.kind === "chat" ? undefined : tab.kind === "designs" ? designPageIcon(tab.page) : KIND_ICON[tab.kind]);
 
-/** A page tab's name: the Browser page's title or address, the design page, the Terminal, Changes or the PR. */
+/** A page tab's name: the Browser page's title or address, the design page, Changes or the PR. */
 export function pageLabel(projectPath: string, tab: OpenTab): string {
   const chatKey = "chatId" in tab ? `${projectPath}#${tab.chatId}` : null;
   switch (tab.kind) {
@@ -76,8 +65,6 @@ export function pageLabel(projectPath: string, tab: OpenTab): string {
     }
     case "designs":
       return tab.page === "canvas" ? PARADISE_NAME : tab.page === "page" ? "Artifact" : "Design library";
-    case "terminal":
-      return (chatKey && chatTerminals(chatKey).terminals.find((terminal) => terminal.id === tab.terminalId)?.title) || "Terminal";
     case "diff":
       return "Changes";
     case "pr":

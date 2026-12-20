@@ -10,7 +10,13 @@ import { NOTIFICATION_CHIMES, notificationChimeChannel, notificationChimeSound }
 
 import { notificationAllowed } from "@milagre/shared/notification-schedule";
 
-export const pushStore = createPushStore(SecureStore, Crypto.randomUUID);
+export const pushStore = createPushStore(
+  {
+    getItemAsync: SecureStore.getItemAsync,
+    setItemAsync: (key, value) => SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
+  },
+  Crypto.randomUUID,
+);
 const isExpoGo = () => Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 const allowed = (permissions: NotificationPermissionsStatus) => permissions.granted || [2, 3, 4].includes(permissions.ios?.status ?? -1);
 const notifications = () => import("expo-notifications");

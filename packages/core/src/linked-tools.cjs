@@ -1,4 +1,4 @@
-const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
+const { computerOfKey, isLinkScopeKey, LOCAL_COMPUTER, scopeKey } = require("@milagre/shared/chat-scopes");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { z } = require("zod");
@@ -16,6 +16,7 @@ function linkedStatus(session, run) {
 const { NEGOTIATION_ROUNDS } = require("@milagre/shared/limits");
 const { createGit } = require("./git/client.cjs");
 const { buildLinkedSummary } = require("./linked-summary.cjs");
+const { remoteCovers, remoteKey, remoteName, remoteRefusal } = require("./linked-sides.cjs");
 
 const git = createGit({ analysisOnly: true }).read;
 const MAX_OUTPUT = 40_000;
@@ -51,7 +52,17 @@ function pendingContinuation(session, turnActive) {
   return (turnActive && session.resumeTurn) || session.queued?.some((item) => item.context?.kind === "chat-resume");
 }
 
-/** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
+/** How the turn a later message steered into ended, or null while it still runs. */
+function steeredTurnEnd(rest) {
+  const end = rest.find((message) => message.role === "assistant" && message.outcome && !isNote(message));
+  return end ? end.outcome : null;
+}
+
+/**
+ * The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome.
+ * A later message that arrived before this one's turn ended steered it: `steered` carries how that turn ended, so the
+ * caller can ask the unanswered message again instead of losing it.
+ */
 function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
   const start = messages.findIndex(
@@ -66,12 +77,17 @@ function replyAfter(state, sessionId, clientMessageId, turnActive) {
   let text = "";
   let cancelled = null;
   let compacting = false;
-  for (const message of messages.slice(start + 1)) {
+  for (const [index, message] of messages.slice(start + 1).entries()) {
     if (message.role === "user") {
       compacting = message.context?.kind === "compaction";
       if (compacting) continue;
       if (message.context?.kind === "chat-resume") cancelled = null;
-      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined && !text ? { outcome: null, text } : INTERRUPTED_LOOKUP);
+      else if (!Array.isArray(message.answered)) {
+        if (cancelled) return cancelled;
+        if (turnActive !== undefined) return INTERRUPTED_LOOKUP;
+        const ended = steeredTurnEnd(messages.slice(start + 2 + index));
+        return ended ? { outcome: "steered", text, ended } : null;
+      }
       text = "";
       continue;
     }
@@ -118,8 +134,10 @@ function createLinkedReads(view) {
     view.messages ?? (async (projectPath, chatIds) => (await view.state(projectPath)).messages.filter((message) => chatIds.includes(message.session_id)));
   const bodiesOf = view.bodies ?? messagesOf;
   async function side(chatId, worktreePath) {
-    const found = (await view.sides(chatId)).find((item) => item.worktree_path === worktreePath);
+    const all = await view.sides(chatId);
+    const found = all.find((item) => !item.remote && item.worktree_path === worktreePath) ?? all.find((item) => remoteCovers(item, worktreePath));
     if (!found) throw new Error("That Worktree isn't linked to this Chat. Use linked_overview to see the ones that are.");
+    if (found.remote) throw new Error(remoteRefusal(found));
     return found;
   }
 
@@ -127,6 +145,7 @@ function createLinkedReads(view) {
     const runs = view.runs();
     const sides = await Promise.all(
       (await view.sides(chatId)).map(async (item) => {
+        if (item.remote) return { remote: true, project: remoteName(item), computer: item.computerName, worktree: remoteKey(item), chats: [] };
         const state = await view.state(item.projectPath);
         const worktree = Object.values(state.worktrees).find((entry) => entry.path === item.worktree_path);
         const listed = Object.values(state.sessions).filter((session) => session.worktree_id === worktree?.id && hasMessages(state, session));
@@ -192,6 +211,8 @@ function createLinkedReads(view) {
     const projectPath = projectOfKey(String(chat));
     const sessionId = sessionIdFromKey(String(chat));
     const visible = await view.sides(chatId);
+    const away = computerOfKey(projectPath) !== LOCAL_COMPUTER && visible.find((item) => item.remote && item.computerId === computerOfKey(projectPath));
+    if (away) throw new Error(remoteRefusal(away));
     let sides, state;
     if (isLinkScopeKey(projectPath)) {
       const id = projectPath.slice("milagre-link:".length);
@@ -335,7 +356,7 @@ function linkedToolDefinitions(chatId, { reads, delegations }) {
     },
     {
       name: "delegate",
-      description: `Hand work to another Chat: in a linked Worktree, or in any Worktree of this Chat's own Project (this one included, no Link needed). Inside this Project the Chat becomes a Subchat in the user's sidebar, so delegate there only when the user asks for a Subchat or another Chat; for your own side work (research, parallel tasks, reviews) use your own subagent tool. That Chat's own agent carries it out in the Chat you pick (a Chat ref, or "new"); its Delegation report comes back to this Chat later and reaches you with your next turn, so don't wait for it. Use it instead of chat_start when you want the result back; chat_start sends a message without nesting the Chat or reporting back. delegation_detach undoes the nesting. A new Chat runs on your provider and model unless you set \`provider\` (and optionally \`model\`), which hands the work to another agent, such as OpenCode, and still brings its report back. The message runs in that Chat's own permission mode (a new Chat takes yours); if that is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. Set \`negotiation\` when the two sides must agree on something first: each report then starts the other side's next turn, for up to ${NEGOTIATION_ROUNDS} rounds.`,
+      description: `Hand work to another Chat: in a linked Worktree, or in any Worktree of this Chat's own Project (this one included, no Link needed). Inside this Project the Chat becomes a Subchat in the user's sidebar, so delegate there only when the user asks for a Subchat or another Chat; for your own side work (research, parallel tasks, reviews) use your own subagent tool. That Chat's own agent carries it out in the Chat you pick (a Chat ref, or "new"); its Delegation report comes back to this Chat later and reaches you with your next turn, so don't wait for it. Use it instead of chat_start when you want the result back; chat_start sends a message without nesting the Chat or reporting back. delegation_detach undoes the nesting. A new Chat runs on your provider and model unless you set \`provider\` (and optionally \`model\`), which hands the work to another agent, such as OpenCode, and still brings its report back. The message runs in that Chat's own permission mode (a new Chat takes yours); if that is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. Set \`negotiation\` when the two sides must agree on something first: each report then starts the other side's next turn, for up to ${NEGOTIATION_ROUNDS} rounds; call conclude_negotiation once you agree. A turn handling a Delegation can't delegate, except inside a Negotiation.`,
       input: {
         worktree: z
           .string()

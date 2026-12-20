@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import type { AgentModels } from "@milagre/shared/model";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
+import type { IdeaAction } from "@milagre/shared/orchestrator-ideas";
 import type { Client } from "./client";
 import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
@@ -11,9 +12,10 @@ import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, type Cheer } from "./orchestrator-cheers";
 import type { Projects } from "./orchestrator-cards";
 import { OrchestratorCallDivider } from "./orchestrator-call-divider";
+import { IdeaMessage } from "./orchestrator-idea-message";
 import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
-import { ReplySwipe } from "./orchestrator-reply";
+import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
 import { sameEntry, type ThreadEntry } from "./orchestrator-thread-window";
@@ -36,6 +38,7 @@ export type ThreadContext = {
   act: (method: string, args: unknown[]) => void;
   startTask: (taskId: string) => Promise<unknown>;
   answer: (taskId: string, label: string) => Promise<unknown>;
+  resolveIdea: (messageId: string, action: IdeaAction) => Promise<unknown>;
   openTask: (taskId: string) => void;
   reply: (message: OrchestratorMessage) => void;
   choose: (message: OrchestratorMessage, choice: string) => void;
@@ -80,18 +83,27 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
           <OrchestratorVideoStrip videos={message.videos} />
         </View>
       ) : null}
-      {message.text
-        ? swipe(
-            <Bubble
-              message={message}
-              fill={context.fill}
-              name={context.name}
-              quoteBar={quoted === "bot" ? context.color : undefined}
-              onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
-              onReply={onReply}
-            />,
-          )
-        : null}
+      {message.role === "bot" && message.kind === "idea" && message.idea ? (
+        <IdeaMessage
+          message={message}
+          idea={message.idea}
+          client={client}
+          projects={projects}
+          resolve={(action) => context.resolveIdea(message.id, action)}
+          onReply={onReply}
+        />
+      ) : message.text ? (
+        swipe(
+          <Bubble
+            message={message}
+            fill={context.fill}
+            name={context.name}
+            quoteBar={quoted === "bot" ? context.color : undefined}
+            onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
+            onReply={onReply}
+          />,
+        )
+      ) : null}
       {message.role === "bot" && message.brief
         ? swipe(
             <BriefCard
@@ -115,9 +127,9 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
       {message.role === "bot" && message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.role === "bot" && message.sources?.length ? <SourceChips sources={message.sources} /> : null}
       {message.role === "bot" && entry.open && message.choices?.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: ANGELO_COLUMN }}>
           {message.choices.map((choice) => (
-            <Chip key={choice} label={choice} onPress={() => context.choose(message, choice)} />
+            <Chip key={choice} label={choice} wrap onPress={() => context.choose(message, choice)} />
           ))}
         </View>
       ) : null}
@@ -149,7 +161,7 @@ export const ThreadRowView = memo(
             <AskedQuestion host={context.host} task={task} answer={context.answer} />
           </View>
         ))}
-        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} /> : null}
+        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} onOpen={context.openTask} /> : null}
       </>
     );
   },

@@ -1,13 +1,15 @@
 import { useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon } from "./icon-data";
 import type { AgentQuestion, QuestionRequest } from "@milagre/shared/model";
 import { asksInComposer } from "@milagre/shared/question-composer";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
+import { questionCap, useDockRoom } from "./dock-room";
 import { Icon, type IconData } from "./icons";
-import { openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { openBoardItem, taskChatKey, taskClient } from "./orchestrator-actions";
+import { TaskDesigns } from "./orchestrator-task-designs";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
@@ -20,6 +22,8 @@ import type { Session } from "./session";
 import type { OrchestratorHost } from "./use-orchestrator-client";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton, PillButton, pressStyle } from "./ui";
+
+const CARD_CHROME = 100;
 
 let asked = { id: "", turn: 0 };
 const askedListeners = new Set<() => void>();
@@ -95,6 +99,7 @@ function heading(item: BoardItem) {
   if (item.kind === "failed") return `Couldn't start ${item.task.title}`;
   if (item.ask?.kind === "question") return item.ask.request.questions[0]?.question ?? item.detail;
   if (item.ask?.kind === "approval") return null;
+  if (item.designPick) return "Pick a design";
   return item.detail;
 }
 
@@ -115,6 +120,7 @@ function Body({
   busy: boolean;
   act: (run: () => Promise<unknown>) => void;
 }) {
+  const { colors } = useTheme();
   const { task } = item;
   const chatId = taskChatKey(task);
   if (item.kind === "needs-project") {
@@ -166,6 +172,18 @@ function Body({
         <PillButton title="Dismiss" size="small" variant="plain" disabled={busy} onPress={() => act(() => store.act("orchestrator:task:dismiss", [task.id]))} />
       </View>
     );
+  if (item.designPick)
+    return (
+      <View style={{ gap: space.sm, paddingHorizontal: space.xxs }}>
+        <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.designPick.note}</Text>
+        <TaskDesigns
+          task={task}
+          offered={item.designPick.options}
+          chips
+          onOpen={(design) => void openBoardItem(item, task.id, session, home.hostId, { target: "chat", design })}
+        />
+      </View>
+    );
   return null;
 }
 
@@ -193,6 +211,7 @@ export function QuestionCard({
 }) {
   const { colors } = useTheme();
   const sending = useAnswers();
+  const room = useDockRoom();
   const [error, setError] = useState("");
   const item = items[index];
   if (!item) return null;
@@ -235,22 +254,29 @@ export function QuestionCard({
         ) : null}
         <IconButton label="Hide" icon={ArrowDown01Icon} size={32} onPress={onCollapse} />
       </View>
-      {title ? (
-        <Text
-          accessibilityRole="header"
-          style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", paddingHorizontal: space.xxs }}
-        >
-          {title}
-        </Text>
-      ) : null}
-      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      <ScrollView
+        key={key}
+        style={{ flexGrow: 0, maxHeight: questionCap(room - CARD_CHROME) }}
+        contentContainerStyle={{ gap: space.xs }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {title ? (
+          <Text
+            accessibilityRole="header"
+            style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", paddingHorizontal: space.xxs }}
+          >
+            {title}
+          </Text>
+        ) : null}
+        <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      </ScrollView>
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
           <Link
-            label="Open Chat"
+            label={item.away ? "View task" : "Open Chat"}
             icon={BubbleChatIcon}
-            onPress={() => void openTaskChat(task, session, home.hostId).catch((failure: Error) => setError(failure.message))}
+            onPress={() => openBoardItem(item, task.id, session, home.hostId, { target: "chat" })}
           />
         </View>
       ) : null}

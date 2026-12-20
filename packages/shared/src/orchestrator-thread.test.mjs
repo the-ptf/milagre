@@ -157,7 +157,7 @@ test("the working line says what the Orchestrator is doing, from the router's li
   assert.ok(stepStatus({ kind: "search", title: `Searched the web for ${"x".repeat(200)}` }).length <= 80);
 });
 
-test("a task started on a call gets its own row, so it shows while the call's row is hidden", () => {
+test("a task started on a call and a result reported back later get their own rows, so they show while the call's row is hidden", () => {
   const at = NOW - 60_000;
   const messages = [
     { id: "u1", role: "user", kind: "text", text: "how is the build?", at, call: "c1" },
@@ -167,16 +167,18 @@ test("a task started on a call gets its own row, so it shows while the call's ro
     { id: "u3", role: "user", kind: "text", text: "thanks", at: at + 4, call: "c1" },
     { id: "b3", role: "bot", kind: "text", text: "Sure.", at: at + 5 },
     { id: "f1", role: "event", kind: "failed", text: "Failed", at: at + 6, taskId: "b" },
-    { id: "u4", role: "user", kind: "text", text: "typed", at: at + 7 },
+    { id: "r1", role: "bot", kind: "text", text: "The build is green again.", at: at + 7, answers: "u1", report: true },
+    { id: "u4", role: "user", kind: "text", text: "typed", at: at + 8 },
   ];
   const rows = threadRows(messages, NOW).filter((row) => row.type !== "time");
   assert.deepEqual(
     rows.map((row) => row.key),
-    ["call-u1", "b2", "f1", "u4"],
+    ["call-u1", "b2", "f1", "r1", "u4"],
+    "a result Angelo reports back after the call moved on shows on its own, like a task's messages",
   );
   assert.deepEqual(
     rows[0].messages.map((message) => message.id),
-    ["u1", "b1", "u2", "b2", "u3", "b3", "f1"],
+    ["u1", "b1", "u2", "b2", "u3", "b3", "f1", "r1"],
   );
 });
 
@@ -206,12 +208,13 @@ test("the skill a message opens with, without its slash", () => {
 
 test("the working line follows a message, then the task's start steps, then its agent until it writes", () => {
   const routing = { state: "routing", step: null, computer: null, createdAt: 5 };
-  assert.deepEqual(workingLine({ at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…" });
-  assert.deepEqual(workingLine({ at: 3, status: "Deciding what to do with it…", call: null }, routing), {
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…", messageId: "m" });
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: "Deciding what to do with it…", call: null }, routing), {
     since: 3,
     status: "Deciding what to do with it…",
+    messageId: "m",
   });
-  assert.equal(workingLine({ at: 3, status: null, call: "c1" }, routing), null);
+  assert.equal(workingLine({ id: "m", at: 3, status: null, call: "c1" }, routing), null);
   assert.deepEqual(workingLine(null, routing), { since: 5, status: "Starting the task…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "worktree" }), { since: 5, status: "Making the Worktree…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "account", computer: "Studio" }), { since: 5, status: "Starting on Studio…" });

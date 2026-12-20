@@ -52,6 +52,9 @@ export type PullRequestListItem = {
 export type PullRequestList = {
   viewer: string | null;
   fetchedAt: number;
+  /** The requested start of a verified merged window, null on a failed read, absent on older hosts or ordinary lists. */
+  coveredSince?: number | null;
+  refreshFailed?: boolean;
   repos: string[];
   items: PullRequestListItem[];
   errors: string[];
@@ -142,6 +145,7 @@ export function parsePullRequestQuery(text: unknown): PullRequestQuery;
 export function filterPullRequests<T extends Filterable>(items: readonly T[], filters?: PullRequestFilters, text?: string): T[];
 export function activePullRequestFilters(filters: PullRequestFilters): number;
 export function sortPullRequests<T extends Filterable>(items: readonly T[], sort?: PullRequestSort): T[];
+export function pullRequestReady(item: Pick<PullRequestListItem, "isDraft" | "mergeable" | "checks" | "reviewDecision">): boolean;
 export function pullRequestChecksLabel(checks: PullRequestChecks): string;
 export function pullRequestChecksSummary(checks: PullRequestChecks): string;
 export function pullRequestReviewBadge(item: Pick<PullRequestListItem, "state" | "isDraft" | "reviewDecision">): {

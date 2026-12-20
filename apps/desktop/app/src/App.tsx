@@ -1,5 +1,6 @@
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
-import { outbox, outboxAttachments, queueForComputer, hasQueuedChat, startOutbox } from "./lib/outbox";
+import { queuedChat } from "@milagre/shared/outbox";
+import { outbox, outboxAttachments, queueForComputer, hasQueuedChat, startOutbox, sendReceipt, unsentOutboxItem } from "./lib/outbox";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import { OfflineTray, useOfflineTray } from "./components/OfflineTray";
 import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
@@ -7,7 +8,7 @@ import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
 import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
-import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
+import { JoinPrompt } from "./components/fleet/JoinPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
 import { NewWorktreeBox, openNewWorktreeBox } from "./components/NewWorktreeBox";
@@ -115,13 +116,14 @@ import { usePastedImages } from "./components/usePastedImages";
 import { DotBackground } from "./components/DotBackground";
 import { AppSplash } from "./components/StartupSplash";
 import { settleSplash, useSplash } from "./lib/startup-splash";
+import { useNotificationSync } from "./lib/notification-sync";
 import SidebarNav, { knownLink } from "./components/SidebarNav";
 import { cachedProjectCopy, cachedScopeState, rememberProjectCopy, rowTabSet, runKeys, seedScopeState, useScopeStates } from "./lib/sidebar-scopes";
 import { type AppView, chatOnScreen, chatPanelsHidden, keepsRoutinesView, readsOnPick, runPaneRestore, type RunPaneReturn, runPaneState } from "./lib/run-pane";
 import { ChatGrid, GridDropOverlay } from "./components/ChatGrid";
 import { createPendingChat, pendingChatSessionId, withPreview } from "@milagre/shared/chats";
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
-import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
+import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
 import { getSettings, toggleTheme, useApplyTheme, useSettings } from "./lib/settings";
 import { useChatPlacement } from "./lib/chat-pins";
 import { sessionsWithPins } from "@milagre/shared/chat-pins";
@@ -133,7 +135,7 @@ import { useUsage } from "./components/usage/useUsage";
 import { loadChatPreferences, saveChatPreferences } from "./lib/chat-preferences";
 import { useComposerPreferences } from "./lib/use-composer-preferences";
 import { useCanvasChatActions } from "./components/canvas/use-canvas-chat-actions";
-import { noteComputer, startOfflineCache } from "./lib/offline-cache";
+import { noteMissingChat, startOfflineCache } from "./lib/offline-cache";
 import { useDisplayNow } from "./lib/display-clock";
 import { computerTone, isDimmed, isReadOnly, offlineBanner, useApplyOtherComputers, useComputers, useHiddenComputers } from "./lib/computers";
 import { OfflineEmpty } from "./components/OfflineEmpty";
@@ -156,7 +158,6 @@ import { openViewFromLink as leaveLinkFor } from "./app/view-from-link";
 import { PullRequestsView } from "./components/pull-requests/PullRequestsView";
 import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
-import { useChatTerminals } from "./lib/terminal-store";
 import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
@@ -169,7 +170,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { queueControls } from "./components/QueuedMessages";
 import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { Onboarding, firstChatStarters } from "./components/Onboarding";
-import { newTerminal, useTerminalSync } from "./lib/terminal-actions";
+import { newTerminal, useTerminalSync, useTerminalOwner } from "./lib/terminal-actions";
 import { playNotificationChime } from "./lib/notification-chime";
 import type { SidebarRecent } from "./components/sidebar/ChatRow";
 import { openStorage } from "./lib/storage-open";
@@ -252,12 +253,7 @@ function App() {
   const accountScopeIsHome = !selectedLink && isChatsHomeProject(project);
   const currentChatKey = draftKey(accountScope ?? "", selectedSessionId);
   const composerPrefs = useComposerPreferences(currentChatKey);
-  const effort = composerPrefs.effort;
-  const setEffort = composerPrefs.setEffort;
-  const ultracode = composerPrefs.ultracode;
-  const setUltracode = composerPrefs.setUltracode;
-  const fastMode = composerPrefs.fastMode;
-  const setFastMode = composerPrefs.setFastMode;
+  const { effort, setEffort, ultracode, setUltracode, fastMode, setFastMode } = composerPrefs;
   const [view, setView] = useState<AppView>("chat");
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -290,7 +286,7 @@ function App() {
     setSelectedModel,
     models,
     capabilities,
-    selectedCapability,
+    pickerCapabilities,
     cliStatus,
     refreshCliStatus,
     staleProviders,
@@ -381,9 +377,7 @@ function App() {
     }
   }
 
-  useEffect(() => {
-    void loadInitialProject();
-  }, []);
+  useEffect(() => void loadInitialProject(), []);
   const { thisMac, computers: pairedComputers } = useComputers();
   const computerName = (id: string) => (id === LOCAL_COMPUTER ? thisMac : (pairedComputers.find((computer) => computer.id === id)?.name ?? "That computer"));
   const openChatComputer = useRef<string>(LOCAL_COMPUTER);
@@ -477,7 +471,7 @@ function App() {
   const worktrees = useMemo(() => (state ? sortedWorktrees(state) : []), [state]);
   const firstWorktree = worktrees[0];
   const selectedSession = state && selectedSessionId !== null ? state.sessions[selectedSessionId] : undefined;
-  const offlineTray = useOfflineTray(project?.path, selectedSession?.id ?? null, readOnly);
+  const offlineTray = useOfflineTray(project?.path, selectedSession?.id ?? null, readOnly, selectedSession);
   const subagents = useMemo(
     () => selectedSession?.subagents?.filter((agent) => agent.id !== selectedSession.native_session_id),
     [selectedSession?.subagents, selectedSession?.native_session_id],
@@ -558,10 +552,10 @@ function App() {
   const changesAvailable = chatShown && showGit && Boolean(selectedSession && selectedWorktree);
   const changesAvailableRef = useRef(false);
   changesAvailableRef.current = changesAvailable;
-  const terminalChatId = view === "chat" && project && selectedSession && !selectedSession.archived ? chatKey(project.path, selectedSession.id) : null;
-  const terminalOpen = useChatTerminals(terminalChatId).open;
-  const terminalChatRef = useRef(terminalChatId);
-  terminalChatRef.current = terminalChatId;
+  const terminalPlace = selectedSession || selectedWorktreeId !== null ? selectedWorktree : undefined;
+  const { terminalChatId, newTerminalChatId, terminalOpen } = useTerminalOwner(project?.path, state?.sessions, selectedSession, terminalPlace, chatShown);
+  const terminalChatRef = useRef(newTerminalChatId);
+  terminalChatRef.current = newTerminalChatId;
   useTerminalSync(terminalChatId);
   const run = useRunShell(agentRuns.store, project && selectedSession ? chatKey(project.path, selectedSession.id) : undefined);
   const permissionMode = composerPrefs.pickedPermissionMode ?? run?.permissionMode ?? composerPrefs.permissionMode;
@@ -753,8 +747,7 @@ function App() {
     stackedTiles,
     shownTilesRef,
     splitOn,
-    pinnedTiles,
-    toggleGridPin,
+    gridTileControls,
     closeSplitTile,
     openBeside,
     showFamily,
@@ -1118,28 +1111,18 @@ function App() {
     void window.milagre.setKeepAwake(keepAwake).catch(() => {});
   }, [keepAwake]);
 
-  const unreadChatIds = useMemo(
-    () =>
-      state && project
-        ? Object.values(state.sessions)
-            .filter((session) => session.unread && !session.archived)
-            .map((session) => chatKey(project.path, session.id))
-        : [],
-    [state?.sessions, project?.path],
-  );
-  useEffect(() => {
-    if (!project || selectedLink) return;
-    void window.milagre
-      .syncNotifications({
-        projectPath: project.path,
-        activeChatId: chatOnScreen({ view, runPane: runPaneOpen ? runPane : null, projectPath: project.path, sessionId: selectedSessionId }),
-        unread: unreadChatIds,
-        notifyOnCompletion,
-        showDockBadge,
-        hidden: [...hiddenProjects],
-      })
-      .catch(() => {});
-  }, [selectedLink?.link.id, project?.path, view, runPaneOpen, selectedSessionId, unreadChatIds.join("\n"), notifyOnCompletion, showDockBadge, hiddenProjects]);
+  useNotificationSync({
+    state,
+    project,
+    link: selectedLink,
+    view,
+    runPane,
+    runPaneOpen,
+    sessionId: selectedSessionId,
+    notifyOnCompletion,
+    showDockBadge,
+    hiddenProjects,
+  });
 
   useEffect(() => {
     void window.milagre.setNotifyWhenWaiting(notifyWhenWaiting).catch(() => {});
@@ -1467,10 +1450,6 @@ function App() {
       if (navigation === projectNavigation.current && (!takeDraft || draftSelection() === source)) linkMissing(id, error);
     }
   }
-  function noteMissingChat(projectPath: string, sessionId: number, source: string, state: CoordinatorState | undefined) {
-    if (!isRemoteKey(projectPath) || !state?.sessions || state.sessions[sessionId]) return;
-    noteComputer(projectPath, `${projectPath} opened Chat ${sessionId} from ${source}, which lacks it (${Object.keys(state.sessions).length} Chats)`);
-  }
   const canvasChatActions = useCanvasChatActions(agentRuns, models, capabilities, chatModels, canvasChats);
 
   async function openCanvasChat(projectPath: string, sessionId: number, adopt: Parameters<typeof adoptProject>[1] = {}) {
@@ -1578,10 +1557,8 @@ function App() {
         const id = crypto.randomUUID();
         await outbox.enqueue({
           id,
-          computerId: computerOfKey(project.path),
+          ...queuedChat(computerOfKey(project.path), project.path, session, id),
           computerName: openComputer?.name ?? "This computer",
-          owner: project.path,
-          conversation: session ? `chat:${session.id}` : id,
           request: {
             projectPath: project.path,
             sessionId: session?.id ?? null,
@@ -1655,6 +1632,7 @@ function App() {
     let target: Awaited<ReturnType<typeof resolveSendTarget>> = null;
     let sent = false;
     let uploading = true;
+    let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
     try {
       const uploadedFiles = await prepareLocalFileUploads(project.path, files, images, imageDraft.localFiles);
       const uploadedImages = await prepareImageUploads(project.path, images);
@@ -1663,24 +1641,21 @@ function App() {
       if (!target) return false;
       if (firstMessage && stillHere()) preparedTarget.current = { ...target, view, projectPath: project.path };
       dispatchPending({ type: "target", clientMessageId: preview.message.clientMessageId, sessionId: target.sessionId, worktreeId: target.worktreeId });
-      const sendTarget = target;
-      const { sessionId } = await retrySend(
-        () =>
-          agentRuns.send({
-            projectPath: project.path,
-            clientMessageId: preview.message.clientMessageId,
-            sessionId: sendTarget.sessionId,
-            worktreeId: sendTarget.worktreeId,
-            body,
-            images: uploadedImages,
-            files: uploadedFiles,
-            prompt: prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(body, uploadedFiles),
-            ...options,
-            ...(prAction ? { prAction: { action: prAction.action, pr: prAction.pr, url: prAction.url } } : {}),
-            ...issueSendFields(issue, submittedDraft),
-          }),
-        { retryable: (error) => retryKind(error) !== null },
-      );
+      const request = {
+        projectPath: project.path,
+        clientMessageId: preview.message.clientMessageId!,
+        sessionId: target.sessionId,
+        worktreeId: target.worktreeId,
+        body,
+        images: uploadedImages,
+        files: uploadedFiles,
+        prompt: prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(body, uploadedFiles),
+        ...options,
+        ...(prAction ? { prAction: { action: prAction.action, pr: prAction.pr, url: prAction.url } } : {}),
+        ...issueSendFields(issue, submittedDraft),
+      };
+      unsent = unsentOutboxItem({ computerId: computerOfKey(project.path), computerName: openComputer?.name ?? "This computer", request, chat: session });
+      const { sessionId } = await retryDelivery(() => agentRuns.send(request), { status: () => sendReceipt(project.path, request.clientMessageId) });
       if (preparedTarget.current?.view === view) preparedTarget.current = null;
       sent = true;
       failedSendIds.current.forget(sendKey);
@@ -1694,6 +1669,11 @@ function App() {
       }
       return true;
     } catch (error) {
+      if (await outbox.queueUnsent(error, unsent)) {
+        failedSendIds.current.forget(sendKey);
+        if (preparedTarget.current?.view === view) preparedTarget.current = null;
+        return true;
+      }
       failedSendIds.current.remember(sendKey, preview.message.clientMessageId!, body, resendParts);
       const message = `${uploading ? "Could not upload attachments" : target ? "Could not send the message" : "Could not create the worktree"}: ${ipcErrorMessage(error)}`;
       if (stillHere()) {
@@ -1778,7 +1758,6 @@ function App() {
         permissionMode,
         effort: effortFor(capabilityFor(model, capabilities), effort),
         replies: getSettings().claudeReplies,
-        tldrEnabled: getSettings().tldrEnabled,
         compact: true,
       });
     } catch (error) {
@@ -1958,38 +1937,13 @@ function App() {
   const openScopeChat = useEvent((scopeKey: string, id: string) => void openCanvasChat(scopeKey, Number(id)));
   const switchLinkFromSidebar = useEvent((id: string) => void selectLink(id));
   const editLinkFromSidebar = useEvent((id: string) => void editLink(id));
-  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice);
+  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice, () => openSettingsAt("fleet"));
   const deleteLinkFromSidebar = useEvent((id: string) => void deleteLink(id));
   const hoverChat = useEvent((scopeKey: string, id: string) => {
     const state = isLinkScopeKey(scopeKey)
       ? (linkStatesRef.current[scopeKey.slice("milagre-link:".length)] ?? cachedScopeState(scopeKey))
       : (statesRef.current[scopeKey] ?? scopeStates[scopeKey] ?? cachedScopeState(scopeKey) ?? cachedProjectCopy(scopeKey)?.state);
     prefetchLeanChat(scopeKey, Number(id), state);
-  });
-  const askLinkedChat = useEvent(async (scopeKey: string, id: string, message: { body: string; prompt: string }) => {
-    const sessionId = Number(id);
-    const state = statesRef.current[scopeKey] ?? (await bridgeForKey(scopeKey).readProject(scopeKey)).state;
-    const session = state.sessions[sessionId];
-    if (!session || session.archived) throw new Error("That chat is no longer in its Project.");
-    const fallback = resolveModel(models, defaultModelId, providerForId(defaultModelId));
-    const own = state.messages.filter((item) => item.session_id === sessionId);
-    const model = modelForOpenChat(chatModels.current[chatKey(scopeKey, sessionId)], session.provider, own, models, fallback);
-    await agentRuns.send({
-      projectPath: scopeKey,
-      sessionId,
-      worktreeId: session.worktree_id,
-      body: message.body,
-      images: [],
-      files: [],
-      prompt: message.prompt,
-      provider: model.provider,
-      model: model.id,
-      permissionMode: getSettings().defaultPermissionMode,
-      effort: effortFor(capabilityFor(model, capabilities), effort),
-      replies: getSettings().claudeReplies,
-      tldrEnabled: getSettings().tldrEnabled,
-    });
-    void openCanvasChat(scopeKey, sessionId);
   });
   const showView = useEvent((next: AppView) => {
     changes.closeDiff();
@@ -2217,6 +2171,7 @@ function App() {
       notice={notice}
       onDismissNotice={() => setNotice(null)}
       models={models}
+      newChat={{ capabilities, key: draftKey(accountScope, null) }}
       update={update}
       onOpenUsageChat={openUsageChat}
     />
@@ -2246,7 +2201,7 @@ function App() {
         onModelPickerOpen: refreshCliStatus,
         onUpdateCli: handleUpdateCli,
         updatingCli,
-        capability: selectedCapability,
+        ...pickerCapabilities,
       }}
       onSwitchProject={(path) => void switchProject(path)}
       onSwitchLink={(id) => void selectLink(id)}
@@ -2330,7 +2285,7 @@ function App() {
   const paletteCommands = (current: OpenProject) =>
     buildCommands({
       current,
-      terminalChatId,
+      terminalChatId: newTerminalChatId,
       projectSettings: surfaces.settings,
       view,
       settingsOpen,
@@ -2474,7 +2429,6 @@ function App() {
                   onScopeArchive={scopeArchive.archive}
                   archivingChats={archivingChats}
                   onHoverChat={hoverChat}
-                  onAskChat={askLinkedChat}
                   orchestrator={orchestratorRow}
                 />
               </PullRequestOpenContext.Provider>
@@ -2577,8 +2531,7 @@ function App() {
                     onFocus={openLinkedChat}
                     onOpenRoutine={openRoutine}
                     onDismiss={dismissTile}
-                    pinned={pinnedTiles}
-                    onTogglePin={toggleGridPin}
+                    {...gridTileControls}
                     onClose={splitOn ? closeSplitTile : undefined}
                     menu={splitOn ? tileMenu : undefined}
                     panelMenu={<PanelMenu {...panelButtons} />}
@@ -2637,6 +2590,7 @@ function App() {
                         offlineTray={
                           offlineTray.shown && project ? (
                             <OfflineTray
+                              chat={selectedSession}
                               owner={project.path}
                               sessionId={selectedSession?.id ?? null}
                               computerName={openComputer?.name ?? "That computer"}
@@ -2707,10 +2661,10 @@ function App() {
                         updatingCli={updatingCli}
                         selectedModel={selectedModel}
                         onModelChange={chooseModel}
-                        capability={selectedCapability}
-                        effort={effortFor(selectedCapability, effort)}
+                        {...pickerCapabilities}
+                        effort={effortFor(pickerCapabilities.capability, effort)}
                         onEffortChange={setEffort}
-                        ultracode={selectedCapability.ultracode && ultracode}
+                        ultracode={pickerCapabilities.capability.ultracode && ultracode}
                         onUltracodeChange={setUltracode}
                         fastMode={fastMode}
                         onFastModeChange={setFastMode}
@@ -2768,9 +2722,9 @@ function App() {
                     </EditorLinks>
                   </ChatGrid>
                   <GridDropOverlay />
-                  <TerminalPanel chatId={terminalChatId} notify={setNotice} />
                 </div>
               </div>
+              <TerminalPanel chatId={terminalChatId} selectedChatId={focusedChatKey} notify={setNotice} />
             </main>
             <ProjectChangesPanel
               changes={changes}
@@ -2869,7 +2823,7 @@ export default function AppWithUpdates() {
   return (
     <UpdateShell>
       <App />
-      <ComputerAllowPrompt />
+      <JoinPrompt />
     </UpdateShell>
   );
 }

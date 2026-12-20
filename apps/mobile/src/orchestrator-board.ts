@@ -1,12 +1,16 @@
 import {
   autopilotPending,
   boardColumn,
+  designsOffered,
   placedColumn,
   taskBlockedText,
   taskLimitText,
+  taskDesignPick,
+  taskDoneAt,
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
+  type DesignPick,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
@@ -19,6 +23,7 @@ import { MODEL_CATALOG } from "@milagre/shared/model-options";
 import { effortCopy } from "@milagre/shared/model-copy";
 import { pendingAsk, subchatState, type PendingAsk } from "@milagre/shared/subchat-states";
 import { chatMark, type ChatMark } from "./indicators.ts";
+import { seenAgo } from "./seen-ago.ts";
 
 export const BOARD_TABS: { id: BoardColumn; label: string }[] = [
   { id: "running", label: "Running" },
@@ -37,6 +42,8 @@ export type BoardItem = {
   kind: BoardKind;
   mark: ChatMark | null;
   detail: string;
+  /** The designs its Chat offered and waits for the owner to pick from, and why; null when it waits on nothing of the kind. */
+  designPick: DesignPick | null;
   pullRequest: PullRequestState;
   pullRequestMark: BoardPullRequestMark | null;
   inSidebar: boolean;
@@ -48,7 +55,58 @@ export type BoardItem = {
   mergeTarget: (BoardMergeTarget & { hostId: string }) | null;
   /** What its agent is doing after it started, until it writes. */
   opening: string | null;
+  /** The computer its Chat runs on, when this phone can't reach it; null while it can. */
+  away?: TaskAway | null;
+  /** When its Chat became Done (ms), for Today. */
+  doneAt?: number | null;
 };
+
+export type TaskAway = { computer: string; reason: "offline" | "unpaired"; seen: number };
+
+export function withAway(item: BoardItem, away: TaskAway | null, now: number): BoardItem {
+  if (!away || !hasTaskChat(item.task)) return item;
+  return { ...item, away, mark: null, opening: null, ask: null, designPick: null, mergeTarget: null, countdown: null, detail: awayDetail(away, now) };
+}
+
+function awayDetail(away: TaskAway, now: number): string {
+  if (away.reason === "unpaired") return `${away.computer} isn't paired with this phone`;
+  return [`${away.computer} offline`, seenAgo(away.seen, now)].filter(Boolean).join(" · ");
+}
+
+export function awayCopy({ computer, reason }: TaskAway, saved: boolean, inChat: boolean) {
+  if (reason === "unpaired")
+    return {
+      title: `${computer} isn't paired with this phone`,
+      body: `You can read the task and its routing details here. Pair ${computer} in Settings › Computers to open the Chat.`,
+    };
+  return {
+    title: `${computer} isn't connected`,
+    body: !saved
+      ? `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`
+      : inChat
+        ? `You're reading a saved copy. Queued replies stay with this Chat. If Angelo replaces it, review unsent replies in the new Chat before sending them there.`
+        : `Open the saved copy to read messages or queue a reply while you wait for ${computer} to reconnect.`,
+  };
+}
+
+export function hasTaskChat(task: OrchestratorTask): boolean {
+  return (task.state === "started" || task.state === "failed") && !!task.projectPath && task.sessionId !== null;
+}
+
+export function opensChat({ task, away }: BoardItem, target: "task" | "chat" = "task"): boolean {
+  return hasTaskChat(task) && (target === "chat" || task.state === "started") && away?.reason !== "unpaired";
+}
+
+export function hasSavedTaskMessages(
+  copy: { previewOnly?: boolean; project: { state: { messagesInChats?: boolean; messages?: readonly Pick<ChatMessage, "session_id">[] } } } | undefined,
+  sessionId: number,
+  pageLength = 0,
+): boolean {
+  if (!copy) return false;
+  const { state } = copy.project;
+  if (copy.previewOnly || state.messagesInChats) return pageLength > 0;
+  return !!state.messages?.some((message) => message.session_id === sessionId);
+}
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
 
@@ -58,7 +116,15 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening">;
+/** The Chat without what its run waits on, for while Angelo's snapshot is unconfirmed: that ask may be answered already. */
+export function withoutAsks(chat: TaskChat): TaskChat {
+  return chat.run?.approvals?.length || chat.run?.questions?.length ? { ...chat, run: { ...chat.run, approvals: [], questions: [] } } : chat;
+}
+
+type Base = Pick<
+  BoardItem,
+  "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening" | "designPick"
+>;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
@@ -83,7 +149,18 @@ export function boardItem(
   pullRequestKnown = true,
   mergeTarget: BoardItem["mergeTarget"] = null,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, pullRequestKnown, mergeTarget, opening: null };
+  const base: Base = {
+    task,
+    pullRequest,
+    pullRequestMark,
+    inSidebar: false,
+    countdown: null,
+    ask: null,
+    pullRequestKnown,
+    mergeTarget,
+    opening: null,
+    designPick: null,
+  };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)
@@ -95,9 +172,12 @@ export function boardItem(
   const autopilot = NEEDS_YOU.has(mark) ? autopilotPending(task, chat.run, now) : null;
   const limit = chat.run ? null : taskLimitText(task, new Date(now));
   const blocked = taskBlockedText(chat.chat, Boolean(chat.run));
-  const needsYou = (NEEDS_YOU.has(mark) && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
+  const asks = (NEEDS_YOU.has(mark) && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit);
+  const needsYou = asks || Boolean(blocked);
   const active = Boolean(chat.run) || chatActivity(chat.chat, undefined).activity === "background";
+  const offered = designsOffered(chat.chat);
   const column = boardColumn({
+    picking: offered.length > 0,
     done,
     needsYou,
     active,
@@ -106,6 +186,7 @@ export function boardItem(
     placed: placedColumn(chat.chat),
     finished: !chat.run && (chat.chat.summary?.lastOutcome === "completed" || (chat.chat.summary?.count ?? chat.messages?.length ?? 0) > 1),
   });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks, blocked });
   return {
     ...base,
     opening: agentOpening(task, chat.run, chat.chat),
@@ -117,7 +198,13 @@ export function boardItem(
     ask: askUnless(chat.run, autopilot),
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
-      : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),
+      : (blocked ??
+        limit ??
+        pick.text ??
+        (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
+        state.detail),
+    designPick: pick.pick,
+    doneAt: taskDoneAt(chat.chat, Boolean(chat.run)),
   };
 }
 

@@ -1,4 +1,5 @@
 import { pullRequestRefs } from "./chat-pull-requests.mjs";
+import { designsToPick } from "./design-choice.mjs";
 
 export const isGitNote = (message) => typeof message?.context === "object" && message.context?.kind === "git-action";
 
@@ -22,6 +23,8 @@ export function summarizeChat(messages) {
   if (lastReply?.outcome) summary.lastOutcome = lastReply.outcome;
   const refs = pullRequestRefs(messages);
   if (refs.length) summary.pullRequests = refs;
+  const designs = designsToPick(messages);
+  if (designs.length) summary.designOptions = designs;
   if (lastModel) summary.lastModel = lastModel;
   if (openHandoff !== undefined) summary.openHandoff = openHandoff;
   const sent = messages
@@ -38,6 +41,8 @@ export function summarizeChat(messages) {
 }
 
 /** Whether two summaries say the same, so an unchanged Chat keeps its object. */
+const sameItem = (a, b) => a === b || (typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
+
 export function sameSummary(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -46,7 +51,7 @@ export function sameSummary(a, b) {
     keys.length === Object.keys(b).length &&
     keys.every((key) =>
       Array.isArray(a[key])
-        ? Array.isArray(b[key]) && a[key].length === b[key].length && a[key].every((item, index) => item === b[key][index])
+        ? Array.isArray(b[key]) && a[key].length === b[key].length && a[key].every((item, index) => sameItem(item, b[key][index]))
         : a[key] === b[key],
     )
   );

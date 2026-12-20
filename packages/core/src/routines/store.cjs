@@ -3,9 +3,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const util = require("node:util");
 const { checkDraftSteps, checkFlowSteps } = require("@milagre/shared/routine-flows");
+const { COMMENT_MAX_WAIT_MS, claimable, issueNames, restoreQueuedRun, slots } = require("./run-queue.cjs");
 const { everyToCron, nextRun } = require("./cron.cjs");
-const { bindSkillRoutines } = require("./skill-trigger.cjs");
-const { LINEAR_EVENTS, checkTrigger } = require("./trigger.cjs");
+const { LINEAR_EVENTS, checkTrigger, watchesPullRequest } = require("./trigger.cjs");
 
 const DEFAULT_EXPIRY_MS = 7 * 864e5;
 const MAX_EXPIRY_MS = 30 * 864e5;
@@ -36,12 +36,10 @@ const MAX_FAILED_IN_A_ROW = 3;
 const NAME_MAX = 80;
 const PROMPT_MAX = 4000;
 const MAX_RUNS_LIMIT = 1000;
-const PULL_REQUEST_RUNS = 1;
 const CONCURRENT_RUNS = 3;
 const QUEUE_MAX = 20;
 const SEEN_MAX_AGE_MS = 48 * 3600_000;
 const SEEN_MAX = 5000;
-const COMMENT_MAX_WAIT_MS = 2 * 3600_000;
 const SKIPPED = new Set(["missed", "skipped-busy"]);
 const SKIPPED_KEPT = 50;
 const REJECTED_KEPT = 50;
@@ -49,7 +47,7 @@ const RUN_STATUSES = new Set(["running", "acted", "quiet", "failed", "skipped-bu
 const PURGE_AFTER_MS = 30 * 864e5;
 const MAINTAIN_EVERY_MS = 3600_000;
 const NO_NEXT_RUN = "schedule has no next run";
-const VERSION = 1;
+const VERSION = 2;
 
 function parseExpiresIn(value) {
   const match = typeof value === "string" ? /^(\d+)([mhd])$/.exec(value) : null;
@@ -94,8 +92,10 @@ function checkSigningHeader(value, trigger) {
   return name;
 }
 
-function checkTarget(value) {
-  if (!isObject(value)) throw new Error("A Routine needs a target");
+function checkTarget(value, current) {
+  if (!isObject(value)) throw new Error(current ? "target must be an object" : "A Routine needs a target");
+  if (current && value.kind !== current.target.kind) throw new Error("Can't change a Routine's target kind");
+  if (current?.angelo && value.chatId !== current.target.chatId) throw new Error("An Angelo PR watch must stay in its original Chat.");
   switch (value.kind) {
     case "chat":
       return { kind: "chat", chatId: checkText(value.chatId, "chatId") };
@@ -122,13 +122,6 @@ function checkCreatedBy(value) {
   throw new Error("createdBy must be the user or an agent Chat");
 }
 
-function issueNames(event) {
-  const names = [];
-  if (event.issue?.id) names.push(`id:${event.issue.id}`);
-  if (event.issue?.key) names.push(`key:${event.issue.key}`);
-  return names;
-}
-
 function assertEvent(value) {
   const kinds = ["linear", "webhook", "pull-request", "skill"];
   if (!isObject(value) || !kinds.includes(value.kind) || typeof value.key !== "string" || value.key === "") {
@@ -147,6 +140,7 @@ function markCompleted(state, routine, at) {
 }
 
 function finish(state, routine, run, status, extra, at, countsToFailures = true) {
+  delete run.preparingRunner;
   run.status = status;
   run.endedAt = at;
   for (const key of ["summary", "title", "error", "chatId", "taskId"]) if (extra[key] !== undefined) run[key] = extra[key];
@@ -318,16 +312,10 @@ function assertHookFree(state, hookId, exceptId) {
   if (taken) throw new Error("Another Routine already uses that webhook");
 }
 
-const watchesPullRequest = (routine, repo, number) =>
-  !routine.completedAt && routine.trigger.kind === "pull-request" && routine.trigger.number === number && lower(routine.trigger.repo) === lower(repo);
-
 function assertPullRequestFree(state, repo, number, exceptId) {
-  if (state.routines.some((routine) => routine.id !== exceptId && watchesPullRequest(routine, repo, number))) {
+  if (state.routines.some((routine) => routine.id !== exceptId && watchesPullRequest(routine, repo, number)))
     throw new Error(`Pull request #${number} is already being babysat`);
-  }
 }
-
-const slots = (routine, limit) => (routine.trigger.kind === "pull-request" ? Math.min(limit, PULL_REQUEST_RUNS) : limit);
 
 const isDue = (routine, at) => routine.enabled && !routine.completedAt && routine.nextRunAt != null && routine.nextRunAt <= at;
 
@@ -434,7 +422,7 @@ function createRoutineStore({
       return empty();
     }
     if (!isObject(parsed) || !Array.isArray(parsed.routines) || !isObject(parsed.runs)) return openReadOnly(`${file} has an unexpected shape`);
-    if (parsed.version !== undefined && parsed.version !== VERSION) {
+    if (parsed.version !== undefined && parsed.version !== 1 && parsed.version !== VERSION) {
       return openReadOnly(
         finite(parsed.version) && parsed.version > VERSION
           ? `${file} is version ${parsed.version}, newer than this Milagre reads`
@@ -486,7 +474,7 @@ function createRoutineStore({
       } catch (error) {
         console.error("[routines] could not save the store without its invalid records", error);
       }
-    }
+    } else if (parsed.version !== VERSION && routines.some((routine) => routine.angelo)) write(state);
     return state;
   }
 
@@ -508,6 +496,7 @@ function createRoutineStore({
   }
 
   function write(state, target = file, mode) {
+    if (target === file) state.version = state.routines.some((routine) => routine.angelo) ? VERSION : 1;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const temp = `${target}.${crypto.randomUUID()}.tmp`;
     try {
@@ -561,18 +550,14 @@ function createRoutineStore({
     return routine ? { routine, run } : null;
   }
 
-  function list() {
+  function list({ includeCompleted = false } = {}) {
     return data.routines
-      .filter((routine) => !routine.completedAt)
+      .filter((routine) => includeCompleted || !routine.completedAt)
       .toSorted((a, b) => b.createdAt - a.createdAt)
       .map(copy);
   }
-  function get(routineId) {
-    return copy(find(data, routineId) ?? null);
-  }
-  function runs(routineId) {
-    return (data.runs[routineId] ?? []).toReversed().map(copy);
-  }
+  const get = (routineId) => copy(find(data, routineId) ?? null);
+  const runs = (routineId) => (data.runs[routineId] ?? []).toReversed().map(copy);
 
   function upsertHeartbeat({ chatId, name, prompt, cron, every, timezone, maxRuns, expiresIn, provider, model, permissionMode, createdBy }) {
     assertWritable();
@@ -627,9 +612,8 @@ function createRoutineStore({
     assertWritable();
     if (!isObject(input)) throw new Error("A Routine needs its settings");
     const at = now();
-    if (input.target?.kind === "chat" && (input.trigger?.kind === "linear" || input.trigger?.kind === "webhook" || input.trigger?.kind === "skill")) {
+    if (input.target?.kind === "chat" && ["linear", "webhook", "skill"].includes(input.trigger?.kind))
       throw new Error("Only schedule triggers can target an existing Chat");
-    }
     const name = checkText(input.name, "name", NAME_MAX);
     const isFlow = input.flow != null;
     const prompt = isFlow ? (typeof input.prompt === "string" ? input.prompt.slice(0, PROMPT_MAX) : "") : checkText(input.prompt, "prompt", PROMPT_MAX);
@@ -640,6 +624,7 @@ function createRoutineStore({
     if (trigger.kind === "pull-request" && target.kind !== "chat") throw new Error("A pull-request trigger must target an existing Chat");
     const createdBy = checkCreatedBy(input.createdBy);
     const routine = { id: id(), name, prompt, trigger, target, enabled: true, createdBy, runCount: 0, createdAt: at, updatedAt: at };
+    if (trigger.kind === "pull-request" && input.angelo === true) routine.angelo = true;
     if (isFlow) routine.flow = newFlow(input.flow, trigger.kind, at);
     if (routine.flow?.revision === 0) routine.enabled = false;
     for (const key of ["provider", "model", "permissionMode"]) if (input[key] != null) routine[key] = checkText(input[key], key);
@@ -683,17 +668,11 @@ function createRoutineStore({
         delete next.expiresAt;
       } else if (patch.expiresAt !== undefined) next.expiresAt = checkExpiresAt(patch.expiresAt, at);
       if (patch.trigger !== undefined) {
-        if (!isObject(patch.trigger)) throw new Error("trigger must be an object");
-        if (patch.trigger.kind !== routine.trigger.kind) throw new Error("Can't change a Routine's trigger kind");
-        next.trigger = checkTrigger(patch.trigger);
+        next.trigger = checkTrigger(patch.trigger, routine);
         if (next.trigger.kind === "webhook") assertHookFree(state, next.trigger.hookId, routine.id);
         if (next.trigger.kind === "pull-request") assertPullRequestFree(state, next.trigger.repo, next.trigger.number, routine.id);
       }
-      if (patch.target !== undefined) {
-        if (!isObject(patch.target)) throw new Error("target must be an object");
-        if (patch.target.kind !== routine.target.kind) throw new Error("Can't change a Routine's target kind");
-        next.target = checkTarget(patch.target);
-      }
+      if (patch.target !== undefined) next.target = checkTarget(patch.target, routine);
       if (patch.flowDraft !== undefined || patch.publishFlow !== undefined) {
         if (!next.flow) throw new Error("This Routine isn't a flow");
         if (patch.flowDraft === null) delete next.flow.draft;
@@ -847,23 +826,9 @@ function createRoutineStore({
     return enqueueMany([{ routineId, event }])[0];
   }
 
-  function claimable(routine, at = now(), limit = CONCURRENT_RUNS) {
-    const queue = data.queues[routine.id];
-    if (!queue?.length || !routine.enabled || routine.completedAt) return false;
-    const running = (data.runs[routine.id] ?? []).filter((run) => run.status === "running").length;
-    if (routine.maxRuns !== undefined && routine.runCount >= routine.maxRuns && running === 0) return true;
-    const room = Math.min(slots(routine, limit) - running, routine.maxRuns === undefined ? Infinity : routine.maxRuns - routine.runCount - running);
-    if (routine.trigger.kind === "pull-request") return room > 0 && (queue[0].notBefore ?? 0) <= at;
-    return queue.some(
-      (item) =>
-        (item.event.kind === "linear" && item.event.change === "comment" && at - item.enqueuedAt > COMMENT_MAX_WAIT_MS) ||
-        (room > 0 && (item.notBefore ?? 0) <= at),
-    );
-  }
-
   function claimQueued(at, limit = CONCURRENT_RUNS) {
     assertWritable();
-    if (!maintenanceDue() && !data.routines.some((routine) => claimable(routine, at, limit))) return [];
+    if (!maintenanceDue() && !data.routines.some((routine) => claimable(data, routine, at, limit))) return [];
     return transact((state, tx) => {
       const claims = [];
       for (const routine of state.routines) {
@@ -896,6 +861,7 @@ function createRoutineStore({
             });
           } else if (room > 0 && (item.notBefore ?? 0) <= at && !issue.some((name) => held.has(name)) && !(inOrder && waiting.length > 0)) {
             const run = { id: id(), routineId: routine.id, scheduledFor: item.enqueuedAt, startedAt: at, status: "running", event };
+            if (inOrder && routine.angelo) run.preparingRunner = true;
             appendRun(state, routine.id, run);
             claims.push({ routine: copy(routine), run: copy(run) });
             room -= 1;
@@ -919,13 +885,7 @@ function createRoutineStore({
     return transact((state, tx) => {
       const found = findRun(state, runId);
       if (!found || found.run.status !== "running" || !found.run.event) return false;
-      const { routine, run } = found;
-      state.runs[routine.id].splice(state.runs[routine.id].indexOf(run), 1);
-      const enqueuedAt = run.scheduledFor ?? now();
-      const queue = state.queues[routine.id] ?? (state.queues[routine.id] = []);
-      let index = 0;
-      while (index < queue.length && queue[index].notBefore !== undefined && queue[index].enqueuedAt <= enqueuedAt) index += 1;
-      queue.splice(index, 0, { id: id(), event: run.event, enqueuedAt, notBefore });
+      restoreQueuedRun(state, found.run, id, now, notBefore);
       tx.changed = true;
       return true;
     });
@@ -938,6 +898,7 @@ function createRoutineStore({
     return transact((state, tx) => {
       const found = findRun(state, runId);
       if (!found) return false;
+      delete found.run.preparingRunner;
       found.run.chatId = chatId;
       if (worktreeId !== undefined) found.run.worktreeId = worktreeId;
       tx.changed = true;
@@ -1150,6 +1111,11 @@ function createRoutineStore({
         let cut = 0;
         for (const run of state.runs[routine.id] ?? []) {
           if (run.status !== "running" || run.flow) continue;
+          if (run.preparingRunner === true && !run.chatId && run.event?.kind === "pull-request" && routine.angelo && !routine.completedAt) {
+            restoreQueuedRun(state, run, id, now, at);
+            tx.changed = true;
+            continue;
+          }
           finish(state, routine, run, "failed", { error: "daemon restarted" }, at, cut === 0);
           cut += 1;
           tx.changed = true;
@@ -1163,7 +1129,7 @@ function createRoutineStore({
     });
   }
 
-  return bindSkillRoutines({
+  return {
     list,
     get,
     runs,
@@ -1204,7 +1170,7 @@ function createRoutineStore({
     hookIds,
     expireDue,
     recoverInterrupted,
-  });
+  };
 }
 
 module.exports = { createRoutineStore };

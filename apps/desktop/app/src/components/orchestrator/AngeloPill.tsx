@@ -1,14 +1,14 @@
 import { useRef, useState } from "react";
-import { AiChat02Icon, BubbleChatIcon, KanbanIcon, Settings01Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
+import { BrainIcon, BubbleChatIcon, KanbanIcon, Settings01Icon, Sun03Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import { requestAngeloSettings } from "../../lib/angelo-settings-request";
+import type { AngeloView } from "../../lib/orchestrator-store";
 import { ChipChevron } from "../primitives/Chip";
 import { MenuLabel, MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import { Mascot } from "./Mascot";
 
-export type AngeloView = "chat" | "board" | "routines";
-
 const VIEWS = [
   { value: "chat", label: "Chat", icon: BubbleChatIcon },
+  { value: "today", label: "Today", icon: Sun03Icon },
   { value: "board", label: "Board", icon: KanbanIcon },
   { value: "routines", label: "Routines", icon: TimeScheduleIcon },
 ] as const;
@@ -88,7 +88,7 @@ export function AngeloPill({
             />
           ))}
           <MenuSeparator />
-          <MenuRow icon={AiChat02Icon} title={`Open ${name}'s Chat`} onClick={choose(onAssistant)} />
+          <MenuRow icon={BrainIcon} title="Brain" onClick={choose(onAssistant)} />
           <MenuRow icon={Settings01Icon} title={`${name} settings`} onClick={choose(requestAngeloSettings)} />
         </Popover>
       )}

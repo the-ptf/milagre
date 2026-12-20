@@ -120,6 +120,9 @@ const samePolicy = (a, b) => a.approvalPolicy === b.approvalPolicy && isDeepStri
 
 // account/read answers in well under a second; a Codex that doesn't is not held up for the default RPC timeout.
 const ACCOUNT_TIMEOUT_MS = 8000;
+// Codex homes whose last login check passed. A new thread there checks again in the background instead of waiting the
+// ~0.8 s the first account/read of each app-server takes; a logout it finds is waited for again from the next thread on.
+const SIGNED_IN_HOMES = new Set();
 const TOOL_ITEMS = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "imageView", "collabAgentToolCall"]);
 // thread/start and thread/resume have no limit of their own; watchStart bounds the whole start (see requestThread).
 const THREAD_TIMEOUT_MS = null;
@@ -147,7 +150,6 @@ class CodexSession {
     readOnlyRoots,
     access = new WorkspaceAccess({ cwd, workspaceRoots, readOnlyRoots }),
     workspaceInstructions,
-    tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
     sideChat = false,
@@ -159,6 +161,7 @@ class CodexSession {
     clientVersion = "0.0.0",
     interruptGraceMs = 3000,
     createRpc = (options) => new CodexRpc(options),
+    signedInHomes = SIGNED_IN_HOMES,
   }) {
     Object.assign(this, {
       cwd,
@@ -168,7 +171,6 @@ class CodexSession {
       emit,
       access,
       workspaceInstructions,
-      tldrEnabled,
       sharedLink,
       analysisOnly,
       sideChat,
@@ -180,6 +182,7 @@ class CodexSession {
       clientVersion,
       interruptGraceMs,
       createRpc,
+      signedInHomes,
     });
     this.state = { threadId: forkSession ? null : (resumeId ?? null), turnId: null, lastItemId: null, hasText: false, steps: new Set() };
     this.rpc = null;
@@ -235,7 +238,7 @@ class CodexSession {
     }
   }
 
-  async beginTurn({ prompt, images = [], model, permissionMode, effort, fastMode = false, canStart, rewind }) {
+  async beginTurn({ prompt, images = [], model, permissionMode, effort, fastMode = false, canStart, rewind, toolGate }) {
     this.access.learned();
     this.permissions.setMode(permissionMode);
     const policy = this.analysisOnly ? advisorPolicy("codex", this.linked?.tools ?? []) : this.policyFor(permissionMode);
@@ -250,6 +253,7 @@ class CodexSession {
         ...this.startLimits,
       });
       await this.starting;
+      await toolGate;
       if (rewind?.beforeTurnId) await this.revert(rewind.beforeTurnId);
       if (this.cancelRequested) {
         await this.finishTurn([{ type: "turn-cancelled" }]);
@@ -327,7 +331,7 @@ class CodexSession {
   }
 
   policyFor(mode) {
-    return codexPolicy(mode, this.cwd, this.access.roots, { guarded: Boolean(this.guard), readOnly: Boolean(this.escalation) });
+    return codexPolicy(mode, this.cwd, this.access.writable(), { guarded: Boolean(this.guard), readOnly: Boolean(this.escalation) });
   }
 
   wantsNewPolicy() {
@@ -448,7 +452,9 @@ class CodexSession {
       capabilities: this.analysisOnly ? { experimentalApi: true } : null,
     });
     rpc.notify("initialized");
-    await this.checkLogin(rpc);
+    const home = this.env?.CODEX_HOME ?? process.env.CODEX_HOME ?? "";
+    if (this.signedInHomes.has(home)) void this.checkLogin(rpc).catch(() => this.signedInHomes.delete(home));
+    else await this.checkLogin(rpc).then(() => this.signedInHomes.add(home));
     // The Chat's linked tools reach Codex as an MCP server in the thread's config (see linked-mcp-server.cjs).
     const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const inherited = this.analysisOnly ? (await rpc.request("config/read", { cwd: this.cwd })).config : null;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, UsageSnapshot } from "@milagre/shared/model";
-import { openAccounts, type AccountTone } from "@milagre/shared/account-list";
+import { applyAccountAssignment, type AccountAssignment, openAccounts, type AccountTone } from "@milagre/shared/account-list";
 import { useAccountUsage } from "@milagre/shared/use-account-usage";
 import { allComputers, useComputerViews } from "./all-computers";
 import { useSession } from "./session";
@@ -78,15 +78,15 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
     const timer = setInterval(() => void load(), 1500);
     return () => clearInterval(timer);
   }, [load, signingIn]);
-  const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
+  const mutate = async (method: string, args: string[], providersChanged: boolean) => {
     if (!client) return null;
     reads.current++;
     setBusy(true);
     setError("");
     try {
-      const next = await client.call<AccountsSnapshot>(`accounts:${action}`, [provider, value]);
+      const next = await client.call<AccountsSnapshot>(method, args);
       setSnapshot(next);
-      if (current && (action === "select" || action === "remove")) void refreshProviders();
+      if (current && providersChanged) void refreshProviders();
       return next;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not update this account. Try again.");
@@ -95,7 +95,10 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
       setBusy(false);
     }
   };
-  return { snapshot, setSnapshot, error, busy, signingIn: !!signingIn, load, act };
+  const act = (action: AccountAction, provider: ModelProvider, value: string) =>
+    mutate(`accounts:${action}`, [provider, value], action === "select" || action === "remove");
+  const rename = (provider: ModelProvider, id: string, label: string) => mutate("accounts:rename", [provider, id, label], false);
+  return { snapshot, setSnapshot, error, busy, signingIn: !!signingIn, load, act, rename };
 }
 
 export function useAccountScopes(client: Client | null) {
@@ -117,7 +120,11 @@ export function useAccountScopes(client: Client | null) {
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { scopes, error, reload };
+  const afterAssignment = (assignment: AccountAssignment) => {
+    setScopes((current) => applyAccountAssignment(current, assignment));
+    return reload();
+  };
+  return { scopes, error, afterAssignment };
 }
 
 export function useClientUsage(client: Client | null) {

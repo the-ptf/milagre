@@ -4,6 +4,12 @@ import { providerName } from "./providers.mjs";
 
 const LONG_COMMAND = 80;
 
+export function approvalActions({ kind }: Pick<PermissionRequest, "kind">) {
+  if (kind === "setup") return SETUP_APPROVAL_COPY;
+  if (kind === "merge") return { allow: "Approve and merge", deny: "Not now" };
+  return { allow: "Allow once", deny: "Deny" };
+}
+
 /**
  * The line above an approval's title. The agent's own tool names (Bash, Shell, Edit, Write) never show; other tools
  * keep the name the request gives them.

@@ -2,18 +2,12 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowRight01Icon, Search01Icon } from "./icon-data";
-import {
-  COMPUTER_PREFERENCES,
-  type ComputerPreference,
-  type OrchestratorComputer,
-  type OrchestratorProject,
-  type OrchestratorSettings,
-} from "@milagre/shared/orchestrator";
+import type { OrchestratorProject, OrchestratorSettings } from "@milagre/shared/orchestrator";
 import type { Client } from "./client";
 import { space } from "./design-tokens";
 import { Icon } from "./icons";
 import { projectName } from "./orchestrator-board";
-import { dimmed, MenuRow } from "./orchestrator-section";
+import { dimmed } from "./orchestrator-section";
 import { ProjectIcon } from "./project-icon";
 import { Group } from "./settings-list";
 import { Field, pressStyle, RowCheckbox, useStyles } from "./ui";
@@ -22,46 +16,10 @@ type Save = (patch: Partial<OrchestratorSettings>) => void;
 
 const PROJECTS_HEIGHT = 360;
 
-const PREFERENCE_LABEL: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
-const percent = (value: number | null) => (value === null ? null : `${Math.round(value * 100)}%`);
-
-function computerLoad(computer: OrchestratorComputer) {
-  if (!computer.online) return "Offline";
-  const cpu = percent(computer.cpu);
-  const memory = percent(computer.memoryFree);
-  const load = [cpu && `${cpu} CPU in use`, memory && `${memory} memory free`, computer.agents ? `${computer.agents} running` : null].filter(Boolean);
-  return [...load, computer.takesTasks ? null : "Update Milagre there to send it tasks"].filter(Boolean).join(" · ") || "Online";
-}
-
-export function ComputersPreferences({
-  settings,
-  computers,
-  save,
-}: {
-  settings: OrchestratorSettings;
-  computers: readonly OrchestratorComputer[];
-  save: Save;
-}) {
-  return (
-    <View style={dimmed(settings.useOtherComputers)}>
-      {computers.map((computer) => {
-        const preference = settings.computerPreferences[computer.id] ?? "normal";
-        return (
-          <MenuRow
-            key={computer.id}
-            title={computer.name}
-            subtitle={computerLoad(computer)}
-            value={PREFERENCE_LABEL[preference]}
-            sections={[{ items: COMPUTER_PREFERENCES.map((id) => ({ id, title: PREFERENCE_LABEL[id], checked: id === preference })) }]}
-            onSelect={(id) => {
-              const next = COMPUTER_PREFERENCES.find((entry) => entry === id);
-              if (next) save({ computerPreferences: { ...settings.computerPreferences, [computer.id]: next } });
-            }}
-          />
-        );
-      })}
-    </View>
-  );
+/** Whether the router sends work to this Project, counting a tick the host hasn't listed yet. */
+export function routesTo(settings: OrchestratorSettings, project: OrchestratorProject) {
+  const entry = settings.projects[project.path];
+  return entry ? entry.included !== false : project.included;
 }
 
 export function projectsPatch(settings: OrchestratorSettings, path: string, change: Partial<{ included: boolean; hints: string | null }>) {
@@ -129,7 +87,7 @@ export function ProjectsSection({
 }) {
   const styles = useStyles();
   const [query, setQuery] = useState("");
-  if (!projects.length) return null;
+  if (!projects.length) return <Text style={styles.muted}>No Projects yet.</Text>;
   const needle = query.trim().toLowerCase();
   const named = projects.map((project) => ({ project, name: project.name || projectName(project.path, projects) }));
   const shown = named.filter(({ name }) => name.toLowerCase().includes(needle));
@@ -148,7 +106,7 @@ export function ProjectsSection({
       <ScrollView nestedScrollEnabled style={{ maxHeight: PROJECTS_HEIGHT }}>
         {shown.map(({ project, name }, index) => {
           const entry = settings.projects[project.path];
-          const included = entry ? entry.included !== false : project.included;
+          const included = routesTo(settings, project);
           const hints = entry ? entry.hints : project.hints;
           return (
             <View key={project.path}>

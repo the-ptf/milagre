@@ -2,6 +2,7 @@ import { isDirectRun } from "@milagre/shared/direct-run";
 import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask, type OrchestratorVideo } from "@milagre/shared/orchestrator";
+import { requestDesignOpen } from "../../lib/design-open-request";
 import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
 import { pickTaskProject, sendOrchestratorTask, typingToOrchestrator, useSentPrompts } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
@@ -12,6 +13,7 @@ import { InlineError } from "../primitives/InlineError";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { CardBody, failedCard, kindIcon, useAnswerQueue } from "./answer-queue";
 import type { CardEnv } from "./TaskCards";
+import { TaskDesignStrip } from "./TaskDesignStrip";
 
 export type AnswerQueue = ReturnType<typeof useAnswerQueue>;
 
@@ -75,10 +77,20 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
       ) : (
         <CardBody card={card} projects={env.projects} busy={queue.busy} act={queue.act} />
       )}
+      {card.designPick && (
+        <TaskDesignStrip
+          card={card}
+          onOpenDesign={(design) => {
+            if (!card.key) return;
+            requestDesignOpen(card.key, design);
+            onOpen(card.key);
+          }}
+        />
+      )}
       <InlineError size={12} className="px-1">
         {queue.error || null}
       </InlineError>
-      {card.key && card.kind === "chat" && (
+      {card.key && (
         <div className="flex gap-1">
           <Button variant="quiet" size={24} onClick={() => card.key && onOpen(card.key)}>
             <Icon icon={BubbleChatIcon} size={14} />
@@ -133,6 +145,7 @@ export function OrchestratorComposer({
   onShow,
   onOpen,
   onTalk,
+  dropZone,
 }: {
   name: string;
   color: string;
@@ -148,6 +161,8 @@ export function OrchestratorComposer({
   onShow: () => void;
   onOpen: (key: string) => void;
   onTalk?: () => void;
+  /** Where files dropped go into this prompt: the whole page around it. */
+  dropZone?: HTMLElement | null;
 }) {
   const [sent, setSent] = useState(0);
   const history = useSentPrompts();
@@ -169,7 +184,7 @@ export function OrchestratorComposer({
     }
     const task = await sendOrchestratorTask(text, images, reply?.id, undefined, videos);
     if (reply) onClearReply();
-    return "id" in task ? task : null;
+    return task && "id" in task ? task : null;
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>
@@ -180,6 +195,7 @@ export function OrchestratorComposer({
       size={size}
       submit={submit}
       video
+      dropZone={dropZone}
       maxImages={ORCHESTRATOR_MAX_IMAGES}
       label={`Message ${name}`}
       placeholder={typed ? "Or type the Project's name…" : `Message ${name}…`}

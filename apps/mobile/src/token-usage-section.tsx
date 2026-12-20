@@ -357,7 +357,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
         <View style={[styles.row, { gap: 8 }]}>
           <SpinnerRing size={12} />
           <Text style={styles.caption}>
-            {report.firstScan ? "Reading the Claude Code and Codex transcripts for the first time…" : "Reading new transcripts…"}
+            {report.firstScan ? "Reading the Claude Code, Codex and Antigravity sessions for the first time…" : "Reading new transcripts…"}
           </Text>
         </View>
       ) : null}
@@ -407,7 +407,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
                   whole={whole}
                   height={8}
                 />
-                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 4, columnGap: 12 }}>
                   {providers.map((provider) => {
                     const entry = report.providers.find((item) => item.provider === provider)!;
                     return (
@@ -488,7 +488,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
           ) : null}
           <Text style={styles.caption}>
             {
-              "Read from the Claude Code and Codex transcripts on this computer, including sessions run outside Milagre. Costs are estimates at API prices from LiteLLM's model list, not your plan's bill. Kiro and Antigravity aren't counted."
+              "Read from the Claude Code, Codex and Antigravity sessions on this computer, including sessions run outside Milagre. Costs are estimates at API prices from LiteLLM's model list, not your plan's bill. Kiro isn't counted."
             }
           </Text>
         </>

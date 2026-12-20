@@ -590,6 +590,26 @@ async function browserChecks() {
     })`);
     assert.ok(["1s,1", "1"].includes(turnEnd), `the finished reply shows once at every task boundary, never twice or not at all: ${turnEnd}`);
 
+    await loadFixture(process.argv[2]);
+    await waitFor(`!!document.querySelector('[data-sidebar-new]')`, 1200);
+    await evaluate(`(() => {
+      const now = Date.now;
+      window.clockAhead = 0;
+      Date.now = () => now() + window.clockAhead;
+    })()`);
+    await newChat("New Worktree");
+    await send("Wait for the computer");
+    await waitFor("window.calls.created === 1");
+    await evaluate("window.finishCreate()");
+    await waitFor("window.calls.sent.length === 1");
+    await evaluate(`window.clockAhead = 11 * 60_000; window.failSend("Milagre host is disconnected. Your command was not sent.")`);
+    await waitFor(`!!document.querySelector('[data-new-chat-pickers]') || !!document.querySelector('[role="alert"]')`);
+    assert.equal(await evaluate(`!!document.querySelector('[role="alert"]')`), false);
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(prompt)}).value`), "", "a send the computer never got waits in the outbox");
+    await send("A Chat of its own");
+    await waitFor("window.calls.created === 2");
+    assert.equal(await evaluate("window.calls.sent.length"), 1, "a New Chat submission after the handoff makes its own Chat");
+
     assert.deepEqual(consoleErrors, []);
     console.log(
       "PASS: immediate first messages and follow-ups, steering, acknowledgement without remounting, next drafts, attachment recovery, retries, background navigation and memoized long-chat history during sends and streaming",

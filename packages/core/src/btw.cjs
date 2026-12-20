@@ -97,6 +97,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
         chatId: entry.chatId,
         requestId: entry.requestId,
         context: ctx,
+        tools: entry.tools,
         resumeId: forkSession ? ctx.parentNativeId : null,
         forkSession,
         emit: (event) => handleEvent(entry, event),
@@ -112,13 +113,18 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
       handleEvent(entry, { type: "turn-failed", message: ipcErrorMessage(error) });
     }
   }
-  function ask(request = {}) {
+  /**
+   * `tools` are extra read-only host tools for this side session; clients over IPC can't pass them. `idle` asks only when the
+   * Chat shows no side question, running or answered, resolving null instead of replacing the owner's.
+   */
+  function ask(request = {}, { tools = [], idle = false } = {}) {
     const chatId = typeof request.chatId === "string" ? request.chatId : "";
     const question = typeof request.prompt === "string" ? request.prompt.trim() : "";
     if (!chatId) return Promise.reject(new Error("Choose a Chat before asking a side question."));
     if (!question) return Promise.reject(new Error("Type a question after /btw."));
     return serial(chatId, async () => {
       if (closed) throw new Error("Milagre runtime is closing.");
+      if (idle && entries.has(chatId)) return null;
       const ctx = await contextFor(chatId, request);
       if (closed) throw new Error("Milagre runtime is closing.");
       await stopNow(chatId);
@@ -133,6 +139,7 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
         model: ctx.model,
         startedAt: now(),
         session: null,
+        tools,
       };
       entries.set(chatId, entry);
       publish(entry);
@@ -140,9 +147,10 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
       return publicState(entry);
     });
   }
-  async function stopNow(chatId, { clear = false } = {}) {
+  async function stopNow(chatId, { clear = false, requestId } = {}) {
     const entry = entries.get(chatId);
     if (!entry) return null;
+    if (requestId !== undefined && entry.requestId !== requestId) return publicState(entry);
     const running = entry.status === "running";
     if (running) {
       entry.status = "cancelled";

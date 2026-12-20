@@ -10,7 +10,7 @@ import { PillButton, useAnnounce } from "./ui";
 import { openSettingsPage } from "./tab-navigation";
 
 /** Above the Chat composer: the next turn's provider isn't signed in or installed, and how to fix it. */
-export function ProviderSetupNotice({ provider }: { provider: ModelProvider }) {
+export function ProviderSetupNotice({ provider, onOpenAccounts }: { provider: ModelProvider; onOpenAccounts?: () => void }) {
   const { colors } = useTheme();
   const session = useSession();
   const setup = providerSetup(provider, session.cliStatus);
@@ -53,7 +53,7 @@ export function ProviderSetupNotice({ provider }: { provider: ModelProvider }) {
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {setup.accounts && <PillButton size="small" title="Set up account" onPress={() => openSettingsPage("/accounts")} />}
+        {setup.accounts && <PillButton size="small" title="Set up account" onPress={onOpenAccounts ?? (() => openSettingsPage("/accounts"))} />}
         <PillButton size="small" title="Check again" secondary onPress={() => void session.refreshProviders()} />
       </View>
     </View>

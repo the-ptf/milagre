@@ -5,7 +5,7 @@ import { answerTask } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
-import { BUBBLE } from "./BriefCard";
+import { ANGELO_COLUMN, BUBBLE } from "./BriefCard";
 
 /** The last option: a gray "Other" the owner types their own answer into, text only. */
 function OtherOption({
@@ -85,7 +85,7 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
     <section
       data-thread-question={task.id}
       aria-label={`${task.title}: ${question.text}`}
-      className="grid w-[560px] max-w-[85%] gap-2 bg-surface px-4 py-3"
+      className={`grid w-full ${ANGELO_COLUMN} gap-2 bg-surface px-4 py-3`}
       style={BUBBLE}
     >
       <p className="flex min-w-0 items-center gap-2 text-12 text-ink-3">

@@ -4,17 +4,18 @@ const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { shortTitle } = require("@milagre/shared/chats");
 const { routineIssueContext } = require("@milagre/shared/linear-issue");
 const { routineRunOf } = require("@milagre/shared/routines");
-const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
-const { z } = require("zod");
 const { createGit } = require("../git/client.cjs");
-const { saveRoutineCreate, saveRoutineUpdate } = require("./routine-skill.cjs");
+const { createRoutineSaves } = require("./routine-saves.cjs");
+const { removeRoutineSkill } = require("./routine-skill.cjs");
+const { noteSkillUses } = require("./skill-trigger.cjs");
 const { createRoutineStore } = require("./store.cjs");
 const { createGitActions } = require("../git-actions.cjs");
 const { readPullRequestState } = require("../pull-request.cjs");
 const { createRoutineScheduler } = require("./scheduler.cjs");
 const { createOrchestratorRuns, runPrompt } = require("./orchestrator-runs.cjs");
 const { babysitReviewFindings } = require("./review-findings.cjs");
+const { createAngeloBabysit } = require("./angelo-babysit.cjs");
 const { createRoutineTools } = require("./tools.cjs");
 const { routineTargets } = require("./targets.cjs");
 const { createLinearPoller } = require("./linear-poller.cjs");
@@ -29,10 +30,6 @@ const knownMode = (mode) => (PERMISSION_MODES.has(mode) ? mode : undefined);
 const STOP_WAIT_MS = 5000;
 const START_TIMEOUT_MS = 2 * 60 * 1000;
 const git = createGit();
-const BABYSIT_DEFAULT_DAYS = 30;
-const DAY_MS = 864e5;
-const BABYSIT_STOPS = new Set(["merged", "closed", "green", "failures", "expired"]);
-const WITHHELD = new Set(["heartbeat_create", "routine_create", "routine_run_now", "routine_update", "routine_delete"]);
 const HOOK_REFUSED = "The relay won't take this webhook's URL yet. Rotate the URL if this stays.";
 const SIGNED_NEEDS_SECRET = "A signed webhook needs a signing secret.";
 
@@ -274,7 +271,7 @@ function routineChats({
     exists: (chatId) => cachedState(projectOfKey(chatId)) === undefined || Boolean(session(chatId)),
     archived: (chatId) => session(chatId)?.archived === true,
     busy: (chatId) => busy(chatId),
-    async send(chatId, { body, prompt, context, settings: claimed, pinned = false }) {
+    async send(chatId, { body, prompt, context, settings: claimed, pinned = false, canDeliver = () => true }) {
       if (isClosing()) throw new Error("Milagre is closing.");
       const projectPath = projectOfKey(chatId);
       const sessionId = sessionIdFromKey(chatId);
@@ -286,7 +283,7 @@ function routineChats({
         const state = await openState(projectPath, sessionId);
         const target = state?.sessions?.[sessionId];
         if (!target) throw new Error("That Chat is no longer in its Project.");
-        if (busy(chatId)) throw busyError();
+        if (!canDeliver() || busy(chatId)) throw busyError();
         const latest = pinned && claimed?.provider ? claimed : chats.turnSettings(chatId);
         const settings = latest ?? {
           provider: target.provider ?? claimed?.provider ?? "claude",
@@ -306,7 +303,7 @@ function routineChats({
           worktreeId: target.worktree_id ?? 0,
           canStart: () => {
             asks += 1;
-            if (asks > 2 || !busy(chatId)) return true;
+            if (canDeliver() && (asks > 2 || !busy(chatId))) return true;
             waited = true;
             return false;
           },
@@ -422,6 +419,18 @@ function orNull(get) {
   };
 }
 
+function savedChatSettings(chats, cachedState, chatId) {
+  const latest = chats.turnSettings(chatId);
+  const state = cachedState(projectOfKey(chatId));
+  const session = state?.sessions?.[sessionIdFromKey(chatId)];
+  if (!latest && !session) return null;
+  return {
+    provider: latest?.provider ?? session?.provider,
+    model: latest?.model || (state ? lastUserModel(state, sessionIdFromKey(chatId)) : undefined) || undefined,
+    permissionMode: knownMode(session?.permissionMode) ?? latest?.permissionMode,
+  };
+}
+
 function createRoutines({
   file,
   chats,
@@ -452,10 +461,7 @@ function createRoutines({
   const now = timers.now ?? Date.now;
   function settleWithin() {
     let timer;
-    const bound = new Promise((resolve) => {
-      timer = setTimeout(resolve, timers.stopWaitMs ?? STOP_WAIT_MS);
-      timer.unref?.();
-    });
+    const bound = new Promise((resolve) => (timer = setTimeout(resolve, timers.stopWaitMs ?? STOP_WAIT_MS)).unref?.());
     return Promise.race([Promise.all([scheduler.idle(), sweepsIdle()]), bound]).finally(() => clearTimeout(timer));
   }
   const sweeps = new Set();
@@ -463,11 +469,14 @@ function createRoutines({
   async function sweepsIdle() {
     while (sweeps.size) await Promise.allSettled(sweeps);
   }
-  let webhooksReady = false;
+  let webhooks, angelo;
   const purgedEarly = [];
   const forgetPurged = (ids) => {
-    if (!webhooksReady) return void purgedEarly.push(...ids);
-    for (const routineId of ids) webhooks.forget(routineId);
+    if (!webhooks) return void purgedEarly.push(...ids);
+    for (const id of ids) {
+      trackSweep(angelo.retire(id));
+      webhooks.forget(id);
+    }
   };
   const store = createRoutineStore({
     file,
@@ -475,13 +484,14 @@ function createRoutines({
     onPurged: forgetPurged,
     onRunsDropped: runsDropped,
     onEnded: (ended) => {
-      for (const { routine, reason } of ended) if (BABYSIT_STOPS.has(reason)) noteBabysitStopped(routine, reason);
+      for (const { routine, reason } of ended) if (angelo?.isStop(reason)) angelo.noteStopped(routine, reason);
     },
   });
-  let poller = null;
-  let prPoller = null;
+  let poller, prPoller;
+  const watchers = new Set();
   const changed = () => {
     emit("routines:changed", {});
+    for (const watcher of watchers) watcher();
     poller?.sync();
     prPoller?.sync();
   };
@@ -520,9 +530,27 @@ function createRoutines({
     linearTools: () => getLinearTools(),
     notifyWaiting: (notice) => notifyWaiting(notice),
   });
+  const chatSettings = (chatId) => savedChatSettings(chats, cachedState, chatId);
+  angelo = createAngeloBabysit({
+    file,
+    store,
+    chats,
+    archiveRunChat,
+    chatSettings,
+    openState,
+    replyText: (chatId) => routineChatsView.replyText(chatId),
+    checkTarget,
+    keepTarget: (routine) => keepTarget(routine),
+    track: trackSweep,
+    changed,
+    emit,
+    cachedState,
+    notifyWaiting,
+    now,
+  });
   const scheduler = createRoutineScheduler({
     store,
-    chats: routineChatsView,
+    chats: { ...routineChatsView, angeloPlan: angelo.plan, angeloRunner: angelo.runner },
     flowActions,
     now,
     ...(timers.setInterval ? { setInterval: timers.setInterval } : {}),
@@ -544,6 +572,8 @@ function createRoutines({
   prPoller = createPullRequestPoller({
     store,
     scheduler,
+    onSnapshot: angelo.snapshotChanged,
+    completedTrays: angelo.completedTrays,
     read: (pr) => readPullRequestSnapshot(pr, { settings: pr.settings }),
     onChange: changed,
     now,
@@ -551,26 +581,16 @@ function createRoutines({
     ...(timers.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
   });
   const linearWorkspaces = () => (linearNow()?.enabled() ? linearNow().workspaces() : []).map((item) => item.id);
-  function chatSettings(chatId) {
-    const latest = chats.turnSettings(chatId);
-    const state = cachedState(projectOfKey(chatId));
-    const session = state?.sessions?.[sessionIdFromKey(chatId)];
-    if (!latest && !session) return null;
-    return {
-      provider: latest?.provider ?? session?.provider,
-      model: latest?.model || (state ? lastUserModel(state, sessionIdFromKey(chatId)) : undefined) || undefined,
-      permissionMode: knownMode(session?.permissionMode) ?? latest?.permissionMode,
-    };
-  }
-  const startedByRoutine = (chatId) => {
-    const routine = cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.routine;
-    return Boolean(routine) && routine.hidden !== false;
-  };
   const tools = createRoutineTools({
+    startedByRoutine: (chatId) => {
+      const routine = cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.routine;
+      return Boolean(routine) && routine.hidden !== false;
+    },
+    ownsStopRule: angelo.ownsStopRule,
     store,
     scheduler,
     checkTarget,
-    remove: (routineId, by) => removeRoutine(routineId, by),
+    remove: removeRoutine,
     keepChat: (chatId) => keepRunChat(chatId),
     chatSettings,
     defaultTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -578,31 +598,21 @@ function createRoutines({
     now,
   });
 
-  const webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
-  webhooksReady = true;
-  forgetPurged(purgedEarly.splice(0));
-  function removeRoutine(routineId, { byChat } = {}) {
+  webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
+  forgetPurged(new Set([...purgedEarly.splice(0), ...angelo.removedBindings]));
+  async function removeRoutine(routineId, { byChat } = {}) {
     const before = store.get(routineId);
-    const removed = store.remove(routineId);
-    if (removed) webhooks.forget(routineId);
-    if (removed && before && !before.completedAt) {
-      const ownRule = byChat !== undefined && before.target?.kind === "chat" && byChat === before.target.chatId && before.trigger.settings?.ownRule === true;
-      noteBabysitStopped(before, ownRule ? "own-rule" : "deleted");
-    }
-    return removed;
-  }
-
-  function noteBabysitStopped(routine, reason) {
-    if (routine?.trigger?.kind !== "pull-request" || routine.target?.kind !== "chat" || typeof chats.addNote !== "function") return;
-    const context = { kind: "babysit-stopped", routineId: routine.id, pr: routine.trigger.number, reason };
-    const times = routine.trigger.settings?.stopAfterFailures?.times;
-    if (reason === "failures" && Number.isInteger(times)) context.times = times;
-    if (reason === "expired" && Number.isFinite(routine.expiresAt)) context.days = Math.max(1, Math.round((routine.expiresAt - routine.createdAt) / DAY_MS));
-    const task = Promise.resolve()
-      .then(() => chats.addNote(routine.target.chatId, { body: babysitStoppedText(context), context }))
-      .catch((error) => console.warn("[routines] couldn't say in its Chat that babysitting stopped", error));
-    sweeps.add(task);
-    void task.finally(() => sweeps.delete(task));
+    const gone = await angelo.retire(routineId, () => {
+      const removed = store.remove(routineId);
+      if (removed) webhooks.forget(routineId);
+      if (removed && before && !before.completedAt) {
+        const ownRule = byChat !== undefined && before.target?.kind === "chat" && byChat === before.target.chatId && before.trigger.settings?.ownRule === true;
+        angelo.noteStopped(before, ownRule ? "own-rule" : "deleted");
+      }
+      return removed;
+    });
+    if (gone) await removeRoutineSkill(before).catch((error) => console.warn("[routines] couldn't delete a Routine's skill", error));
+    return gone;
   }
 
   async function keepRunChat(chatId) {
@@ -685,43 +695,32 @@ function createRoutines({
     return decided;
   }
 
+  function sweepCached(projectPath) {
+    const state = cachedState(projectPath);
+    if (state) return sweepRunChats(projectPath, state);
+  }
+
   function runsDropped(dropped) {
     const projectPaths = new Set(dropped.map((run) => projectOfKey(run.chatId)).filter(Boolean));
-    trackSweep(
-      Promise.resolve().then(() =>
-        Promise.all(
-          [...projectPaths].map((projectPath) => {
-            const state = cachedState(projectPath);
-            return state ? sweepRunChats(projectPath, state) : undefined;
-          }),
-        ),
-      ),
-    );
+    trackSweep(Promise.resolve().then(() => Promise.all([...projectPaths].map(sweepCached))));
   }
 
   function sweepAfterTurn(chatId) {
     busyRunChats.delete(chatId);
-    trackSweep(
-      new Promise((resolve) => setImmediate(resolve)).then(() => {
-        const projectPath = projectOfKey(chatId);
-        const state = cachedState(projectPath);
-        return state ? sweepRunChats(projectPath, state) : undefined;
-      }),
-    );
+    trackSweep(new Promise((resolve) => setImmediate(resolve)).then(() => sweepCached(projectOfKey(chatId))));
   }
 
   return {
     definitions: (chatId, reach) =>
-      [...tools.definitions(chatId, reach), ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : [])]
-        .filter((tool) => !startedByRoutine(chatId) || !WITHHELD.has(tool.name))
-        .map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
+      tools.definitions(chatId, reach).map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
     observe(chatId, event) {
+      if (busyRunChats.has(chatId) && isTurnEnd(event)) sweepAfterTurn(chatId);
       try {
         scheduler.observe(chatId, event);
       } catch (error) {
         console.warn("[routines] observe failed", error);
       }
-      if (busyRunChats.has(chatId) && isTurnEnd(event)) sweepAfterTurn(chatId);
+      return angelo.observe(chatId, event);
     },
     sweepRunChats,
     chatArchived: (chatId) => scheduler.chatArchived(chatId),
@@ -741,46 +740,22 @@ function createRoutines({
       return settleWithin();
     },
     useOrchestrator: (send) => routineChatsView.useOrchestrator(send),
+    watch: (listener) => (watchers.add(listener), () => watchers.delete(listener)),
     runningCount: () => store.runningCount(),
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
-    async createBabysit({ chatId, url, repo, number, settings }) {
-      const target = await checkTarget({ kind: "chat", chatId });
-      const days = settings.stopAfterDays?.on ? settings.stopAfterDays.days : BABYSIT_DEFAULT_DAYS;
-      const name = `Babysit PR #${number}`;
-      const routine = store.create({
-        name,
-        prompt: name,
-        trigger: { kind: "pull-request", url, repo, number, settings: { ...settings } },
-        target,
-        createdBy: { kind: "agent", chatId: target.chatId },
-        expiresAt: now() + days * 864e5,
-      });
-      changed();
-      await keepTarget(routine);
-      return routine;
-    },
+    createBabysit: (request) => angelo.createBabysit(request),
+    noteSkillUses: (use) => noteSkillUses(store, scheduler, use),
+    beforeChatSend: angelo.beforeChatSend,
+    resumePolicy: angelo.resumePolicy,
+    babysitStatus: (chatId) => angelo.status(chatId),
+    babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
+    useAngelo: (port) => angelo.use(port),
     reviewFindings: (url, findings) => babysitReviewFindings({ store, scheduler, now }, url, findings),
-    async create(input) {
-      if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("A Routine needs its settings.");
-      const target = await checkTarget(input.target);
-      const routine = await saveRoutineCreate(store, webhooks, input, target);
-      if (input.trigger?.kind !== "webhook") changed();
-      await keepTarget(routine);
-      return routine;
-    },
-    async update(id, patch) {
+    ...createRoutineSaves({ store, webhooks, checkTarget, keepTarget, changed }),
+    async remove(id) {
       if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
-      if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("A Routine change must be an object.");
-      const checked = patch.target === undefined ? patch : { ...patch, target: await checkTarget(patch.target) };
-      const { routine, webhook } = await saveRoutineUpdate(store, webhooks, id, checked);
-      if (!webhook) changed();
-      await keepTarget(routine);
-      return routine;
-    },
-    remove(id) {
-      if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
-      const removed = removeRoutine(id);
+      const removed = await removeRoutine(id);
       if (removed) changed();
       return { removed };
     },
@@ -813,21 +788,6 @@ function createRoutines({
       return { run };
     },
   };
-
-  function flowOutputTool(chatId) {
-    return {
-      name: "flow_step_output",
-      description:
-        "Hand back the fields this Routine flow step asks for, once, when the work is done. The step's message lists the fields and their types; send them as `fields`. A step with no fields takes an empty object.",
-      input: { fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).describe("Each field the step asks for, by name.") },
-      readOnly: false,
-      run: async ({ fields }) => {
-        const result = scheduler.flowOutput(chatId, fields ?? {});
-        if (!result.ok) throw new Error(result.error);
-        return result.text;
-      },
-    };
-  }
 }
 
 const FLOW_ACTIONS = new Set(["approve", "reject", "pause", "resume", "end", "retry"]);

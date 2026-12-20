@@ -28,6 +28,12 @@ export function plainSelection(text: string): SelectionParagraph[] {
   return text ? [{ kind: "body", grow: 0, markers: [], showMarker: false, quote: 0, spaceBefore: 0, spans: [{ text }] }] : [];
 }
 
+export function cellSelection(tokens: Token[], header: boolean): SelectionParagraph[] {
+  const spans = inlineSpans(tokens);
+  if (header) for (const span of spans) span.bold = true;
+  return [{ kind: "body", grow: 0, markers: [], showMarker: false, quote: 0, spaceBefore: 0, spans }];
+}
+
 export function markdownSelection(text: string): SelectionParagraph[] {
   const paragraphs: SelectionParagraph[] = [];
   const lists: { ordered: boolean; next: number }[] = [];

@@ -90,9 +90,40 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       onChange: (state) => emit("pull-requests:list-changed", { state }),
       sweepEvery: PULL_REQUEST_SWEEP_MS,
     });
-  function chatsByUrl() {
+  const scoped = new Map();
+  async function listFor(paths, request) {
+    if (!paths) return pullRequestList.list(request);
+    const key = JSON.stringify([...paths].sort());
+    let reader = scoped.get(key);
+    if (!reader) {
+      const list = createPullRequestList({
+        exec: options.pullRequestListExec,
+        onChange: (state) => options.fleetPullRequests?.changed(paths, state),
+        canSweep: () => options.fleetPullRequests?.active(paths),
+        sweepEvery: PULL_REQUEST_SWEEP_MS,
+      });
+      reader = { list, active: 0, idle: null };
+      scoped.set(key, reader);
+    }
+    clearTimeout(reader.idle);
+    reader.active++;
+    try {
+      return await reader.list.list(request);
+    } finally {
+      reader.active--;
+      if (!reader.active && scoped.get(key) === reader) {
+        reader.idle = setTimeout(() => {
+          reader.list.close();
+          scoped.delete(key);
+        }, 10 * PULL_REQUEST_SWEEP_MS);
+        reader.idle.unref?.();
+      }
+    }
+  }
+  function chatsByUrl(paths) {
     const byUrl = new Map();
     for (const projectPath of states.projects()) {
+      if (paths && !paths.has(projectPath)) continue;
       const state = states.loaded(projectPath);
       for (const session of Object.values(state?.sessions ?? {})) {
         if (session.archived) continue;
@@ -108,12 +139,19 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
   }
   commands.handle("pull-requests:list", async (_event, request = {}) => {
     await environmentReady;
-    const byUrl = chatsByUrl();
-    return pullRequestList.list({
-      projects: await pullRequestProjects(commands),
+    const updatedSince = request?.updatedSince;
+    if (request?.state === "merged" && Number.isFinite(updatedSince) && updatedSince < Date.now() - 26 * 60 * 60_000) {
+      throw new Error("The merged pull request window is limited to the last 26 hours.");
+    }
+    const paths = Array.isArray(request?.projectPaths) ? new Set(request.projectPaths) : null;
+    const byUrl = chatsByUrl(paths);
+    const projects = await pullRequestProjects(commands);
+    return listFor(paths, {
+      projects: paths ? projects.filter((project) => paths.has(project.path)) : projects,
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
       more: request?.more === true,
+      updatedSince,
       chatsFor: (url) => byUrl.get(url) ?? [],
     });
   });
@@ -165,12 +203,22 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       await environmentReady;
       return pullRequestList.byUrls?.(urls) ?? [];
     },
+    /** The open PRs of every Project's repository, from the last read when there is one (a read is awaited only the first time). */
+    openList: async () => {
+      await environmentReady;
+      return pullRequestList.list({ projects: await pullRequestProjects(commands), state: "open" });
+    },
     watching: Boolean(pullRequestWatch),
     poke: (folder) => pullRequestWatch?.poke(folder),
     /** What the `git:*` and `pr:*` handlers share with this module: the held PR details and the poke after a write. */
     gitHandlers: { review, pullRequestChanged: (folder) => pullRequestWatch?.poke(folder) },
     close: () => {
       pullRequestWatch?.close();
+      for (const reader of scoped.values()) {
+        clearTimeout(reader.idle);
+        reader.list.close();
+      }
+      scoped.clear();
       pullRequestList.close?.();
       review.close?.();
     },

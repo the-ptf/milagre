@@ -17,7 +17,16 @@ import {
   UnavailableIcon,
 } from "./icon-data.ts";
 import { clock, runDuration, runTitle } from "@milagre/shared/routines";
-import { autopilotPlan, durationText, flattenSteps, flowRunText, needsAnswer, stepSubtitle, type FlowRunRow } from "@milagre/shared/routine-flows";
+import {
+  autopilotPlan,
+  durationText,
+  flattenSteps,
+  flowRunText,
+  needsAnswer,
+  stepSubtitle,
+  type FlowReadable,
+  type FlowRunRow,
+} from "@milagre/shared/routine-flows";
 import type { FlowApproval, FlowStep, FlowStepKind, FlowStepRun, Routine, RoutineRun, RoutineTrigger } from "@milagre/shared/model";
 import type { IconData, Tone } from "./icons";
 
@@ -46,6 +55,16 @@ export function triggerTitle(trigger: RoutineTrigger | { kind: string }): string
   if (event === "assigned") return "Linear issue assigned";
   if (event === "state") return "Linear issue moved";
   return "Linear comment";
+}
+
+/** What a test's value can be for a field that takes only some values; empty when any text goes. */
+export function valueOptions(field: FlowReadable | undefined): { id: string; title: string }[] {
+  if (field?.type === "choice") return (field.choices ?? []).map((choice) => ({ id: choice, title: choice }));
+  if (field?.type !== "yes-no") return [];
+  return [
+    { id: "true", title: "yes" },
+    { id: "false", title: "no" },
+  ];
 }
 
 const own = (step: FlowStep) => {

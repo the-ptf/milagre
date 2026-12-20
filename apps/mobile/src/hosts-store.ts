@@ -46,6 +46,16 @@ function validate(value: unknown): SavedHost {
     lastUsed,
   };
 }
+/** How a relay pairing link differs from the computer this phone already saved under the same host id. */
+export function pairingConflict(hosts: readonly SavedHost[], pairing: { relay?: RelayLink }): "key" | "relay" | null {
+  if (!pairing.relay) return null;
+  const relay = validRelay(pairing.relay);
+  const saved = hosts.find((host) => host.relay?.hostId === relay.hostId)?.relay;
+  if (!saved) return null;
+  if (saved.key !== relay.key) return "key";
+  return saved.url !== relay.url ? "relay" : null;
+}
+
 const sorted = (hosts: SavedHost[]) => [...hosts].sort((a, b) => b.lastUsed - a.lastUsed);
 const pairingOf = ({ name, address, token, access, relay }: SavedHost) => JSON.stringify([name, address, token, access, relay]);
 const routeOf = (lan?: LanRoute) => JSON.stringify([lan?.hostId, lan?.key, lan?.endpoints]);

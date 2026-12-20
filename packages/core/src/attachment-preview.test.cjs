@@ -35,6 +35,28 @@ test("previews reject paths outside open roots and symlink escapes, but allow ex
   await assert.rejects(readAttachment(inside, [inside]), /regular file/);
 });
 
+test("a file attached from an open Worktree is read only while it stays inside, even after it is pointed elsewhere", async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "attachment-retarget-")));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const worktree = path.join(root, "worktree");
+  await fs.mkdir(worktree);
+  const secret = path.join(root, "id_rsa");
+  await fs.writeFile(secret, "private");
+  const notes = path.join(worktree, "notes.txt");
+  await fs.writeFile(notes, "notes");
+  assert.equal((await readAttachment(notes, [worktree], [notes])).text, "notes");
+  await fs.rm(notes);
+  await fs.symlink(secret, notes);
+  await assert.rejects(readAttachment(notes, [worktree], [notes]), /attached file|open Worktree/);
+  const folder = path.join(worktree, "docs");
+  await fs.mkdir(folder);
+  const granted = path.join(folder, "id_rsa");
+  await fs.writeFile(granted, "draft");
+  await fs.rm(folder, { recursive: true });
+  await fs.symlink(root, folder);
+  await assert.rejects(readAttachment(granted, [worktree], [granted]), /attached file|open Worktree/, "a folder swapped for a link can't carry the grant out");
+});
+
 test("named pipes are rejected without waiting for a writer", { skip: process.platform === "win32" }, async (t) => {
   const { execFileSync, spawnSync } = require("node:child_process");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "attachment-pipe-"));

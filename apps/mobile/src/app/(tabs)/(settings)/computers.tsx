@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../../../fleet-setting";
 import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
@@ -14,10 +15,16 @@ import { lanRoutes } from "../../../routes-native";
 import { ComputerMap, hostMachine, useComputersView } from "../../../computer-map";
 import { lineHeight, radius, type } from "../../../design-tokens";
 import { useTheme } from "../../../theme";
+import { FleetComputers } from "../../../fleet-computers";
 
 const add = () => router.push("/add-computer");
 
 export default function ComputersScreen() {
+  const [fleet] = useFleetSetting();
+  return fleet ? <FleetComputers /> : <PairedComputers />;
+}
+
+function PairedComputers() {
   const styles = useStyles();
   const { colors } = useTheme();
   const session = useSession();

@@ -5,6 +5,7 @@
   "files": [
     "src/orchestrator-voice.mjs",
     "src/orchestrator-voice.d.mts",
+    "src/use-fleet.ts",
     "src/after-paint.ts",
     "src/chat-window-cache.ts",
     "src/display-clock.ts",
@@ -19,6 +20,8 @@
     "src/git-diff.ts",
     "src/pull-request-review.ts",
     "src/model-options.ts",
+    "src/model-pins.ts",
+    "src/text-morph.ts",
     "src/model-copy.ts",
     "src/approval-copy.ts",
     "src/question-composer.ts",
@@ -44,7 +47,9 @@
     "src/use-account-usage.ts",
     "src/token-usage.ts",
     "src/computer-map.ts",
+    "src/fleet-devices.ts",
     "src/settings-search.ts",
+    "src/widget-snapshot.ts",
     "src/main-sync.ts",
     "src/auto-update.ts",
     "src/browser-sign-ins.ts",
@@ -54,6 +59,8 @@
     "src/mcp.ts",
     "src/local-mcp.ts",
     "src/use-local-mcp.ts",
+    "src/computer-updates.ts",
+    "src/use-computer-updates.ts",
     "src/use-provider-updates.ts",
     "src/provider-update-view.ts",
     "src/linear.ts",
@@ -71,6 +78,8 @@
     "src/artifact.ts",
     "src/artifact-document.mjs",
     "src/artifact-document.d.mts",
+    "src/design-choice.mjs",
+    "src/design-choice.d.mts",
     "src/diagram.ts",
     "src/genui.ts",
     "src/message-search.mjs",
@@ -179,7 +188,9 @@
     "./model": "./src/model.ts",
     "./token-usage": "./src/token-usage.ts",
     "./computer-map": "./src/computer-map.ts",
+    "./fleet-devices": "./src/fleet-devices.ts",
     "./settings-search": "./src/settings-search.ts",
+    "./widget-snapshot": "./src/widget-snapshot.ts",
     "./subagent-glance": {
       "types": "./src/subagent-glance.d.mts",
       "default": "./src/subagent-glance.mjs"
@@ -254,6 +265,10 @@
       "types": "./src/babysit.d.mts",
       "default": "./src/babysit.mjs"
     },
+    "./angelo-babysit": {
+      "types": "./src/angelo-babysit.d.mts",
+      "default": "./src/angelo-babysit.mjs"
+    },
     "./orchestrator": {
       "types": "./src/orchestrator.d.mts",
       "default": "./src/orchestrator.mjs"
@@ -265,6 +280,14 @@
     "./orchestrator-cards": {
       "types": "./src/orchestrator-cards.d.mts",
       "default": "./src/orchestrator-cards.mjs"
+    },
+    "./orchestrator-ideas": {
+      "types": "./src/orchestrator-ideas.d.mts",
+      "default": "./src/orchestrator-ideas.mjs"
+    },
+    "./orchestrator-today": {
+      "types": "./src/orchestrator-today.d.mts",
+      "default": "./src/orchestrator-today.mjs"
     },
     "./done": {
       "types": "./src/done.d.mts",
@@ -378,6 +401,15 @@
       "types": "./src/git-codes.d.mts",
       "default": "./src/git-codes.mjs"
     },
+    "./fleet-qr": {
+      "types": "./src/fleet-qr.d.mts",
+      "default": "./src/fleet-qr.mjs"
+    },
+    "./use-fleet": "./src/use-fleet.ts",
+    "./fleet": {
+      "types": "./src/fleet.d.mts",
+      "default": "./src/fleet.mjs"
+    },
     "./relay-crypto": {
       "types": "./src/relay-crypto.d.mts",
       "default": "./src/relay-crypto.mjs"
@@ -403,6 +435,8 @@
       "default": "./src/route-supervisor.mjs"
     },
     "./model-options": "./src/model-options.ts",
+    "./model-pins": "./src/model-pins.ts",
+    "./text-morph": "./src/text-morph.ts",
     "./model-catalog": {
       "types": "./src/model-catalog.d.mts",
       "default": "./src/model-catalog.mjs"
@@ -447,6 +481,8 @@
     "./ade-import": "./src/ade-import.ts",
     "./mcp": "./src/mcp.ts",
     "./local-mcp": "./src/local-mcp.ts",
+    "./computer-updates": "./src/computer-updates.ts",
+    "./use-computer-updates": "./src/use-computer-updates.ts",
     "./use-provider-updates": "./src/use-provider-updates.ts",
     "./provider-update-view": "./src/provider-update-view.ts",
     "./use-local-mcp": "./src/use-local-mcp.ts",
@@ -583,6 +619,10 @@
     },
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
+    "./glasses-mode": "./src/glasses-mode.ts",
+    "./realtime-voice": "./src/realtime-voice.ts",
+    "./idea-mentions": "./src/idea-mentions.ts",
+    "./voice-speculation": "./src/voice-speculation.ts",
     "./call-mascot": "./src/call-mascot.ts",
     "./mascot-avatars": "./src/mascot-avatars.ts",
     "./project-origin": {
@@ -630,9 +670,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openuidev/lang-core": "^1.2.0",
+    "@openuidev/lang-core": "1.3.0",
     "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
+    "qrcode": "^1.5.4",
     "refractor": "^5.0.0",
     "tweetnacl": "1.0.3",
     "zod": "^4.6.7"

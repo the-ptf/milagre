@@ -85,6 +85,117 @@ test("auto-switch moves to the next ready account that isn't limited, and stops 
   assert.equal(calls.length, 2);
 });
 
+test("a runner losing permission before account assignment preserves the Project and sibling retries", async (t) => {
+  const { registerAccountScopes } = require("./runtime/accounts-wiring.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "switch-watch-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const changes = [];
+  let cleanupFails = false;
+  let unsaved = false;
+  let allowed = false;
+  let onRead = () => {};
+  const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
+  const handlers = {};
+  let pending = {};
+  const read = async () => {
+    onRead();
+    if (unsaved) return { sessions: {}, persistence: { error: "write failed" } };
+    return {
+      sessions: { 3: { id: 3, limitTurn: { provider: "claude", sourceMessageId: 1 } }, 4: { id: 4, limitResume: { provider: "claude", sendId: "retry" } } },
+    };
+  };
+  const { limitSwitch, assignAccount } = registerAccountScopes({
+    dataDir: dir,
+    options: {},
+    commands: { handle: (name, fn) => (handlers[name] = fn) },
+    accounts: {
+      selected: () => "default",
+      scope: async () => snapshot,
+      validateAssignment() {},
+      cancellations: () => pending,
+      acknowledgeCancellations: () => {
+        pending = {};
+      },
+      assign: (key, _provider, _id, targets) => {
+        if (targets.length) pending[key] = targets;
+        changes.push("assign");
+        return snapshot;
+      },
+    },
+    projectRegistry: () => ({ list: async () => [{ id: 1, name: "project", path: PROJECT }], snapshot: async () => ({}) }),
+    chatsHome: { exists: async () => false },
+    queueAccountMutation: (run) => run(),
+    projectStateReadOnly: read,
+    scopeStates: {
+      has: () => true,
+      get: read,
+      update: async (_, edit) => {
+        const state = await read();
+        const next = edit(state);
+        if (next !== state)
+          for (const session of Object.values(state.sessions)) {
+            if (next.sessions[session.id] !== session) changes.push(["cancel", session.id]);
+          }
+        return { changed: next !== state, state: next };
+      },
+      flush: async (key) => {
+        if (unsaved) changes.push(["retry", key]);
+        if (cleanupFails) throw new Error("write failed");
+        unsaved = false;
+      },
+    },
+    chats: {
+      broadcast() {},
+      resumePolicy: () => ({ allowed: () => allowed }),
+      limitResumeGenerations: new Map([
+        [`${PROJECT}#3`, 1],
+        [`${PROJECT}#4`, 1],
+      ]),
+      invalidateLimitResume: (_, id) => changes.push(["invalidate", id]),
+      continueAfterLimit: async () => {
+        changes.push("continue");
+        return true;
+      },
+    },
+  });
+  limitSwitch.setAutoSwitch(true);
+  const attempt = () => limitSwitch.observe(`${PROJECT}#3`, failed("default", RESET), { valid: () => true });
+  assert.equal(await attempt(), null);
+  assert.deepEqual(changes, []);
+  allowed = true;
+  onRead = () => {
+    allowed = false;
+  };
+  assert.equal(await attempt(), null);
+  assert.deepEqual(changes, []);
+  allowed = true;
+  onRead = () => {};
+  assert.equal((await attempt()).continued, true);
+  assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4], "continue"]);
+  changes.length = 0;
+  cleanupFails = true;
+  const result = await attempt();
+  assert.equal(result.continued, false);
+  assert.equal(result.snapshot.providers, snapshot.providers);
+  assert.match(result.cleanupWarning, /Account changed/);
+  assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4]]);
+  const readWarnings = async () => (await handlers["accounts:scopes"]())[0].cleanupWarnings;
+  assert.deepEqual(await readWarnings(), { claude: result.cleanupWarning });
+  assert.deepEqual((await handlers["accounts:scope"](null, PROJECT)).cleanupWarnings, await readWarnings());
+  unsaved = true;
+  assert.equal((await assignAccount(PROJECT, "codex", null)).cleanupWarning, undefined);
+  assert.equal(
+    changes.some(([action]) => action === "retry"),
+    false,
+  );
+  assert.match((await assignAccount(PROJECT, "claude", "default")).cleanupWarning, /Account changed/);
+  assert.deepEqual(changes.at(-1), ["retry", PROJECT]);
+  cleanupFails = false;
+  assert.equal((await assignAccount(PROJECT, "claude", "work")).cleanupWarning, undefined);
+  assert.equal(unsaved, false);
+  assert.deepEqual(await readWarnings(), {});
+});
+
 test("auto-switch leaves a Project someone already moved to another account", async () => {
   const { limits, calls } = setup({ effectiveId: "work" });
   limits.setAutoSwitch(true);

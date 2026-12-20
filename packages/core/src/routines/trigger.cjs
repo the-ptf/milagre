@@ -1,9 +1,9 @@
 const { normalizeBabysitSettings } = require("@milagre/shared/babysit");
+const { ROUTINE_SKILL_NAME } = require("@milagre/shared/routines");
 
 const LINEAR_EVENTS = ["assigned", "label-added", "state", "comment"];
 const HOOK_ID = /^[0-9a-f]{64}$/i;
 const PR_REPO = /^[^/\s]+(\/[^/\s]+){2,}$/;
-const SKILL_NAME = /^[a-zA-Z0-9][\w.:-]*$/;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -28,8 +28,16 @@ function isHttpUrl(value) {
   }
 }
 
-function checkTrigger(value) {
-  if (!isObject(value)) throw new Error("A Routine needs a trigger");
+const lower = (value) => String(value ?? "").toLowerCase();
+
+const watchesPullRequest = (routine, repo, number) =>
+  !routine.completedAt && routine.trigger.kind === "pull-request" && routine.trigger.number === number && lower(routine.trigger.repo) === lower(repo);
+
+function checkTrigger(value, current) {
+  if (!isObject(value)) throw new Error(current ? "trigger must be an object" : "A Routine needs a trigger");
+  if (current && value.kind !== current.trigger.kind) throw new Error("Can't change a Routine's trigger kind");
+  if (current?.angelo && (!watchesPullRequest(current, value.repo, value.number) || value.url !== current.trigger.url))
+    throw new Error("Create a new Angelo watch for a different pull request.");
   switch (value.kind) {
     case "schedule":
       return { kind: "schedule", cron: checkText(value.cron, "cron"), timezone: checkText(value.timezone, "timezone") };
@@ -52,8 +60,8 @@ function checkTrigger(value) {
       return { kind: "pull-request", url: value.url, repo: value.repo, number: value.number, settings: normalizeBabysitSettings(value.settings) };
     }
     case "skill": {
-      const name = checkText(value.name, "skill", 200).trim();
-      if (!SKILL_NAME.test(name)) throw new Error("skill must be a skill name");
+      const name = checkText(value.name, "skill").trim();
+      if (!ROUTINE_SKILL_NAME.test(name)) throw new Error("skill must be a skill name: up to 64 letters, numbers, dots, dashes and underscores");
       return { kind: "skill", name };
     }
     default:
@@ -61,4 +69,4 @@ function checkTrigger(value) {
   }
 }
 
-module.exports = { LINEAR_EVENTS, checkTrigger };
+module.exports = { LINEAR_EVENTS, checkTrigger, watchesPullRequest };

@@ -9,11 +9,22 @@ When a Chat in X wants changes in a linked Worktree Y, it sends a Delegation tha
 - Changes in Y are asynchronous. X learns the outcome from a Delegation report, or from a Negotiation when both sides must agree.
 - Reads of the other side go through Milagre's read-only query tools, not the agent's own file permissions, which Codex's sandbox limits.
 - A Delegation inside one Project makes the target a Subchat of the sender.
+- The first Delegation a Chat sends to another computer asks the user in that Chat, whatever its permission mode: the card names the computer and the target. Always allow remembers that computer for the Chat; Allow covers one send. A Delegation to a Chat in a higher mode there asks for that mode instead.
 - A Delegation to a new Chat may name its provider and model (`delegate` `provider`, `model`), so a Claude Chat can hand work to OpenCode and still get the report back. The receiving computer checks the choice against its own models and picks the recommended one when no model is named; an existing Chat keeps its own provider. A host that predates the field refuses the Delegation instead of starting the wrong agent.
 
 Rejected: giving X's agent write access to Y (two agents in one Worktree, and Y's Chats keep no record of the change); allowing both case by case (every request reopens "who edits?").
 
 The shared Chats below are the only exception, and each owns its Worktrees outright.
+
+## Links to another computer
+
+A canvas Link may join a Worktree here with a Worktree, or a whole Project, on a paired computer in the Fleet. The other end carries `host`, that computer's global hostId (the one every peer and the phone see), with its registry id and absolute path there; never a `<computerId>|` qualified key, which differs per viewer.
+
+- At least one end is on the computer that stores the Link, and only that computer has it: the other computer doesn't learn about it. `canvas:link-add` and `canvas:link-restore` refuse a `host` that isn't a paired computer. Removing the computer drops its Links, and an Always allow given on one of them stops applying; the daemon also hands Core every paired host once `computers.json` is read and after each change, so a Link to a computer unpaired while Milagre was down goes on the next start instead of coming back if that computer is paired again. A paired computer that is offline, or hidden while the Fleet is paused, keeps its Links.
+- The remote end can't be checked here, so pruning and the registry keep it while the local end stays valid. The same `project_id` on two computers is two Projects.
+- The registry file keeps these Links in `remoteLinks`, apart from `links`, and moves one found in `links` there on its next write. A Milagre from before Fleet Links reads only `links`: it would ignore `host`, prune the Link, or take a remote end for a local Worktree with the same id and path and pass the Shared Chat gate. Rolled back, it never sees them, and its first registry write drops them.
+- The agent sees the remote side in `linked_overview` and `<linked_worktrees>` as `<folder> on <computer>` with its qualified Worktree key. Reads of it (`read_linked_file`, `linked_git`, `search_linked_files`, `read_linked_chat`) are refused with that key: work there goes through `delegate`, which routes it to the other computer. Always allow on the Link lets the Chat holding it delegate to that Worktree without the per-computer approval card (a new Worktree there still asks); Delegating to other computers must still be on.
+- The canvas and Shared Chat leave these Links out: a shared Chat adopts Worktrees on one computer.
 
 ## Named Links
 

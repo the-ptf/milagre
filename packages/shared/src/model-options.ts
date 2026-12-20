@@ -76,7 +76,7 @@ export function runChoices(
   model: ModelOption,
   capabilities: ModelCapabilities | null,
   picks: { permissionMode: PermissionMode; effort: EffortLevel; ultracode: boolean; fastMode: boolean },
-  style: { claudeReplies: "concise" | "normal"; tldrEnabled: boolean },
+  style: { claudeReplies: "concise" | "normal" },
 ) {
   const capability = capabilityFor(model, capabilities);
   return {
@@ -87,7 +87,6 @@ export function runChoices(
     ultracode: capability.ultracode && picks.ultracode,
     fastMode: capability.fastMode && picks.fastMode,
     replies: style.claudeReplies,
-    tldrEnabled: style.tldrEnabled,
   };
 }
 

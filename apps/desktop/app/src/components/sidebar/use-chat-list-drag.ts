@@ -13,52 +13,53 @@ import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { dropIntent, freeDrop, freeRank, pinOrderAt, type DropIntent, type DropZone } from "@/lib/chat-list";
 import { getFreeOrder, placeChats } from "@/lib/chat-pins";
 import { useSettings } from "@/lib/settings";
-import { linkBetween } from "@milagre/shared/chat-links";
 import type { useSidebarLinks, LinkListHandle } from "./SidebarLinks";
 import type { ChatRowActions, SidebarRecent } from "./ChatRow";
 import { DRAG_THRESHOLD, DROP_HINTS, type DropTarget, type ChatDrag, sameTarget } from "./scope-drag";
 import { chatRowActions } from "./chat-row-actions";
 import { useEvent } from "../../lib/stable";
+import { reorderMotion, settleRows, type ReorderMotion } from "./reorder-motion";
 
 type DropModelContext = {
   recents: SidebarRecent[];
   scopeKey: string;
   free: boolean;
   linkProjectId: string | null;
-  links: ReturnType<typeof useSidebarLinks>["links"];
   sidebarLinks: ReturnType<typeof useSidebarLinks>;
   byId: (id: string | null) => SidebarRecent | undefined;
   otherList: (scope: string | undefined) => LinkListHandle | undefined;
 };
 
-function dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList }: DropModelContext) {
+function dropModel({ recents, scopeKey, free, linkProjectId, sidebarLinks, byId, otherList }: DropModelContext) {
   const endpoint = (item: SidebarRecent) => ({ pinned: item.pinned, worktree: item.details?.path });
-  const linkedTo = (a: SidebarRecent, b: SidebarRecent, bProject: string | null) =>
-    !!linkProjectId &&
-    !!bProject &&
-    !!a.details?.path &&
-    !!b.details?.path &&
-    !!linkBetween(links, { project_id: linkProjectId, worktree_path: a.details.path }, { project_id: bProject, worktree_path: b.details.path });
 
   function targetChat(target: DropTarget) {
-    if (target.scope === undefined) return { onto: target.id === null ? null : byId(target.id), projectId: linkProjectId };
+    if (target.scope === undefined) return { onto: target.id === null ? null : byId(target.id), ontoScope: scopeKey };
     const handle = otherList(target.scope);
-    return { onto: handle && target.id !== null ? handle.byId(target.id) : undefined, projectId: handle ? sidebarLinks.projectIdOf(handle.scopeKey) : null };
+    return { onto: handle && target.id !== null ? handle.byId(target.id) : undefined, ontoScope: target.scope };
+  }
+
+  function linkState(source: SidebarRecent, onto: SidebarRecent, ontoScope: string) {
+    const a = linkProjectId ? sidebarLinks.endOf(scopeKey, source) : null;
+    const b = a && sidebarLinks.endOf(ontoScope, onto);
+    return a && b ? sidebarLinks.problem(a, b) : null;
   }
 
   function intentOf(current: ChatDrag): DropIntent {
     const source = byId(current.id);
     const target = current.target;
     if (!source || !target || (target.id === current.id && target.scope === undefined)) return "none";
-    const { onto, projectId } = targetChat(target);
+    const { onto, ontoScope } = targetChat(target);
     if (onto === undefined || onto?.pending) return "none";
     if (target.zone === "on" && !(source.details?.path && onto?.details?.path)) return "none";
+    const problem = onto && target.zone === "on" ? linkState(source, onto, ontoScope) : null;
+    if (problem === "both-remote") return { invalid: problem };
     const sameProject = target.scope === undefined;
     return dropIntent(
       endpoint(source),
       onto && (sameProject ? endpoint(onto) : { pinned: onto.pinned }),
       target.zone,
-      Boolean(onto && linkedTo(source, onto, projectId)),
+      problem === "linked",
       free && sameProject,
     );
   }
@@ -105,9 +106,11 @@ type HitContext = {
   sidebarLinks: ReturnType<typeof useSidebarLinks>;
   containers: () => HTMLDivElement[];
   dragRef: RefObject<ChatDrag | null>;
+  motionRef: RefObject<ReorderMotion | null>;
 };
 
-function hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef }: HitContext) {
+function hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef, motionRef }: HitContext) {
+  const zoneAt = (at: number): DropZone => (linkProjectId ? (at < 1 / 3 ? "before" : at > 2 / 3 ? "after" : "on") : at < 0.5 ? "before" : "after");
   function hit(x: number, y: number): DropTarget | null {
     const inside = (node: HTMLElement) => {
       const box = node.getBoundingClientRect();
@@ -115,14 +118,15 @@ function hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef }:
     };
     const within = containers().filter(inside);
     if (!within.length) return linkProjectId ? otherHit(x, y, inside) : null;
+    const drawn = motionRef.current?.rowAt(y);
+    if (drawn === "gap") return dragRef.current?.target ?? null;
+    if (drawn) return { id: drawn.row.dataset.chatId ?? null, zone: zoneAt(drawn.at) };
     const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-chat-id], [data-pin-zone]");
     if (!element || !within.some((node) => node.contains(element)))
-      return dragRef.current?.target?.scope === undefined ? (dragRef.current?.target ?? null) : null;
+      return !motionRef.current && dragRef.current?.target?.scope === undefined ? (dragRef.current?.target ?? null) : null;
     if (element.hasAttribute("data-pin-zone")) return { id: null, zone: "before" };
     const rect = element.getBoundingClientRect();
-    const at = (y - rect.top) / rect.height;
-    const zone: DropZone = linkProjectId ? (at < 1 / 3 ? "before" : at > 2 / 3 ? "after" : "on") : at < 0.5 ? "before" : "after";
-    return { id: element.dataset.chatId ?? null, zone };
+    return { id: element.dataset.chatId ?? null, zone: zoneAt((y - rect.top) / rect.height) };
   }
 
   function otherHit(x: number, y: number, inside: (node: HTMLElement) => boolean): DropTarget | null {
@@ -166,9 +170,10 @@ type PointerContext = {
   scopeKey: string;
   dragRef: RefObject<ChatDrag | null>;
   byId: (id: string | null) => SidebarRecent | undefined;
-  begin: (id: string, keyboard: boolean) => void;
+  begin: (id: string, keyboard: boolean, pressY?: number) => void;
   dragHandlers: RefObject<{
     over: (target: DropTarget | null) => void;
+    follow: (x: number, y: number) => void;
     drop: () => void;
     finish: () => void;
     hit: (x: number, y: number) => DropTarget | null;
@@ -190,13 +195,14 @@ function pointerStarter({ canDrag, scopeKey, dragRef, byId, begin, dragHandlers 
       if (!started) {
         if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < DRAG_THRESHOLD) return;
         started = true;
-        begin(id, false);
+        begin(id, false, start.y);
       }
       if (!dragRef.current) return;
       const target = dragHandlers.current.hit(moveEvent.clientX, moveEvent.clientY);
       onGrid = !target && key ? gridDrop.hit(moveEvent.clientX, moveEvent.clientY, key) : null;
       gridDrop.show(onGrid);
       dragHandlers.current.over(target);
+      dragHandlers.current.follow(moveEvent.clientX, moveEvent.clientY);
     };
     const stop = () => {
       window.removeEventListener("pointermove", move);
@@ -262,13 +268,14 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     return null;
   };
   const rowElement = (id: string) => rowIn(containers(), id);
-  const links = sidebarLinks.links;
   const [drag, setDrag] = useState<ChatDrag | null>(null);
   const dragRef = useRef<ChatDrag | null>(null);
   const [mark, setMark] = useState<{ top: number; height: number; inPins: boolean } | null>(null);
   const [foreignMark, setForeignMark] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const refocus = useRef<string | null>(null);
+  const motionRef = useRef<ReorderMotion | null>(null);
+  const [lifting, setLifting] = useState(false);
   const free = useSettings().chatOrder === "free";
   const canDrag = !collapsed && (Boolean(actions.onPin) || free);
   const byId = (id: string | null) => recents.find((item) => item.id === id);
@@ -276,8 +283,8 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
 
   const live = useRef({ recents, actions, sidebarLinks });
   live.current = { recents, actions, sidebarLinks };
-  const { targetChat, intentOf, pinSlot, freeSlot, describe } = dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList });
-  const hit = hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef });
+  const { targetChat, intentOf, pinSlot, freeSlot, describe } = dropModel({ recents, scopeKey, free, linkProjectId, sidebarLinks, byId, otherList });
+  const hit = hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef, motionRef });
   const slots = keyboardSlots(recents, linkProjectId, byId, free);
 
   useEffect(() => {
@@ -285,11 +292,6 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     const handle: LinkListHandle = { scopeKey, containers, byId: (id) => live.current.recents.find((item) => item.id === id) };
     return sidebarLinks.register(handle);
   }, [scopeKey, linkProjectId]);
-
-  const anchorAt = (top: number) => {
-    const aside = listRef.current?.closest("aside")?.getBoundingClientRect();
-    return { top: Math.max(8, top), left: (aside?.right ?? 0) + 8 };
-  };
 
   const readLive = useEvent(() => live.current);
   const rowActions = useMemo(() => chatRowActions(actions, linkProjectId, scopeKey, readLive), [actions, linkProjectId, scopeKey, readLive]);
@@ -299,8 +301,19 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     setDrag(next);
   }
 
-  function begin(id: string, keyboard: boolean) {
+  function begin(id: string, keyboard: boolean, pressY?: number) {
     setDragState({ id, target: null, keyboard });
+    const row = rowElement(id);
+    const rows = row?.parentElement;
+    if (free && pressY !== undefined && row && rows && !pinRef.current?.contains(row) && !row.closest("[data-pinned-chats]")) {
+      motionRef.current = reorderMotion(
+        rows,
+        [...rows.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node.matches("[data-chat-id]")),
+        row,
+        pressY,
+      );
+      setLifting(true);
+    }
     document.documentElement.setAttribute("data-chat-drag", "");
     if (!keyboard) {
       holdPointer();
@@ -310,6 +323,9 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
   }
 
   function finish() {
+    motionRef.current?.release();
+    motionRef.current = null;
+    setLifting(false);
     setDragState(null);
     document.documentElement.removeAttribute("data-chat-drag");
     releasePointer();
@@ -323,11 +339,32 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     if (current.keyboard) setAnnouncement(target ? describe(next) : "");
   }
 
+  function follow(x: number, y: number) {
+    const motion = motionRef.current;
+    const current = dragRef.current;
+    if (!motion || !current) return;
+    const target = current.target;
+    const row = target?.id && target.scope === undefined ? rowElement(target.id) : null;
+    const inList = motion.holds(x, y);
+    const zone = target?.zone;
+    const gap = !inList
+      ? null
+      : !row || motion.top(row) === null || zone === "on"
+        ? "keep"
+        : intentOf(current) === "move" && zone
+          ? motion.gapAt(row, zone)
+          : null;
+    motion.show(inList ? y : null, gap);
+  }
+
   function drop() {
     const current = dragRef.current;
+    const motion = motionRef.current;
+    motionRef.current = null;
     finish();
     if (!current) return;
     const intent = intentOf(current);
+    if (intent !== "move") motion?.release();
     if (current.keyboard) {
       refocus.current = current.id;
       window.setTimeout(() => {
@@ -349,20 +386,21 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     } else if (intent === "unpin") rowActions.onPin?.(current.id, null);
     else if (intent === "move") {
       const { list, index, key } = freeSlot(current);
+      const row = rowElement(current.id);
+      motion?.end();
+      if (row?.parentElement) settleRows(row.parentElement, motion ? row : null, motion ? motion.moved() : true);
       if (byId(current.id)?.pinned) rowActions.onPin?.(current.id, null);
       placeChats(freeDrop(list, index, key));
     } else if (intent === "link" && current.target) {
       const source = byId(current.id)!;
       const { onto } = targetChat(current.target);
-      const scope = current.target.scope ?? scopeKey;
-      const element = current.target.scope === undefined ? rowElement(onto!.id) : rowIn(otherList(scope)?.containers() ?? [], onto!.id);
-      sidebarLinks.ask({ scopeKey, item: source }, { scopeKey: scope, item: onto! }, anchorAt(element?.getBoundingClientRect().top ?? 8));
+      sidebarLinks.link({ scopeKey, item: source }, { scopeKey: current.target.scope ?? scopeKey, item: onto! });
     }
   }
 
-  const dragHandlers = useRef({ over, drop, finish, hit });
+  const dragHandlers = useRef({ over, follow, drop, finish, hit });
   useLayoutEffect(() => {
-    dragHandlers.current = { over, drop, finish, hit };
+    dragHandlers.current = { over, follow, drop, finish, hit };
   });
   const startPointer = pointerStarter({ canDrag, scopeKey, dragRef, byId, begin, dragHandlers });
 
@@ -412,6 +450,7 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
 
   const targetId = drag?.target?.id;
   const targetScope = drag?.target?.scope;
+  const targetZone = drag?.target?.zone;
   useLayoutEffect(() => {
     if (targetScope !== undefined) {
       setMark(null);
@@ -427,8 +466,8 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
     if (!container || !row) return setMark(null);
     const box = container.getBoundingClientRect(),
       rect = row.getBoundingClientRect();
-    setMark({ top: rect.top - box.top, height: rect.height, inPins });
-  }, [targetId, targetScope, recents]);
+    setMark({ top: (motionRef.current?.top(row) ?? rect.top) - box.top, height: rect.height, inPins });
+  }, [targetId, targetScope, targetZone, recents]);
 
   useLayoutEffect(() => {
     const id = refocus.current;
@@ -437,5 +476,5 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
   }, [recents]);
 
   const intent = drag ? intentOf(drag) : "none";
-  return { listRef, pinRef, drag, mark, foreignMark, announcement, rowActions, intent, startPointer, keyDown, keyUp };
+  return { listRef, pinRef, drag, lifting, mark, foreignMark, announcement, rowActions, intent, startPointer, keyDown, keyUp };
 }

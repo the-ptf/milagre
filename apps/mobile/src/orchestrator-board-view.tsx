@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack } from "expo-router";
 import type { AgentModels } from "@milagre/shared/model";
 import type { BoardColumn, OrchestratorRole, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { accountName, useAccountNames } from "./orchestrator-actions";
+import { accountName, openBoardItem, useAccountNames } from "./orchestrator-actions";
 import { BOARD_TABS, columnItems, type BoardItem } from "./orchestrator-board";
 import { DecidingCard, TaskCard, type Projects } from "./orchestrator-cards";
+import { useAngeloBoardTab } from "./use-angelo-view";
 import { useTicker } from "./orchestrator-thread";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -114,13 +115,13 @@ export function OrchestratorBoardScreen() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot } = useOrchestrator(home.client);
+  const { snapshot, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
-  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   const accounts = useAccountNames(home.client);
   const now = useTicker(30_000);
-  const [tab, setTab] = useState<BoardColumn>("running");
+  const [tab, setTab] = useAngeloBoardTab(home.hostId, !!snapshot?.settings.boardHidden);
   const [landing, setLanding] = useState<ReadonlySet<string>>(() => new Set());
   const routingKey = items
     .filter((item) => item.kind === "deciding")
@@ -144,6 +145,7 @@ export function OrchestratorBoardScreen() {
     });
   }, []);
   const settings = snapshot?.settings;
+  if (settings?.boardHidden) return null;
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: "Board" }} />
@@ -161,7 +163,7 @@ export function OrchestratorBoardScreen() {
             now={now}
             accountOf={(task) => accountName(accounts, task)}
             onLanded={landed}
-            onOpen={(item) => router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } })}
+            onOpen={(item) => openBoardItem(item, item.task.id, session, home.hostId)}
           />
         ) : null}
       </PageScroll>

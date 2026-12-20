@@ -1,7 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { nestSubchats, subchatRoot } from "@milagre/shared/subchats";
+import { hiddenAsks, nestSubchats, subchatRoot, withoutSubchats } from "@milagre/shared/subchats";
 export { chatFamily } from "@milagre/shared/subchats";
 import type { SidebarRecent } from "../components/sidebar/ChatRow";
+
+type ScopedChat = { scopeKey: string; row: SidebarRecent };
 
 export type ShownRow = { subchat: boolean; depth: number; family?: { count: number; folded: boolean; asking: boolean; onToggle: () => void } };
 
@@ -92,7 +94,28 @@ export function jumpChatRows<T extends Pick<SidebarRecent, "id" | "parent" | "pi
 ): T[] {
   const live = rows.filter((row) => !row.doneAt && !row.snoozedUntil);
   const rest = live.filter((row) => !row.pinned);
-  return [...live.filter((row) => row.pinned), ...(collapsed ? rest : shownChats(rest, { ...rowKeys(scope), folded }).map(({ item }) => item))];
+  const parents = new Map(rest.map((row) => [row.id, row.parent]));
+  const shown = collapsed
+    ? withoutSubchats(
+        rest,
+        (row) => row.id,
+        (id) => parents.get(id),
+      )
+    : shownChats(rest, { ...rowKeys(scope), folded }).map(({ item }) => item);
+  return [...live.filter((row) => row.pinned), ...shown];
+}
+
+/** The collapsed rail's Chats as the List view shows them: each listed Chat, then the sub-Chats it hides. */
+export function railFamilies<T extends ScopedChat>(chats: readonly T[]): (T & { family: SidebarRecent[] })[] {
+  const keyOf = ({ scopeKey, row }: ScopedChat) => `${scopeKey}#${row.id}`;
+  const byKey = new Map(chats.map((chat) => [keyOf(chat), chat]));
+  const parentOf = (at: string) => {
+    const chat = byKey.get(at);
+    return chat?.row.parent === undefined ? undefined : `${chat.scopeKey}#${chat.row.parent}`;
+  };
+  const shown = withoutSubchats(chats, keyOf, parentOf);
+  const under = hiddenAsks(chats, keyOf, parentOf, new Set(shown.map(keyOf)), () => true);
+  return shown.map((chat) => ({ ...chat, family: [chat.row, ...(under.get(keyOf(chat)) ?? []).map(({ row }) => row)] }));
 }
 
 const toggles = new Map<string, () => void>();

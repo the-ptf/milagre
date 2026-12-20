@@ -1,14 +1,19 @@
-let pending = false;
+import type { AngeloSettingsPlace } from "../components/settings/OrchestratorSettings";
+
+/** Church's own rows, or a place in Angelo's settings, which open inside Church. */
+export type ChurchPlace = "church" | AngeloSettingsPlace;
+
+let pending: ChurchPlace | null = null;
 const listeners = new Set<() => void>();
 
-export function requestAngeloSettings() {
-  pending = true;
+export function requestAngeloSettings(place: ChurchPlace = "main") {
+  pending = place;
   for (const listener of listeners) listener();
 }
 
-export function takeAngeloSettingsRequest(): boolean {
+export function takeAngeloSettingsRequest(): ChurchPlace | null {
   const was = pending;
-  pending = false;
+  pending = null;
   return was;
 }
 

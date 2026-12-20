@@ -8,7 +8,7 @@ const { createBtw } = require("../btw.cjs");
 const { createAdvisorReads } = require("../advisor-reads.cjs");
 const { createLinkedMcpServer } = require("../linked-mcp-server.cjs");
 
-function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit }) {
+function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, emit }) {
   const transports = new Map();
   const server = createLinkedMcpServer({ toolsFor: (id) => transports.get(id) ?? [] });
   const btw = createBtw({
@@ -54,16 +54,15 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
         transcript,
         cli,
         accountId,
-        tldrEnabled: settings.tldrEnabled ?? turnDefaults.read().tldrEnabled,
       };
     },
-    launch: async ({ chatId, requestId, context, resumeId, forkSession, emit: send }) => {
+    launch: async ({ chatId, requestId, context, tools: extra = [], resumeId, forkSession, emit: send }) => {
       const { skills } = await discoverSkills(context.cwd);
       const referenceRoots = [...new Set(skills.map((skill) => path.dirname(skill.path)))];
       const canvasReads = linked
         .forChat(chatId)
         .tools.filter((tool) => ["linked_overview", "read_linked_chat", "linked_git", "read_linked_file", "search_linked_files"].includes(tool.name));
-      const tools = [...createAdvisorReads({ roots: context.roots, referenceRoots }), ...canvasReads];
+      const tools = [...createAdvisorReads({ roots: context.roots, referenceRoots }), ...canvasReads, ...extra];
       transports.set(requestId, tools);
       try {
         const session = agents.createSession(context.provider, {
@@ -73,7 +72,6 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
           readOnlyRoots: context.readOnlyRoots,
           workspaceInstructions: context.workspaceInstructions,
           sharedLink: context.sharedLink,
-          tldrEnabled: context.tldrEnabled,
           accountId: context.accountId,
           analysisOnly: true,
           sideChat: true,
@@ -103,6 +101,7 @@ function createBtwWiring({ commands, existingChat, scopeStates, chats, agents, r
     });
   return {
     ...btw,
+    aside: { ask: (chatId, prompt, tools) => btw.ask({ chatId, prompt }, { tools, idle: true }), shown: (chatId) => btw.read(chatId) !== null },
     close: async () => {
       await btw.close();
       await server.close();

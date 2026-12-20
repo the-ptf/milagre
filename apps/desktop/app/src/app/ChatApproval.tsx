@@ -7,6 +7,7 @@ import { QuestionCard } from "../components/lazy-views";
 import { sentDecision, sentReply, type AgentRun } from "../lib/agent-runs";
 import { useRuns, type RunShell } from "../lib/agent-runs-store";
 import { lazyView } from "../lib/lazy-view";
+import { questionSelectionKey } from "../lib/question-answers";
 import { pendingWaitingNote } from "../lib/subchat-transcript";
 import type { ChatMessage, OpenDelegation, PermissionDecision, QuestionAnswers, QuestionImages, QuestionRequest } from "../model";
 import type { useAgentRuns } from "../components/useAgentRuns";
@@ -50,9 +51,14 @@ type QuestionRun = Pick<AgentRun, "answered" | "questions"> | undefined;
 type AnswerQuestion = ComposerQuestionProps["onAnswer"];
 
 /** The question the composer asks, until its answer is on the way. */
-export function composerQuestionFor(run: QuestionRun, request: QuestionRequest | undefined, onAnswer: AnswerQuestion): ComposerQuestionProps | undefined {
-  if (!request || !asksInComposer(request) || sentReply(run, request.requestId)) return undefined;
-  return { request, waiting: (run?.questions.length ?? 1) - 1, onAnswer };
+export function composerQuestionFor(
+  chatId: string | null,
+  run: QuestionRun,
+  request: QuestionRequest | undefined,
+  onAnswer: AnswerQuestion,
+): ComposerQuestionProps | undefined {
+  if (!chatId || !request || !asksInComposer(request) || sentReply(run, request.requestId)) return undefined;
+  return { request, waiting: (run?.questions.length ?? 1) - 1, onAnswer, selectionKey: questionSelectionKey(chatId, request.requestId) };
 }
 
 /** A question that keeps its own card: a Milagre secret, a bug report, a masked question. */
@@ -85,7 +91,7 @@ export function useChatApproval(run: RunShell | undefined, onAnswer: (decision: 
 export function chatApprovalSlots(props: ChatApprovalProps) {
   return {
     approval: approvalShown(props) ? <ChatApproval {...props} /> : undefined,
-    question: composerQuestionFor(props.run, props.pendingQuestion, props.onAnswerQuestion),
+    question: composerQuestionFor(props.chatId, props.run, props.pendingQuestion, props.onAnswerQuestion),
   };
 }
 

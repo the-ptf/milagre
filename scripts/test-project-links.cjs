@@ -63,6 +63,7 @@ async function main() {
     execFileSync("git", ["-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Fixture"]);
   }
   let providerCalls = 0;
+  let completedTurns = 0;
   const permissionModes = [];
   const options = {
     cwd: projects[0],
@@ -85,6 +86,7 @@ async function main() {
         context.emit({ type: "turn-started", turnId: "turn" });
         context.emit({ type: "text-delta", messageId: `reply-${providerCalls}`, text: "Updated status.txt in both owned Worktrees." });
         context.emit({ type: "turn-completed" });
+        completedTurns++;
         return { turnId: "turn" };
       },
       close() {},
@@ -256,6 +258,19 @@ async function main() {
     assert.equal(await evaluate(`document.querySelector('[data-chat-pane]').textContent.includes('RDFood / Link')`), false);
     assert.ok(await evaluate(`document.body.textContent.includes('2 Worktrees')`));
     await shot("shared-chat");
+    const activeRow = `${linkScope} [data-chat-id="${session.id}"]:has([data-row][aria-current="page"])`;
+    await waitFor(() => evaluate(`!!document.querySelector('${activeRow}')`), "selected Link Chat");
+    const point = await evaluate(`(() => {
+      const rect = document.querySelector('${activeRow} [data-row]').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await connection.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    await waitFor(
+      () =>
+        evaluate(`["[data-chat-done]", "[data-chat-snooze=snooze]"].every(action =>
+        document.querySelector('${activeRow}:hover ' + action)?.checkVisibility({ opacityProperty: true }))`),
+      "Done and Snooze on first hover over the selected Link Chat",
+    );
     await evaluate(`[...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Settings').click()`);
     await waitFor(() => evaluate(`!!document.querySelector('dialog[data-settings-modal]')?.open`), "Settings over the Link");
     const mod = process.platform === "darwin" ? "metaKey" : "ctrlKey";
@@ -519,8 +534,7 @@ async function main() {
     await evaluate(NEW_CHAT);
     await input("[data-prompt-editor]", "Slow new shared Chat");
     await fs.writeFile(worktreeGate, "ready");
-    await waitFor(() => providerCalls === 3, "earlier send finishes");
-    await delay(500);
+    await waitFor(() => completedTurns === 3, "earlier send finishes both Worktrees");
     assert.equal(
       await evaluate(`document.querySelector('[data-prompt-editor]').value`),
       "Slow new shared Chat",
@@ -544,8 +558,7 @@ async function main() {
     await openScope(scopeOf("food-api"));
     await waitFor(() => isCurrent(scopeOf("food-api")), "switched away during creation");
     await fs.writeFile(worktreeGate, "ready");
-    await waitFor(() => providerCalls === 4, "background send acknowledgement");
-    await delay(500);
+    await waitFor(() => completedTurns === 4, "background send finishes both Worktrees");
     await openScope(linkScope);
     await waitFor(() => isCurrent(linkScope), "returned Link");
     assert.equal(
@@ -555,16 +568,18 @@ async function main() {
     );
     assert.ok(await evaluate(`document.querySelector('[data-chat-pane]').textContent.includes('Send then switch scope')`));
     await evaluate(`[...document.querySelectorAll('button[data-row]')].find(button => button.textContent.includes('Update status.txt')).click()`);
-    await fs.rename(projects[0], projects[0] + "-moved");
+    const repository = path.join(projects[0], ".git");
+    const movedRepository = path.join(dir, "food-api-git");
+    await fs.rename(repository, movedRepository);
     try {
       await input("[data-prompt-editor]", "Draft survives missing Project");
       await evaluate(`document.querySelector('button[aria-label="Send"]').click()`);
-      await waitFor(() => evaluate(`document.body.textContent.includes('unavailable')`), "named unavailable member error");
+      await waitFor(() => evaluate(`document.body.textContent.includes('Link Project food-api is unavailable')`), "named unavailable member error");
       assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "Draft survives missing Project");
       assert.equal(providerCalls, 4);
       await shot("missing-member");
     } finally {
-      await fs.rename(projects[0] + "-moved", projects[0]);
+      await fs.rename(movedRepository, repository);
     }
     client.close();
     client = null;

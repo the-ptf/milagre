@@ -1,6 +1,8 @@
 import { useMemo, useRef } from "react";
 import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { useRoutines } from "../../lib/routines";
+import { useEvent } from "../../lib/stable";
+import { requestSidebarFocus } from "../composer/use-prompt-focus";
 import { frontChat } from "./chat-row-actions";
 import { cachedProjectCopy, heartbeatKeys, heartbeatLines, withHeartbeats, type useScopeStates } from "../../lib/sidebar-scopes";
 import { bridgeForKey, isRemoteKey } from "../../lib/computer-bridge";
@@ -12,6 +14,9 @@ import type { ChatRowActions, SidebarRecent } from "./ChatRow";
 import { openDesignLibrary } from "../../lib/design-library-page";
 
 type ScopeRowHandlesProps = {
+  currentKey: string;
+  recents: SidebarRecent[];
+  onPick?: (id: string, label: string, prompt?: string) => void;
   scopeStates: ReturnType<typeof useScopeStates>["states"];
   scopeChatActions?: (key: string, gitless: boolean) => ChatRowActions;
   onScopeArchiveCheck?: (key: string, id: string, together?: string[]) => Promise<ArchivePlan>;
@@ -20,7 +25,17 @@ type ScopeRowHandlesProps = {
   onHoverChat?: (key: string, id: string) => void;
 };
 
-export function useScopeRowHandles({ scopeStates, scopeChatActions, onScopeArchiveCheck, onScopeArchive, onOpenScopeChat, onHoverChat }: ScopeRowHandlesProps) {
+export function useScopeRowHandles({
+  currentKey,
+  recents,
+  onPick,
+  scopeStates,
+  scopeChatActions,
+  onScopeArchiveCheck,
+  onScopeArchive,
+  onOpenScopeChat,
+  onHoverChat,
+}: ScopeRowHandlesProps) {
   const { routines } = useRoutines();
   const beatKeys = useMemo(() => heartbeatKeys(routines), [routines]);
   const beats = useMemo(() => heartbeatLines(beatKeys), [beatKeys]);
@@ -71,17 +86,29 @@ export function useScopeRowHandles({ scopeStates, scopeChatActions, onScopeArchi
     }
     return actions;
   };
+  const pickChat = useEvent((item: SidebarRecent) => {
+    const id = frontChat(item);
+    requestSidebarFocus(currentKey, id);
+    onPick?.(id, item.label, item.prompt);
+  });
+  const openScope = useEvent((key: string, id: string) => {
+    requestSidebarFocus(key, id);
+    onOpenScopeChat?.(key, id);
+  });
+  const openRailChat = (key: string, id: string) => {
+    if (key !== currentKey) return openScope(key, id);
+    const item = recents.find((row) => row.id === id);
+    if (item) pickChat(item);
+  };
   const scopePickers = useRef(new Map<string, (item: SidebarRecent) => void>());
   const pickerFor = (key: string) => {
     let pick = scopePickers.current.get(key);
     if (!pick) {
-      pick = (item) => openScope.current(key, frontChat(item));
+      pick = (item) => openScope(key, frontChat(item));
       scopePickers.current.set(key, pick);
     }
     return pick;
   };
-  const openScope = useRef((key: string, id: string) => onOpenScopeChat?.(key, id));
-  openScope.current = (key: string, id: string) => onOpenScopeChat?.(key, id);
   const hoverScope = useRef((key: string, id: string) => onHoverChat?.(key, id));
   hoverScope.current = (key: string, id: string) => onHoverChat?.(key, id);
   const scopeHovers = useRef(new Map<string, (item: SidebarRecent) => void>());
@@ -93,5 +120,5 @@ export function useScopeRowHandles({ scopeStates, scopeChatActions, onScopeArchi
     }
     return hover;
   };
-  return { withBeats, actionsFor, pickerFor, hoverFor };
+  return { withBeats, actionsFor, pickChat, pickerFor, openRailChat, hoverFor };
 }

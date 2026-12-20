@@ -1,11 +1,12 @@
 const path = require("node:path");
 const { z } = require("zod");
 const { clock, triggerText } = require("@milagre/shared/routines");
-const { withRoutineSkill } = require("./routine-skill.cjs");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { everyToCron } = require("./cron.cjs");
+const { saveWithSkill } = require("./routine-skill.cjs");
+const { LINEAR_EVENTS, checkTrigger } = require("./trigger.cjs");
 
 const ROUTINE_TOOL_NAMES = Object.freeze(["routine_list", "heartbeat_create", "routine_create", "routine_update", "routine_delete", "routine_run_now"]);
 const [ROUTINE_LIST, HEARTBEAT_CREATE, ROUTINE_CREATE, ROUTINE_UPDATE, ROUTINE_DELETE, ROUTINE_RUN_NOW] = ROUTINE_TOOL_NAMES;
@@ -32,6 +33,30 @@ const projectPathField = z
     "Another Project on this computer, by its path from project_list. Left out, this Chat's Project. Unless this Chat runs in Full permission or already has access to it, the user approves first on a card in this Chat: wait for its result.",
   );
 const OUTSIDE_REFUSED = "Routines in other Projects are unavailable here.";
+const APPROVAL_UNAVAILABLE = "This Routine needs the user's approval, which this Chat can't ask for. Change it in Milagre instead.";
+const MODE_NAMES = { auto: "Auto mode", full: "Full permission" };
+
+const knownMode = (mode) => (["ask", "auto", "full"].includes(mode) ? mode : null);
+
+function guardReasons(routine, caller, chatMode) {
+  const { raisesMode } = require("../agents/permissions.cjs");
+  const stored = knownMode(routine.permissionMode) ?? "auto";
+  const runsIn = routine.target?.kind === "chat" && raisesMode(knownMode(chatMode) ?? "ask", stored) ? chatMode : stored;
+  return [
+    ...(routine.createdBy?.kind === "user" ? ["The user set up this Routine."] : []),
+    ...(raisesMode(runsIn, caller) ? [`Its Runs work in ${MODE_NAMES[runsIn]}, more than this Chat's agent has.`] : []),
+  ];
+}
+
+const runShape = (routine) =>
+  JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model, routine?.createdBy, routine?.flow?.revision]);
+
+function assertUnchanged(checked, latest, outcome) {
+  if (runShape(latest) !== runShape(checked))
+    throw new Error(`"${checked.name}" changed while waiting for the user, so ${outcome}. Ask again about what it does now.`);
+}
+
+const togglesOnly = (patch) => Object.keys(patch).length === 1 && typeof patch.enabled === "boolean";
 
 function expiresInMs(value) {
   const match = /^(\d+)([mhd])$/.exec(value);
@@ -58,8 +83,6 @@ function summary(routine) {
   const next = routine.trigger.kind !== "schedule" ? (routine.enabled ? "on" : "paused") : routine.enabled ? `next ${nextText(routine)}` : "paused";
   return `${triggerText(routine.trigger)}, ${next}, ${endText(routine)}`;
 }
-
-const LINEAR_EVENTS = ["assigned", "label-added", "state", "comment"];
 
 const FALLBACK_HINT =
   "When a Run fails for a provider-side reason (model at capacity, rate or usage limit, the agent exiting unexpectedly), Milagre retries it once, right away, on this model. Without one it retries on another installed provider's recommended model.";
@@ -108,9 +131,8 @@ function linearTrigger(trigger, { linearEvent, team, label, state }) {
 
 function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace, skill }, { defaultTimezone, linearWorkspaces }) {
   if (trigger === "skill") {
-    const name = typeof skill === "string" ? skill.trim() : "";
-    if (!/^[a-zA-Z0-9][\w.:-]*$/.test(name)) throw new Error("A skill trigger needs skill: the skill's name, without the slash.");
-    return { kind: "skill", name };
+    if (skill === undefined) throw new Error("A skill trigger needs skill: the skill's name, without the slash.");
+    return checkTrigger({ kind: "skill", name: skill });
   }
   if (trigger === "schedule") {
     if ((cron === undefined) === (every === undefined)) throw new Error("Give exactly one of cron or every, not both and not neither.");
@@ -137,7 +159,53 @@ function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, lab
   };
 }
 
+function createdText(routine) {
+  const { target } = routine;
+  const set = `Routine "${routine.name}" set: ${triggerText(routine.trigger)}`;
+  if (target.kind === "orchestrator") return `${set}, each Run starts an Angelo task.`;
+  const where = target.workspace === "project" ? "in the Project folder" : "in a new Worktree";
+  return `${set}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
+}
+
+function flowOutputTool(chatId, scheduler) {
+  return {
+    name: "flow_step_output",
+    description:
+      "Hand back the fields this Routine flow step asks for, once, when the work is done. The step's message lists the fields and their types; send them as `fields`. A step with no fields takes an empty object.",
+    input: { fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).describe("Each field the step asks for, by name.") },
+    readOnly: false,
+    run: async ({ fields }) => {
+      const result = scheduler.flowOutput(chatId, fields ?? {});
+      if (!result.ok) throw new Error(result.error);
+      return result.text;
+    },
+  };
+}
+
+const WITHHELD = new Set(["heartbeat_create", "routine_create", "routine_run_now", "routine_update", "routine_delete"]);
+
+function runTools(tools, chatId, store, scheduler, ownsStopRule) {
+  const allowed = tools.filter((tool) => !WITHHELD.has(tool.name));
+  allowed.push(flowOutputTool(chatId, scheduler));
+  const watched = store.list().find((routine) => ownsStopRule(chatId, routine));
+  if (watched)
+    allowed.push({
+      ...tools.find((tool) => tool.name === ROUTINE_DELETE),
+      description: "Stop this PR's babysitting when the owner's stop rule is met.",
+      run: async ({ id }) => {
+        const current = store.get(id);
+        if (id === watched.id && current?.completedAt != null) throw new Error("This PR watch has already ended.");
+        if (id !== watched.id || !ownsStopRule(chatId, current)) throw new Error("This Run can only stop its own babysitting Routine.");
+        store.complete(id, "own-rule");
+        return "Stopped babysitting this PR.";
+      },
+    });
+  return allowed;
+}
+
 function createRoutineTools({
+  startedByRoutine = () => false,
+  ownsStopRule = () => false,
   store,
   scheduler,
   chatSettings,
@@ -155,15 +223,21 @@ function createRoutineTools({
         throw new Error(OUTSIDE_REFUSED);
       },
       linkProjects = async () => [],
+      callerMode = async () => "ask",
+      chatMode = async () => null,
+      confirm = async () => {
+        throw new Error(APPROVAL_UNAVAILABLE);
+      },
     } = {},
   ) {
     const project = projectOfKey(chatId);
     const linkChat = isLinkScopeKey(project);
     const inProjectOf = (projectPath) => (routine) =>
-      routine.target?.kind === "orchestrator" ||
-      (routine.target?.kind === "chat"
-        ? projectOfKey(routine.target.chatId) === projectPath
-        : routine.target?.kind === "new-chat" && routine.target.projectPath === projectPath);
+      routine.target?.kind === "orchestrator"
+        ? routine.createdBy?.chatId === chatId
+        : routine.target?.kind === "chat"
+          ? projectOfKey(routine.target.chatId) === projectPath
+          : routine.target?.kind === "new-chat" && routine.target.projectPath === projectPath;
     const inProject = linkChat ? (routine) => routine.target?.kind === "chat" && routine.target.chatId === chatId : inProjectOf(project);
     const reached = async (projectPath) => {
       if (projectPath === undefined || projectPath === project) return inProject;
@@ -179,6 +253,11 @@ function createRoutineTools({
       if (!routine || !(await reached(projectPath))(routine)) throw new Error(notFound(id, projectPath));
       return routine;
     };
+    const approved = async (routine, action, detail) => {
+      const reasons = guardReasons(routine, await callerMode(), routine.target?.kind === "chat" ? await chatMode(routine.target.chatId) : null);
+      if (!reasons.length) return;
+      await confirm({ title: `${action} "${routine.name}"?`, description: reasons.join(" "), detail: JSON.stringify(detail, null, 2) }, { everyMode: true });
+    };
     const elsewhere = { projectPath: projectPathField };
     const reach = linkChat ? "of this Chat, or in a Project with projectPath" : "in this Chat's Project, or in another Project with projectPath";
     const tools = [
@@ -186,7 +265,7 @@ function createRoutineTools({
         name: ROUTINE_LIST,
         description: linkChat
           ? "List the Heartbeats of this Chat, or the Routines of a Project with projectPath: id, name, trigger, where Runs go, next run and whether it is enabled."
-          : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
+          : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo Routines this Chat set up: id, name, trigger, where Runs go, next run and whether it is enabled.",
         input: { ...elsewhere },
         readOnly: true,
         run: async ({ projectPath }) => {
@@ -256,7 +335,7 @@ function createRoutineTools({
           name: z.string().min(1).max(80).describe("Short name."),
           prompt: z.string().min(1).max(4000).describe("What each Run's Chat should do."),
           trigger: z.enum(["schedule", "linear", "skill"]).describe("What starts a Run."),
-          skill: z.string().min(1).max(200).optional().describe("For a skill trigger: the skill's name, without the slash."),
+          skill: z.string().min(1).max(64).optional().describe("For a skill trigger: the skill's name, without the slash."),
           cron: cronField.optional(),
           every: everyField.optional(),
           timezone: timezoneField.optional(),
@@ -276,8 +355,7 @@ function createRoutineTools({
           const fallback = fallbackOf(input);
           const built = routineTrigger(input, { defaultTimezone, linearWorkspaces });
           const settings = chatSettings(chatId) ?? {};
-          const mode = projectWorkspace ?? "worktree";
-          const orchestrated = mode === "orchestrator";
+          const orchestrated = projectWorkspace === "orchestrator";
           if (orchestrated && fallback) throw new Error("Angelo picks each Run's model: leave out the fallback.");
           const home = linkChat ? projectPath : project;
           if (!orchestrated && linkChat) {
@@ -285,22 +363,20 @@ function createRoutineTools({
             if (!(await linkProjects()).includes(home)) throw new Error(`${home} isn't one of this Link's Projects. Give one of them as projectPath.`);
             await reachProject(home);
           }
-          const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: home, workspace: mode });
-          const routine = await withRoutineSkill({ name, trigger: built, target }, () =>
-            store.create({
-              name,
-              prompt,
-              trigger: built,
-              target,
-              ...(orchestrated ? {} : { provider: settings.provider, model: settings.model }),
-              permissionMode: settings.permissionMode,
-              ...(fallback ? { fallback } : {}),
-              createdBy: { kind: "agent", chatId },
-            }),
-          );
-          if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Angelo task.`;
-          const where = mode === "project" ? "in the Project folder" : "in a new Worktree";
-          return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
+          const target = orchestrated
+            ? { kind: "orchestrator" }
+            : await checkTarget({ kind: "new-chat", projectPath: home, workspace: projectWorkspace ?? "worktree" });
+          const draft = {
+            name,
+            prompt,
+            trigger: built,
+            target,
+            ...(orchestrated ? {} : { provider: settings.provider, model: settings.model }),
+            permissionMode: settings.permissionMode,
+            ...(fallback ? { fallback } : {}),
+            createdBy: { kind: "agent", chatId },
+          };
+          return createdText(await saveWithSkill(draft, () => store.create(draft)));
         },
       },
       {
@@ -335,7 +411,9 @@ function createRoutineTools({
           if ([linearEvent, team, label, state].some((value) => value !== undefined))
             patch.trigger = linearTrigger(current.trigger, { linearEvent, team, label, state });
           if (fallback !== undefined) patch.fallback = fallback;
-          const routine = store.update(id, patch);
+          if (!togglesOnly(patch)) await approved(current, "Change the Routine", patch);
+          assertUnchanged(current, store.get(id), "the change wasn't saved");
+          const routine = await saveWithSkill({ ...current, ...patch }, () => store.update(id, patch), { previous: current });
           if (routine.target?.kind === "chat") await keepChat(routine.target.chatId);
           return `Updated "${routine.name}": ${summary(routine)}${fallback !== undefined ? `, retries on ${fallbackText(routine)}` : ""}.`;
         },
@@ -347,7 +425,7 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
-          remove(id, { byChat: chatId });
+          await remove(id, { byChat: chatId });
           return `Deleted "${routine.name}".`;
         },
       },
@@ -358,13 +436,20 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
+          await approved(
+            routine,
+            "Run the Routine",
+            routine.flow ? { flowRevision: routine.flow.revision, steps: routine.flow.steps } : { prompt: routine.prompt },
+          );
+          assertUnchanged(routine, store.get(id), "it didn't run");
           const run = await scheduler.runNow(id);
           const detail = run?.error ?? run?.summary;
           return `Ran "${routine.name}": ${run?.status ?? "unknown"}.${detail ? ` ${detail}` : ""}`;
         },
       },
     ];
-    return tools;
+    if (!startedByRoutine(chatId)) return tools;
+    return runTools(tools, chatId, store, scheduler, ownsStopRule);
   }
   return { definitions };
 }

@@ -236,6 +236,14 @@ test("a computer waiting for Allow is announced once while Milagre is in the bac
   assert.equal(notifier.notifyComputerWaiting([{ key: "x".repeat(43), name: "x", at: 3 }]), false);
 });
 
+test("a phone waiting for Allow is announced as asking to pair", () => {
+  const { notifier, shown } = setup();
+  assert.equal(notifier.notifyComputerWaiting([{ key: "p".repeat(43), name: "Pocket", kind: "phone", code: "042917", at: 1 }]), true);
+  assert.equal(shown[0].options.title, `Pocket wants to pair with ${thisComputer}`);
+  assert.equal(notifier.notifyComputerWaiting([{ key: "q".repeat(43), name: null, kind: "phone", at: 2 }]), true);
+  assert.equal(shown[1].options.title, `A phone wants to pair with ${thisComputer}`);
+});
+
 test("a remote chat notification keeps only the chat name and still opens that computer's chat", () => {
   const { notifier, shown, opened } = setup();
   const chatId = "studio|/shop#2";
@@ -487,4 +495,41 @@ test("notification schedules silence waiting and completion alerts while retaini
   notifier.observe("/shop#4", question);
   assert.equal(notifier.notify({ ...notice, chatId: "/shop#4" }), true);
   assert.equal(shown.length, 1);
+});
+
+test("a ready PR opens its Chat without registering a pending question", () => {
+  const { notifier, shown, opened } = setup();
+  const ready = { ...notice, requestId: "babysit-ready:r1" };
+  assert.equal(notifier.notify(ready), true);
+  assert.equal(notifier.notify(ready), false);
+  assert.equal(notifier.open.size, 0);
+  shown[0].emit("click");
+  assert.equal(notifier.notify(ready), true);
+  notifier.isHidden = () => true;
+  notifier.hiddenChanged();
+  assert.equal(shown[1].closed, true);
+  notifier.isHidden = () => false;
+  assert.equal(notifier.notify(ready), true);
+  notifier.closeAll();
+  assert.equal(shown[2].closed, true);
+  assert.deepEqual(opened, [notice.chatId]);
+  assert.equal(notifier.notify(notice), false);
+});
+
+test("a reply Angelo posts after working in the background notifies like a finished turn and opens the conversation", () => {
+  const { notifier, shown, opened, state } = setup();
+  const reply = { chatId: "milagre-angelo", requestId: "angelo:m1", title: "Angelo", body: "Three open issues are yours." };
+  assert.equal(notifier.notify(reply), true);
+  assert.equal(shown[0].options.title, "Angelo");
+  shown[0].emit("click");
+  assert.deepEqual(opened, ["milagre-angelo"]);
+  state.focused = true;
+  notifier.sync({ activeChatId: "/p#2" });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m2" }), true, "Milagre is in front on another Chat");
+  notifier.sync({ activeChatId: null, angeloShown: true });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m3" }), false, "not while the conversation is on screen");
+  state.focused = false;
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m4" }), true, "on screen in a window in the background");
+  notifier.sync({ notifyOnCompletion: false });
+  assert.equal(notifier.notify({ ...reply, requestId: "angelo:m5" }), false, "Notify when done is off");
 });

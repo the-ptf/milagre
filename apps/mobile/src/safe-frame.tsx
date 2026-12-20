@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
+import { ColumnFootHost } from "./column-foot";
 import { barsInSideColumn } from "./split-width";
 import { useTheme } from "./theme";
 
@@ -38,7 +39,10 @@ export function FrameShell({ children }: { children: ReactNode }) {
   const sides = useMemo(() => ({ left, right }), [left, right]);
   return (
     <WindowSides.Provider value={sides}>
-      <View style={{ flex: 1, backgroundColor: colors.page }}>{children}</View>
+      <View style={{ flex: 1, backgroundColor: colors.page }}>
+        {children}
+        <ColumnFootHost />
+      </View>
     </WindowSides.Provider>
   );
 }

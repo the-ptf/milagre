@@ -367,13 +367,12 @@ test("a client's Link send remembers explicit turn defaults and an omitted choic
   const link = await runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
   await runtime.invoke("link:open", [link.id]);
   const request = { linkId: link.id, body: "Read the projects", provider: "claude", model: "test", permissionMode: "auto" };
-  const sent = await runtime.invoke("link:send", [{ ...request, operationId: randomUUID(), replies: "normal", tldrEnabled: false }]);
+  const sent = await runtime.invoke("link:send", [{ ...request, operationId: randomUUID(), replies: "normal" }]);
   await settle(1);
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "profile", "turn-defaults.json"), "utf8")), { replies: "normal", tldrEnabled: false });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "profile", "turn-defaults.json"), "utf8")), { replies: "normal" });
   await runtime.invoke("link:send", [{ ...request, sessionId: sent.sessionId, operationId: randomUUID() }]);
   await settle(2);
   assert.equal(created.length, 1, "the phone's omitted choice keeps the existing session");
-  assert.equal(created[0].tldrEnabled, false);
 });
 
 test("desktop and phone can open a linked Chat Terminal before its first Worktree exists", async (t) => {
@@ -587,7 +586,7 @@ test("a shared Chat manages its Link's Projects through Milagre's tools and dele
   const tool = (name) => tools.find((item) => item.name === name);
   for (const name of ["worktree_list", "worktree_create", "chat_list", "chat_start", "delegate"]) assert.ok(tool(name), `${name} is there`);
   const web = projects.find((project) => path.basename(project.path) === "web");
-  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).some((item) => item.path === web.path));
+  assert.ok(JSON.parse(await tool("worktree_list").run({ projectPath: web.path })).worktrees.some((item) => item.path === web.path));
   const outside = path.join(path.dirname(web.path), "elsewhere");
   await assert.rejects(tool("worktree_list").run({ projectPath: outside }), /scope/);
 
@@ -1000,9 +999,9 @@ test("read-only original and released shared Chats retain checkpoint previews bu
   const side = sides[0];
   const chatId = `${side.project.path}#${side.session.id}`;
   const file = path.join(side.worktree.path, "keep.txt");
-  const wait = require("./agents/test-helpers.cjs").waitUntil;
+  const { waitUntil: wait, pollUntil } = require("./agents/test-helpers.cjs");
   await f.runtime.invoke("chat:send", [{ projectPath: side.project.path, sessionId: side.session.id, body: "Edit", provider: "codex", model: "test" }]);
-  await wait(() => f.created.length === 1);
+  await pollUntil(async () => (await f.runtime.invoke("checkpoint:list", [{ chatId }])).length === 1, { tries: 300, delayMs: 10, message: "No checkpoint" });
   await fs.writeFile(file, "original agent edit");
   finish();
   await f.settle(1);
@@ -1024,7 +1023,11 @@ test("read-only original and released shared Chats retain checkpoint previews bu
   await f.runtime.invoke("link:send", [
     { linkId: shared.linkId, sessionId: 1, operationId: randomUUID(), provider: "codex", model: "test", body: "Shared edit" },
   ]);
-  await wait(() => f.created.length === 2);
+  await pollUntil(async () => (await f.runtime.invoke("checkpoint:list", [{ chatId: sharedId }])).length === 1, {
+    tries: 300,
+    delayMs: 10,
+    message: "No shared checkpoint",
+  });
   await fs.writeFile(file, "shared agent edit");
   finish();
   await f.settle(2);

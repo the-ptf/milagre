@@ -32,8 +32,8 @@ function StageProbe() {
 updateSettings({ workspaceTabs: true });
 window.activeTab = () => tabSet("/p#wt:1").active;
 window.designsCommits = 0;
-function DesignsProbe({ opened }) {
-  useDesignsStage("/p#3", opened, () => {});
+function DesignsProbe({ opened, open }) {
+  useDesignsStage("/p#3", opened, open);
   useOfferDesigns("/p#3", 2, null);
   useEffect(() => {
     window.designsCommits += 1;
@@ -46,6 +46,8 @@ function Harness() {
   const [designsShown, setDesignsShown] = useState(true);
   window.openDesigns = () => setDesigns((current) => ({ page: "canvas", focus: { nonce: (current?.focus.nonce ?? 0) + 1 } }));
   window.closeDesigns = () => setDesigns(null);
+  window.choosePage = (page) => setDesigns((current) => current && { ...current, page, agent: undefined });
+  const openPage = (page) => setDesigns((current) => ({ page, focus: { nonce: (current?.focus.nonce ?? 0) + 1 } }));
   window.showDesignsChat = setDesignsShown;
   const [active, setActive] = useState(3);
   const [sessions, setSessions] = useState({ 1: session(1, 1), 2: session(2, 1, { parent: 1 }), 3: session(3, 1), 4: session(4, 2) });
@@ -73,7 +75,7 @@ function Harness() {
       <StageProbe />
       {active !== null && <BrowserPanel chatKey={"/p#" + active} ports={[]} />}
       <Activity mode={designsShown ? "visible" : "hidden"}>
-        <DesignsProbe opened={designs} />
+        <DesignsProbe opened={designs} open={openPage} />
       </Activity>
     </main>
   );
@@ -178,11 +180,30 @@ async function browserChecks() {
 
     const left = await evaluate(`document.querySelector('[data-workspace-tab="chat:3"]').getBoundingClientRect().left`);
     const right = await evaluate(`document.querySelector('[data-workspace-tab="chat:2"]').getBoundingClientRect().right`);
+    const shifted = (id) => `new DOMMatrix(getComputedStyle(document.querySelector('[data-workspace-tab="${id}"]')).transform).m41`;
+    await pointer('[data-workspace-tab="chat:3"]', "pointerdown", left + 8);
+    await pointer("window", "pointermove", left + 30);
+    await pointer("window", "pointermove", right + 20);
+    await waitFor(`${shifted("chat:3")} > 20 && document.querySelector('[data-workspace-tab="chat:1"]').style.transform.includes("-")`);
+    assert.deepEqual(
+      await tabs(),
+      ["chat:3*", "chat:1", "chat:2"],
+      "a drag stores no order until the tab lands; the tab follows the pointer and the tabs it passes slide aside",
+    );
+    await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(`!document.documentElement.hasAttribute("data-chat-drag") && !document.querySelector('[data-workspace-tab="chat:3"]').style.transform`);
+    await pointer("window", "pointerup", right + 20);
+    await expectTabs(["chat:3*", "chat:1", "chat:2"], "Escape puts a dragged tab back where it was");
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown", left + 8);
     await pointer("window", "pointermove", left + 30);
     await pointer("window", "pointermove", right + 20);
     await pointer("window", "pointerup", right + 20);
     await expectTabs(["chat:1", "chat:2", "chat:3*"], "a dragged tab drops where it is let go");
+    assert.equal(
+      await evaluate(`[...document.querySelectorAll("[data-workspace-tab]")].some((tab) => tab.style.transform)`),
+      false,
+      "a landed tab leaves no slide behind",
+    );
     await evaluate(`window.show(1)`);
 
     await pointer('[data-workspace-tab="chat:2"]', "pointerdown", undefined, 1);
@@ -226,6 +247,23 @@ async function browserChecks() {
       `document.querySelector('[data-workspace-tab="designs:3:canvas"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
     );
     await expectTabs(["chat:3*"], "and closing it again leaves the Chat");
+
+    await evaluate(`window.openDesigns()`);
+    await expectTabs(["chat:3", "designs:3:canvas*"], "the designs tab is in front before picking another page");
+    await evaluate(`window.choosePage("library:iphone")`);
+    await expectTabs(["chat:3", "designs:3:canvas", "designs:3:library:iphone*"], "picking a library page in the panel brings its tab forward");
+    const settled = await evaluate(`window.designsCommits`);
+    await delay(300);
+    assert.ok((await evaluate(`window.designsCommits`)) - settled < 3, "and the panel and the strip settle instead of trading the page back and forth");
+    await evaluate(`window.choosePage("canvas")`);
+    await expectTabs(["chat:3", "designs:3:canvas*", "designs:3:library:iphone"], "picking Paradise again brings its tab back");
+    for (const id of ["designs:3:library:iphone", "designs:3:canvas"]) {
+      await evaluate(
+        `document.querySelector('[data-workspace-tab="${id}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
+      );
+    }
+    await evaluate(`window.closeDesigns()`);
+    await expectTabs(["chat:3*"], "closing both designs tabs leaves the Chat");
 
     await evaluate(`window.openPage(3, "https://example.com/agent", true)`);
     await waitFor(`[...document.querySelectorAll("[data-workspace-tab]")].some((tab) => tab.dataset.workspaceTab.startsWith("browser:3:"))`);
@@ -358,7 +396,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector("[data-workspace-tabs]") === null`), true, "a new Chat with no tab open shows no tabs");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Chat and Subchat tabs open, switch by click and digit, reorder by drag, close by middle click, ask before the main Chat, move a tab-only Chat to Done on close (asking and stopping it while it runs) and give it back its tab when reopened, open a New tab launcher that lists the Chat's designs and whose pick takes its place, drop archived Chats and show a New Chat draft, keep every button clear of the window drag area, give every tab menu row an icon and paint it over the strip; Browser pages become tabs, unread when the agent opened them, and stage the page in front; a Chat shown again keeps its tab in front instead of its designs",
+      "PASS: Chat and Subchat tabs open, switch by click and digit, reorder by drag, close by middle click, ask before the main Chat, move a tab-only Chat to Done on close (asking and stopping it while it runs) and give it back its tab when reopened, open a New tab launcher that lists the Chat's designs and whose pick takes its place, drop archived Chats and show a New Chat draft, keep every button clear of the window drag area, give every tab menu row an icon and paint it over the strip; Browser pages become tabs, unread when the agent opened them, and stage the page in front; a Chat shown again keeps its tab in front instead of its designs, and a page picked in the designs panel brings its tab forward without a render loop",
     );
     app.exit(0);
   } catch (error) {

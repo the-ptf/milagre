@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
+const { registerCheckpoints } = require("./checkpoint-runtime.cjs");
 const { waitUntil } = require("./agents/test-helpers.cjs");
 const { turnPrompt } = require("./agents/handover.cjs");
 test("tasks capture once before execution; steering reuses the checkpoint; restore validates Chat and active Worktrees", async (t) => {
@@ -147,4 +148,117 @@ test("the agent's note names the files undone, and says so for a Redo", () => {
     "<milagre_note>The user undid this Chat's changes to 3 files with Undo changes. Re-read files before editing.</milagre_note>",
   );
   assert.match(agentRestoreNote({ restored: 1, redo: true }), /redid this Chat's changes to 1 file with Redo/);
+});
+
+test("Claude and Codex start their task while the checkpoint is captured; a provider that can't hold tool calls starts after it", async (t) => {
+  for (const provider of ["claude", "codex", "kiro"]) {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-gate-")));
+    const project = path.join(dir, "project");
+    await fs.mkdir(project);
+    execFileSync("git", ["init", "-q", project]);
+    await fs.writeFile(path.join(project, "work.txt"), "before");
+    const starts = [];
+    const runtime = createRuntime({
+      dataDir: path.join(dir, "data"),
+      chatsHome: path.join(dir, "chats"),
+      environmentReady: Promise.resolve(),
+      titleModels: {},
+      agentCli: async () => ({ command: "fixture" }),
+      createSession(_provider, options) {
+        const session = {
+          turnActive: false,
+          async startTurn(request) {
+            const pending = new Promise((resolve) => setImmediate(() => resolve(false)));
+            starts.push({ toolGate: request.toolGate, captured: await Promise.race([request.toolGate.then(() => true), pending]) });
+            session.turnActive = true;
+            options.emit({ type: "turn-started", turnId: "turn" });
+            return { turnId: "turn" };
+          },
+          async close() {},
+          async interrupt() {},
+        };
+        return session;
+      },
+    });
+    t.after(async () => {
+      await runtime.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    });
+    const opened = await runtime.openProject(project);
+    const id = Object.values(opened.state.sessions)[0].id;
+    const chatId = `${project}#${id}`;
+    await runtime.invoke("chat:send", [{ projectPath: project, sessionId: id, body: "edit", provider, model: "test", permissionMode: "full" }]);
+    await waitUntil(() => starts.length === 1);
+    assert.ok(starts[0].toolGate instanceof Promise, provider);
+    if (provider === "kiro") assert.equal(starts[0].captured, true);
+    await starts[0].toolGate;
+    assert.equal((await runtime.invoke("checkpoint:list", [{ chatId }])).length, 1, provider);
+  }
+});
+
+test("a Claude turn that ends before its checkpoint is captured still closes that checkpoint", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-early-end-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-q", project]);
+  await fs.writeFile(path.join(project, "work.txt"), "before");
+  let open;
+  const opened = new Promise((resolve) => {
+    open = resolve;
+  });
+  const handlers = new Map();
+  const checkpoints = registerCheckpoints(
+    { handle: (name, handler) => handlers.set(name, handler) },
+    {
+      directory: path.join(dir, "checkpoints"),
+      ready: () => opened,
+      busy: () => false,
+      states: { has: () => true, executionContext: async () => ({ cwd: project }), projects: () => [], get: async () => ({ sessions: {} }) },
+    },
+  );
+  const chatId = `${project}#1`;
+  const { toolGate } = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 1, body: "edit" });
+  const finished = checkpoints.finish(chatId);
+  open();
+  await toolGate;
+  await finished;
+  const [item] = await handlers.get("checkpoint:list")({}, { chatId });
+  assert.ok(item?.completedAt, "the checkpoint stayed open");
+  assert.equal(checkpoints.capturing(chatId), false);
+});
+
+test("a task sent while the last one's checkpoint is still closing gets a checkpoint of its own", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-order-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-q", project]);
+  await fs.writeFile(path.join(project, "work.txt"), "before");
+  let open;
+  const opened = new Promise((resolve) => {
+    open = resolve;
+  });
+  const handlers = new Map();
+  const checkpoints = registerCheckpoints(
+    { handle: (name, handler) => handlers.set(name, handler) },
+    {
+      directory: path.join(dir, "checkpoints"),
+      ready: () => opened,
+      busy: () => false,
+      states: { has: () => true, executionContext: async () => ({ cwd: project }), projects: () => [], get: async () => ({ sessions: {} }) },
+    },
+  );
+  const chatId = `${project}#1`;
+  const first = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 1, body: "one" });
+  const closed = checkpoints.finish(chatId);
+  const second = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 2, body: "two" });
+  open();
+  await Promise.all([first.toolGate, closed, second.toolGate]);
+  await checkpoints.finish(chatId);
+  const items = await handlers.get("checkpoint:list")({}, { chatId });
+  assert.deepEqual(items.map((item) => [item.messageId, !!item.completedAt]).toSorted(), [
+    [1, true],
+    [2, true],
+  ]);
 });

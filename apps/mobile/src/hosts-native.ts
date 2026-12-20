@@ -11,7 +11,9 @@ import {
 import { dictationLanguage, speechModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
 import { parseDictationAction, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { createChatDefaultsStore } from "./chat-defaults-store";
+import { fleetHosts } from "./fleet-native";
 import { createHostsStore } from "./hosts-store";
+import { createFleetChoices, createSavedHosts } from "./fleet-choices";
 import { createNavigationStore } from "./navigation-store";
 import { createProjectOrderStore } from "./project-order-store";
 import { createFoldedProjectsStore } from "./folded-projects-store";
@@ -19,14 +21,11 @@ import { createChatPinsStore } from "./chat-pins-store";
 import { createHiddenProjectsStore } from "./hidden-projects-store";
 import { createProviderUpdateDismissals } from "./provider-update-dismissals";
 
+import { pairingStorage } from "./pairing-storage";
 import { cacheSecureStore } from "./secure-store-keys";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-const storage = cacheSecureStore({
-  getItemAsync: SecureStore.getItemAsync,
-  setItemAsync: (key, value) => SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
-  deleteItemAsync: SecureStore.deleteItemAsync,
-});
+const storage = cacheSecureStore(pairingStorage);
 
 export const savedProjectOrder = createProjectOrderStore(storage);
 export const savedHiddenProjects = createHiddenProjectsStore({
@@ -41,11 +40,17 @@ export const savedHiddenProjects = createHiddenProjectsStore({
     await temp.move(new File(Paths.document, key), { overwrite: true });
   },
 });
+const snoozeKey = "milagre.computer-update-snoozes";
+export const savedUpdateSnoozes = {
+  load: () => storage.getItemAsync(snoozeKey),
+  save: (value: string) => storage.setItemAsync(snoozeKey, value),
+};
 export const savedProviderUpdateDismissals = createProviderUpdateDismissals(storage);
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);
 export const savedNavigation = createNavigationStore(storage);
-export const savedHosts = createHostsStore(storage);
+const independentHosts = createHostsStore(storage);
+export const savedHosts = { ...independentHosts, ...createSavedHosts(independentHosts, fleetHosts, createFleetChoices(storage)) };
 export const savedChatDefaults = createChatDefaultsStore(storage);
 export const useChatDefaultsVersion = () => useSyncExternalStore(savedChatDefaults.subscribe, savedChatDefaults.version);
 

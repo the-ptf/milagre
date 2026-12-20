@@ -1,11 +1,15 @@
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { accountRows, accountStatus, accountTitle, rowKey, terminalRows } from "@milagre/shared/account-list";
+import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { TONE_INK, useAccounts } from "./accounts-data";
 import type { Client } from "./client";
-import { ProviderLogo } from "./icons";
+import { Icon, ProviderLogo } from "./icons";
+import { Tick02Icon } from "./icon-data";
+import { radius } from "./design-tokens";
+import { useTheme } from "./theme";
+import type { ModelProvider } from "@milagre/shared/model";
 import { Group, InlineError, ListRow, useStyles } from "./ui";
 
 function useAutoSwitch(client: Client | null) {
@@ -26,13 +30,42 @@ function useAutoSwitch(client: Client | null) {
   return autoSwitch;
 }
 
+function AccountLogo({ provider, isDefault }: { provider: ModelProvider; isDefault: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <ProviderLogo provider={provider} size={24} />
+      {isDefault ? (
+        <View
+          testID="default-badge"
+          style={{
+            position: "absolute",
+            right: -6,
+            bottom: -6,
+            width: 16,
+            height: 16,
+            borderRadius: radius.full,
+            borderWidth: 2,
+            borderColor: colors.surface,
+            backgroundColor: colors.green,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon icon={Tick02Icon} color={colors.onGreen} size={12} strokeWidth={2.5} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function AccountsSection({ client, current, hostId, computerName }: { client: Client | null; current: boolean; hostId?: string; computerName: string }) {
   const styles = useStyles();
   const { snapshot, error } = useAccounts(client, current, { terminal: true });
   const autoSwitch = useAutoSwitch(client);
   if (!client) return <Text style={styles.muted}>Connect to a computer to manage its accounts.</Text>;
   const rows = accountRows(snapshot);
-  const terminals = terminalRows(snapshot);
+  const terminals = listedTerminalRows(snapshot);
   const open = (provider: string, id: string) => router.push({ pathname: "/account", params: { provider, id, ...(hostId ? { hostId } : {}) } });
   return (
     <View style={{ gap: 24 }}>
@@ -48,16 +81,12 @@ export function AccountsSection({ client, current, hostId, computerName }: { cli
                 title={accountTitle(provider, account)}
                 subtitle={status.label}
                 subtitleTone={TONE_INK[status.tone]}
-                value={isDefault ? "Default" : undefined}
-                leading={<ProviderLogo provider={provider} size={24} />}
+                accessibilityLabel={[accountTitle(provider, account), isDefault ? "Default" : null, status.label].filter(Boolean).join(". ")}
+                leading={<AccountLogo provider={provider} isDefault={isDefault} />}
                 onPress={() => open(provider, account.id)}
               />
             );
           })}
-        </Group>
-      ) : null}
-      {terminals.length ? (
-        <Group title="Signed in from a terminal">
           {terminals.map((row) => (
             <ListRow
               key={row.provider}

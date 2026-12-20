@@ -3,6 +3,9 @@ import { ipcErrorMessage } from "./result.mjs";
 export const SEND_RETRY_DELAYS = Object.freeze([1000, 2000, 4000, 8000, 15000, 30000]);
 export const SEND_RETRY_BUDGET = 10 * 60 * 1000;
 export const READ_RETRY_BUDGET = 60 * 1000;
+/** Ends an error's message when the computer never received the call, so the words survive any hop that keeps only the message. */
+export const NOT_SENT = "Your command was not sent.";
+export const TASK_CHAT_CHANGED = "This Chat is no longer the current Chat for this task.";
 
 const RELAY_LOST = new Set(["lost", "host-offline"]);
 
@@ -18,7 +21,7 @@ export function retryKind(error) {
   if (error.status === 429 || (error.status === 503 && message === "Bridge is closing")) return "unsent";
   // A proxy's unavailable response doesn't prove the Mac skipped the request.
   if (error.status === 502 || error.status === 503 || error.status === 504) return "unknown";
-  if (message.startsWith("Milagre host is disconnected. Your command was not sent.")) return "unsent";
+  if (message.endsWith(NOT_SENT)) return "unsent";
   if (message.startsWith("Timed out: ") || message === "Daemon connection closed") return "unknown";
   return null;
 }
@@ -39,5 +42,34 @@ export async function retrySend(attempt, { retryable, delays = SEND_RETRY_DELAYS
       if (!retryable(error) || now() + delay - started > budget) throw error;
       await wait(delay);
     }
+  }
+}
+
+/**
+ * Delivers a message the computer dedupes by its id: retries both kinds of failure while the budget lasts. Once a try may
+ * have reached the computer, `status` is asked before every resend and before giving up; a receipt it returns is the answer.
+ */
+export async function retryDelivery(attempt, { status, ...options }) {
+  let uncertain = null;
+  const receipt = () => (uncertain ? status().catch(() => null) : null);
+  try {
+    return await retrySend(
+      async () => {
+        const known = await receipt();
+        if (known) return known;
+        try {
+          return await attempt();
+        } catch (error) {
+          if (retryKind(error) === "unknown") uncertain = error;
+          throw error;
+        }
+      },
+      { ...options, retryable: (error) => retryKind(error) !== null },
+    );
+  } catch (error) {
+    const known = await receipt();
+    if (known) return known;
+    if (uncertain && (retryKind(error) === "unsent" || ipcErrorMessage(error).endsWith(TASK_CHAT_CHANGED))) throw uncertain;
+    throw error;
   }
 }

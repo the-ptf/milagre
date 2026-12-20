@@ -99,7 +99,7 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-flow-add-here="top::0"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-flow-test]').hasAttribute('aria-disabled')`), true);
     await click('[data-flow-add-here="top::0"]');
-    await waitFor(`document.querySelectorAll('[data-flow-add]').length === 6`);
+    await waitFor(`document.querySelectorAll('[data-flow-add]').length === 7`);
     await shot("flow-empty");
     console.log(
       "PASS: canvas layout, wires, add and delete on the canvas, folding, serialized autosave and publish, immutable Run revision, Run route, approval, narrow layout and empty flow",

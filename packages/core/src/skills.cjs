@@ -110,18 +110,20 @@ function skillCommands(prompt) {
   return new Set(promptSkillTokens(outsideFences(prompt)).map((token) => token.name.toLowerCase()));
 }
 
-async function expandSkillPrompt(projectPath, prompt, options) {
+/** The lowercased names, out of `names`, of the skills a prompt uses as `/name`. */
+function invokedSkills(prompt, names) {
+  const used = promptSkillParts(outsideFences(prompt), names).filter((part) => part.skill);
+  return new Set(used.map((part) => part.text.slice(1).toLowerCase()));
+}
+
+async function expandSkillPrompt(projectPath, prompt, options, earlier = null) {
   const visible = outsideFences(prompt);
   const commands = skillCommands(prompt);
   if (!commands.size) return prompt;
   const { skills } = await discoverSkills(projectPath, options);
-  const invoked = new Set(
-    promptSkillParts(
-      visible,
-      skills.map((skill) => skill.name),
-    )
-      .filter((part) => part.skill)
-      .map((part) => part.text.slice(1).toLowerCase()),
+  const invoked = invokedSkills(
+    prompt,
+    skills.map((skill) => skill.name),
   );
   const selected = skills.filter((skill) => invoked.has(skill.name.toLowerCase()));
   if (!selected.length) return prompt;
@@ -129,6 +131,13 @@ async function expandSkillPrompt(projectPath, prompt, options) {
   let totalBytes = 0;
   for (const skill of selected) {
     const content = await readSkill(skill.path);
+    if (earlier?.has(skill.path, content)) {
+      sections.push(
+        `Skill /${skill.name}\nSource: ${skill.path}\n\nIts instructions are unchanged since they were given earlier in this Chat; apply them again.`,
+      );
+      continue;
+    }
+    earlier?.add(skill.path, content);
     totalBytes += Buffer.byteLength(content, "utf8");
     if (totalBytes > MAX_SKILL_BYTES) throw new Error("Selected skills are too large for one request. Use fewer skills.");
     sections.push(`Skill /${skill.name}\nSource: ${skill.path}\nResolve relative references from: ${path.dirname(skill.path)}\n\n${content}`);
@@ -138,8 +147,7 @@ async function expandSkillPrompt(projectPath, prompt, options) {
   const lead = leading && !visible.slice(0, leading.start).trim() ? selected.find((skill) => skill.name.toLowerCase() === leading.name.toLowerCase()) : null;
   const native = lead && lead.provider === "claude" && !(Array.isArray(projectPath) && lead.scope === "workspace");
   const intro = lead && !native ? `The user invoked the skill /${lead.name} with this message:\n\n` : "";
-  if (typeof options?.onSkills === "function") options.onSkills(selected.map((skill) => skill.name));
   return `${intro}${prompt}\n\nThe user invoked the following skills. Read and apply their instructions for this request, subject to the user's instructions and the current permission mode.\n\n${sections.join("\n\n")}`;
 }
 
-module.exports = { discoverSkills, expandSkillPrompt, readDiscoveredSkill, skillCommands };
+module.exports = { discoverSkills, expandSkillPrompt, invokedSkills, readDiscoveredSkill, skillCommands };

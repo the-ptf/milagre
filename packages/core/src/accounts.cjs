@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
+const { withCancellations, readCancellations } = require("./account-continuations.cjs");
 const { spawnCommand, execCommand } = require("./agents/command.cjs");
 const { CodexRpc } = require("./agents/codex-rpc.cjs");
 const { killTree } = require("./agents/process-tree.cjs");
@@ -48,6 +49,7 @@ const validCode = (value) => typeof value === "string" && /^[\x21-\x7e]{1,2000}$
 const OPENCODE_SIGN_IN_MESSAGE =
   "OpenCode uses its own sign-in: run `opencode auth login` in a terminal and sign in to the OpenCode Console for your Go subscription. Zen's free models need none. Refresh after signing in.";
 const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, grok: GROK_SIGN_IN_MESSAGE, opencode: OPENCODE_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
+const LABEL_ERROR = "Enter an account name of 1 to 80 characters.";
 const DEFAULT_LABELS = { antigravity: "Default account", pi: "This computer" };
 const CODEX_CREDENTIALS = ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"];
 const CLAUDE_CREDENTIALS = [
@@ -60,6 +62,7 @@ const CLAUDE_CREDENTIALS = [
   "ANTHROPIC_BASE_URL",
   "ANTHROPIC_PROFILE",
 ];
+const validLabel = (label) => typeof label === "string" && label.trim().length > 0 && label.trim().length <= 80;
 const sameIdentity = (a, b) => a.state === b.state && a.email === b.email && a.plan === b.plan;
 
 // Accounts saved under a provider's earlier id (Ollama's became Pi's) read under the current one.
@@ -68,6 +71,7 @@ function withCurrentAccountProviders(raw) {
   return {
     ...raw,
     selected: withCurrentProviders(raw.selected),
+    labels: withCurrentProviders(raw.labels),
     accounts: Array.isArray(raw.accounts) ? raw.accounts.map((account) => ({ ...account, provider: currentProvider(account?.provider) })) : raw.accounts,
     scopes: scopes ? Object.fromEntries(scopes.map(([scope, choices]) => [scope, withCurrentProviders(choices)])) : raw.scopes,
   };
@@ -207,9 +211,73 @@ async function sendSignInCode(entry, entered) {
   await Promise.race([entry.done, new Promise((resolve) => setTimeout(resolve, CODE_WAIT_MS).unref?.())]);
 }
 
-function readSaved(file) {
+function defaultAccount(saved, provider) {
+  const label = saved.labels[provider];
+  return label ? { id: "default", provider, label, renamed: true } : { id: "default", provider, label: DEFAULT_LABELS[provider] ?? "Connected CLI account" };
+}
+
+function withLabel(saved, provider, id, label) {
+  const reset = id === "default" && typeof label === "string" && !label.trim();
+  if (!reset && !validLabel(label)) throw new Error(LABEL_ERROR);
+  if (id !== "default") return { ...saved, accounts: saved.accounts.map((a) => (a.provider === provider && a.id === id ? { ...a, label: label.trim() } : a)) };
+  const labels = { ...saved.labels };
+  if (reset) delete labels[provider];
+  else labels[provider] = label.trim();
+  return { ...saved, labels };
+}
+
+function scrubClaudeSettings(configFile) {
+  if (!fs.existsSync(configFile)) return;
+  let settings;
   try {
-    const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
+    settings = JSON.parse(fs.readFileSync(configFile, "utf8"));
+  } catch {
+    throw new Error("Claude settings could not be read. Fix settings.json before adding an account.");
+  }
+  delete settings.apiKeyHelper;
+  fs.writeFileSync(configFile, JSON.stringify(settings), { mode: 0o600 });
+}
+
+function withAssignment(saved, scope, provider, id) {
+  const choices = { ...saved.scopes[scope] };
+  if (id === null) delete choices[provider];
+  else choices[provider] = id;
+  const scopes = { ...saved.scopes };
+  if (Object.keys(choices).length) scopes[scope] = choices;
+  else delete scopes[scope];
+  const ids = { ...saved.assignmentIds?.[scope], [provider]: randomUUID() };
+  return { ...saved, scopes, assignmentIds: { ...saved.assignmentIds, [scope]: ids } };
+}
+
+function writeAccounts(file, next) {
+  preparePrivateDirectory(path.dirname(file));
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    const document = Object.keys(next.cancellations ?? {}).length ? { pendingChatCancellations: next } : next;
+    fs.writeFileSync(temp, JSON.stringify(document), { mode: 0o600, flush: true });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function readAssignmentIds(assignmentIds) {
+  if (typeof assignmentIds !== "object" || Array.isArray(assignmentIds)) throw new Error();
+  for (const [scope, ids] of Object.entries(assignmentIds)) {
+    validScope(scope);
+    if (!ids || typeof ids !== "object" || Array.isArray(ids)) throw new Error();
+    for (const [provider, id] of Object.entries(ids)) if (!PROVIDERS.includes(provider) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error();
+  }
+  return assignmentIds;
+}
+
+function readSaved(file) {
+  let document;
+  let saved;
+  try {
+    document = JSON.parse(fs.readFileSync(file, "utf8"));
+    const parsed = withCurrentAccountProviders(document.pendingChatCancellations ?? document);
     if (
       !Array.isArray(parsed.accounts) ||
       !parsed.selected ||
@@ -228,15 +296,40 @@ function readSaved(file) {
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
-    return {
+    const labels = parsed.labels ?? {};
+    if (!labels || typeof labels !== "object" || Array.isArray(labels)) throw new Error();
+    for (const [provider, label] of Object.entries(labels)) if (!PROVIDERS.includes(provider) || !validLabel(label)) throw new Error();
+    saved = {
       scopes,
+      assignmentIds: readAssignmentIds(parsed.assignmentIds ?? {}),
+      labels,
+      cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
     };
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Could not read saved accounts. Restore accounts/accounts.json before switching accounts.", { cause: error });
+    return { scopes: {}, labels: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
   }
-  return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+  if (!document.pendingChatCancellations && Object.keys(saved.cancellations).length) writeAccounts(file, saved);
+  return saved;
+}
+
+const key = (provider, id) => `${provider}:${id}`;
+
+function providerCheck(provider) {
+  if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
+}
+
+function removedAccount(provider, effectiveId) {
+  return {
+    id: effectiveId,
+    provider: provider,
+    label: "Removed account",
+    state: "error",
+    missing: true,
+    message: "This assigned account was removed. Choose another account or use the computer default.",
+  };
 }
 
 function createAccounts({
@@ -248,6 +341,7 @@ function createAccounts({
   inspect = inspectAccount,
   spawn = spawnCommand,
   changed = () => {},
+  renamed = () => {},
   signInAntigravity: antigravitySignIn = signInAntigravity,
 }) {
   const root = path.join(dataDir, "accounts");
@@ -259,13 +353,9 @@ function createAccounts({
   const signIns = new Map();
   let checking = null;
   let closed = false;
-  const key = (provider, id) => `${provider}:${id}`;
-  function providerCheck(provider) {
-    if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
-  }
   function account(provider, id) {
     providerCheck(provider);
-    if (id === "default") return { id, provider, label: DEFAULT_LABELS[provider] ?? "Connected CLI account" };
+    if (id === "default") return defaultAccount(saved, provider);
     const found = saved.accounts.find((a) => a.provider === provider && a.id === id);
     if (!found) throw new Error("Account not found. Refresh and try again.");
     return found;
@@ -307,10 +397,7 @@ function createAccounts({
     return next;
   }
   function persist(next) {
-    preparePrivateDirectory(root);
-    const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAccounts(file, next);
     saved = next;
   }
   function snapshot() {
@@ -382,15 +469,7 @@ function createAccounts({
           const accountId = saved.scopes[scope]?.[group.provider] ?? null;
           const effectiveId = selected(group.provider, scope);
           const entries = [...group.accounts];
-          if (!entries.some((a) => a.id === effectiveId))
-            entries.push({
-              id: effectiveId,
-              provider: group.provider,
-              label: "Removed account",
-              state: "error",
-              missing: true,
-              message: "This assigned account was removed. Choose another account or use the computer default.",
-            });
+          if (!entries.some((a) => a.id === effectiveId)) entries.push(removedAccount(group.provider, effectiveId));
           return { provider: group.provider, accountId, effectiveId, defaultId: group.selectedId, accounts: entries };
         }),
     };
@@ -400,28 +479,24 @@ function createAccounts({
     await list(refresh);
     return scopeSnapshot(key);
   }
-  function assign(scope, provider, id) {
+  function validateAssignment(scope, provider, id) {
     validScope(scope);
     providerCheck(provider);
-    if (id !== null) {
-      account(provider, id);
-      if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-      if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
-    }
-    const choices = { ...saved.scopes[scope] };
-    if (id === null) delete choices[provider];
-    else choices[provider] = id;
-    const scopes = { ...saved.scopes };
-    if (Object.keys(choices).length) scopes[scope] = choices;
-    else delete scopes[scope];
-    persist({ ...saved, scopes });
+    if (id !== null) assertReady(provider, id);
+  }
+  function assertReady(provider, id) {
+    account(provider, id);
+    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
+    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
+  }
+  function assign(scope, provider, id, targets = []) {
+    validateAssignment(scope, provider, id);
+    persist(withCancellations(withAssignment(saved, scope, provider, id), scope, targets));
     changed(provider);
     return scopeSnapshot(scope);
   }
   function select(provider, id) {
-    account(provider, id);
-    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
+    assertReady(provider, id);
     persist({ ...saved, selected: { ...saved.selected, [provider]: id } });
     changed(provider);
     return snapshot();
@@ -429,7 +504,7 @@ function createAccounts({
   async function add(provider, label) {
     providerCheck(provider);
     if (SIGN_IN_ELSEWHERE[provider]) throw new Error(SIGN_IN_ELSEWHERE[provider]);
-    if (typeof label !== "string" || !label.trim() || label.length > 80) throw new Error("Enter an account name of 1 to 80 characters.");
+    if (!validLabel(label)) throw new Error(LABEL_ERROR);
     if (logins.size) throw new Error("Finish or cancel the current sign-in first.");
     if (saved.accounts.length >= 20) throw new Error("You can save up to 20 accounts.");
     await ready();
@@ -460,19 +535,7 @@ function createAccounts({
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    if (provider === "claude") {
-      const configFile = path.join(target, config);
-      if (fs.existsSync(configFile)) {
-        let settings;
-        try {
-          settings = JSON.parse(fs.readFileSync(configFile, "utf8"));
-        } catch {
-          throw new Error("Claude settings could not be read. Fix settings.json before adding an account.");
-        }
-        delete settings.apiKeyHelper;
-        fs.writeFileSync(configFile, JSON.stringify(settings), { mode: 0o600 });
-      }
-    }
+    if (provider === "claude") scrubClaudeSettings(path.join(target, config));
     if (provider === "codex") {
       const configFile = path.join(target, config);
       let body = "";
@@ -567,6 +630,12 @@ function createAccounts({
     await sendSignInCode(logins.get(key(provider, id)), entered);
     return snapshot();
   }
+  function rename(provider, id, label) {
+    account(provider, id);
+    persist(withLabel(saved, provider, id, label));
+    renamed(provider);
+    return snapshot();
+  }
   function remove(provider, id) {
     account(provider, id);
     if (id === "default") throw new Error("The connected CLI account cannot be removed here.");
@@ -590,10 +659,18 @@ function createAccounts({
     cancel,
     code,
     remove,
+    rename,
     environment,
     directory,
     selected,
+    assignmentId: (scope, provider) => saved.assignmentIds?.[scope]?.[provider],
     scope,
+    validateAssignment,
+    cancellations: () => saved.cancellations ?? {},
+    acknowledgeCancellations(scope) {
+      const { [scope]: _completed, ...cancellations } = saved.cancellations;
+      persist({ ...saved, cancellations });
+    },
     assign,
     close() {
       closed = true;
@@ -602,4 +679,4 @@ function createAccounts({
   };
 }
 
-module.exports = { createAccounts, inspectAccount };
+module.exports = { createAccounts, inspectAccount, readSavedAccounts: readSaved };

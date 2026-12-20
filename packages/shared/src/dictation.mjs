@@ -105,6 +105,8 @@ const DEV_TERMS = [
 ];
 const NOISE = new Set(["src", "lib", "dist", "build", "test", "tests", "app", "apps", "packages", "index", "main", "utils", "scripts", "docs", "assets"]);
 const MAX_TERMS = 150;
+/** Task titles are long and change every day; past a few they crowd the names out of Whisper's prompt. */
+const CALL_TASKS = 5;
 const RECENT_FILES = 20;
 const CODE_NAME = /[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|[a-z]_[a-z]/;
 
@@ -352,13 +354,15 @@ function termShape(term) {
  * misheard sound is left for the AI fix-up. A two-word code name ("prompt editor") needs a word around it that says it is
  * code (hook, function, file...), because the same two words are ordinary speech.
  */
-export function snapTerms(text, terms) {
+export function snapTerms(text, terms, names = []) {
   const source = String(text ?? "");
   if (!source || !terms?.length) return source;
+  const named = new Set(names.map((name) => keyOf(String(name))));
   const shapes = new Map();
   const sounds = new Map();
   for (const term of terms) {
     const shape = termShape(String(term));
+    if (named.has(shape.key)) shape.brand = true;
     if (shape.key.length < 2 || shapes.has(shape.key)) continue;
     shapes.set(shape.key, shape);
     const sound = skeleton(shape.term);
@@ -388,34 +392,41 @@ export function snapTerms(text, terms) {
     }
     return null;
   };
+  const windowAt = (i, size) => {
+    const window = tokens.slice(i, i + size);
+    return window.some((token, index) => index > 0 && !joinable(window[index - 1], token)) ? null : window;
+  };
+  const exactAt = (i, size) => {
+    const window = windowAt(i, size);
+    if (!window) return null;
+    const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
+    const candidates = [keyOf(window.map((token) => token.text).join(""))];
+    if (spokenDot)
+      candidates.push(
+        keyOf(
+          window
+            .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
+            .map((token) => token.text)
+            .join(""),
+        ),
+      );
+    for (const [index, key] of candidates.entries()) {
+      const shape = shapes.get(key);
+      if (shape && (index === 0 || shape.file) && trusted(shape, i, size)) return { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
+    }
+    return null;
+  };
+  const soundAt = (i, size) => {
+    const window = windowAt(i, size);
+    const near = window && sounds.get(skeleton(window.map((token) => token.text).join("")));
+    if (!near || skeleton(near.term)[0] !== skeleton(window[0].text)[0]) return null;
+    return { start: window[0].start, end: window.at(-1).end, term: near.term, size };
+  };
   const edits = [];
   for (let i = 0; i < tokens.length;) {
     let matched = null;
-    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) {
-      const window = tokens.slice(i, i + size);
-      if (window.some((token, index) => index > 0 && !joinable(window[index - 1], token))) continue;
-      const spokenDot = window.some((token, index) => index > 0 && index < size - 1 && DOT_WORDS.has(token.text.toLowerCase()));
-      const letters = window.map((token) => token.text).join("");
-      const candidates = [keyOf(letters)];
-      if (spokenDot)
-        candidates.push(
-          keyOf(
-            window
-              .filter((token) => !DOT_WORDS.has(token.text.toLowerCase()))
-              .map((token) => token.text)
-              .join(""),
-          ),
-        );
-      for (const [index, key] of candidates.entries()) {
-        const shape = shapes.get(key);
-        if (!shape || (index > 0 && !shape.file) || !trusted(shape, i, size)) continue;
-        matched = { start: window[0].start, end: window.at(-1).end, term: shape.term, size };
-        break;
-      }
-      if (matched || size > NEAR_WINDOW) continue;
-      const near = sounds.get(skeleton(letters));
-      if (near && skeleton(near.term)[0] === skeleton(window[0].text)[0]) matched = { start: window[0].start, end: window.at(-1).end, term: near.term, size };
-    }
+    for (let size = Math.min(MAX_WINDOW, tokens.length - i); size >= 1 && !matched; size--) matched = exactAt(i, size);
+    for (let size = 1; size <= Math.min(NEAR_WINDOW, tokens.length - i) && !matched; size++) matched = soundAt(i, size);
     const joined = !matched && glued(tokens[i]);
     if (joined) matched = { start: tokens[i].start, end: tokens[i].end, term: `${joined.prefix} ${joined.shape.term}`, size: 1 };
     if (matched) {
@@ -517,6 +528,38 @@ const PARAKEET = {
   size: PARAKEET_FILES.reduce((sum, file) => sum + file.size, 0),
   files: PARAKEET_FILES,
 };
+// The same weights converted for Core ML by FluidAudio, which the iPhone runs on its Neural Engine.
+const COREML_REPO = "FluidInference/parakeet-tdt-0.6b-v3-coreml";
+const COREML_REVISION = "7dd20fe6b1797d35f5e3307e8b1732d9a178edfe";
+const COREML_FILES = [
+  ["Preprocessor.mlmodelc/analytics/coremldata.bin", 243, "c9beeb989c8d66f8be11df59bc6df277ec76cee404f6865b46243835ef562f6d"],
+  ["Preprocessor.mlmodelc/coremldata.bin", 486, "dbde3f2300842c1fd51ef3ff948a0bcffe65ffd2dca10707f2509f32c1d65b1d"],
+  ["Preprocessor.mlmodelc/metadata.json", 2841, "2a98699e22d279dd37fa1d238aeb1c6db1df0d6fad687775324157689d8f3acf"],
+  ["Preprocessor.mlmodelc/model.mil", 28181, "4b8518a956450fec57f06c2a21bdffc26973f7f1fa6842fb38fe917f896b6b93"],
+  ["Preprocessor.mlmodelc/weights/weight.bin", 491072, "129b76e3aeafa8afa3ea76d995b964b145fe83700d579f6ff42c4c38fa0968ea"],
+  ["Encoder.mlmodelc/analytics/coremldata.bin", 243, "42e638870d73f26b332918a3496ce36793fbb413a81cbd3d16ba01328637a105"],
+  ["Encoder.mlmodelc/coremldata.bin", 485, "d48034a167a82e88fc3df64f60af963ab3983538271175b8319e7d5720a0fb86"],
+  ["Encoder.mlmodelc/metadata.json", 2921, "da24da9cca943fb29d7fa8e376d57fca7cb3aa08ca51b956b0b0e56813f087e9"],
+  ["Encoder.mlmodelc/model.mil", 959769, "ed7b19156ca29fa7dfd6891deb9fda4b0e8893f68597c985d135736546a43808"],
+  ["Encoder.mlmodelc/weights/weight.bin", 445187200, "e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421"],
+  ["Decoder.mlmodelc/analytics/coremldata.bin", 243, "4238c4e81ecd0dc94bd7dfbb60f7e2cc824107c1ffe0387b8607b72833dba350"],
+  ["Decoder.mlmodelc/coremldata.bin", 554, "18647af085d87bd8f3121c8a9b4d4564c1ede038dab63d295b4e745cf2d7fb99"],
+  ["Decoder.mlmodelc/metadata.json", 3427, "a39e93cd8371b8ded92635c7804fcd0590f0d1dd9415c6d19a0484be073077d9"],
+  ["Decoder.mlmodelc/model.mil", 13110, "ef2a0a281695398a62fde86ac269c68f73d5b578d7ed3b31f2ba91a2d1ea1f35"],
+  ["Decoder.mlmodelc/weights/weight.bin", 23604992, "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41"],
+  ["JointDecisionv3.mlmodelc/analytics/coremldata.bin", 243, "26def4bf73dd56d29dee21c8ef97cb8969e62f6120ed1adc91e46828e2737b6c"],
+  ["JointDecisionv3.mlmodelc/coremldata.bin", 521, "f5fc08b741400f0088492c9e839418b1e18522f19cba28d361dd030c5f398342"],
+  ["JointDecisionv3.mlmodelc/metadata.json", 3453, "d9307211b9a37e0f0ac260c7660b1571a3de25841035cfdf9b58fd40425f890f"],
+  ["JointDecisionv3.mlmodelc/model.mil", 11775, "be60732943389a047175111a83f8839f3eb39d4803adafa828a0871b2f39818d"],
+  ["JointDecisionv3.mlmodelc/weights/weight.bin", 12642764, "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e"],
+  ["parakeet_vocab.json", 151122, "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"],
+].map(([name, size, sha256]) => ({
+  file: `parakeet-tdt-0.6b-v3-coreml/${name}`,
+  size,
+  sha256,
+  url: `https://huggingface.co/${COREML_REPO}/resolve/${COREML_REVISION}/${name}`,
+}));
+const PHONE_PARAKEET = { ...PARAKEET, purpose: "Fast, English and European languages" };
 const TURBO = ["ggml-large-v3-turbo-q5_0.bin", 574041195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"];
 const MEDIUM_EN = ["ggml-medium.en-q5_0.bin", 539225533, "76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0"];
 const SMALL = ["ggml-small-q5_1.bin", 190085487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"];
@@ -536,11 +579,19 @@ export const SPEECH_MODELS = {
   phone: [
     whisperModel("small", "Balanced, any language", "Whisper Small", ...SMALL, { accuracy: 2, speed: 2 }),
     whisperModel("large-v3-turbo", "Most accurate, needs a recent phone", "Whisper Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 1 }),
+    PHONE_PARAKEET,
     whisperModel("small-en", "Balanced, English", "Whisper Small.en", ...SMALL_EN, { english: true, accuracy: 2, speed: 2 }),
     whisperModel("base", "Fast, any language", "Whisper Base", ...BASE, { accuracy: 1, speed: 3 }),
     whisperModel("tiny", "Fastest, any language", "Whisper Tiny", ...TINY, { accuracy: 1, speed: 3 }),
   ],
 };
+
+/** The phone's models on `os`: an iPhone runs Parakeet from its Core ML files, Android from the ONNX ones. */
+export function phoneSpeechModels(os) {
+  if (os !== "ios") return SPEECH_MODELS.phone;
+  const parakeet = { ...PHONE_PARAKEET, files: COREML_FILES, size: COREML_FILES.reduce((sum, file) => sum + file.size, 0) };
+  return SPEECH_MODELS.phone.map((model) => (model.id === parakeet.id ? parakeet : model));
+}
 
 export function speechModelFor(platform, id) {
   const models = SPEECH_MODELS[platform];
@@ -761,8 +812,19 @@ export function lastDictationStore(read, write) {
  * tasks, so "Milagre" or "rd-events" isn't heard as something close.
  */
 export function callTerms({ name = "", projects = [], tasks = [] } = {}) {
-  const terms = [name, ...projects, ...Array.from({ length: Math.min(30, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]), ...APP_TERMS].map(
-    (term) => String(term ?? "").trim(),
-  );
+  const recent = Array.from({ length: Math.min(CALL_TASKS, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]);
+  const terms = [name, ...projects, ...APP_TERMS, ...recent].map((term) => String(term ?? "").trim());
   return [...new Set(terms.filter(Boolean))].slice(0, MAX_TERMS);
+}
+
+/**
+ * A call's transcript with its one-word names (the Orchestrator's name, Project names, Milagre's own words) spelled as
+ * the call knows them, matched by sound too: a hands-free microphone turns "happiergym" into "HappyRgem".
+ */
+export function snapCallTerms(text, terms) {
+  return snapTerms(
+    text,
+    terms,
+    terms.filter((term) => !/\s/.test(String(term))),
+  );
 }

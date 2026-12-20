@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { clearResolvedQuestionSelections, questionSelection, saveQuestionSelection } from "@milagre/shared/question-composer";
 import type { AgentQuestion } from "../model";
 import {
   advancesOnPick,
@@ -14,6 +15,7 @@ import {
   primaryAction,
   primaryEnabled,
   questionAnswered,
+  questionSelectionKey,
   sendsOnPick,
   tabLabel,
   typeAnswer,
@@ -39,6 +41,21 @@ const fruits: AgentQuestion = {
   secret: false,
 };
 const strict: AgentQuestion = { ...color, id: "strict", allowOther: false };
+
+test("a recovery snapshot clears only resolved requests on the recovered computer", () => {
+  const local = questionSelectionKey("/p#1", "q");
+  const remote = questionSelectionKey("studio|/p#1", "q");
+  const resolved = questionSelectionKey("studio|/p#1", "old");
+  const choice = { picked: { color: ["Blue"] }, page: 1 };
+  for (const key of [local, remote, resolved]) saveQuestionSelection(key, choice);
+  clearResolvedQuestionSelections("studio", {
+    "studio|/p#1": { model: "m", text: "", steps: [], approvals: [], questions: [{ requestId: "q", questions: [color] }], answered: {} },
+  });
+  assert.equal(questionSelection(resolved), undefined);
+  assert.deepEqual(questionSelection(remote), choice);
+  assert.deepEqual(questionSelection(local), choice);
+  for (const key of [local, remote]) saveQuestionSelection(key, null);
+});
 
 test("a single-choice question keeps one option, and a typed answer replaces it", () => {
   let drafts: QuestionDrafts = {};

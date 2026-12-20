@@ -66,6 +66,14 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 9999 }).startDelaySeconds, 600);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: "15" }).startDelaySeconds, 10);
   assert.deepEqual(odd.computerPreferences, { studio: "prefer" });
+  assert.equal(settings.realtimeVoice, false);
+  assert.equal(settings.realtimeModel, "gpt-realtime-2.1-mini");
+  assert.equal(normalizeOrchestratorSettings({ realtimeVoice: "yes" }).realtimeVoice, false);
+  assert.deepEqual(
+    [normalizeOrchestratorSettings({ realtimeVoice: true, realtimeModel: "gpt-realtime-2.1" })].map((saved) => [saved.realtimeVoice, saved.realtimeModel]),
+    [[true, "gpt-realtime-2.1"]],
+  );
+  assert.equal(normalizeOrchestratorSettings({ realtimeModel: "gpt-4o" }).realtimeModel, "gpt-realtime-2.1-mini");
 });
 
 test("the Orchestrator name is trimmed to one line of at most 40 characters and falls back when empty", () => {
@@ -493,4 +501,15 @@ test("videos on a task or message keep a name and an absolute path, at most thre
   assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "", videos: four.slice(0, 1) }).videos, four.slice(0, 1));
   assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "" }).videos, []);
   assert.deepEqual(normalizeOrchestratorTask({ id: "t", prompt: "p", videos: four.slice(0, 2) }).videos, four.slice(0, 2));
+});
+
+test("Angelo babysits its own tasks' PRs by default, and sidebar Chats' only when the owner turns it on", () => {
+  const defaults = normalizeOrchestratorSettings({});
+  assert.equal(defaults.babysitTasks, true);
+  assert.equal(defaults.babysitSidebarChats, false);
+  assert.equal(defaults.babysitTakeOver, "idle");
+  assert.equal(defaults.babysitLearn, false);
+  const set = normalizeOrchestratorSettings({ babysitSidebarChats: true, babysitTakeOver: "now", babysitTasks: false, babysitMemory: false });
+  assert.deepEqual([set.babysitSidebarChats, set.babysitTakeOver, set.babysitTasks, set.babysitMemory], [true, "now", false, false]);
+  assert.equal(normalizeOrchestratorSettings({ babysitTakeOver: "later" }).babysitTakeOver, "idle");
 });

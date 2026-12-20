@@ -8,7 +8,7 @@ const DEFAULT_TIMING = {
   pingMs: 20_000,
   idleMs: 45_000,
   helloMs: 15_000,
-  pendingRepeatMs: 20_000,
+  pendingRepeatMs: 10_000,
   queueWaitMs: 20_000,
   backoff: [1000, 2000, 5000, 10_000, 30_000],
   serverErrorBackoff: [5000, 30_000, 60_000, 120_000, 300_000],
@@ -173,7 +173,7 @@ function startRelayHost({
   onStatus,
   timing,
   openPeer,
-  allowComputer,
+  awaitAllow,
   hooks,
   hooksOnly = false,
   diagnostics = transportDiagnostics,
@@ -194,7 +194,7 @@ function startRelayHost({
         random,
         helloMs,
         openPeer,
-        allowComputer,
+        awaitAllow,
         pendingRepeatMs,
         queueWaitMs,
         diagnostics: probe,
@@ -424,8 +424,8 @@ function startRelayHost({
   return {
     status: () => status,
     connectedKeys: () => (session && channels ? channels.keysOf(session) : []),
-    drop(key) {
-      if (session && channels) channels.dropKey(session, key);
+    drop(key, fleetOnly = false) {
+      if (session && channels) channels.dropKey(session, key, fleetOnly);
     },
     syncHooks() {
       if (session) sendHookSet(session);

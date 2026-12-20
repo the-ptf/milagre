@@ -12,6 +12,17 @@ export type PrChoice = {
 
 export const prChoiceKey = (choice: Pick<PrChoice, "number" | "cwd">) => `${choice.cwd ?? ""}#${choice.number}`;
 
+export function savedPrUrl<T extends { number: number; url: string }>(
+  rows: readonly T[],
+  number: number | undefined,
+  memberCwd: string | undefined,
+  placeOf: (row: T) => { cwd: string } | undefined,
+) {
+  const matches = rows.filter((entry) => entry.number === number && (memberCwd === undefined || placeOf(entry)?.cwd === memberCwd));
+  const row = matches.length === 1 ? matches[0] : undefined;
+  return row && /^https:\/\//i.test(row.url) ? row.url : undefined;
+}
+
 type ChatHandle = {
   send: (body: string) => Promise<boolean | "busy">;
   prefill: (text: string) => void;

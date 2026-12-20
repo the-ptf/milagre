@@ -182,10 +182,10 @@ export function formatMetric(metric: TokenUsageMetric, value: number) {
  * Mark colors per provider, stepped to pass the categorical checks (lightness band, colorblind separation, 3:1 on the
  * surface) in light and dark.
  */
-export const TOKEN_USAGE_PROVIDER_COLORS: Partial<Record<ModelProvider, string>> = { claude: "#D4704F", codex: "#6A86FF" };
+export const TOKEN_USAGE_PROVIDER_COLORS: Partial<Record<ModelProvider, string>> = { claude: "#D4704F", codex: "#6A86FF", antigravity: "#A870A8" };
 
 /** The order series stack and legends list: fixed, so a filter never repaints or reorders them. */
-export const TOKEN_USAGE_PROVIDERS: ModelProvider[] = ["claude", "codex"];
+export const TOKEN_USAGE_PROVIDERS: ModelProvider[] = ["claude", "codex", "antigravity"];
 
 /** Token categories drawn as one ink ramp, lightest for cache reads: how much ink each one mixes in, in %. */
 export const TOKEN_CATEGORY_INK: Record<keyof TokenUsageTotals["cost"], number> = { cacheRead: 22, cacheWrite: 45, input: 68, output: 90 };

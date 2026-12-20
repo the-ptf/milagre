@@ -24,7 +24,6 @@ function createAdvisorsWiring({
   ports,
   routing,
   scopeStates,
-  turnDefaults,
   browsers,
   simulators,
   simulatorToolDefinitions,
@@ -95,7 +94,11 @@ function createAdvisorsWiring({
   const advisorDelivery = require("../advisor-delivery.cjs").createAdvisorDelivery({
     store: advisorStore,
     contextFor: advisorContext,
-    isBlocked: (chatId) => isClosing() || chats.preparing.has(chatId) || Boolean(chats.runs[chatId]?.approvals.length || chats.runs[chatId]?.questions.length),
+    isBlocked: (chatId, ownPreparation) => {
+      const pending = chats.preparing.get(chatId);
+      const run = chats.runs[chatId];
+      return isClosing() || Boolean((pending && pending !== ownPreparation) || run?.approvals.length || run?.questions.length);
+    },
     send: async (chatId, message, ctx) => {
       const sent = await chats.send({
         ...ctx.settings,
@@ -140,13 +143,12 @@ function createAdvisorsWiring({
       if (executionAdvisor)
         tools.push(...require("../chat-browsers.cjs").browserToolDefinitions(record.chatId, browsers), ...simulatorToolDefinitions(record.chatId, simulators));
       advisorTransports.set(record.id, tools);
-      const sessionOptions = {
+      const baseOptions = {
         cwd: context.cwd,
         workspaceRoots: context.workspaceRoots,
         readOnlyRoots: context.readOnlyRoots,
         workspaceInstructions: context.workspaceInstructions,
         sharedLink: context.sharedLink,
-        tldrEnabled: context.settings?.tldrEnabled ?? turnDefaults.read().tldrEnabled,
         analysisOnly: !executionAdvisor,
         executionAdvisor,
         ...(executionAdvisor ? { mcpExtras: () => mcp.forSession(record.provider, record.launchIdentity.accountId ?? "default") } : {}),
@@ -156,6 +158,9 @@ function createAdvisorsWiring({
         linked: { tools, url: () => advisorMcp.url(record.id), toolsAvailable: () => {} },
         emit: send,
       };
+      // An execution advisor writes files like the Chat's agent, so it shares the Chat's scratch folder; an analysis
+      // advisor only reads.
+      const sessionOptions = executionAdvisor && agents.withChatScratch ? await agents.withChatScratch(record.chatId, baseOptions) : baseOptions;
       const session = options.createSession
         ? options.createSession(record.provider, sessionOptions)
         : createProviderSession(record.provider, sessionOptions, { version, claudeConfigDir });

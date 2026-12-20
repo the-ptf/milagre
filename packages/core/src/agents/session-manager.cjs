@@ -1,5 +1,6 @@
 const { active: activeSubagent } = require("./subagents.cjs");
 const { withBrowserOwner } = require("../browser-owner.cjs");
+const { withScratch } = require("../chat-scratch.cjs");
 const { isTerminal } = require("./events.cjs");
 const { PERMISSION_MODES, USER_DECISIONS, WorkspaceAccess, turnMode } = require("./permissions.cjs");
 const { validAnswers } = require("./questions.cjs");
@@ -24,6 +25,10 @@ function streamKey(event) {
 // period, and are replaced when they crash or the chat changes provider or working directory.
 
 const sameAmbientSecrets = (before, after) => (before?.MILAGRE_SECRETS_AMBIENT ?? null) === (after?.MILAGRE_SECRETS_AMBIENT ?? null);
+// An idle session is kept only when it was started the way this turn would start it. A scratch folder that failed
+// before and is there now (or the other way) restarts it, so its agent is told about the folder.
+const sameLaunch = (existing, { accountId, env, scratch }) =>
+  existing.accountId === accountId && sameAmbientSecrets(existing.env, env) && existing.scratch === scratch;
 class SessionManager {
   constructor({
     createSession,
@@ -32,10 +37,11 @@ class SessionManager {
     onSessionClosed = () => {},
     onTurnStarted = () => {},
     hostInstructions = () => "",
+    scratch = null,
     idleMs = IDLE_MS,
     batchMs = BATCH_MS,
   }) {
-    Object.assign(this, { createSession, send, linkedFor, onSessionClosed, onTurnStarted, hostInstructions, idleMs, batchMs });
+    Object.assign(this, { createSession, send, linkedFor, onSessionClosed, onTurnStarted, hostInstructions, scratch, idleMs, batchMs });
     this.sessions = new Map();
     this.buffers = new Map();
     this.queues = new Map();
@@ -51,6 +57,7 @@ class SessionManager {
       }
       clearTimeout(entry.idleTimer);
       const result = await entry.session.startTurn({
+        ...(request.toolGate ? { toolGate: request.toolGate } : {}),
         prompt: request.prompt,
         images: request.images,
         model: request.model,
@@ -62,7 +69,12 @@ class SessionManager {
         compactWindow: request.compactWindow ?? null,
         replies: request.replies,
         ...(request.canStart
-          ? { canStart: () => request.canStart() && (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) }
+          ? {
+              canStart: () =>
+                request.canStart() &&
+                (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) &&
+                (!request.claimStart || request.claimStart()),
+            }
           : {}),
         ...(request.guard ? { guard: request.guard } : {}),
         ...(request.rewind?.[entry.provider] ? { rewind: request.rewind[entry.provider] } : {}),
@@ -90,8 +102,9 @@ class SessionManager {
     const { chatId, provider, cwd } = request;
     // An edited message runs in a fresh process that resumes the rewound session, never in the one that saw the removed turns.
     if (request.rewind && this.sessions.has(chatId)) await this.closeEntry(chatId, this.sessions.get(chatId));
+    // Prepared on every turn, so the folder's age says when the Chat's agent last ran (see chat-scratch.cjs).
+    const scratch = await this.scratchFor(chatId);
     const existing = this.sessions.get(chatId);
-    const tldrEnabled = request.tldrEnabled !== false;
     const accountId = request.accountId ?? "default";
     const workspaceRoots = [...new Set(request.workspaceRoots ?? [])].sort();
     const sameChat =
@@ -107,9 +120,7 @@ class SessionManager {
     if (
       sameChat &&
       !existing.session.closed &&
-      ((existing.tldrEnabled === tldrEnabled && existing.accountId === accountId && sameAmbientSecrets(existing.env, request.env)) ||
-        existing.session.turnActive ||
-        busyWithoutTurn(existing))
+      (sameLaunch(existing, { accountId, env: request.env, scratch }) || existing.session.turnActive || busyWithoutTurn(existing))
     )
       return existing;
     if (background && existing.provider === provider && existing.cwd === cwd) return existing;
@@ -119,7 +130,6 @@ class SessionManager {
     const entry = {
       provider,
       cwd,
-      tldrEnabled,
       accountId,
       command: request.command,
       env: request.env,
@@ -127,21 +137,23 @@ class SessionManager {
       args: request.args,
       workspaceRoots,
       workspaceInstructions: request.workspaceInstructions,
+      scratch,
       session: null,
       idleTimer: null,
     };
-    entry.access = new WorkspaceAccess({ cwd, workspaceRoots: request.workspaceRoots, readOnlyRoots: request.readOnlyRoots });
+    // The agent writes in its scratch folder like in its Worktrees, so Auto never waits for an approval there.
+    entry.access = new WorkspaceAccess({ cwd, workspaceRoots: request.workspaceRoots, readOnlyRoots: request.readOnlyRoots, scratch });
     entry.session = this.createSession(provider, {
       cwd,
       workspaceRoots: request.workspaceRoots,
       access: entry.access,
-      workspaceInstructions: [request.workspaceInstructions, this.hostInstructions()].filter(Boolean).join("\n\n") || undefined,
+      workspaceInstructions:
+        [request.workspaceInstructions, scratch ? this.scratch.instructions(scratch) : "", this.hostLines()].filter(Boolean).join("\n\n") || undefined,
       ...(request.sharedLink ? { sharedLink: true } : {}),
       resumeId,
-      tldrEnabled,
       accountId,
       command: request.command,
-      env: withBrowserOwner(chatId, request.env),
+      env: withScratch(withBrowserOwner(chatId, request.env), scratch),
       // An ACP agent's companion binary and launch arguments, from its resolved install (Antigravity only).
       ...(request.harness ? { harness: request.harness } : {}),
       ...(request.args ? { args: request.args } : {}),
@@ -231,6 +243,43 @@ class SessionManager {
     entry.access.own(workspaceRoots, readOnlyRoots);
   }
 
+  // The computer's network addresses are best effort: a Chat starts without them when they can't be read.
+  hostLines() {
+    try {
+      return this.hostInstructions();
+    } catch {
+      return "";
+    }
+  }
+
+  /** Another agent of the Chat's (an execution advisor) gets the Chat's scratch folder the same way its own agent does. */
+  async withChatScratch(chatId, options) {
+    const scratch = await this.scratchFor(chatId);
+    if (!scratch) return options;
+    return {
+      ...options,
+      access: new WorkspaceAccess({ cwd: options.cwd, workspaceRoots: options.workspaceRoots, readOnlyRoots: options.readOnlyRoots, scratch }),
+      workspaceInstructions: [options.workspaceInstructions, this.scratch.instructions(scratch)].filter(Boolean).join("\n\n"),
+      env: withScratch(options.env, scratch),
+    };
+  }
+
+  /** Deletes a deleted Chat's scratch folder (after its agent is closed). */
+  async removeScratch(chatId) {
+    await this.scratch?.remove(chatId);
+  }
+
+  // A Chat still runs without a scratch folder when the disk refuses one: the agent just isn't told about it.
+  async scratchFor(chatId) {
+    if (!this.scratch) return null;
+    try {
+      return await this.scratch.prepare(chatId);
+    } catch (error) {
+      console.warn("Milagre couldn't prepare a Chat's scratch folder:", error.message);
+      return null;
+    }
+  }
+
   async interrupt(chatId) {
     await this.sessions.get(chatId)?.session.interrupt();
   }
@@ -247,14 +296,14 @@ class SessionManager {
 
   liftGuard(chatId) {
     const session = this.sessions.get(chatId)?.session;
-    if (!session?.guard) return false;
+    if (!session?.guard || session.guard.runner) return false;
     session.guard = null;
     return true;
   }
 
-  askApproval(chatId, request) {
+  askApproval(chatId, request, { everyMode = false } = {}) {
     const permissions = this.sessions.get(chatId)?.session.permissions;
-    return permissions ? new Promise((resolve) => permissions.add(request, resolve)) : Promise.resolve("cancelled");
+    return permissions ? new Promise((resolve) => permissions.add(request, resolve, { everyMode })) : Promise.resolve("cancelled");
   }
 
   escalationDenial(chatId, call) {
@@ -298,6 +347,12 @@ class SessionManager {
 
   isTurnActive(chatId) {
     return Boolean(this.sessions.get(chatId)?.session.turnActive);
+  }
+
+  busyChats() {
+    const busy = [];
+    for (const [chatId, entry] of this.sessions) if (!entry.session.closed && (entry.session.turnActive || busyWithoutTurn(entry))) busy.push(chatId);
+    return busy;
   }
 
   async setPermissionMode(chatId, mode) {

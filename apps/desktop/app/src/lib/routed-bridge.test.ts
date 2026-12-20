@@ -28,7 +28,6 @@ const ALLOWED: Record<string, string[]> = {
     "onComputerEvent",
     "onWorktreeRenamed",
     "setKeepAwake",
-    "syncNotifications",
     "setNotifyWhenWaiting",
     "setNotificationChime",
     "setNotificationSchedule",
@@ -63,16 +62,19 @@ const ALLOWED: Record<string, string[]> = {
     "changeOrchestratorTaskChecks",
     "messageOrchestratorTask",
     "readOrchestratorMessageImages",
+    "stopOrchestratorMessage",
     "showOrchestratorTaskInSidebar",
     "importOrchestratorMemory",
     "saveOrchestratorMemory",
     "forgetOrchestratorMemory",
     "openOrchestratorAssistant",
     "warmOrchestratorCall",
+    "resolveIdea",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
   // A call with the Orchestrator is this Mac's too: its microphone, speech detection, Whisper and voice.
   "components/orchestrator/useVoiceCall.ts": ["voiceStatus", "prepareVoice", "cancelSpeech", "warmOrchestratorCall", "dictation", "voice"],
+  "components/orchestrator/useRealtimeCall.ts": ["startRealtimeCall", "runRealtimeTool", "recordRealtimeTurn", "warmOrchestratorCall"],
   "lib/call-voice.ts": ["speakLine"],
   "components/settings/OrchestratorSettings.tsx": ["readOrchestratorComputers"],
   "components/settings/OrchestratorProjectsSettings.tsx": ["readOrchestratorProjects"],
@@ -109,6 +111,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/Settings.tsx": ["listRecentProjects"],
   "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
+  "components/settings/FleetDevicesPage.tsx": ["computers"],
   "components/settings/DevicesSettings.tsx": [
     "onPhoneStatus",
     "getPhoneStatus",
@@ -143,7 +146,7 @@ const ALLOWED: Record<string, string[]> = {
   // Canvas Links are this Mac's own, like the canvas.
   "components/sidebar/SidebarLinks.tsx": ["onLinksChanged"],
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
-  "components/ComputerAllowPrompt.tsx": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
+  "lib/use-pending-devices.ts": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
   // The update pill updates this computer's own app and CLIs.
   "components/UpdateNotice.tsx": [
     "onUpdateState",
@@ -199,6 +202,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/settings/SecretDialogs.tsx": ["secrets"],
   "components/settings/LoginDialogs.tsx": ["secrets"],
   "components/settings/SecretSharing.tsx": ["secrets"],
+  "components/settings/RealtimeVoiceSettings.tsx": ["secrets"],
   "components/settings/SecretFields.tsx": ["getPathForFile"],
   "components/terminal/TerminalPanel.tsx": ["onCloseFocusedTerminal", "setTerminalFocused"],
   "components/SkillsSettings.tsx": ["openSkill", "revealSkill"],
@@ -227,6 +231,8 @@ const ALLOWED: Record<string, string[]> = {
   "lib/remote-delegation.ts": ["readRemoteDelegationEnabled", "saveRemoteDelegationEnabled", "onRemoteDelegationEnabledChanged"],
   // This Mac's own Babysit PRs settings, which its daemon's poller follows.
   "lib/babysit-settings.ts": ["readBabysitSettings", "saveBabysitSettings", "onBabysitSettings"],
+  // What this window shows, for this Mac's own notifications.
+  "lib/notification-sync.ts": ["syncNotifications"],
   "lib/terminal-sessions.ts": ["setTerminalFocused"],
   "lib/terminal-registry.ts": ["setTerminalFocused"],
   // The microphone is on this computer: Whisper transcribes here whichever computer the Chat is on.

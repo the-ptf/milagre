@@ -18,7 +18,14 @@ function chatLine(chat, replyChars) {
   return `- Chat ${chat.ref} "${clip(chat.title, 80)}" · ${chat.provider ?? "agent"} · ${STATUS[chat.status] ?? chat.status}${background}${receiveOnly}${reply}`;
 }
 
+function remoteBlock(side) {
+  const head = side.worktree ? `## ${side.project} on ${side.computer} · worktree ${side.worktree}` : `## All of ${side.project} on ${side.computer}`;
+  const ask = side.worktree ? `worktree "${side.worktree}"` : `computer "${side.computer}" and one of its Worktrees from linked_overview`;
+  return `${head}\n- On another computer: its Chats and files can't be read from here. To ask its agent, delegate with ${ask}.`;
+}
+
 function sideBlock(side, chats, omitted, caps) {
+  if (side.remote) return remoteBlock(side);
   const diff = side.diff ? ` · +${side.diff.added} −${side.diff.removed}` : "";
   const lines = [`## ${side.project} · branch ${side.branch} · worktree ${side.worktree}${diff}`];
   lines.push(...chats.map((chat) => chatLine(chat, caps.reply)));
@@ -65,4 +72,14 @@ function buildLinkedSummary(sides, caps = CAPS) {
   ].join("\n");
 }
 
-module.exports = { CAPS, buildLinkedSummary, clip };
+const LISTED_REMOTE_WORKTREES = 3;
+
+function remoteProjectLines(project) {
+  const worktrees = project.worktrees ?? [];
+  const line = (worktree) => `  - ${project.name} / ${worktree.branch}: worktree ${worktree.path}`;
+  if (worktrees.length <= LISTED_REMOTE_WORKTREES) return worktrees.map(line);
+  const main = worktrees.find((worktree) => worktree.path === project.path) ?? worktrees[0];
+  return [`${line(main)} (and ${worktrees.length - 1} other Worktrees; newWorktree starts a fresh one)`];
+}
+
+module.exports = { CAPS, buildLinkedSummary, clip, remoteProjectLines };

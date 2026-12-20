@@ -1,3 +1,5 @@
+import { isBrainChat } from "@milagre/shared/chats";
+import type { AgentSession } from "@milagre/shared/model";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages.ts";
 import type { MenuSection } from "./primitives/menu.ts";
 
@@ -8,11 +10,6 @@ export const OPEN_TABS = "open-tabs";
 export type Slot = "pr" | typeof OPEN_PARADISE | typeof OPEN_ARTIFACT | typeof OPEN_BROWSER | typeof OPEN_TABS;
 export type Slots = { shown: Slot[]; overflow: Slot[] };
 
-/**
- * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
- * shows the first two, moving the rest (and Tabs while only one is open) into the ⋯ menu; elsewhere Tabs, Browser and the PR
- * each keep a button.
- */
 export function chatHeaderSlots(input: {
   phone: boolean;
   pr: boolean;
@@ -21,29 +18,31 @@ export function chatHeaderSlots(input: {
   tabs: boolean;
   tabCount: number;
   close?: boolean;
+  column?: boolean;
 }): Slots {
   const pick = (pairs: [boolean, Slot][]) => pairs.filter(([on]) => on).map(([, slot]) => slot);
   const page = (id: Slot) => input.pages.some((item) => item.id === id);
-  if (!input.phone)
+  if (!input.phone || input.column)
     return {
       shown: pick([
         [input.tabs, OPEN_TABS],
         [input.browser, OPEN_BROWSER],
         [input.pr, "pr"],
+        [!!input.column && page(OPEN_PARADISE), OPEN_PARADISE],
+        [!!input.column && page(OPEN_ARTIFACT), OPEN_ARTIFACT],
       ]),
       overflow: [],
     };
   const ranked = pick([
+    [input.tabs, OPEN_TABS],
     [input.pr, "pr"],
     [page(OPEN_PARADISE), OPEN_PARADISE],
     [page(OPEN_ARTIFACT), OPEN_ARTIFACT],
     [input.browser, OPEN_BROWSER],
-    [input.tabs && input.tabCount > 1, OPEN_TABS],
   ]);
-  const lone = pick([[input.tabs && input.tabCount <= 1, OPEN_TABS]]);
   const extra = Number(!!input.close);
   const fit = PHONE_HEADER_SLOTS - extra;
-  return { shown: ranked.slice(0, fit), overflow: [...ranked.slice(fit), ...lone] };
+  return { shown: ranked.slice(0, fit), overflow: ranked.slice(fit) };
 }
 
 /** The ⋯ menu without the pages and items that have a button or empty sections, and with the overflowed actions at the top. */
@@ -69,7 +68,7 @@ export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: numbe
 /** The Chat info the phone title opens: rename, the changes, the branch and the PR. */
 export function chatInfoSection(input: {
   phone: boolean;
-  hasChat: boolean;
+  chat: Pick<AgentSession, "orchestrator"> | null | undefined;
   home: boolean;
   diff: { added: number; removed: number } | null | undefined;
   branch: string;
@@ -77,7 +76,7 @@ export function chatInfoSection(input: {
 }): MenuSection[] {
   if (!input.phone) return [];
   const items: MenuSection["items"] = [
-    ...(input.hasChat ? [{ id: "rename", title: "Rename", systemImage: "pencil" }] : []),
+    ...(input.chat && !isBrainChat(input.chat) ? [{ id: "rename", title: "Rename", systemImage: "pencil" }] : []),
     ...(input.home
       ? []
       : [

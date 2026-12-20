@@ -8,6 +8,7 @@ import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 import { searchSettings, type SettingsSearchEntry, type SettingsSearchHit } from "@milagre/shared/settings-search";
+import { ANGELO_SETTINGS_PAGES } from "./orchestrator-pages.ts";
 import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue.ts";
 
 /**
@@ -15,6 +16,7 @@ import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue
  * a page of the connected Mac's settings (hidden with none connected), "ipad" for one only an iPad shows.
  */
 export const SETTINGS_PAGES = {
+  fleet: { title: "Fleet" },
   computers: { title: "Computers" },
   routines: { title: "Routines", needs: "computer" },
   appearance: { title: "Appearance" },
@@ -22,6 +24,7 @@ export const SETTINGS_PAGES = {
   voice: { title: "Voice" },
   "dictation-language": { title: "Dictation language" },
   "dictation-model": { title: "Speech model" },
+  "meta-glasses": { title: "Meta glasses", needs: "glasses" },
   notifications: { title: "Notifications" },
   "browser-settings": { title: "Browser" },
   archived: { title: "Archived Chats" },
@@ -36,7 +39,7 @@ export const SETTINGS_PAGES = {
   worktrees: { title: "Worktrees", needs: "computer" },
   "babysit-prs": { title: "Babysit PRs", needs: "computer" },
   "orchestrator-settings": { title: "Angelo", needs: "computer" },
-  "orchestrator-memory": { title: "Angelo memory", needs: "computer" },
+  ...ANGELO_SETTINGS_PAGES,
   "phone-sharing": { title: "Phone & sharing", needs: "computer" },
   simlock: { title: "Simlock devices", needs: "computer" },
   "this-mac": { title: "This computer", needs: "computer" },
@@ -44,7 +47,7 @@ export const SETTINGS_PAGES = {
   experimental: { title: "Church" },
   "design-system": { title: "Design system" },
   keybindings: { title: "Keybindings", needs: "ipad" },
-} as const satisfies Record<string, { title: string; needs?: "computer" | "ipad" }>;
+} as const satisfies Record<string, { title: string; needs?: "computer" | "ipad" | "glasses" }>;
 
 export type SettingsRoute = keyof typeof SETTINGS_PAGES;
 
@@ -76,6 +79,11 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Live Activities",
     keywords: "lock screen dynamic island show in live activities questions only",
   },
+  {
+    page: "notifications",
+    title: "Hide Chat titles in widgets",
+    keywords: "widget home screen lock screen privacy private names",
+  },
 
   { page: "appearance", title: "Mode", keywords: "light dark system theme" },
   { page: "appearance", title: "App icon", keywords: "home screen icon alternate dawn black white sunset aurora glass 8-bit pixel" },
@@ -99,6 +107,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Text and motion",
     description: "Additions and deletions, including change counts.",
     keywords: "green red colorblind",
+  },
+  {
+    page: "appearance",
+    title: "Composer",
+    group: "Text and motion",
+    description: "Compact keeps the prompt on one row until it wraps.",
+    keywords: "prompt input compact expanded one row",
   },
   {
     page: "appearance",
@@ -222,6 +237,8 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Fix-up model",
     keywords: "correction automatic haiku codex gemini kiro",
   },
+  { page: "meta-glasses", title: "Glasses mode", keywords: "meta oakley ray-ban bluetooth glasses headset temple tap hands-free push to talk" },
+  { page: "meta-glasses", title: "Turn microphone off after", keywords: "glasses background lock standby time limit orange dot battery" },
   { page: "voice", title: "Enable dictation", keywords: "voice microphone hide disable speech to text shortcut" },
   { page: "voice", title: "Spoken symbols", keywords: "dictation backticks inline code insert newline" },
   {
@@ -246,6 +263,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "This iPhone",
     keywords: "device phone name",
   },
+  { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
   {
     page: "experimental",
@@ -328,56 +346,73 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     keywords: "orchestrator router one box route prompt project model account subchat board church",
   },
   {
-    page: "orchestrator-settings",
+    page: "orchestrator-settings/stepping-into-chats",
     title: "Suggest separate work in Chats",
-    group: "Stepping into Chats",
     keywords: "suggest separate work opt in interventions scope",
   },
-  { page: "orchestrator-settings", title: "Which Chats", group: "Stepping into Chats", keywords: "suggest separate work opt in interventions scope" },
-  { page: "orchestrator-settings", title: "Name", group: "Look", keywords: "rename orchestrator" },
-  { page: "orchestrator-settings", title: "Mascot color", group: "Look", keywords: "pebble avatar" },
-  { page: "orchestrator-settings", title: "Mascot avatar", group: "Look", keywords: "pebble shape open bot avatar" },
-  { page: "orchestrator-settings", title: "Language", group: "Voice calls", keywords: "call talk voice speak" },
-  { page: "orchestrator-settings", title: "Voice", group: "Voice calls", keywords: "call talk kokoro speak" },
-  { page: "orchestrator-settings", title: "Speed", group: "Voice calls", keywords: "call talking speed" },
+  { page: "orchestrator-settings/stepping-into-chats", title: "Which Chats", keywords: "suggest separate work opt in interventions scope" },
   {
-    page: "orchestrator-settings",
+    page: "orchestrator-settings/stepping-into-chats",
+    title: "Babysit PRs from sidebar Chats",
+    keywords: "babysit pull request heartbeat tray quiet hand off",
+  },
+  { page: "orchestrator-settings/stepping-into-chats", title: "Take over", keywords: "babysit idle ask right away" },
+  { page: "orchestrator-settings/babysitting", title: "Babysit PRs from Angelo's tasks", keywords: "babysit task pull requests" },
+  { page: "orchestrator-settings/babysitting", title: "Use my memory", keywords: "babysit memory preferences" },
+  { page: "orchestrator-settings/babysitting", title: "Learn from babysitting", keywords: "babysit memory learn review comments answers" },
+  { page: "orchestrator-settings/babysitting", title: "Tell me when a PR is ready", keywords: "babysit notify merge ready" },
+  { page: "orchestrator-settings/look", title: "Name", keywords: "rename orchestrator" },
+  { page: "orchestrator-settings/look", title: "Mascot color", keywords: "pebble avatar" },
+  { page: "orchestrator-settings/look", title: "Mascot avatar", keywords: "pebble shape open bot avatar" },
+  { page: "orchestrator-settings/voice-calls", title: "Language", keywords: "call talk voice speak" },
+  { page: "orchestrator-settings/voice-calls", title: "Voice", keywords: "call talk kokoro speak" },
+  { page: "orchestrator-settings/voice-calls", title: "Speed", keywords: "call talking speed" },
+  { page: "orchestrator-settings/voice-calls", title: "Realtime voice", keywords: "openai realtime gpt fast api key" },
+  { page: "orchestrator-settings/ideas", title: "Suggest follow-ups after my tasks", keywords: "ideas related work suggestions" },
+  {
+    page: "orchestrator-settings/ideas",
+    title: "Scout my Projects every morning",
+    keywords: "ideas daily scout morning ci pull requests issues",
+  },
+  { page: "orchestrator-settings/ideas", title: "At most", keywords: "ideas per day limit noise" },
+  { page: "orchestrator-settings/ideas", title: "Quiet hours", keywords: "ideas night wait notify" },
+  { page: "orchestrator-settings/ideas", title: "Notify me about ideas", keywords: "ideas notification push" },
+  { page: "orchestrator-settings/ideas", title: "Bring them up on calls and in Glasses mode", keywords: "ideas voice call speak" },
+  {
+    page: "orchestrator-settings/routing",
     title: "Router model",
-    group: "Routing",
     description: "Reads your prompt, notes and Project hints, on your account",
   },
   {
-    page: "orchestrator-settings",
+    page: "orchestrator-settings/routing",
     title: "Assistant model",
-    group: "Routing",
     description: "Answers with your Connectors, the web or files",
     keywords: "connectors tools web own chat",
   },
-  { page: "orchestrator-settings", title: "When no Project fits", group: "Routing", keywords: "ask me best guess" },
-  { page: "orchestrator-settings", title: "Account", group: "Routing", keywords: "least used today project's account limit" },
-  { page: "orchestrator-settings", title: "Use other computers", group: "Computers", keywords: "load balancing room cpu memory" },
-  { page: "orchestrator-settings", title: "Required outcome", group: "Starting tasks", keywords: "done pull request PR created merged agent finished" },
+  { page: "orchestrator-settings/routing", title: "When no Project fits", keywords: "ask me best guess" },
+  { page: "orchestrator-settings/routing", title: "Account", keywords: "least used today project's account limit" },
+  { page: "orchestrator-settings/computers", title: "Use other computers", keywords: "load balancing room cpu memory" },
+  { page: "orchestrator-settings/starting-tasks", title: "Required outcome", keywords: "done pull request PR created merged agent finished" },
   {
-    page: "orchestrator-settings",
+    page: "orchestrator-settings/starting-tasks",
     title: "Start tasks on their own",
-    group: "Starting tasks",
     keywords: "auto start automatic manual confirm start now countdown",
   },
-  { page: "orchestrator-settings", title: "Wait before starting", group: "Starting tasks", keywords: "start delay countdown brief start now cancel seconds" },
-  { page: "orchestrator-settings", title: "Permission mode", group: "Starting tasks", keywords: "task approval ask auto full permissions default" },
-  { page: "orchestrator-settings", title: "Answer threads for me", group: "Autopilot", keywords: "autopilot ask me first off approvals questions" },
+  { page: "orchestrator-settings/starting-tasks", title: "Wait before starting", keywords: "start delay countdown brief start now cancel seconds" },
+  { page: "orchestrator-settings/starting-tasks", title: "Permission mode", keywords: "task approval ask auto full permissions default" },
+  { page: "orchestrator-settings/autopilot", title: "Answer threads for me", keywords: "autopilot ask me first off approvals questions" },
   {
-    page: "orchestrator-settings",
+    page: "orchestrator-settings/autopilot",
     title: "Time to veto",
-    group: "Autopilot",
     description: "How long it waits when unsure, so you can step in",
   },
-  { page: "orchestrator-memory", title: "Learn from the conversation", group: "Memory", keywords: "remember preferences decisions learn" },
-  { page: "orchestrator-memory", title: "Read again", group: "Memory", keywords: "import notes claude code codex antigravity kiro" },
-  { page: "orchestrator-memory", title: "Forget everything", group: "Memory", keywords: "memory notes reset" },
-  { page: "orchestrator-settings", title: "Keep task Subchats out of the sidebar", group: "Sidebar and notifications", keywords: "hide task chats" },
-  { page: "orchestrator-settings", title: "Notify me when a task needs me", group: "Sidebar and notifications", keywords: "push alerts" },
-  { page: "orchestrator-settings", title: "Show the board", group: "Sidebar and notifications", keywords: "collapse hide running needs you in review done" },
+  { page: "orchestrator-settings/memory", title: "Learn from the conversation", keywords: "remember preferences decisions learn" },
+  { page: "orchestrator-settings/memory", title: "Read again", keywords: "import notes claude code codex antigravity kiro" },
+  { page: "orchestrator-settings/memory", title: "Forget everything", keywords: "memory notes reset" },
+  { page: "orchestrator-settings/sidebar", title: "Keep task Subchats out of the sidebar", keywords: "hide task chats" },
+  { page: "orchestrator-settings/sidebar", title: "Open Today links on GitHub", keywords: "needs you pull requests PR issues default browser" },
+  { page: "orchestrator-settings/sidebar", title: "Notify me when a task needs me", keywords: "push alerts" },
+  { page: "orchestrator-settings/sidebar", title: "Show the board", keywords: "collapse hide running needs you in review done" },
 
   {
     page: "simlock",
@@ -514,9 +549,14 @@ const SEARCH_ITEMS: readonly PhoneSettingsItem[] = [
  * The Settings pages and rows matching `query`, best first, as the Settings search and the Chats search list them. A page
  * of the connected Mac's settings counts only with one connected, and Keybindings only on an iPad, as on the list.
  */
-export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
+export function searchPhoneSettings(
+  query: string,
+  shows: { connected: boolean; ipad: boolean; fleet?: boolean; glasses?: boolean },
+): SettingsSearchHit<PhoneSettingsItem>[] {
   const shown = (route: SettingsRoute) => {
+    if (route === "fleet") return shows.fleet === true;
     const needs: string | undefined = (SETTINGS_PAGES[route] as { needs?: string }).needs;
+    if (needs === "glasses") return shows.glasses === true;
     return needs === "computer" ? shows.connected : needs === "ipad" ? shows.ipad : true;
   };
   return searchSettings(

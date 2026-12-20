@@ -6,18 +6,7 @@ import { setBarControlsWidth, useWindowChrome } from "../lib/window-chrome";
 import { ResizeHandle } from "./primitives/ResizeHandle";
 import { useProjectImages } from "../lib/project-images";
 
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Add01Icon,
   BubbleChatIcon,
@@ -55,7 +44,8 @@ import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { groupByOrigin } from "@milagre/shared/project-origin";
 import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { UndoToasts } from "./UndoToasts";
-import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
+import { SidebarLinksProvider } from "./sidebar/SidebarLinks";
+import { useLinkProjects } from "./sidebar/link-projects";
 import { updateSettings, useSettings } from "../lib/settings";
 import { useChatPlacement } from "../lib/chat-pins";
 import { SettingsButton } from "./sidebar/SettingsButton";
@@ -81,7 +71,7 @@ import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
 import { settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
-import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
+import { jumpChatRows, railFamilies, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
@@ -89,7 +79,7 @@ import { sidebarModes, splitGroupRows } from "../lib/sidebar-modes";
 import { ScopeMenuItem, ScopeHeader, ScopeBody } from "./sidebar/ScopeHeader";
 import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, PinnedArea } from "./sidebar/ChatLists";
 import { dragScopeHeader } from "./sidebar/scope-drag";
-import { foldTabRows, frontChat, isRowOf, reopenFromDone, snoozedRows, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
+import { foldTabRows, isRowOf, reopenFromDone, snoozedRows, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
@@ -138,7 +128,6 @@ type SidebarNavProps = {
   onScopeArchive?: (scopeKey: string, id: string, mode: ArchiveMode, plan: ArchivePlan, together?: string[]) => Promise<unknown>;
   archivingChats?: ReadonlySet<string>;
   onHoverChat?: (scopeKey: string, id: string) => void;
-  onAskChat?: (scopeKey: string, id: string, message: { body: string; prompt: string }) => Promise<unknown>;
 };
 
 const NO_CHAT_ACTIONS: ChatRowActions = {};
@@ -260,7 +249,6 @@ export default memo(function SidebarNav({
   archivingChats,
   onHoverChat,
   onNewChatInScope,
-  onAskChat,
 }: SidebarNavProps) {
   const keys = useSidebarKeys();
   const currentKey = selectedLink ? `milagre-link:${selectedLink.id}` : (projectPath ?? "");
@@ -329,12 +317,12 @@ export default memo(function SidebarNav({
   const [resizing, setResizing] = useState(false);
   const [namedLinks, setNamedLinks] = useState(() => lastLists.links);
   const [registeredProjects, setRegisteredProjects] = useState(() => lastLists.registered);
+  const linkProjects = useLinkProjects(registeredProjects, computers, remote.scopes);
   const [recentProjects, setRecentProjects] = useState(() => lastLists.recent);
   const [recentLoaded, setRecentLoaded] = useState(() => lastLists.recentLoaded);
   const scopeOrder = useRef<string[]>(lastLists.order ?? readScopeOrder());
   const showHints = useShortcutHints() && hintsEnabled;
 
-  const pickChat = useCallback((item: SidebarRecent) => onPick?.(frontChat(item), item.label, item.prompt), [onPick]);
   const workspace = { name: workspaceName, image: workspaceImage, monogram: workspaceName.trim().slice(0, 1).toUpperCase() || "M" };
   const projects = projectPath
     ? projectRows({ recent: recentProjects, currentPath: projectPath, currentName: workspaceName })
@@ -463,7 +451,10 @@ export default memo(function SidebarNav({
   );
   useEffect(() => rememberScopeRows(currentKey, recents), [currentKey, recents]);
   const marks = useMemo(() => runMarkSets(runningKeys, waitingKeys, askingKeys), [runningKeys, waitingKeys, askingKeys]);
-  const { withBeats, actionsFor, pickerFor, hoverFor } = useScopeRowHandles({
+  const { withBeats, actionsFor, pickChat, pickerFor, openRailChat, hoverFor } = useScopeRowHandles({
+    currentKey,
+    recents,
+    onPick,
     scopeStates,
     scopeChatActions,
     onScopeArchiveCheck,
@@ -489,8 +480,7 @@ export default memo(function SidebarNav({
     scopeRowCache.current.set(cacheKey, rows);
     return rows;
   };
-  const linkProjectIdOf = (key: string | undefined) =>
-    key && !key.startsWith("milagre-link:") && !isRemoteKey(key) ? (registeredProjects.find((project) => project.path === key)?.id ?? null) : null;
+  const linkProjectIdOf = (key: string | undefined) => linkProjects.of(key)?.projectId ?? null;
   const groups = buildGroups
     ? scopes.map((scope) => {
         const current = scope.key === currentKey;
@@ -631,20 +621,11 @@ export default memo(function SidebarNav({
     if (key.startsWith("milagre-link:")) onSwitchLink?.(key.slice("milagre-link:".length));
     else onSwitchProject?.(key);
   };
-  const openRailChat = (key: string, id: string) => {
-    if (key === currentKey) {
-      const item = recents.find((row) => row.id === id);
-      if (item) pickChat(item);
-    } else onOpenScopeChat?.(key, id);
-  };
-  const currentLinkId = selectedLink ? null : linkProjectIdOf(projectPath);
-  const linkScopes: LinkScopeChats[] = showAll
-    ? groups.flatMap(({ scope, list, pinned, rest }) =>
-        list.linkProjectId ? [{ scopeKey: scope.key, projectId: list.linkProjectId, projectName: scope.name, rows: [...pinned, ...rest] }] : [],
-      )
-    : currentLinkId && projectPath
-      ? [{ scopeKey: projectPath, projectId: currentLinkId, projectName: workspaceName, rows: recents }]
-      : [];
+  const linkScopes = showAll
+    ? groups.flatMap(({ scope, list, pinned, rest }) => (list.linkProjectId ? linkProjects.scope(scope.key, scope.name, [...pinned, ...rest]) : []))
+    : selectedLink
+      ? []
+      : linkProjects.scope(projectPath, workspaceName, recents);
   const anyPinned = groups.some((group) => group.pinned.length > 0) || homeGroups.some((group) => group.pinned.length > 0);
   const doneEntries: DoneEntry[] = (
     showAll
@@ -808,11 +789,11 @@ export default memo(function SidebarNav({
       ).map((chat) => (offlineHomes.has(chat.scopeKey) ? { ...chat, offline: true } : chat))
     : [];
   const railItems: RailScope[] | null = railByChat
-    ? [
+    ? railFamilies([
         ...homeGroups.flatMap(({ key, pinned }) => pinned.map((row) => ({ scopeKey: key, row }))),
         ...groups.flatMap(({ scope, pinned }) => pinned.map((row) => ({ scopeKey: scope.key, row }))),
         ...flatChats,
-      ].map(({ scopeKey, row }) => {
+      ]).map(({ scopeKey, row, family }) => {
         const scope = scopes.find((item) => item.key === scopeKey);
         const current = scopeKey === currentKey;
         const hintIndex = current && showHints ? jumpIds.indexOf(row.id) : -1;
@@ -820,9 +801,9 @@ export default memo(function SidebarNav({
           key: `${scopeKey}#${row.id}`,
           name: scope?.name ?? CHATS_GROUP_LABEL,
           icon: scope ? scopeIcon(scope, current) : <Icon icon={BubbleChatIcon} size={18} />,
-          current: current && (activeId !== undefined ? isRowOf(row, activeId) : false),
-          status: railLive([row]).status,
-          chats: [row],
+          current: current && activeId !== undefined && family.some((item) => isRowOf(item, activeId)),
+          status: railLive(family).status,
+          chats: family,
           chat: { scopeKey, id: row.id },
           shortcutHint: hintIndex >= 0 && hintIndex < 9 ? keys.jump(hintIndex) : undefined,
         };
@@ -1175,9 +1156,9 @@ export default memo(function SidebarNav({
             onScroll={(event) => {
               if (event.currentTarget.isConnected && restoreScroll.current === null) scrollPositions.set(scrollKey, event.currentTarget.scrollTop);
             }}
-            className="sidebar-scroll flex-1 overflow-x-hidden"
+            className="sidebar-scroll scroll-fade-painted flex-1 overflow-x-hidden"
           >
-            <SidebarLinksProvider scopes={linkScopes} projects={registeredProjects} onAskChat={onAskChat}>
+            <SidebarLinksProvider scopes={linkScopes} projects={linkProjects.projects} computers={linkProjects.computers}>
               {showAll ? (
                 <>
                   <PinnedArea anyPinned={anyPinned} label={!oneList}>

@@ -20,6 +20,8 @@ npm install --global milagre
 milagre --version
 ```
 
+The [`milagre` npm package](https://www.npmjs.com/package/milagre) is published with every stable desktop release and carries the same version. Update with `npm install --global milagre@latest`.
+
 ## Quick start
 
 1. Start the server. It stays in the foreground and prints a pairing link, plus a QR code in an interactive terminal.
@@ -29,11 +31,11 @@ milagre --version
    ```
 
 2. Pair a device. On a phone, scan the QR from Milagre's pairing screen. On another desktop, open Settings › Phone & sharing › Add computer and paste the link.
-3. Approve a desktop from a second terminal on the server:
+3. Approve a desktop from a second terminal on the server. Check that the code `pending` lists is the one the desktop shows:
 
    ```sh
    milagre devices pending
-   milagre devices allow KEY
+   milagre devices allow CODE
    ```
 
 4. Check on it, and stop it when you're done. Stopping saves running work.

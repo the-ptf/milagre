@@ -41,15 +41,16 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, c
     },
     orchestratorSend: async ({ prompt, replyTo, analysis, execution, requestId }, assertActive, context) => {
       assertActive();
-      const grant = execution ? await executionGrant(context, callerMode, assertActive) : null;
+      const grant = execution || context?.caller ? await executionGrant(context, callerMode, assertActive) : null;
       const options = {
         ...(replyTo ? { replyTo } : {}),
         ...(analysis ? { analysis } : {}),
         ...(execution ? { execution } : {}),
         ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
       };
-      if (!execution) return send(prompt, options, grant);
-      const handoff = { key: handoffKey(context, requestId, prompt), requestAccess: accessAsk(context, requestScope, assertActive) };
+      const requestAccess = accessAsk(context, requestScope, assertActive);
+      if (!execution) return requestAccess ? send(prompt, options, grant, { key: null, requestAccess, wait: false }) : send(prompt, options, grant);
+      const handoff = { key: handoffKey(context, requestId, prompt), requestAccess };
       const task = await send(prompt, options, grant, handoff);
       if (task?.state === "failed") throw new Error(`The task did not start: ${task.error ?? "Angelo couldn't start it."}`);
       return task;
@@ -91,9 +92,15 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
     ),
     read(
       "orchestrator_tasks",
-      "List Angelo's tasks with each one's prompt, Project, role, model, account, computer, required outcome and routing state. Empty while Angelo is off in Settings › Church.",
-      {},
-      () => host.orchestratorTasks(),
+      "List Angelo's tasks with each one's prompt, Project, role, model, account, computer, required outcome and routing state: the newest 30 unless limit says otherwise, prompts cut at 1,000 characters. Pass taskId for one task in full. Empty while Angelo is off in Settings › Church.",
+      { taskId: z.string().min(1).optional(), limit: z.number().int().min(1).max(200).default(30) },
+      async ({ taskId, limit }) => {
+        const tasks = await host.orchestratorTasks();
+        if (taskId) return tasks.find((task) => task.id === taskId) ?? null;
+        const clip = (text) => (typeof text === "string" && text.length > 1000 ? `${text.slice(0, 1000)}…` : text);
+        const shown = tasks.slice(-limit).map((task) => ({ ...task, prompt: clip(task.prompt), request: clip(task.request) }));
+        return { tasks: shown, ...(tasks.length > limit ? { more: tasks.length - limit } : {}) };
+      },
     ),
     read(
       "orchestrator_conversation",

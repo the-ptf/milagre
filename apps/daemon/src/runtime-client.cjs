@@ -305,7 +305,7 @@ async function connectDesktopRuntime(options) {
   attach(client);
   if (hostOutdated) emit("runtime:connection", connectedState());
 
-  async function stopHost(connection, message) {
+  async function stopHost(connection, message, args = []) {
     let deadline;
     let onClose;
     const stopped = new Promise((resolve, reject) => {
@@ -314,7 +314,7 @@ async function connectDesktopRuntime(options) {
       deadline = setTimeout(() => reject(new Error(message)), 30000);
     });
     try {
-      await Promise.all([connection.call("daemon:stop"), stopped]);
+      await Promise.all([connection.call("daemon:stop", args), stopped]);
     } finally {
       clearTimeout(deadline);
       if (onClose) connection.off("close", onClose);
@@ -383,7 +383,7 @@ async function connectDesktopRuntime(options) {
         const connection = client;
         hostStopped = true;
         try {
-          await stopHost(connection, "The host has not stopped. The update was not installed.");
+          await stopHost(connection, "The host has not stopped. The update was not installed.", [{ forUpdate: true }]);
         } catch (error) {
           if (client === connection) hostStopped = false;
           throw error;

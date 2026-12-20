@@ -35,7 +35,10 @@ export function LoopFields({
   set: (patch: Partial<FlowLoopStep>) => void;
 }) {
   const flat = flattenSteps(steps).map((entry) => entry.step);
-  const targets = flat.slice(0, flat.findIndex((item) => item.id === step.id));
+  const targets = flat.slice(
+    0,
+    flat.findIndex((item) => item.id === step.id),
+  );
   const targetOptions: SelectOption<string>[] = targets.map((item) => ({ value: item.id, label: item.name || item.id }));
   if (!step.to) targetOptions.unshift({ value: "", label: "Choose a step", disabled: true });
   else if (!targets.some((item) => item.id === step.to)) targetOptions.unshift({ value: step.to, label: `${step.to} (not before this step)` });

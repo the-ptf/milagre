@@ -58,6 +58,7 @@ import { Icon, type IconData } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, SheetHeader, Toggle, useStyles } from "../ui";
 import { useTheme } from "../theme";
+import { valueOptions } from "../flow-looks";
 import { LoopFields } from "../flow-loop-fields";
 
 const DEFAULT = "__default";
@@ -529,7 +530,7 @@ function IfFields({ step, fields, onChange }: { step: FlowIfStep; fields: FlowRe
   const { colors } = useTheme();
   const set = (patch: Partial<FlowIfStep>) => onChange({ ...step, ...patch });
   const field = fields.find((item) => item.ref === step.field);
-  const options = field?.type === "choice" ? (field.choices ?? []) : field?.type === "yes-no" ? ["yes", "no"] : [];
+  const options = valueOptions(field);
   return (
     <>
       <Label text="Test" />
@@ -570,10 +571,10 @@ function IfFields({ step, fields, onChange }: { step: FlowIfStep; fields: FlowRe
           <PullDown
             label="Value"
             title="Value"
-            sections={[{ items: options.map((option) => ({ id: option, title: option, checked: option === step.value })) }]}
+            sections={[{ items: options.map((option) => ({ ...option, checked: option.id === step.value })) }]}
             onSelect={(value) => set({ value })}
           >
-            <Row icon={TextIcon} label="Value" value={step.value || "Choose"} />
+            <Row icon={TextIcon} label="Value" value={options.find((option) => option.id === step.value)?.title ?? (step.value || "Choose")} />
           </PullDown>
         ) : (
           <Row icon={TextIcon} label="Value">

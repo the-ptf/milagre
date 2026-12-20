@@ -221,7 +221,14 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const hook = useRpc<Hook>(routine?.trigger.kind === "webhook" && client ? client : null, "routines:hook", [routine?.id ?? ""]);
   const resolved = resolveForm(form, linearOptions, projectPath);
   const blocked = !client || !!routines.unavailable || saving;
-  const navigation = useFormSteps(id, resolved, routine, flow, blocked, skills.map((skill) => skill.name));
+  const navigation = useFormSteps(
+    id,
+    resolved,
+    routine,
+    flow,
+    blocked,
+    skills.map((skill) => skill.name),
+  );
   const { step, validation, editStep } = navigation;
   const [headerFor, setHeaderFor] = useState("");
   if (hook.data && routine && loadedFor === routine.id && headerFor !== routine.id) {

@@ -44,6 +44,8 @@ window.resumeSaves = [];
 window.resumeCalls = [];
 window.failResume = false;
 window.milagre = Object.freeze({
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [],
   listAccounts: async () => ({ providers: [{ provider: "claude", selectedId: "default", accounts: [account("default")] }] }),
   accountAction: async () => ({ providers: [] }),

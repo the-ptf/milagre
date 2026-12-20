@@ -37,13 +37,11 @@ function registerChatControls({
   bugReports,
   canvasChatModes,
   chatSecrets,
+  mergeApproval,
   linked,
   subchatEscalation,
 }) {
-  commands.handle("agent:interrupt", async (_event, chatId) => {
-    await existingChat("stopping advisors")(chatId);
-    await stopChat(chatId);
-  });
+  commands.handle("agent:interrupt", (_event, chatId) => stopChat(chatId, true));
 
   commands.handle("subagent:stop", async (_event, chatId, id, stopSession = false) => {
     await existingChat("stopping a subagent")(chatId);
@@ -105,7 +103,9 @@ function registerChatControls({
     return agents.taskOutput(chatId, taskId);
   });
 
-  async function stopChat(chatId) {
+  async function stopChat(chatId, checkExisting = false) {
+    mergeApproval.cancel(chatId);
+    if (checkExisting) await existingChat("stopping advisors")(chatId);
     chatSecrets()?.cancel(chatId);
     bugReports()?.cancel(chatId);
     const cancellingResume = chats.cancelLimitResume(projectOfKey(chatId), sessionIdFromKey(chatId));
@@ -118,14 +118,15 @@ function registerChatControls({
     await agents.interrupt(chatId);
   }
 
-  async function respondPermission({ chatId, requestId, decision }) {
+  async function respondPermission({ chatId, requestId, decision }, human = false) {
+    if (mergeApproval.isRequest(requestId)) return human && mergeApproval.respond(chatId, requestId, decision);
     if (typeof requestId === "string" && requestId.startsWith("setup-review-")) return setupReview.respond(chatId, requestId, decision);
     if (typeof requestId === "string" && requestId.startsWith("advisor:")) return advisors()?.respondPermission(chatId, requestId, decision) ?? false;
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
-    personAnswered(request?.chatId);
-    const accepted = await respondPermission(request);
+    if (!mergeApproval.isRequest(request?.requestId)) personAnswered(request?.chatId);
+    const accepted = await respondPermission(request, true);
     if (accepted) noteHumanActed(request.chatId);
     return accepted;
   });
@@ -198,10 +199,7 @@ function registerChatControls({
 
   async function setPermissionMode(chatId, mode) {
     if (typeof mode !== "function" && !PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
-    const scope = projectOfKey(chatId);
-    const state = await scopeStates.get(scope);
-    const session = state.sessions[sessionIdFromKey(chatId)];
-    canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
+    await assertWritableChat(scopeStates, canvasChatModes(), chatId);
     return chats.setPermissionMode(chatId, mode, (id, picked) => Promise.all([agents.setPermissionMode(id, picked), advisors()?.setMode(id, picked)]));
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));
@@ -364,6 +362,7 @@ function createChatRetirement({
     computerUseScreen.forget(chatId);
     await artifacts.removeChat(chatId).catch(() => {});
     await pageComments.removeChat(chatId).catch(() => {});
+    await Promise.resolve(agents.removeScratch?.(chatId)).catch((error) => console.warn("Milagre couldn't delete a Chat's scratch folder:", error.message));
     await chatDocuments()
       ?.forget(chatId)
       .catch(() => {});
@@ -618,6 +617,7 @@ function registerChatStatus({
   const providerUpdates = options.providerUpdates ?? createProviderUpdates({ ready: () => environmentReady, antigravity });
   let progressSignal = null;
   const queue = createCliUpdateQueue({
+    providerUpdates,
     changed: () => {
       progressSignal ??= setTimeout(() => {
         progressSignal = null;
@@ -625,8 +625,8 @@ function registerChatStatus({
       }, 250);
     },
     progress: (provider, progress) => emit("agent:cli-progress", { provider, ...progress }),
-    install: async (provider, targetVersion, onProgress) => {
-      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, antigravity, onProgress });
+    install: async (provider, targetVersion, onProgress, exact) => {
+      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, exact, antigravity, onProgress });
       agentCli.invalidate(provider);
       agentCliStatus.invalidate(provider);
       const status = await agentCliStatus();
@@ -642,11 +642,21 @@ function registerChatStatus({
     return queue.add(provider, targetVersion);
   });
 
+  commands.handle("agent:install-offer", (_event, provider, version, requestId) => queue.addOffer(provider, version, requestId));
+  commands.handle("agent:install-outcome", (_event, requestId) => queue.outcome(requestId));
+
   commands.handle("agent:models", async (_event, scope) => {
     scope = await validateAccountScope(scope, true);
     return options.agentModels ? options.agentModels() : routing.services(scope).models();
   });
-  return { readOpenChat, agentCliStatus };
+  return { readOpenChat, agentCliStatus, cliUpdatesPending: queue.busy };
+}
+
+async function assertWritableChat(scopeStates, canvasChatModes, chatId) {
+  const scope = projectOfKey(chatId);
+  const state = await scopeStates.get(scope);
+  const session = state.sessions[sessionIdFromKey(chatId)];
+  canvasChatModes.assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
 }
 
 function registerChatLifecycle({
@@ -688,6 +698,7 @@ function registerChatLifecycle({
   bugReports,
   canvasChatModes,
   chatSecrets,
+  mergeApproval,
   chatDocuments,
   linkRuntime,
   linked,
@@ -714,6 +725,7 @@ function registerChatLifecycle({
     bugReports,
     canvasChatModes,
     chatSecrets,
+    mergeApproval,
     linked,
     subchatEscalation,
   });
@@ -774,7 +786,7 @@ function registerChatLifecycle({
     retirement,
     chatDocuments,
   });
-  const { readOpenChat, agentCliStatus } = registerChatStatus({
+  const status = registerChatStatus({
     options,
     emit,
     commands,
@@ -809,9 +821,8 @@ function registerChatLifecycle({
     patchChat,
     wakeSnoozedChat,
     archiveDoneChat,
-    readOpenChat,
-    agentCliStatus,
+    ...status,
   };
 }
 
-module.exports = { registerChatLifecycle, createChatRetirement, registerChatRetire };
+module.exports = { assertWritableChat, registerChatLifecycle, createChatRetirement, registerChatRetire };

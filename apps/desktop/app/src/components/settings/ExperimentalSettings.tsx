@@ -1,33 +1,55 @@
+import { FLEET_SETTING_DESCRIPTION } from "@milagre/shared/fleet";
+import { useFleetSetting, saveFleetSetting } from "../../lib/fleet-setting";
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "../../lib/review-agent";
 import { useEffect, useState } from "react";
-import { onAngeloSettingsRequest, takeAngeloSettingsRequest } from "../../lib/angelo-settings-request";
+import { onAngeloSettingsRequest, takeAngeloSettingsRequest, type ChurchPlace } from "../../lib/angelo-settings-request";
 import type { ModelOption } from "../../model";
 import { OrchestratorRow, OrchestratorSettingsPage } from "./OrchestratorSettings";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { updateSettings, useSettings } from "../../lib/settings";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsTitle } from "./SettingsTitle";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
 
 export function ExperimentalSettings({ title, models, onOpenKeybindings }: { title?: string; models: ModelOption[]; onOpenKeybindings?: () => void }) {
   const settings = useSettings();
+  const fleetEnabled = useFleetSetting();
+  const [fleetError, setFleetError] = useState("");
   const reviewAgent = useReviewAgent();
-  const [page, setPage] = useState<"church" | "orchestrator">(() => (takeAngeloSettingsRequest() ? "orchestrator" : "church"));
+  const [page, setPage] = useState<ChurchPlace>(() => takeAngeloSettingsRequest() ?? "church");
   useEffect(
     () =>
       onAngeloSettingsRequest(() => {
-        if (takeAngeloSettingsRequest()) setPage("orchestrator");
+        const place = takeAngeloSettingsRequest();
+        if (place) setPage(place);
       }),
     [],
   );
-  if (page === "orchestrator") return <OrchestratorSettingsPage models={models} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
+  if (page !== "church")
+    return <OrchestratorSettingsPage models={models} place={page} onPlace={setPage} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
   return (
     <>
-      <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <SettingsTitle title={title} />
       <p className="mt-1 text-13 text-ink-2">Features still taking shape. They may change or go away.</p>
       <Group title="Beta">
-        <OrchestratorRow onOpen={() => setPage("orchestrator")} />
+        <Row label="Fleet" description={FLEET_SETTING_DESCRIPTION}>
+          <SettingCheckbox
+            label="Fleet"
+            checked={fleetEnabled}
+            onChange={(value) => {
+              setFleetError("");
+              void saveFleetSetting(value).catch((error: Error) => setFleetError(error.message));
+            }}
+          />
+        </Row>
+        {fleetError && (
+          <p role="alert" className="px-4 text-12 text-red-ink">
+            {fleetError}
+          </p>
+        )}
+        <OrchestratorRow onOpen={() => setPage("main")} />
         <Row
           label="Floating inbox"
           description="A thin bar attached to the screen edge. Drag its grip to show docking targets over a dimmed desktop. Drop left, right, or bottom; release elsewhere to return. The bottom bar is horizontal. Hover a dot to preview its Chat."

@@ -114,7 +114,8 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
           (task.state !== "routing" || (task.sourceChatId && task.remoteTaskId === task.id)) &&
           remote.state &&
           remote.state !== "routing" &&
-          (task.sessionId !== remote.sessionId ||
+          (task.state !== remote.state ||
+            task.sessionId !== remote.sessionId ||
             task.error !== remote.error ||
             task.limit?.provider !== remote.limit?.provider ||
             task.limit?.resetsAt !== remote.limit?.resetsAt)

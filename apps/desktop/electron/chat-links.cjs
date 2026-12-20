@@ -1,5 +1,5 @@
 // @ts-check
-const CHAT_LINK = /^milagre:\/\/chat[/?]/i;
+const APP_LINK = /^milagre:\/\/(?:chat[/?]|fleet\?)/i;
 
 /**
  * Receives `milagre://chat` links opened from outside the app and holds them until a window listens.
@@ -17,7 +17,7 @@ function createChatLinks({ app, argv = process.argv, focus }) {
   const watched = new WeakSet();
   /** @param {unknown} url */
   const receive = (url) => {
-    if (typeof url !== "string" || !CHAT_LINK.test(url)) return false;
+    if (typeof url !== "string" || !APP_LINK.test(url)) return false;
     if (listener && !listener.isDestroyed()) {
       focus();
       listener.send("deep-link:open-chat", url);

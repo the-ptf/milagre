@@ -1,4 +1,5 @@
 import { commentActivity } from "./comment-activity";
+import { useWebViewRevival } from "./webview-revival";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing } from "react-native-reanimated";
@@ -7,7 +8,6 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { MoreHorizontalIcon } from "./icon-data";
 import {
   designGroups,
   designKitLabel,
@@ -23,7 +23,7 @@ import {
 import type { ArtifactRef } from "@milagre/shared/model";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { CircleButton, ErrorNotice, PullDown, SheetHeader, tap, useStyles } from "./ui";
+import { ErrorNotice, PullDown, tap, useStyles } from "./ui";
 import { confirmSheet } from "./confirm-store";
 import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
@@ -47,6 +47,8 @@ import type { DesignMode } from "@milagre/shared/design-modes";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { useDesignBuildIn } from "./design-build-in";
 import { pageFileName } from "./page-file-name";
+import { ViewerActionsTrigger, ViewerHeader, isCompactViewer, useCompactCanvasTop } from "./compact-viewer-bar";
+import { useSplitLayout } from "./split-context";
 
 type CanvasView = { mode: "design" | "canvas"; id: string | null };
 type CanvasCommand = Record<string, unknown> & { t: string };
@@ -103,6 +105,8 @@ export function DesignsSheet({
   const { client, snapshot, reconnects } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
+  const compact = isCompactViewer(!!onClose, useSplitLayout().widthClass);
+  const canvasTop = useCompactCanvasTop(compact);
   const source = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
   const chatKey = hostId && chatId ? `${hostId}|${chatId}|designs` : null;
 
@@ -241,9 +245,9 @@ export function DesignsSheet({
   useEffect(() => {
     if (!summaries?.length) return;
     const bottom = insets.bottom + TOOLBAR_ROOM;
-    command({ t: "set", rows: layout, focus: id, pad: { top: 0, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
+    command({ t: "set", rows: layout, focus: id, pad: { top: canvasTop, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, insets.bottom, colors.ink3, colors.accent, colors.orange, command, epoch]);
+  }, [layoutKey, insets.bottom, canvasTop, colors.ink3, colors.accent, colors.orange, command, epoch]);
 
   useEffect(() => {
     command({ t: "comment", on: commenting });
@@ -517,25 +521,20 @@ export function DesignsSheet({
   const moreMenu = canvasMode ? canvasActionsMenu(showResolved, sharing) : menu;
   const more = source && moreMenu.length > 0 && (
     <PullDown key="actions" label="Design actions" sections={moreMenu} onSelect={choose}>
-      <CircleButton label="Design actions" icon={MoreHorizontalIcon} asTrigger />
+      <ViewerActionsTrigger compact={compact} />
     </PullDown>
   );
   const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
+  const pageTitle = <ArtifactPageTitle title={title} subtitle={subtitle} sections={pages.sections} onSelect={pages.choose} compact={compact} />;
 
   return (
-    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
-      <SheetHeader
-        title={title}
-        subtitle={subtitle}
-        center={<ArtifactPageTitle title={title} subtitle={subtitle} sections={pages.sections} onSelect={pages.choose} />}
-        leading={chrome.leading}
-        trailing={chrome.trailing}
-      />
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <ViewerHeader compact={compact} title={title} subtitle={subtitle} center={pageTitle} close={close} chrome={chrome} />
       <View style={{ flex: 1 }}>
         {!source ? (
-          <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open this page.</Text>
+          <Text style={[styles.muted, { padding: 16, paddingTop: 16 + canvasTop }]}>Reconnect to your computer to open this page.</Text>
         ) : listError && !summaries ? (
-          <View style={{ padding: 16 }}>
+          <View style={{ padding: 16, paddingTop: 16 + canvasTop }}>
             <ErrorNotice message={listError} />
           </View>
         ) : (
@@ -617,7 +616,7 @@ function DrawingDesignIcon() {
  */
 export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef>; onMessage: (data: string) => void }) {
   const { colors } = useTheme();
-  const [crashed, setCrashed] = useState(false);
+  const revival = useWebViewRevival();
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = designsCanvasShell(colors.surface);
@@ -637,7 +636,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     },
     [prepared],
   );
-  if (crashed || !prepared)
+  if (revival.failed || !prepared)
     return (
       <View style={{ padding: 16 }}>
         <ErrorNotice message="Could not prepare the designs." />
@@ -645,6 +644,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
     );
   return (
     <DomWebView
+      key={revival.key}
       ref={ref}
       source={{ uri: prepared.uri }}
       style={{ flex: 1, backgroundColor: colors.surface }}
@@ -654,8 +654,8 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
       contentInsetAdjustmentBehavior="never"
       scrollEnabled={false}
       onMessage={(event) => onMessage(event.nativeEvent.data)}
-      onContentProcessDidTerminate={() => setCrashed(true)}
-      onRenderProcessGone={() => setCrashed(true)}
+      onContentProcessDidTerminate={revival.gone}
+      onRenderProcessGone={revival.gone}
     />
   );
 }

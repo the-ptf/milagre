@@ -82,6 +82,9 @@ function hookHost({ effects = false } = {}) {
     useDeferredValue(value) {
       return value;
     },
+    useSyncExternalStore(_subscribe, read) {
+      return read();
+    },
     effect(fn, deps) {
       const index = cursor++;
       const previous = slots[index];
@@ -136,6 +139,7 @@ const uiHooks = {
       "InlineError",
       "EmptyState",
       "ProgressBar",
+      "ProgressRing",
     ].map((name) => [name, name]),
   ),
 };
@@ -154,6 +158,7 @@ function undoHistoryModule() {
   }));
 }
 
+const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRetry: () => () => {} };
 function load(file, modules, extra = "", cache = new Map(), reactCompiler = false) {
   if (cache.has(file)) return cache.get(file);
   // These helpers stay private in production; the source harness exposes them only to tests.
@@ -190,6 +195,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
               throw new Error("Unexpected offline enqueue");
             },
             flush: async () => {},
+            queueUnsent: async () => false,
           },
           outboxAttachments: (items) => items,
           useOutbox: () => ({ loaded: true, items: [], error: "" }),
@@ -198,6 +204,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/attachment-picker$/.test(id) && !(id in modules)) return { pickAttachments: async () => [] };
       if (/^\.\.?\/attachments$/.test(id) && !(id in modules)) return require("../apps/mobile/src/attachments.ts");
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
+      if (id === "react-native-reanimated" && file === "primitives/glass-surface.tsx")
+        return {
+          __esModule: true,
+          default: { View: "AnimatedView" },
+          createAnimatedComponent: (component) => component,
+          useAnimatedStyle: (style) => style(),
+          useAnimatedProps: (props) => props(),
+        };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
       // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
@@ -250,6 +264,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         );
       if (relative === "bug-report-question" && !(id in modules))
         return load("bug-report-question.tsx", { "./design-tokens": require("../apps/mobile/src/design-tokens.ts"), ...modules }, "", cache);
+      // The progress ring is SVG drawing; a test reads its props.
+      if (relative === "primitives/progress-ring" && !(id in modules)) return { ProgressRing: "ProgressRing" };
       if (relative?.startsWith("primitives/") || relative === "persistence-notice") {
         const target = [relative, `${relative}.tsx`, `${relative}.ts`].find((candidate) =>
           fs.existsSync(path.join(__dirname, "../apps/mobile/src", candidate)),
@@ -297,7 +313,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/bug-report" ||
           id === "@milagre/shared/chats-home" ||
           id === "@milagre/shared/question-composer" ||
-          id === "@milagre/shared/approval-copy") &&
+          id === "@milagre/shared/approval-copy" ||
+          id === "@milagre/shared/outbox") &&
         !(id in modules)
       )
         return require(id);
@@ -325,9 +342,44 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (id === "@milagre/shared/fleet" && !(id in modules)) return require(id);
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
+      // Reopening after time away (chat-connection.ts, reachability.ts, away-clock.ts) is plain logic and loads for real. A test's
+      // fake session gets session.tsx's re-export of chatConnection; one with no AppState gets reconnects that never fire.
+      if (["chat-connection", "reachability", "away-clock.ts", "chat-scope.ts"].includes(base) && !(id in modules))
+        return require(`../apps/mobile/src/${base.replace(/\.ts$/, "")}.ts`);
+      if (base === "session" && id in modules && !("chatConnection" in modules[id]))
+        return { ...require("../apps/mobile/src/chat-connection.ts"), ...modules[id] };
+      if (base === "use-reconnects" && !(id in modules))
+        return modules["react-native"]?.AppState ? load("use-reconnects.ts", modules, "", cache) : { useReconnects: () => idleReconnects };
+      if (base === "webview-revival" && !(id in modules))
+        return modules.react?.useState ? load("webview-revival.ts", modules, "", cache) : { useWebViewRevival: () => ({ key: 0, failed: false, gone() {} }) };
+      if (base === "fleet-setting" && !(id in modules))
+        return load(
+          "fleet-setting.ts",
+          { ...modules, "./device-setting": { deviceSetting: () => Object.assign(() => [false, () => {}], { get: () => false }) } },
+          "",
+          cache,
+        );
+      if (base === "fleet-copy" && !(id in modules))
+        return load("fleet-copy.ts", { "react-native": modules["react-native"] ?? { Platform: { OS: "ios" } } }, "", cache);
+      if (["browser-back", "save-computer"].includes(base) && !(id in modules)) return load(base + ".ts", modules, "", cache);
+      if (base === "use-saved-hosts" && !(id in modules))
+        return load(
+          "use-saved-hosts.ts",
+          {
+            ...modules,
+            react: { ...modules.react, useEffectEvent: (callback) => callback },
+            "./relay-native": { ...modules["./relay-native"], pauseFleetTransports() {} },
+            "./fleet-native": { useRefreshFleet() {}, fleetStatus: async () => "none" },
+          },
+          "",
+          cache,
+        );
       if (CHAT_BRANCH_PARTS.has(base) && !(id in modules)) return loadChatBranchPart(base, modules, load, cache);
       // The phone's own pins (chat-pins-store.ts): none saved unless a test gives its own store.
       if (["render-values", "navigation-chat-menu"].includes(base) && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
@@ -391,7 +443,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return require(id);
       if (relative === "display-clock" && !(id in modules)) return load("display-clock.ts", modules, "", cache);
       // The type, radius and spacing scale (design-tokens.ts) is plain numbers: tests get the real one.
-      if (relative === "design-tokens" && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
+      if ((relative === "design-tokens" || relative === "design-tokens.ts") && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
       // The diff's +N −M counts and status boxes draw from the test's own react-native.
       if (relative === "diff-ui" && !(id in modules) && !(`./${relative}` in modules)) return load("diff-ui.tsx", modules, "", cache);
       if (relative === "activity-source" && !(id in modules)) return { ActivitySources: "ActivitySources", ActivityIcon: "ActivityIcon" };
@@ -420,6 +472,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             start() {},
             stop() {},
             cancel() {},
+            cancelDownload() {},
             dismiss() {},
           }),
         };
@@ -431,6 +484,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           VoiceMicButton: "VoiceMicButton",
           DictationCapsule: "DictationCapsule",
           MIC_SIZE: 32,
+          showsCapsule: (dictation) => dictation.phase !== "idle" || dictation.download !== null,
         };
       // Icon data and the icon component are drawing; a test reads the icon's name.
       if (id === "@hugeicons/core-free-icons" && !(id in modules)) return new Proxy({}, { get: (_target, name) => String(name) });
@@ -447,16 +501,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useNotePhoneTab() {},
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
+      if (base === "workspace-terminal" && !(id in modules))
+        return load("workspace-terminal.ts", { react: modules.react, "react-native": modules["react-native"] }, "", cache);
       if (base === "workspace-tabs-panel" && !(id in modules))
         return {
           NewTabPage: "NewTabPage",
           TabCountAction: "TabCountAction",
           WorkspaceTabStrip: "WorkspaceTabStrip",
           WorkspaceTabsView: "WorkspaceTabsView",
-          terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
-          useWorkspaceTabSync() {},
-          useTabCount: () => 0,
+          useWorkspaceTabSync: () => ({ tabsWhere: null, shownTabs: null, tabCount: 0 }),
         };
       if (id === "@milagre/shared/workspace-tabs" && !(id in modules)) return require("../packages/shared/src/workspace-tabs.ts");
       if (id === "@milagre/shared/browser" && !(id in modules)) return require("../packages/shared/src/browser.ts");
@@ -544,10 +598,12 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           ProviderUpdatePane: ({ children }) => children,
           useUpdatePanelRoom: () => undefined,
         };
-      // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
-      if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
+      // The Chat header's slots and menus (chat-header-slots.ts), the page ids they rank (artifact-pages.ts) and when it hides on scroll
+      // (header-autohide.ts) are plain logic.
+      if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
-      if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
+      if (base === "split-context" && !(id in modules))
+        return { useSplitLayout: () => phoneSplit, useWidthClass: () => phoneSplit.widthClass, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {
@@ -566,6 +622,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       }
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
+      // The side column's foot (column-foot.tsx) draws above the navigator, outside any screen a test renders.
+      if (base === "column-foot" && !(id in modules)) return { useColumnFoot: () => {}, ColumnFootHost: () => null };
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
@@ -574,7 +632,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-phone-header",
           "chat-transcript-rows",
           "chat-transcript-data",
+          "chat-transcript-notices",
+          "orchestrator-task-strip",
           "chat-follow",
+          "use-header-autohide",
           "chat-composer-dock",
           "new-chat-tray",
           "issue-pickers",
@@ -821,6 +882,23 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             bar: tools,
           }),
         };
+      // A phone's Designs viewer (compact-viewer-bar.tsx) stands its title row in the screen's own bar; a test reads which row and
+      // its slots, and where the canvas starts under it.
+      if (base === "compact-viewer-bar" && !(id in modules))
+        return {
+          isCompactViewer: (docked) => !docked,
+          useCompactCanvasTop: (compact) => (compact ? 64 : 0),
+          ViewerActionsTrigger: "ViewerActionsTrigger",
+          ViewerHeader: function ViewerHeader({ compact, title, subtitle, center, close, chrome }) {
+            return compact
+              ? jsx("CompactViewerBar", {
+                  title,
+                  subtitle,
+                  children: [jsx("HeaderAction", { label: "Close artifact", onPress: close }), center, chrome.trailing],
+                })
+              : jsx("SheetHeader", { title, subtitle, center, leading: chrome.leading, trailing: chrome.trailing });
+          },
+        };
       if (base === "area-draw" && !(id in modules))
         return {
           AreaDraw: function AreaDraw({ children }) {
@@ -832,9 +910,11 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
       if (base === "work-suggestion-tray" && !(id in modules))
         return { WorkSuggestionTray: "WorkSuggestionTray", useChatWorkSuggestion: (_client, chatId) => ({ chatId }) };
+      if (base === "babysit-tray" && !(id in modules)) return { BabysitTray: "BabysitTray" };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
+      if (id === "@milagre/shared/orchestrator-ideas" && !(id in modules)) return require("@milagre/shared/orchestrator-ideas");
       if (id === "@milagre/shared/provider-capabilities" && !(id in modules)) return require("@milagre/shared/provider-capabilities");
       if (id === "@milagre/shared/providers" && !(id in modules)) return require("@milagre/shared/providers");
       if (id === "@milagre/shared/secrets" && !(id in modules)) return require("@milagre/shared/secrets");
@@ -899,6 +979,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return "expo-router" in modules ? load("toolbar-menu.tsx", modules, "", cache) : { toolbarMenuSections: () => [] };
       if (base === "tab-navigation" && !(id in modules))
         return "expo-router" in modules ? load("tab-navigation.ts", modules, "", cache) : { backToList() {}, openChat() {}, openFromList() {} };
+      // The header height tells the iPhone Duo's top strip from a bar below it; tests render no native header.
+      if (id === "expo-router/react-navigation" && !(id in modules)) return { HeaderHeightContext: modules.react?.createContext?.(undefined) ?? {} };
       assert.ok(id in modules, `Unexpected import: ${id}`);
       return modules[id];
     },
@@ -1019,7 +1101,7 @@ const primitive = (name, file) => {
   return fn;
 };
 const jsx = (type, props, key) => {
-  if (typeof type === "function" && type.name === "ComposerMicrophone") return type(props);
+  if (typeof type === "function" && ["ComposerMicrophone", "ViewerHeader"].includes(type.name)) return type(props);
   if (type === messageActionsStub) return messageActionsStub(props);
   // A primitive drawing a sibling (Group's SectionLabel, CheckRow's CheckboxBox) reads as that sibling's name.
   type = realPrimitives.get(type) ?? type;
@@ -1427,6 +1509,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
 });
 
 test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1442,18 +1525,31 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     selectedShell: null,
   };
   const terminal = { id: "one", chatId: "/p#1", title: "zsh", cwd: "/p", busy: false };
+  const releaseClose = deferred();
+  const releaseOpen = deferred();
+  let live = [terminal];
   const client = {
     url: "computer",
     call: async (method, args) => {
       calls.push({ method, args });
-      if (method === "terminal:list") return { terminals: [terminal] };
+      if (method === "terminal:list") return { terminals: live.filter((item) => item.chatId === args[0].chatId) };
+      if (method === "terminal:close") {
+        await releaseClose.promise;
+        live = live.filter((item) => item.id !== args[0].terminalId);
+        return {};
+      }
       if (method === "terminal:profiles") return profiles;
       if (method === "terminal:setShell") {
         if (rejectSave) throw new Error("Disk full");
         profiles = { ...profiles, selectedShell: args[0].shell };
         return profiles;
       }
-      if (method === "terminal:open") return { ...terminal, id: "two", title: "bash" };
+      if (method === "terminal:open") {
+        if (args[0].command === "echo delayed") await releaseOpen.promise;
+        const next = { ...terminal, chatId: args[0].chatId, id: String(calls.length), title: args[0].command ?? "bash" };
+        live = [...live, next];
+        return next;
+      }
       throw new Error(`Unexpected method: ${method}`);
     },
   };
@@ -1465,9 +1561,17 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   });
   const pushed = [],
     panes = [];
+  const workspace = load("workspace-terminal.ts", { react, "react-native": {} });
+  let selection, folderPicker;
   const { TerminalSheet } = load("terminal.tsx", {
+    "./workspace-terminal": {
+      useSelectedTerminal(key) {
+        selection = workspace.useSelectedTerminal(key);
+        return selection;
+      },
+    },
     "./terminal-run": runs,
-    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
+    react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useLayoutEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Alert: { alert: (...args) => alerts.push(args) },
@@ -1498,13 +1602,20 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./theme": themeHooks,
     "./status-pill": { StatusPill: "StatusPill" },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
-    "./ui": { CircleButton: "CircleButton", PillButton: "PillButton", PullDown: "PullDown" },
+    "./ui": {
+      CircleButton: "CircleButton",
+      PillButton: "PillButton",
+      PullDown: "PullDown",
+      showActions: (options) => {
+        folderPicker = options;
+      },
+    },
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = () => {
+  const render = (onClose, selectedChatId = "/p#1", places, newTerminal) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1" });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, newTerminal, onClose });
     react.flush();
     return tree;
   };
@@ -1532,10 +1643,34 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
-  find(tree, (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  let dismissed = 0;
+  const dismiss = () => dismissed++;
+  const attached = find(render(dismiss), (node) => node.props?.terminal);
+  live = [];
+  attached.props.onEnded();
+  await settle();
+  render(dismiss);
+  await settle();
+  assert.equal(live.length, 0, "ending the only attached shell leaves the drawer empty");
+  assert.equal(dismissed, 1, "the empty drawer closes before another tab can attach");
+  live = [terminal];
+  t.mock.timers.tick(5000);
+  await settle();
+  const places = [
+    { path: "/one", label: "One" },
+    { path: "/two", label: "Two" },
+  ];
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  render(undefined, "/p#2", places);
+  folderPicker.onSelect("0");
+  await settle();
+  assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "a late folder choice cannot launch in a previous Chat");
+  find(render(undefined, "/p#1", places), (node) => node.type?.name === "TerminalHeader").props.onAdd();
+  folderPicker.onSelect("1");
   await settle();
   assert.equal(calls.at(-1).method, "terminal:open");
   assert.equal(calls.at(-1).args[0].chatId, "/p#1");
+  assert.equal(calls.at(-1).args[0].cwd, "/two");
   rejectSave = true;
   picker.props.onSelect("/bin/zsh");
   await settle();
@@ -1565,6 +1700,96 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
   runner("computer", false, true)("ls");
   assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
+  let hides = 0;
+  const docked = () => render(() => hides++);
+  find(docked(), (node) => node.props?.accessibilityLabel === "Close npm test").props.onPress();
+  runner("computer")("echo replacement");
+  await settle();
+  releaseClose.resolve();
+  await settle();
+  const afterClose = docked();
+  assert.ok(find(afterClose, (node) => node.props?.accessibilityLabel === "Close echo replacement"));
+  assert.ok(!find(afterClose, (node) => node.props?.accessibilityLabel === "Close npm test"));
+  assert.equal(hides, 0);
+  runner("computer")("echo delayed");
+  find(docked(), (node) => node.props?.accessibilityRole === "tab" && !node.props.accessibilityState.selected).props.onPress();
+  releaseOpen.resolve();
+  await settle();
+  const afterOpen = docked();
+  assert.ok(find(afterOpen, (node) => node.props?.accessibilityLabel === "Close zsh"));
+  assert.ok(find(afterOpen, (node) => node.props?.children === "echo delayed" || node.props?.children?.[0] === "echo delayed"));
+  live = [...live, { ...terminal, id: "browser", title: "Browser shell" }];
+  selection.select("browser");
+  assert.ok(!find(docked(), (node) => node.props?.terminal), "a stale Chat list offers no input to a different shell");
+  await settle();
+  assert.equal(find(docked(), (node) => node.props?.terminal).props.terminal.id, "browser");
+  const where = { hostId: "computer", projectPath: "/p", worktreeId: "link" };
+  const sessions = { 1: { id: 1 }, 2: { id: 2, worktrees: [{ worktreePath: "/other", alias: "Other" }] } };
+  const project = { path: "/p", state: { sessions } };
+  const drawerReact = hookHost();
+  const drawers = load("workspace-terminal.ts", { react: drawerReact, "react-native": {} });
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const drawer = (draft = false) => {
+    drawerReact.begin();
+    return drawers.useChatTerminal(where, project, draft ? undefined : "/p#2", false, client);
+  };
+  const draft = drawer(true);
+  const draftSheet = render(draft.hideTerminal, draft.creation.selectedChatId, places, draft.creation.newTerminal);
+  assert.equal(find(draftSheet, (node) => node.props?.terminal).props.terminal.id, "browser");
+  assert.equal(find(draftSheet, (node) => node.type?.name === "TerminalHeader").props.onAdd, undefined, "a draft cannot add a shell to another Chat");
+  const { selectedChatId, newTerminal } = drawer().creation;
+  t.mock.timers.tick(1000);
+  find(
+    render(() => {}, selectedChatId, places, newTerminal),
+    (node) => node.type?.name === "TerminalHeader",
+  ).props.onAdd();
+  await settle();
+  assert.equal(calls.at(-1).method, "terminal:open");
+  assert.deepEqual({ ...calls.at(-1).args[0] }, { chatId: "/p#2", cwd: "/other" });
+  assert.equal(drawer().terminalChatId, "/p#2");
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const another = drawer();
+  const opening = another.creation.newTerminal.open("/other");
+  another.hideTerminal();
+  await opening;
+  assert.equal(drawer().terminalShown, false, "a late open cannot undo a dismissal");
+});
+
+test("a phone drawer keeps its shell after a failed open or a newer selection in the owning Chat", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, useSelectedTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const where = { hostId: "mac", projectPath: "/p", worktreeId: "link" };
+  const project = { path: "/p", state: { sessions: { 1: { id: 1 }, 2: { id: 2 } } } };
+  const delayed = deferred();
+  const client = { url: "mac", call: () => delayed.promise };
+  const render = (id) => {
+    react.begin();
+    const drawer = useChatTerminal(where, project, `/p#${id}`, false, client);
+    const shell = useSelectedTerminal(`mac|${drawer.terminalChatId}`);
+    return { ...drawer, shell };
+  };
+  await render(1).showTerminal();
+  const opening = render(2).creation.newTerminal.open();
+  render(2).shell.select("chosen");
+  delayed.resolve({ id: "created" });
+  await opening;
+  assert.equal(render(2).terminalChatId, "/p#1", "a later explicit choice wins across Chats");
+  assert.equal(render(2).shell.active, "chosen");
+  client.call = async () => {
+    throw new Error("Folder unavailable");
+  };
+  await render(2).creation.newTerminal.open();
+  assert.equal(render(2).terminalChatId, "/p#1", "a host refusal leaves the attached Chat in place");
+  assert.equal(render(2).shell.active, "chosen");
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(alerts.at(-1)[1], "Folder unavailable");
+  render(2).run.dock("/p#2");
+  assert.equal(render(2).shell.active, "created", "the earlier successful shell remains available in its Chat");
+  assert.equal(render(2).shell.error, undefined);
 });
 
 function planPanelHost(initial) {
@@ -1915,10 +2140,10 @@ test("a standalone single-choice Chat question still sends on its pick", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0][0])), { choice: ["Read"] });
 });
 
-function composerQuestionHost(request) {
-  const react = hookHost();
+function composerQuestionHost(request, sessionId) {
+  const react = hookHost({ effects: true });
   const sent = [];
-  const { ComposerQuestion } = load("composer-question.tsx", {
+  const { ComposerQuestion, ActivityComposerQuestion } = load("composer-question.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Image: "Image", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View" },
@@ -1948,12 +2173,93 @@ function composerQuestionHost(request) {
   };
   const render = () => {
     react.begin();
-    return draw(ComposerQuestion({ request, busy: false, initialAnswers: {}, field: {}, submit: (...args) => sent.push(args) }));
+    const props = { request, busy: false, field: {}, submit: (...args) => sent.push(args) };
+    return draw(
+      sessionId
+        ? ActivityComposerQuestion({ ...props, hostId: "host", projectPath: "/fixture", sessionId })
+        : ComposerQuestion({ ...props, initialAnswers: {} }),
+    );
   };
   const send = (tree) =>
     find(find(tree, (n) => n.type === "PromptField").props.renderControls("mic"), (n) => n.type === "IconButton" && /Send|Next/.test(n.props.label));
-  return { render, sent, send };
+  return { render, sent, send, unmount: react.unmount };
 }
+
+test("a pending question restores the choice and tab only in the original Chat and request", () => {
+  const questions = ["Timing", "OTA host", "Keystore"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const open = (sessionId, requestId = "batch") => composerQuestionHost({ requestId, questions }, sessionId);
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  const original = open(1);
+  radio(original.render()).props.onPress();
+  assert.equal(header(original.render()), "OTA host");
+  original.unmount();
+  const other = open(2);
+  assert.equal(header(other.render()), "Timing");
+  assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  const returned = open(1);
+  assert.equal(header(returned.render()), "OTA host");
+  find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
+  assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
+  returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
+  assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
+  const revisited = open(1);
+  find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();
+  revisited.unmount();
+  assert.equal(radio(open(1).render()).props.accessibilityState.checked, false);
+});
+
+test("a host resolution clears only that Chat's pending choice, including while another Chat is open", async () => {
+  const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const request = { requestId: "remote", questions };
+  const pending = { questions: [request] };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
+  await render().connect({ address: "address", token: "token" });
+  await render().open("/fixture");
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  for (const id of [1, 2]) {
+    const composer = composerQuestionHost(request, id);
+    radio(composer.render()).props.onPress();
+    assert.equal(header(composer.render()), "OTA host");
+    composer.unmount();
+  }
+  const { runsStore, snapshot: shown } = render();
+  runsStore.confirm(snapshot("/fixture"));
+  runsStore.confirm(snapshot("/fixture"), "another-host");
+  runsStore.confirm(snapshot("/other"), "host");
+  assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
+  runsStore.update("host|/fixture", shown, {
+    epoch: "first",
+    seq: 2,
+    detailChats: [1],
+    runs: { "/fixture#1": { questions: [] } },
+    summaries: { "/fixture#2": pending },
+  });
+  const reopened = composerQuestionHost(request, 1);
+  assert.equal(header(reopened.render()), "Timing");
+  assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
+  reopened.unmount();
+  runs = { epoch: "first", seq: 1, runs: {} };
+  await render().refresh();
+  const other = composerQuestionHost(request, 2);
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  runs = { epoch: "restarted", seq: 0, runs: {} };
+  await render().refresh();
+  const ended = composerQuestionHost(request, 2);
+  assert.equal(header(ended.render()), "Timing");
+  assert.equal(radio(ended.render()).props.accessibilityState.checked, false);
+  ended.unmount();
+});
 
 test("a Chat question sits in the composer: one pick sends a lone question, the prompt is the typed answer", () => {
   const lone = composerQuestionHost({ requestId: "lone", questions: [{ id: "choice", question: "Choice?", options: [{ label: "Read" }], allowOther: true }] });
@@ -2103,6 +2409,97 @@ const enterAnimation = {
   },
 };
 const reanimatedStub = { default: { View: "AnimatedView" }, FadeInDown: enterAnimation, Easing: { bezier() {} }, ReduceMotion: { System: "system" } };
+
+test("the phone tray confirms only the current PR, ignores stale status and can stop before consent", async () => {
+  const react = hookHost({ effects: true });
+  const { BabysitTray } = load("babysit-tray.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
+    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation, FadeIn: { delay: () => enterAnimation } },
+    "./questions": { Questions: "Questions" },
+    "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
+    "@milagre/shared/babysit": require("@milagre/shared/babysit"),
+    "@hugeicons/core-free-icons": {},
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useMotionScale: () => 1, useReducedMotion: () => true },
+    "./use-orchestrator": { useOrchestratorState: () => ({ snapshot: { settings: {} } }) },
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PillButton: "PillButton", PageScroll: "PageScroll" },
+  });
+  const reads = [];
+  const merges = [];
+  const removed = [];
+  const updates = [];
+  let signal;
+  const client = {
+    live: (_, handlers) => {
+      signal = handlers.onSignal;
+      return { close() {} };
+    },
+    call: async (method, args) => {
+      if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
+      if (method === "routines:delete") return removed.push(...args);
+      if (method === "routines:update") return updates.push(structuredClone(args));
+      assert.equal(method, "babysit:status");
+      const read = deferred();
+      reads.push(read);
+      return read.promise;
+    },
+  };
+  const ready = (number, head = "first") => ({ state: "ready", routineId: String(number), pr: { number, head }, cwd: "/wt", items: [], quiet: [] });
+  const button = (title) => {
+    react.begin();
+    const tree = BabysitTray({ client, chatId: "/project#1" });
+    return find(tree, (node) => node.type === "PillButton" && (!title || node.props.title === title))?.props;
+  };
+  button();
+  reads[0].resolve(ready(1));
+  await new Promise(setImmediate);
+  button().onPress();
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  signal("routines");
+  reads[2].resolve(ready(2));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  reads[1].resolve(ready(1));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  reads[3].resolve(ready(2, "second"));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  button().onPress();
+  assert.deepEqual(merges, [[2, "second"]]);
+  signal("routines");
+  reads[4].resolve({ ...ready(3), state: "asking" });
+  await new Promise(setImmediate);
+  button();
+  const stop = button();
+  assert.equal(stop.title, "Stop watching");
+  stop.onPress();
+  assert.deepEqual(removed, ["3"]);
+  const pending = { ...ready(4), state: "needs-you", attention: { kind: "approval", requestId: "review", title: "Run checks?" } };
+  signal("routines");
+  reads[5].resolve(pending);
+  await new Promise(setImmediate);
+  button("Pause").onPress();
+  signal("routines");
+  reads[6].resolve({ ...pending, paused: true });
+  await new Promise(setImmediate);
+  assert.equal(button("Pause"), undefined);
+  assert.ok(button("Stop watching"));
+  button("Resume").onPress();
+  assert.deepEqual(updates, [
+    ["4", { enabled: false }],
+    ["4", { enabled: true }],
+  ]);
+  react.unmount();
+});
 
 test("mobile inbox position track jumps across long lists and keeps count and accessible navigation in sync", () => {
   for (const scheme of ["dark", "light"]) {
@@ -2534,6 +2931,8 @@ function markdownHost({
       "@hugeicons/core-free-icons": { Copy01Icon: "copy", Tick02Icon: "tick" },
       "./icons": { Icon: "Icon" },
       "expo-haptics": { selectionAsync: async () => haptic() },
+      "./selection-document": require("../apps/mobile/src/selection-document.ts"),
+      "./message-actions": { MessageActions: (props) => jsx("CellSelection", { ...props, children: messageActionsStub(props) }) },
       "./markdown-table": require("../apps/mobile/src/markdown-table.ts"),
       "./markdown-list": require("../apps/mobile/src/markdown-list.ts"),
       "./theme": { useTheme: () => ({ ...themeHooks.useTheme(), textPx, codeSize }) },
@@ -2562,9 +2961,9 @@ function markdownHost({
     return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
   }
   return {
-    render(text, streaming = false) {
+    render(text, streaming = false, selectable = true) {
       react.begin();
-      return expand(Markdown({ text, streaming, media, remote, basePath }));
+      return expand(Markdown({ text, streaming, media, remote, basePath, selectable }));
     },
     routes,
     links,
@@ -2744,6 +3143,21 @@ test("Markdown tables align header/body columns, fill short tables and preserve 
     link.props.onPress();
     await Promise.resolve();
     assert.deepEqual(screen.links, ["https://example.org"]);
+    assert.equal(
+      find(scroll, (node) => node.type === "CellSelection"),
+      undefined,
+    );
+    const ios = screen.render(source, false, false);
+    const selected = allNodes(ios, (node) => node.type === "CellSelection");
+    assert.deepEqual(
+      selected.map((cell) => cell.props.text),
+      ["Name", "Value", "bold", "short", "code", "final"],
+    );
+    const spans = selected.map((cell) => cell.props.selectionParagraphs()[0].spans[0]);
+    assert.equal(spans[0].bold, true);
+    assert.equal(spans[2].bold, true);
+    assert.equal(spans[3].link, true);
+    assert.equal(spans[4].code, true);
     screen.unmount();
   }
 });
@@ -3124,6 +3538,123 @@ for (const reactCompiler of [false, true])
     assert.equal(find(screen.render(second), (node) => node.type === "Image")?.props.source.uri, "file:///cache/second.png");
     assert.equal(requests.length, 3);
   });
+
+test("a Fleet computer that shares no Project says so in its detail on both platforms", async () => {
+  const key = "k".repeat(43);
+  const member = (id, name, kind, host) => ({ id, name, kind, key, host, role: "admin", access: "full", scope: "all" });
+  const snapshot = {
+    me: "p",
+    revision: 1,
+    requests: [],
+    members: [member("p", "Phone", "phone", null), member("c1", "Studio", "computer", null), member("c2", "Lab", "computer", { hostId: "h" })],
+  };
+  const host = hookHost({ effects: true });
+  const { useFleet } = load("../../../packages/shared/src/use-fleet.ts", { react: host, "./fleet.mjs": require("../packages/shared/src/fleet.mjs") });
+  const render = () => {
+    host.begin();
+    return useFleet({ command: async () => ({ fleet: "f", snapshot, checked: Date.now() }), connect: async () => {} });
+  };
+  try {
+    render();
+    await new Promise((resolve) => setImmediate(resolve));
+    const detail = (id) => {
+      render().select(id);
+      return render().sections.find((section) => section.title === snapshot.members.find((m) => m.id === id).name)?.detail;
+    };
+    assert.match(detail("c1"), /Not sharing Projects yet/);
+    assert.doesNotMatch(detail("c2"), /Not sharing Projects yet/);
+  } finally {
+    host.unmount();
+  }
+});
+
+test("Join fleet scans when the invitation is empty, joins a deep-linked invite at once and clears the error on new text", async () => {
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const setup = (options) => {
+    const host = hookHost({ effects: true });
+    const commands = [];
+    const command = async (input) => {
+      commands.push(input);
+      if (input.op === "join" && !input.link.trim()) throw new Error("Paste a Fleet invitation from Milagre.");
+      return { fleet: false, snapshot: null };
+    };
+    const { useFleet } = load("../../../packages/shared/src/use-fleet.ts", { react: host, "./fleet.mjs": require("../packages/shared/src/fleet.mjs") });
+    const render = (extra) => {
+      host.begin();
+      return useFleet({ command, connect: async () => {}, ...options, ...extra });
+    };
+    const join = (ui) => ui.sections.flatMap((section) => section.actions).find((item) => item.label === "Join fleet");
+    return { host, commands, render, join };
+  };
+  let scans = 0;
+  const phone = setup({ scanInvite: () => scans++ });
+  try {
+    phone.render();
+    await settle();
+    phone.join(phone.render()).run();
+    assert.equal(scans, 1);
+    assert.equal(
+      phone.commands.some((input) => input.op === "join"),
+      false,
+    );
+    phone.render().setLink(link);
+    phone.join(phone.render()).run();
+    await settle();
+    assert.deepEqual({ ...phone.commands.at(-1) }, { op: "join", link });
+    assert.equal(scans, 1);
+  } finally {
+    phone.host.unmount();
+  }
+  const desktop = setup({});
+  try {
+    desktop.render();
+    await settle();
+    desktop.join(desktop.render()).run();
+    await settle();
+    assert.deepEqual({ ...desktop.commands.at(-1) }, { op: "join", link: "" });
+    assert.equal(desktop.render().error, "Paste a Fleet invitation from Milagre.");
+    desktop.render().setLink("x");
+    assert.equal(desktop.render().error, "");
+  } finally {
+    desktop.host.unmount();
+  }
+  const prefilled = setup({ initialLink: link, scanToken: undefined });
+  try {
+    prefilled.render();
+    await settle();
+    assert.equal(prefilled.render().link, link);
+    assert.equal(
+      prefilled.commands.some((input) => input.op === "join"),
+      false,
+    );
+    prefilled.join(prefilled.render()).run();
+    await settle();
+    assert.equal(prefilled.commands.filter((input) => input.op === "join").length, 1);
+  } finally {
+    prefilled.host.unmount();
+  }
+  const linked = setup({ initialLink: link, scanToken: "1" });
+  try {
+    linked.render();
+    await settle();
+    assert.deepEqual(
+      linked.commands.filter((input) => input.op === "join").map((input) => ({ ...input })),
+      [{ op: "join", link }],
+    );
+    assert.equal(linked.render().link, link);
+    linked.render().setLink("");
+    assert.equal(linked.render().link, "");
+    linked.render();
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 1, "the same token does not join twice");
+    linked.render({ scanToken: "2" });
+    await settle();
+    assert.equal(linked.render({ scanToken: "2" }).link, link);
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 2, "a new scan of the same invite joins once more");
+  } finally {
+    linked.host.unmount();
+  }
+});
 
 for (const reactCompiler of [false, true])
   test(`account usage source changes isolate pending reads and close the old connection (compiler: ${reactCompiler})`, async () => {
@@ -3853,6 +4384,8 @@ function familyPullDown(title) {
 // The Chat's composer dock and New Chat tray (chat-composer-dock.tsx, new-chat-tray.tsx) draw in place, as React would, so a
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
+  "ChatTranscriptNotices",
+  "TaskStrip",
   "ChatComposerDock",
   "ComposerTray",
   "DockChips",
@@ -3888,8 +4421,9 @@ function findAll(node, predicate, found = []) {
   return found;
 }
 function chatHost({
-  pickAttachments = async () => [],
-  preparePastedImage = async () => {},
+  openURL,
+  pickPendingAttachments = async () => [],
+  pendingPastedImage = () => ({ placeholder: { id: "pasted", name: "Pasted image.jpg", uri: "file:///pasted.png" }, ready: Promise.resolve({}) }),
   call,
   effects = false,
   alert = () => {},
@@ -4031,7 +4565,7 @@ function chatHost({
     Platform: { OS: platform },
     Keyboard: { dismiss() {} },
     Alert: { alert },
-    Linking: {},
+    Linking: { openURL },
     StyleSheet: { absoluteFill: {} },
     useColorScheme: () => "light",
     useWindowDimensions: () => ({ width: screenWidth, height: 874, right: sideColumn }),
@@ -4214,7 +4748,7 @@ function chatHost({
     "../pending-chats": require("../apps/mobile/src/pending-chats.ts"),
     "../chat-worktree": require("../apps/mobile/src/chat-worktree.ts"),
     "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
-    "../attachment-picker": { pickAttachments, preparePastedImage, discardPastedImage() {} },
+    "../attachment-picker": { pickPendingAttachments, pendingPastedImage, discardPastedImage() {} },
     "../attachments": require("../apps/mobile/src/attachments.ts"),
     // A test can show the Worktree branch's PR with globalThis.chatPullRequest, and PRs the Chat named with globalThis.chatNamedPullRequests.
     "../status-indicators": {
@@ -4525,6 +5059,89 @@ test("/btw with an unsent quote never adds a message to the main Chat", async ()
   assert.equal(chat.calls.find(({ method }) => method === "chat:btw").args[0].prompt, "Why?");
   assert.equal(chat.session.drafts["/p#7"], "");
   assert.equal(chat.session.quotes["/p#7"][0].text, "Keep this draft quote");
+});
+
+test("a dismissed /btw stays hidden after leaving and reopening the Chat, on desktop and phone, and a new one still shows", async () => {
+  const { createBtw } = require("../packages/core/src/btw.cjs");
+  const listeners = new Set();
+  const host = createBtw({
+    contextFor: async () => ({ provider: "codex", model: "m" }),
+    launch: async ({ emit }) => ({
+      async startTurn({ prompt }) {
+        emit({ type: "text-delta", text: `Answer to ${prompt}` });
+        emit({ type: "turn-completed" });
+      },
+      interrupt: async () => {},
+      close: async () => {},
+    }),
+    emit: (_channel, payload) => listeners.forEach((listener) => listener(payload)),
+  });
+  const chatId = "/p#7";
+  const phoneClient = {
+    call: async (method, args) => (method === "chat:btw" ? host.ask(args[0]) : method === "chat:btw-read" ? host.read(args[0]) : host.stop(args[0], args[1])),
+    live: (_project, { onSignal }) => {
+      const listener = () => onSignal("btw");
+      listeners.add(listener);
+      return { close: () => listeners.delete(listener) };
+    },
+  };
+  const bridge = {
+    askBtw: (request) => host.ask(request),
+    stopBtw: (id, options) => host.stop(id, options),
+    readBtw: (id) => host.read(id),
+    onBtwEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const mounts = {
+    phone: () => {
+      const react = hookHost({ effects: true });
+      const { useBtw } = load("use-btw.ts", { react, "./client": {} });
+      return { react, render: () => (react.begin(), useBtw(phoneClient, chatId, false)) };
+    },
+    desktop: () => {
+      const react = hookHost({ effects: true });
+      const { useBtw } = load(
+        "../../desktop/app/src/lib/use-btw.ts",
+        {
+          react,
+          "./computer-bridge": { bridgeForKey: () => bridge },
+          "./stable": load("../../desktop/app/src/lib/stable.ts", { react }),
+        },
+        "\nconst crypto = { randomUUID: () => 'pending' };",
+      );
+      return { react, render: () => (react.begin(), useBtw(chatId)) };
+    },
+  };
+  for (const [surface, mount] of Object.entries(mounts)) {
+    let chat = mount();
+    chat.render();
+    await chat.render().ask({ prompt: "Why?" });
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to Why?", surface);
+    chat.render().dismiss();
+    await settle();
+    assert.equal(chat.render().state, null, `${surface} hides the dismissed answer`);
+    chat.react.unmount();
+    chat = mount();
+    chat.render();
+    await settle();
+    assert.equal(chat.render().state, null, `${surface} keeps the dismissed answer hidden when the Chat reopens`);
+    assert.equal(host.read(chatId), null, `${surface} dismissal clears the answer on the host`);
+    await chat.render().ask({ prompt: "And now?" });
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to And now?", `${surface} shows a new /btw after a dismissal`);
+    chat.react.unmount();
+    chat = mount();
+    chat.render();
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to And now?", `${surface} keeps an undismissed answer across a reopen`);
+    chat.render().dismiss();
+    await settle();
+    chat.react.unmount();
+  }
+  await host.close();
 });
 
 test("a saved phone Chat offers /undo, not a ⋯ item, which opens the list in the composer's place, and an undo line's Redo previews", async () => {
@@ -5117,6 +5734,21 @@ function navigationHost(
     "./live": require("../apps/mobile/src/live.ts"),
     "./use-links": { useLinks: () => links },
     "./chat-links": chatLinks(),
+    "./links-store": {
+      ensureLinks: async () => {},
+      fleetComputersOf: () => [],
+      linksOf: () => null,
+      readFleetComputers: async () => [],
+      refreshLinks: async () => {},
+    },
+    "./use-link-names": {
+      useLinkNames: ({ links: current, copyOf, currentHostId }) =>
+        chatLinks().endNamer(
+          current.projects,
+          (projectPath, worktreePath) =>
+            Object.values(copyOf(currentHostId ?? "", projectPath)?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name,
+        ),
+    },
     "./link-actions": {
       linkWithChat: (request) => linkRequests.push(["link-with", request]),
       removeLinkFromChat: async (request) => linkRequests.push(["link-remove", request]),
@@ -6098,7 +6730,7 @@ function withTwoWorktrees(nav) {
 // Values made in a loaded module's own realm compare as JSON.
 const same = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected));
 
-test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", () => {
+test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", async () => {
   const links = linksState({
     projects: [
       { id: "w", path: "/last", name: "web" },
@@ -6120,6 +6752,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   same(ids(login), [["pin", "done", "snooze-for", "snooze-until"], ["rename", "link-with", "link-remove", "design-library"], ["copy"]]);
   same(ids(nav.row("chat", 0))[1], ["rename", "link-with", "design-library"]);
   nav.more(login).props.onSelect("link-with");
+  await settle();
   const [action, request] = nav.linkRequests[0];
   assert.equal(action, "link-with");
   same(
@@ -6147,7 +6780,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   );
 });
 
-test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", () => {
+test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", async () => {
   const links = linksState({ projects: [{ id: "w", path: "/last", name: "web" }], links: [] });
   const setUp = (approvals) => {
     const nav = withTwoWorktrees(navigationHost(deferred().promise, { links }));
@@ -6160,16 +6793,17 @@ test("the phone list and its Link picker leave out a running hidden Run Chat, an
       .rows()
       .props.data.filter((row) => row.kind === "chat")
       .map((row) => row.chat.id);
-  const picker = (nav) => {
+  const picker = async (nav) => {
     nav.more(nav.row("chat", 0)).props.onSelect("link-with");
+    await settle();
     return nav.linkRequests.at(-1)[1].chats.map((chat) => chat.chatId);
   };
   const running = setUp([]);
   same(chats(running), [4, 3]);
-  same(picker(running), [4, 3]);
+  same(await picker(running), [4, 3]);
   const waiting = setUp([{ requestId: "a1" }]);
   same(chats(waiting), [5, 4, 3]);
-  same(picker(waiting), [5, 4, 3]);
+  same(await picker(waiting), [5, 4, 3]);
 });
 
 test("Choose projects opens as a sheet over the sidebar instead of closing it", () => {
@@ -6774,6 +7408,31 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   return { PullDown, PageScroll, sheets };
 }
 
+test("a row that scrolls sideways fades only the side with more content", () => {
+  const react = hookHost();
+  react.forwardRef = (fn) => fn;
+  const { PageScroll } = pullDownHost(react);
+  const render = () => {
+    react.begin();
+    return PageScroll({ horizontal: true, fadeEdges: true, children: "Tabs" }, null);
+  };
+  const row = () => find(render(), (node) => node.type === "GestureScrollView").props;
+  const faded = () => {
+    const { colors, start, end } = render().props.maskElement.props;
+    assert.deepEqual([start.x, start.y, end.x, end.y], [0, 0, 1, 0], "the fade runs sideways");
+    return [colors[0] !== colors[1], colors.at(-1) !== colors[1]];
+  };
+  row().onLayout({ nativeEvent: { layout: { width: 300, height: 36 } } });
+  row().onContentSizeChange(300, 36);
+  assert.deepEqual(faded(), [false, false], "tabs that fit stay whole");
+  row().onContentSizeChange(700, 36);
+  assert.deepEqual(faded(), [false, true], "more tabs wait on the right");
+  row().onScroll({ nativeEvent: { contentOffset: { x: 200, y: 0 } } });
+  assert.deepEqual(faded(), [true, true]);
+  row().onScroll({ nativeEvent: { contentOffset: { x: 400, y: 0 } } });
+  assert.deepEqual(faded(), [true, false], "the last tab stays clear at the end");
+});
+
 test("shared mobile scrolling fades only the edges with more content and keeps native callbacks and its ref", () => {
   const react = hookHost();
   react.forwardRef = (fn) => fn;
@@ -6830,7 +7489,7 @@ test("composer attachment choices stay in a native menu after the header action-
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       kinds.push(kind);
       return [];
     },
@@ -7417,26 +8076,32 @@ test("new-worktree preparation finishes its send in the background without navig
 
 test("the attachment pull-down opens the selected picker and blocks a second pick", async () => {
   const picking = deferred();
+  const reading = deferred();
   const kinds = [];
   const screen = chatHost({
-    pickAttachments: (kind) => {
+    pickPendingAttachments: (kind) => {
       kinds.push(kind);
       return picking.promise;
     },
   });
   const menu = () => find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
+  const caption = () => find(screen.render(), (node) => node.type === "Text" && /Preparing attachment/.test(String(node.props.children)));
   assert.ok(menu(), "attachments must use a pull-down anchored to the paperclip");
   menu().props.onSelect("photos");
   assert.ok(menu().props.sections[0].items.every((item) => item.disabled));
-  assert.ok(find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"));
+  assert.equal(caption(), undefined, "no caption stands in for the attachment while the picker is open");
   menu().props.onSelect("files");
   assert.deepEqual(kinds, ["photos"]);
-  picking.resolve([]);
+  const placeholder = { id: "big", name: "Big.jpg", uri: "file:///big.heic", image: { id: "big", name: "Big.jpg" } };
+  const ready = { ...placeholder, uri: "file:///big.jpg", image: { ...placeholder.image, dataUrl: "data:image/jpeg;base64,YQ==" } };
+  picking.resolve([{ placeholder, ready: reading.promise }]);
   await settle();
-  assert.equal(
-    find(screen.render(), (node) => node.props.accessibilityLabel === "Preparing attachment"),
-    undefined,
-  );
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [placeholder], "the chip shows before the photo is read");
+  assert.equal(caption(), undefined);
+  reading.resolve(ready);
+  await settle();
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
+  screen.session.attachments["/p#new:1"] = [];
   menu().props.onSelect("camera");
   await settle();
   assert.deepEqual(kinds, ["photos", "camera"]);
@@ -7691,7 +8356,7 @@ test("on an iPad the PR opens in the right panel, beside Changes", () => {
   globalThis.chatPullRequest = { number: 91, title: "Fix it", url: "https://github.com/o/r/pull/91", state: "OPEN", readyToMerge: true };
   globalThis.openedPullRequests = [];
   try {
-    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194 });
+    const screen = chatHost({ worktreePath: "/p-fix", screenWidth: 1194, split: { ...phoneSplit, widthClass: "wide" } });
     screen.params.id = "42";
     screen.session.snapshot.project.state.sessions[42] = { id: 42, provider: "codex", worktree_id: 1 };
     find(screen.render(), (node) => node.type === "PullRequestMerge").props.onOpen();
@@ -8906,7 +9571,7 @@ function pushHost(t, initial = "index") {
   react.useLayoutEffect = react.effect;
   const { StackRouter, StackActions } = expoRouters();
   const stack = StackRouter({ initialRouteName: initial });
-  const options = { routeNames: ["index", "projects", "project", "chat"], routeParamList: {}, routeGetIdList: {} };
+  const options = { routeNames: ["index", "projects", "project", "chat", "orchestrator"], routeParamList: {}, routeGetIdList: {} };
   let navigation = stackState(options.routeNames, [{ key: `${initial}-root`, name: initial }]);
   let pathname = initial === "index" ? "/" : "/chat";
   let params = initial === "chat" ? { id: "1" } : {};
@@ -8926,9 +9591,21 @@ function pushHost(t, initial = "index") {
   const opening = deferred(),
     opens = [];
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac", lastUsed: 0 };
+  const hidden = { id: "https://studio.example", address: "https://studio.example", token: "b".repeat(64), name: "Studio", lastUsed: 0 };
+  const angeloHomes = [],
+    connects = [],
+    connecting = deferred();
   const session = {
     booted: true,
-    hosts: [host],
+    hosts: [host, hidden],
+    connect: async (link, remember) => {
+      const current = ++generation;
+      connects.push([link.id, remember]);
+      await connecting.promise;
+      if (current !== generation) return false;
+      session.client = { url: link.id };
+      return true;
+    },
     snapshot: snapshot("/project"),
     client: { url: host.id },
     claimAutoOpen() {},
@@ -8950,11 +9627,16 @@ function pushHost(t, initial = "index") {
       "react/jsx-runtime": { jsx },
       "react-native": { Alert: { alert() {} }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-router": { router, usePathname: () => pathname, useGlobalSearchParams: () => params },
-      "./client": {},
+      "./client": { hostUrl: (link) => link.address },
       "./relay-native": { relayRuntime: {} },
       "./routes-native": routesNative(),
-      "./hosts-native": { savedHosts: { list: async () => [host] } },
+      "./hosts-native": { savedHosts: { list: async () => [host, hidden] } },
       "./session": { useSession: () => session },
+      "./use-orchestrator-client": {
+        useShownOrchestratorHost: () => host.id,
+        holdsComputer: (id) => id !== hidden.id,
+        showOrchestratorOn: (id) => void angeloHomes.push(id),
+      },
       "./push-controller": require("../apps/mobile/src/push-controller.ts"),
       "./live-activity-native": { nativeActivity: null },
       "./push-native": {
@@ -8986,6 +9668,15 @@ function pushHost(t, initial = "index") {
       receive({ kind: "milagre-chat", hostId: host.id, projectPath: "/project", sessionId: 2, eventId });
       render();
     },
+    tapAngelo: (hostId) => {
+      receive({ kind: "milagre-angelo", hostId, eventId: `angelo:${hostId}` });
+      render();
+    },
+    hidden,
+    angeloHomes,
+    connects,
+    connecting,
+    computer: () => session.client.url,
     switchChat: (id, projectPath, hostId) => {
       params = { id, projectPath, hostId };
       pathname = "/chat";
@@ -9002,6 +9693,36 @@ function pushHost(t, initial = "index") {
     },
   };
 }
+
+test("an Angelo notice opens that computer's Angelo, connecting first to a computer hidden from the phone's list", async (t) => {
+  const screen = pushHost(t);
+  screen.tapAngelo("https://mac.example");
+  await settle();
+  assert.deepEqual(screen.connects, [], "a computer the phone already holds opens without a new connection");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+  screen.back();
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example"], "a computer the phone can't reach yet isn't Angelo's home: the home would move off it");
+  screen.connecting.resolve();
+  await settle();
+  assert.deepEqual(screen.angeloHomes, ["https://mac.example", screen.hidden.id]);
+  assert.deepEqual(screen.connects, [[screen.hidden.id, false]], "a hidden computer is opened for this tap without being remembered as the last one");
+  assert.equal(screen.routes().at(-1).name, "orchestrator");
+});
+
+test("leaving the screen while an Angelo notice connects to a hidden computer keeps the open computer and Angelo's home", async (t) => {
+  const screen = pushHost(t, "chat");
+  screen.tapAngelo(screen.hidden.id);
+  await settle();
+  assert.equal(screen.connects.length, 1);
+  screen.switchChat("3");
+  screen.connecting.resolve();
+  await settle();
+  assert.equal(screen.computer(), "https://mac.example");
+  assert.deepEqual(screen.angeloHomes, []);
+  assert.equal(screen.routes().at(-1).name, "chat");
+});
 
 test("a same-screen Chat switch cancels a slow notification target", async (t) => {
   const screen = pushHost(t, "chat");
@@ -9394,7 +10115,7 @@ function updatesHost(storage = new Map()) {
       getItem: (key) => storage.get(key) ?? null,
       setItemAsync: async (key, value) => storage.set(key, value),
     },
-    "expo-updates": {},
+    "./hot-updater": { updatesEnabled: false, hotUpdater: {} },
     "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
@@ -9485,8 +10206,7 @@ test("a check started from Settings finds and downloads an update without openin
   const { createUpdateController } = load("update-controller.ts", {});
   const controller = createUpdateController({
     enabled: true,
-    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
-    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    check: async () => ({ id: next, download: async () => true }),
     reload: async () => {},
   });
   const seen = [];
@@ -9570,11 +10290,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
 
 test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
   const disk = new Map();
-  const { undatedRollbackId } = load("update-controller.ts", {});
   const first = updatesHost(disk);
-  first.set("ready", "", undatedRollbackId);
-  assert.equal(first.render().presented, false);
-  assert.ok(first.render().badge);
   first.set("ready", "", "v1");
   first.render().dismiss();
   first.cleanup();
@@ -9599,13 +10315,13 @@ test("the global update modal survives navigation and dismisses to the current p
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
+      "./hot-updater": { updatesEnabled: true, hotUpdater: { getBundleId: () => "built-in", checkForUpdate: async () => null, reload: async () => {} } },
       "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
           created++;
-          return { subscribe() {}, get: () => state, install() {}, check() {}, syncNative() {} };
+          return { subscribe() {}, get: () => state, install() {}, check() {} };
         },
       },
       "./theme": { colors: {} },
@@ -9667,19 +10383,30 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return and on a network change, closed on forget", async () => {
   const listeners = [],
+    networkListeners = [],
     made = [];
+  const appState = {
+    currentState: "active",
+    addEventListener: (_event, listener) => {
+      listeners.push((state) => {
+        appState.currentState = state;
+        listener(state);
+      });
+      return { remove() {} };
+    },
+  };
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
   const phoneRandom = (n) => new Uint8Array(n);
+  const approvals = load("pairing-approval.ts", { react: hookHost() });
   const { relayRuntime } = load("relay-native.ts", {
     "expo-crypto": { randomUUID: require("node:crypto").randomUUID },
-    "react-native": {
-      AppState: {
-        addEventListener: (_event, listener) => {
-          listeners.push(listener);
-          return { remove() {} };
-        },
+    "react-native": { AppState: appState },
+    "expo-network": {
+      addNetworkStateListener: (listener) => {
+        networkListeners.push(listener);
+        return { remove() {} };
       },
     },
     // oxlint-disable-next-line typescript/no-extraneous-class -- empty classes stub expo-file-system constructors in the test
@@ -9704,9 +10431,14 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
     "./phone-identity": { phoneIdentity: async () => identity, phoneRandom },
     "./phone-name-native": { phoneName: "Victor's iPhone" },
     "./routes-native": routesNative(),
+    "./pairing-approval": approvals,
   });
   const link = (hostId, key = "K".repeat(43)) => ({ url: "wss://relay.milagre.cloud", hostId, key });
   const a = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) });
+  a.options.onPending("042917");
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), "042917", "a held pairing's code reaches the waiting screen for that computer");
+  a.options.onPending(null);
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), null);
   assert.equal(await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) }), a, "one transport per Mac");
   assert.equal(a.options.identity, identity);
   assert.equal(a.options.random, phoneRandom);
@@ -9722,8 +10454,12 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   for (const listener of listeners) listener("inactive");
   for (const listener of listeners) listener("background");
   assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of networkListeners) listener({ isConnected: true });
+  assert.deepEqual([a2.resumed, b.resumed], [0, 0], "a network change in the background checks nothing");
   for (const listener of listeners) listener("active");
   assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
+  for (const listener of networkListeners) listener({ isConnected: true });
+  assert.deepEqual([a2.resumed, b.resumed], [2, 2], "a network change checks every relay socket");
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
@@ -9734,7 +10470,7 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   for (const listener of listeners) listener("background");
   for (const listener of listeners) listener("active");
   assert.equal(b.closed, 1, "a forgotten transport is not closed again");
-  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
+  assert.equal(b.resumed, 2, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
@@ -9793,6 +10529,7 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     },
     "../session": { useSession: () => session },
     "../push": { usePush: () => ({}) },
+    "../fleet-native": { useFleetEmpty: () => null },
     "../computer-actions": { forgetComputer() {}, renameComputer() {}, pingComputer: async () => "online", isDesktopComputer: () => false },
     "../routes-native": routesNative(),
     "../icons": { Icon: "Icon" },
@@ -10321,7 +11058,7 @@ test("simulator sheet preserves its native header and bounds chooser/viewer cont
   }
 });
 
-function browserHost(client) {
+function browserHost(client, other) {
   const sheets = [];
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
@@ -10364,6 +11101,7 @@ function browserHost(client) {
   const source = load(
     "browser.tsx",
     {
+      "./all-computers": { allComputers: { clientFor: (host) => (host === other?.url ? other : null) } },
       "./confirm-store": { confirmSheet: (...args) => sheets.push(args) },
       react,
       "./comment-activity": require("../apps/mobile/src/comment-activity.ts"),
@@ -10423,6 +11161,17 @@ function browserHost(client) {
 }
 const WEBVIEW_PROPS = { loopbackOnly: new Set(), onControls() {}, onLoaded() {}, onPin() {}, onPositions() {}, picking: false, pins: [] };
 const BROWSER_PAGE = { id: "browser-1:" + "A".repeat(32), title: "Login", url: "https://example.com/login", browser: "Chrome 141", source: "agent" };
+
+test("Today opens the browser on Angelo's computer without changing the current Chat session", (t) => {
+  const home = { url: "home", call: async () => [] };
+  const h = browserHost({ url: "current" }, home);
+  t.after(() => h.cleanup());
+  const render = () => h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
+  const page = find(render(), (node) => node.type?.name === "BrowserWebView");
+  assert.equal(page.props.client, home);
+  page.props.onLoaded(true);
+  assert.ok(!find(render(), (node) => node.props?.label === "Comment on the page"));
+});
 
 test("mobile browser link loads on the device without opening a desktop page", async (t) => {
   const calls = [];
@@ -10689,7 +11438,7 @@ test("mobile browser requests an authenticated proxy off the LAN and releases it
   h.cleanup();
   await settle();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ["browser:page-url", [{ url: props.url }]],
+    ["browser:page-url", [{ url: props.url, chatId: props.chatId }]],
     ["browser:release-page-url", [{ id: "lease" }]],
   ]);
 });
@@ -10807,20 +11556,31 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     const rows = findAll(tree, (n) => n.type === "ListRow");
     assert.deepEqual(
       rows.map((row) => row.props.title),
-      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Codex", "Kiro", "Usage limits"],
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Kiro", "Usage limits"],
+      "Codex and Antigravity, not installed, stay out of the list",
     );
     const terminal = rows[0].props;
-    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
+    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", undefined]);
+    assert.deepEqual(
+      rows.slice(0, 3).map((row) => row.props.leading.props.isDefault),
+      [true, false, false],
+      "the default account carries the badge on its logo instead of a Default value",
+    );
+    assert.equal(terminal.accessibilityLabel, "Claude · Terminal. Default. CLI login · Max");
     assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
-    assert.equal(rows[2].props.subtitle, "Not signed in");
-    assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
-    assert.deepEqual([rows[4].props.subtitle, rows[5].props.subtitle], ["Not installed", "kiro@example.test"]);
-    assert.equal(rows[6].props.value, "Auto-switch on");
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
+    assert.equal(rows[2].props.subtitle, "Not signed in", "an added account whose sign-in expired stays to re-authenticate");
+    assert.equal(rows[3].props.subtitle, "kiro@example.test");
+    assert.equal(rows[4].props.value, "Auto-switch on");
+    const accountsGroup = find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini.");
+    assert.deepEqual(
+      findAll(accountsGroup, (n) => n.type === "ListRow").map((row) => row.props.title),
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Kiro"],
+      "the terminal login sits in the Accounts group, not under Rules",
+    );
+    assert.ok(!find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"), "terminal logins sit in the one account list");
     rows[1].props.onPress();
-    rows[5].props.onPress();
-    rows[6].props.onPress();
+    rows[3].props.onPress();
+    rows[4].props.onPress();
     assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
       { pathname: "/account", params: { provider: "claude", id: "work" } },
       { pathname: "/account", params: { provider: "kiro", id: "default" } },
@@ -10939,10 +11699,19 @@ test("mobile account Projects search, sort this account's first and move a Proje
     { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
     { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
   ];
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": {},
+      "@milagre/shared/use-account-usage": {},
+      "./all-computers": {},
+      "./session": {},
+    }),
+  );
   const { AccountProjects } = load(
     "account-projects.tsx",
     accountModules(react, {
-      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./accounts-data": data,
       "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
       "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
       "./theme": { useTheme: () => ({ colors: {} }) },
@@ -10958,13 +11727,31 @@ test("mobile account Projects search, sort this account's first and move a Proje
       },
     }),
   );
-  const client = { call: async (...args) => calls.push(args) };
+  const client = {
+    call: async (...args) => {
+      calls.push(args);
+      if (args[0] === "accounts:scopes") {
+        if (reloads++ > 0) throw new Error("Computer offline");
+        return scopes.map((scope) => ({ ...scope, cleanupWarnings: scope.key === "/alpha" ? { claude: "Returned after leaving Settings." } : {} }));
+      }
+      const [, [key, provider, id]] = args;
+      const cleanupWarning = id ? "Check the affected Chats." : undefined;
+      return {
+        scopeKey: key,
+        providers: [{ provider, effectiveId: id ?? "default" }],
+        cleanupWarning,
+        cleanupWarnings: cleanupWarning ? { [provider]: cleanupWarning } : {},
+      };
+    },
+  };
   const render = (accountId) => {
     react.begin();
     return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
   };
   const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
   try {
+    render("work");
+    await settle();
     let tree = render("work");
     assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
     assert.deepEqual(
@@ -10974,15 +11761,28 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    assert.equal(find(tree, (n) => n.type === "InlineError" && n.props.warning).props.message, "Alpha · Returned after leaving Settings.");
     rows(tree)[1].props.onPress();
     await settle();
-    rows(render("work"))[0].props.onPress();
+    const notice = () => find(render("work"), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+    assert.equal(findAll(render("work"), (n) => n.type === "InlineError" && n.props.warning).length, 2);
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Alpha")
+      .props.onPress();
     await settle();
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Beta")
+      .props.onPress();
+    await settle();
+    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
+      ["accounts:assign", ["/beta", "claude", null]],
     ]);
-    assert.equal(reloads, 2);
+    assert.equal(reloads, 4);
     find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
     assert.deepEqual(
       rows(render("work")).map((row) => row.props.accessibilityLabel),
@@ -11027,6 +11827,29 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
     });
   }
 }
+
+test("offline task follow-ups honor Queue without showing saved run activity", async () => {
+  const queued = [];
+  const screen = ongoingChatHost({
+    contextSettings: { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: "queue" },
+    localOutbox: { getSnapshot: () => ({ loaded: true, items: [] }), enqueue: async (item) => queued.push(item), flush: async () => {} },
+  });
+  Object.assign(screen.session.snapshot.project.state.sessions[7], { provider: "claude", orchestrator: { taskId: "task-7" } });
+  screen.session.snapshot.runs.runs["/p#7"] = { startedAt: Date.now(), questions: [], approvals: [], steps: [] };
+  screen.session.error = "Disconnected";
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "RunIndicator"),
+    undefined,
+  );
+  screen.send();
+  await settle();
+  assert.equal(queued[0].request.delivery, "queue");
+  assert.equal(
+    screen.calls.some((call) => call.method === "chat:send"),
+    false,
+  );
+});
 
 function transcriptMessages(screen) {
   const messages = [];
@@ -11296,9 +12119,9 @@ test("the mobile paste action adds a clipboard screenshot to the draft", async (
     image: { id: "clipboard", name: "Pasted image.jpg", dataUrl: "data:image/jpeg;base64,YQ==" },
   };
   const screen = chatHost({
-    pickAttachments: async (kind) => {
+    pickPendingAttachments: async (kind) => {
       assert.equal(kind, "paste");
-      return [image];
+      return [{ placeholder: image, ready: Promise.resolve(image) }];
     },
   });
   const menu = find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Attach photos or files");
@@ -11319,14 +12142,20 @@ test("native image paste adds a screenshot and its inline reference", async () =
   };
   const loading = deferred();
   const screen = chatHost({
-    preparePastedImage: async (value) => {
+    pendingPastedImage: (value) => {
       assert.equal(value, source);
-      return loading.promise;
+      return {
+        placeholder: { id: "paste", name: "Pasted image.jpg", uri: source.uri, image: { id: "paste", name: "Pasted image.jpg" } },
+        ready: loading.promise,
+      };
     },
   });
   assert.equal(typeof screen.field().onImagePaste, "function");
   screen.field().onImagePaste(source);
   screen.field().onImagePaste(source);
+  await settle();
+  assert.equal(screen.session.attachments["/p#new:1"][0].uri, source.uri, "the pasted image's chip shows while it is compressed");
+  assert.equal(screen.field().value, "first message [Image #1] ");
   loading.resolve(image);
   await settle();
   assert.equal(screen.session.attachments["/p#new:1"].length, 1);
@@ -11370,16 +12199,20 @@ test("native paste targets only the registered field and detaches when it closes
   assert.deepEqual(registrations, [["attach", 77], "removed", ["detach", 77]]);
 });
 
-test("a native paste finishing after switching Chats does not attach to the next Chat", async () => {
+test("a native paste finishing after switching Chats stays in the Chat it was pasted into", async () => {
   const loading = deferred();
-  const screen = chatHost({ effects: true, preparePastedImage: () => loading.promise });
+  const ready = { id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" };
+  const screen = chatHost({
+    effects: true,
+    pendingPastedImage: () => ({ placeholder: { id: "paste", uri: "file:///native.png", name: "paste.jpg" }, ready: loading.promise }),
+  });
   screen.field().onImagePaste({ uri: "file:///native.png", width: 10, height: 10 });
   screen.params.id = "7";
   screen.render();
-  loading.resolve({ id: "paste", uri: "file:///compressed.jpg", name: "paste.jpg" });
+  loading.resolve(ready);
   await settle();
   assert.equal(screen.session.attachments["/p#7"], undefined);
-  assert.equal(screen.session.attachments["/p#new:1"], undefined);
+  assert.deepEqual(screen.session.attachments["/p#new:1"], [ready]);
 });
 
 test("native pasted temporary images are deleted after compression fails", async () => {
@@ -11732,6 +12565,36 @@ test("a route handoff never reads the new Chat id from the previous computer or 
   screen.params.hostId = "other-computer";
   screen.render();
   assert.equal(reads.length, 0);
+});
+
+test("a Chat retry waits for its own read and reports a failure even with a prefetch in flight", async () => {
+  const react = hookHost();
+  const { useChatPage, prefetchChatPage } = load("chat-pages.ts", {
+    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
+  });
+  const first = deferred();
+  let reads = 0;
+  const client = {
+    url: "retry-race",
+    chatMessages: async () => {
+      if (++reads === 1) return first.promise;
+      if (reads === 2) throw new Error("Read timed out");
+      return { messages: [], hasMore: false, total: 0 };
+    },
+  };
+  const render = () => {
+    react.begin();
+    return useChatPage(client, "/p", 7);
+  };
+  prefetchChatPage(client, "/p", 7);
+  const retry = render().retry();
+  assert.equal(reads, 1);
+  first.resolve({ messages: [], hasMore: false, total: 0 });
+  assert.equal(await retry, "Read timed out");
+  assert.equal(render().error, "Read timed out");
+  assert.equal(await render().retry(), undefined);
+  assert.equal(render().error, undefined);
+  assert.equal(reads, 3);
 });
 
 test("a mobile tail refresh retains history loaded while it was in flight", async () => {
@@ -12296,6 +13159,7 @@ for (const provider of ["claude", "codex"])
           if (method === "accounts:assign") {
             snapshot.providers[0].accountId = args[2];
             snapshot.providers[0].effectiveId = args[2] || "default";
+            if (args[2] === "work") return { ...structuredClone(snapshot), cleanupWarning: "Check the affected Chats." };
           }
           return structuredClone(snapshot);
         },
@@ -12320,6 +13184,7 @@ for (const provider of ["claude", "codex"])
         ProjectIcons: "ProjectIcons",
       },
       "./ui": {
+        InlineError: "InlineError",
         ListRow: "ListRow",
         PageScroll: "PageScroll",
         PullDown: "PullDown",
@@ -12370,10 +13235,20 @@ for (const provider of ["claude", "codex"])
       );
       assert.match(items.find((i) => i.id === "__default__").title, /default@example.test/);
       menu().props.onSelect("work");
+      session.providerRevision = 1;
+      render();
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[1] === "/p" && c[2] === provider && c[3] === "work"));
+      const warning = () => find(render(), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+      assert.equal(warning(), "Check the affected Chats.");
+      session.providerRevision = 2;
+      render();
+      await settle();
+      assert.equal(warning(), "Check the affected Chats.");
+      assert.ok(menu().props.sections[0].items.find((item) => item.id === "work").checked);
       menu().props.onSelect("__default__");
       await settle();
+      assert.equal(warning(), undefined);
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
       // An assignment that later signed out offers Re-authenticate for that account only.
@@ -12438,17 +13313,83 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
+test("the model sheet retries temporary account read failures and hides unavailable account commands", async () => {
+  const react = hookHost({ effects: true });
+  const session = { providerRevision: 0 };
+  let failure = Object.assign(new Error("Computer is busy"), { status: 429 });
+  const client = {
+    call: async () => {
+      if (failure) throw failure;
+      return { scopeKey: "/p", providers: [{ provider: "claude", accountId: null, accounts: [] }] };
+    },
+  };
+  const { ModelAccountChip } = load("model-account-chip.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "expo-router": { router: {} },
+    "./session": { useSession: () => session },
+    "./icons": { Icon: "Icon" },
+    "./model-account-menu": { ModelAccountMenu: "ModelAccountMenu" },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", DISABLED_OPACITY: { row: 0.5 } },
+  });
+  const render = () => {
+    react.begin();
+    return ModelAccountChip({ client, scopeKey: "/p", provider: "claude" });
+  };
+  render();
+  await settle();
+  const notice = render();
+  assert.equal(notice.type, "ErrorNotice");
+  failure = null;
+  notice.props.retry();
+  await settle();
+  assert.equal(render().type, "ModelAccountMenu");
+  failure = new Error("Command is not available from mobile");
+  session.providerRevision++;
+  render();
+  await settle();
+  assert.equal(render(), null);
+});
+
+test("the first phone model pin preserves favorites while storage loads", async () => {
+  const read = Promise.withResolvers();
+  const hydrated = Promise.withResolvers();
+  let saved;
+  const store = load("device-setting.ts", {
+    react: {
+      useSyncExternalStore: (subscribe, get) => {
+        subscribe(hydrated.resolve);
+        return get();
+      },
+    },
+    "expo-secure-store": {
+      getItemAsync: () => read.promise,
+      setItemAsync: async (_key, value) => {
+        saved = JSON.parse(value);
+      },
+    },
+  });
+  const { useModelPins } = load("model-pins.ts", { "./device-setting": store, "@milagre/shared/model-pins": require("@milagre/shared/model-pins") });
+  assert.equal(useModelPins()[1], undefined);
+  read.resolve(JSON.stringify(["pi:first"]));
+  await hydrated.promise;
+  useModelPins()[1]({ provider: "pi", id: "second" });
+  assert.deepEqual(saved, ["pi:first", "pi:second"]);
+});
+
 test("mobile Accounts shows the chosen computer's accounts", () => {
   const opened = [];
   const { SettingsView } = loadSettings({ client: { url: "http://mac", call: async () => null } });
   find(SettingsView({ onOpen: (page) => opened.push(page) }), (n) => n.props.title === "Accounts").props.onPress();
   assert.deepEqual(opened, ["accounts"]);
-  const state = { chosen: null, views: [] };
+  const state = { chosen: null, views: [], params: {} };
   const studio = { url: "http://studio", call: async () => null };
-  const { default: Screen } = load("app/(tabs)/(settings)/accounts.tsx", {
+  const { default: Route } = load("app/(tabs)/(settings)/accounts.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     react: { useState: () => [state.chosen, (value) => (state.chosen = value)] },
-    "expo-router": { Stack: { Screen: "Screen" } },
+    "expo-router": { Stack: { Screen: "Screen" }, useLocalSearchParams: () => state.params },
     "react-native": { Text: "Text", View: "View" },
     "../settings-find": { Findable: "Findable", SettingsScroll: "SettingsScroll" },
     "../ui": { PullDown: "PullDown", SectionLabel: "SectionLabel", useStyles: () => ({ card: {}, text: {} }) },
@@ -12459,6 +13400,10 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     },
     "../accounts-section": { AccountsSection: "AccountsSection" },
   });
+  const Screen = () => {
+    const page = Route();
+    return page.type(page.props);
+  };
   const alone = Screen();
   assert.equal(find(alone, (n) => n.type === "Screen").props.options.title, "Accounts");
   assert.equal(
@@ -12467,7 +13412,7 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     "One computer needs no Computer menu",
   );
   const here = find(alone, (n) => n.type === "AccountsSection").props;
-  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, undefined, "Mac mini"]);
+  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, "http://mac", "Mac mini"]);
 
   state.views = [
     { hostId: "http://mac", name: "Mac mini", state: "online" },
@@ -12480,7 +13425,13 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   const remote = find(Screen(), (n) => n.type === "AccountsSection").props;
   assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
   find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
-  assert.equal(state.chosen, null);
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client.url, "http://mac");
+  state.chosen = null;
+  state.params = { hostId: studio.url };
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client, studio);
+  state.views = [];
+  const unavailable = find(Screen(), (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([unavailable.client, unavailable.hostId], [null, studio.url]);
 });
 
 test("a hidden suggestion keeps its original confirmation deadline and clears a held hover", (t) => {
@@ -15395,7 +16346,7 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
   assert.equal(hook.restarting, false);
 });
 
-function settingsCardHost(pages, width = 820, isPad = true) {
+function settingsCardHost(pages, width = 820) {
   const navigated = [];
   const nested = {
     key: "settings-stack",
@@ -15411,11 +16362,10 @@ function settingsCardHost(pages, width = 820, isPad = true) {
       View: "View",
       Text: "Text",
       ScrollView: "ScrollView",
-      Platform: { OS: "ios", isPad },
       StyleSheet: { hairlineWidth: 1, absoluteFill: {} },
-      useWindowDimensions: () => ({ width, height: 1180 }),
     },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
+    "./split-context": { useSplitLayout: () => ({ widthClass: require("../apps/mobile/src/split-width.ts").widthClass(width) }) },
     "expo-router": { router: { navigate: (href) => navigated.push(href) } },
     "./app/(tabs)/(settings)/settings": { SettingsView: "SettingsView" },
     "./theme": { useTheme: () => ({ colors: {} }) },
@@ -15443,9 +16393,17 @@ test("a narrow iPad window keeps the native Settings stack with no list beside i
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
-test("phones keep the native Settings stack without an iPad list", () => {
-  const host = settingsCardHost(["settings", "voice", "dictation-model"], 390, false);
-  assert.equal(host.sidebar, undefined);
+test("phones and the folded iPhone Duo keep the native Settings stack without an iPad list", () => {
+  for (const width of [390, 405]) {
+    const host = settingsCardHost(["settings", "voice", "dictation-model"], width);
+    assert.equal(host.sidebar, undefined);
+    assert.ok(find(host.card, (node) => node.type === "Pages"));
+  }
+});
+
+test("the unfolded iPhone Duo shows the Settings list beside the stack, as an iPad does", () => {
+  const host = settingsCardHost(["appearance"], 867);
+  assert.ok(find(host.sidebar, (node) => node.type === "SettingsView"));
   assert.ok(find(host.card, (node) => node.type === "Pages"));
 });
 
@@ -19502,6 +20460,47 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   }
 });
 
+test("the Workspace tabs in the Chat header end before the pull request button, in a bar and in the iPhone Duo's top strip", () => {
+  const stripWidth = (screenWidth, actionCount, { rail, sideColumn = 0 } = {}) => {
+    const named = new Proxy({}, { get: (_, key) => key });
+    const { RailContext, useHeaderStripWidth } = load(
+      "chat-header.tsx",
+      {
+        react: { createContext: (value) => ({ value }), useContext: (context) => context.value },
+        "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+        "react-native": { Text: "Text", View: "View" },
+        "expo-router": { Stack: named, router: {} },
+        "../assets/header-icons/ellipsis.png": {},
+        "@hugeicons/core-free-icons": named,
+        "@milagre/shared/model-copy": require("@milagre/shared/model-copy"),
+        "@milagre/shared/linear": require("@milagre/shared/linear"),
+        "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+        "./split-width": require("../apps/mobile/src/split-width.ts"),
+        "./icons": named,
+        "./session": {},
+        "./safe-frame": { useFrame: () => ({ width: screenWidth }), useSideColumn: () => sideColumn > 0 },
+        "./primitives/header-action-group": named,
+        "./tab-navigation": {},
+        "./panel-width": { usePanelWidth: () => 360 },
+        "./side-panels": { useRightPanelScreen: () => ({ shown: false }) },
+        "./ui": named,
+        "./subchat-family": {},
+        "./column-foot": {},
+        "./header-slot": {},
+        "./toolbar-menu": {},
+      },
+      "\nexport { RailContext };",
+    );
+    RailContext.value = rail;
+    return useHeaderStripWidth(actionCount);
+  };
+  const left = 72;
+  assert.equal(left + stripWidth(820, 2, { rail: null }), 820 - 116, "an iPad's bar: 12 pt clear of two buttons at its right edge");
+  assert.equal(left + stripWidth(669, 2, { rail: "strip" }), 669 - 256, "the Duo's top strip: clear of the buttons, which stand left of the clock");
+  assert.equal(left + stripWidth(669, 1, { rail: "strip" }), 669 - 204, "without a pull request the tabs take its room");
+  assert.equal(stripWidth(800, 2, { rail: "column", sideColumn: 84 }), 800 - 32, "buttons in the side column leave the header to the tabs");
+});
+
 test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card, out of the activity rows", () => {
   const react = { memo: (fn) => fn, useCallback: (fn) => fn, useEffect() {}, useRef: () => ({}), useState: (value) => [value, () => {}] };
   const { ChatReply } = load("chat-reply.tsx", {
@@ -19988,6 +20987,96 @@ test("a phone Routine whose Runs are Angelo tasks names no Project or model and 
   assert.equal(create[1][0].model, undefined);
 });
 
+test("the phone keeps paired update clients across Projects and follows each connection until replacement", async () => {
+  const react = hookHost({ effects: true });
+  const changed = [];
+  const opened = [];
+  let targets;
+  const store = {
+    setTargets: (list) => {
+      targets = list;
+    },
+    refreshHost: (id) => changed.push(id),
+  };
+  const { usePhoneUpdates } = load("phone-updates.ts", {
+    react,
+    "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "expo-crypto": { randomUUID: () => "id" },
+    "@milagre/shared/use-computer-updates": { useComputerUpdates: () => store },
+    "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
+    "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
+    "./hosts-native": {},
+    "./relay-native": {},
+    "./client": {
+      createClient: (host) => {
+        const client = {
+          url: host.id,
+          live: (_, events) => {
+            client.events = events;
+            return {
+              close: () => {
+                client.closed = true;
+              },
+            };
+          },
+          retire: () => {
+            client.retired = true;
+          },
+        };
+        opened.push(client);
+        return client;
+      },
+    },
+  });
+  const client = { url: "laptop" };
+  const render = (token, lastUsed, selected = client) => {
+    react.begin();
+    return usePhoneUpdates({ client: selected, hosts: [{ id: "studio", token, lastUsed }], refreshProviders() {} });
+  };
+  render("first", 1);
+  render("first", 2);
+  assert.equal(opened.length, 1);
+  assert.equal(targets[1].connection, opened[0]);
+  opened[0].events.onSignal("usage");
+  opened[0].events.onStatus(false);
+  assert.equal(targets[1].offline, true);
+  const { onStatus } = render("first", 3);
+  assert.equal(targets[1].offline, true);
+  assert.equal(targets[0].offline, false);
+  opened[0].events.onSignal("provider-updates");
+  opened[0].events.onStatus(true);
+  assert.deepEqual(changed, ["studio", "studio"]);
+  assert.equal(targets[1].offline, false);
+  onStatus(client, false);
+  assert.equal(targets[0].offline, true);
+  onStatus(client, true);
+  assert.equal(targets[0].offline, false);
+  client.call = async () => {
+    throw Object.assign(new Error("Connection lost"), { retry: "unknown" });
+  };
+  assert.equal((await targets[0].restart("1.0.2")).delivery, "unknown");
+  assert.equal((await targets[0].install("claude", "1.0.2")).delivery, "unknown");
+  client.call = async () => {
+    throw new Error("No update ready");
+  };
+  await assert.rejects(targets[0].restart("1.0.2"), /No update ready/);
+  const maintenance = targets[1].connection;
+  render("first", 4, { url: "studio" });
+  assert.equal(targets[0].connection, maintenance);
+  assert.equal(opened.length, 1);
+  assert.ok(!maintenance.retired);
+  render("first", 5);
+  assert.equal(targets[1].connection, maintenance);
+  opened[0].events.onStatus(false);
+  render("second", 6);
+  opened[0].events.onStatus(false);
+  assert.equal(targets[1].offline, false);
+  assert.ok(opened[0].closed && opened[0].retired);
+  assert.equal(targets[1].connection, opened[1]);
+  react.unmount();
+  assert.ok(opened[1].closed && opened[1].retired);
+});
+
 test("the phone's update chip installs the advertised release on the connected computer and hears its progress", async () => {
   const react = hookHost();
   const calls = [];
@@ -19995,6 +21084,13 @@ test("the phone's update chip installs the advertised release on the connected c
   let transport;
   let refreshed = 0;
   const { ProviderUpdatesProvider } = load("provider-update-notice.tsx", {
+    "./phone-updates": {
+      PhoneUpdates: { Provider: "PhoneUpdates" },
+      usePhoneUpdates: () => ({
+        fleet: { isSnoozed: () => false, refreshHost: (url) => calls.push(["refresh", url]) },
+        onStatus: (source, connected) => calls.push(["connected", source.url, connected]),
+      }),
+    },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Pressable: "Pressable", Text: "Text", View: "View", useWindowDimensions: () => ({ width: 390, height: 844 }) },
@@ -20053,6 +21149,12 @@ test("the phone's update chip installs the advertised release on the connected c
   lives[0].options.onSignal("usage");
   lives[0].options.onSignal("provider-updates");
   assert.equal(heard, 1, "progress on the computer reaches the phone as a provider-updates signal");
+  assert.deepEqual(calls.at(-1), ["refresh", "https://studio.local:7788"]);
+  lives[0].options.onStatus(false);
+  assert.deepEqual(calls.at(-1), ["connected", "https://studio.local:7788", false]);
+  lives[0].options.onStatus(true);
+  assert.deepEqual(calls.at(-1), ["connected", "https://studio.local:7788", true]);
+  assert.equal(heard, 2);
   stop();
   assert.equal(lives[0].closed, true);
   await transport.dismissals.add("codex:0.163.0");
@@ -20097,7 +21199,10 @@ test("a provider update dismissed on the phone stays dismissed when the connecti
   await settle();
   const first = render();
   assert.equal(first.items.map((item) => item.provider).join(","), "claude,codex");
-  first.dismiss();
+  first.dismiss(first.items.slice(1));
+  assert.equal(providers(), "claude");
+  assert.deepEqual([...saved], ["codex:0.165.0"]);
+  render().dismiss();
   assert.equal(providers(), "");
   assert.deepEqual([...saved].sort(), ["claude:2.1.312", "codex:0.165.0"]);
   current = transport(); // a reconnect builds a new client and so a new transport
@@ -20975,14 +22080,14 @@ test("Add computer can remove the public fallback before pairing a pasted invita
     "@milagre/shared/site-links": require("@milagre/shared/site-links"),
     "@milagre/shared/pairing-link": pairing,
     "../pairing": pairing,
-    "../session": {
-      useSession: () => ({
-        connect: async (value) => {
-          connected.push(value);
-          return false;
-        },
-      }),
+    "../pairing-steps": {
+      PairingStepView: "PairingStepView",
+      usePairingSteps: () => ({ step: { kind: "idle" }, start: (value) => connected.push(value), connect() {}, cancel() {} }),
     },
+    "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet() {} },
+    "../fleet-native": { useFleetState: () => ({ state: { fleet: false, snapshot: null }, removed: false }) },
+    "../fleet-choices": { fleetSelf: () => undefined },
     "../icons": { Icon: "Icon" },
     "../settings-list": { Group: "Group", Row: "Row" },
     "../ui": {
@@ -21015,6 +22120,736 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.url, direct[0]);
   assert.deepEqual(Array.from(connected[0].relay.direct), direct);
   assert.equal(connected[0].relay.key, identity.key);
+});
+
+// Fleet screens draw their own parts (FleetMap, FleetJoinState, RequestCard...) in place, as React would.
+function drawFleet(node) {
+  if (Array.isArray(node)) return node.map(drawFleet);
+  if (!node || typeof node !== "object" || !node.props) return node;
+  if (typeof node.type === "function") return drawFleet(node.type(node.props));
+  return "children" in node.props ? { ...node, props: { ...node.props, children: drawFleet(node.props.children) } } : node;
+}
+const fleetKey = "k".repeat(43);
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const fleetPhone = { id: "p", name: "Phone", kind: "phone", key: fleetKey, host: null, role: "admin", access: "full", scope: "all" };
+const fleetStudio = {
+  id: "c1",
+  name: "Studio",
+  kind: "computer",
+  key: fleetKey,
+  host: { hostId: "h".repeat(22), key: fleetKey, url: "wss://relay.example" },
+  role: "admin",
+  access: "full",
+  scope: "all",
+};
+const fleetIn = (members = [fleetPhone, fleetStudio], requests = []) => ({ fleet: "f", snapshot: { me: "p", revision: 3, members, requests }, checked: 1 });
+
+function fleetComputersScreen({ fleetOn, view }) {
+  const host = hookHost();
+  const routes = [];
+  const commands = [];
+  const { FLEET_CHANNEL_TOKEN } = require("@milagre/shared/fleet");
+  const studio = { id: "relay:studio", name: "Studio", address: "relay:studio", token: FLEET_CHANNEL_TOKEN, relay: fleetStudio.host, lastUsed: 0 };
+  const lab = { id: "lab", name: "Lab", address: "https://lab.example", token: "a".repeat(64), lastUsed: 0 };
+  const session = { hosts: [studio, lab], loadHosts: async () => {}, client: { url: studio.id } };
+  const shared = {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, Pressable: "Pressable", Text: "Text", View: "View" },
+    "expo-router": {
+      Stack: { Screen: "Screen", Toolbar: Object.assign(({ children }) => children, { Button: "ToolbarButton", View: "ToolbarView" }) },
+      router: { push: (route) => routes.push(route) },
+      useIsFocused: () => true,
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+  };
+  const fleetComputers = load("fleet-computers.tsx", {
+    ...shared,
+    "./session": { useSession: () => session },
+    "./phone-name-native": { phoneName: "" },
+    "./use-computer-status": { useComputerStatus: () => ({ [studio.id]: "online", [lab.id]: "offline" }), useRouteChanges() {} },
+    "./routes-native": { lanRoutes: { kind: () => "lan", address: () => "192.168.1.20" } },
+    "./computer-map": { ComputerMap: "ComputerMap", hostMachine: (value, reach) => ({ id: value.id, name: value.name, state: reach }) },
+    "./confirm-store": { confirm: async () => true },
+    "./fleet-native": {
+      fleetCommand: async (command) => void commands.push(command),
+      useFleetEmpty: () => null,
+      useFleetPoll() {},
+      useFleetState: () => view,
+    },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+    },
+  });
+  const { default: Computers } = load("app/(tabs)/(settings)/computers.tsx", {
+    ...shared,
+    "../fleet-setting": { useFleetSetting: () => [fleetOn] },
+    "@milagre/shared/chat-scopes": require("@milagre/shared/chat-scopes"),
+    "../session": { useSession: () => session },
+    "../hosts-native": { savedHosts: {} },
+    "../phone-name-native": { phoneName: "" },
+    "../computer-actions": { statusLine: () => "", isDesktopComputer: () => true },
+    "../use-computer-status": { useComputerStatus: () => ({}), useRouteChanges() {} },
+    "../icons": { Icon: "Icon" },
+    "../routes-native": { lanRoutes: { kind: () => null, address: () => null } },
+    "../computer-map": { ComputerMap: "ComputerMap", hostMachine: (value) => ({ id: value.id }), useComputersView: () => ["map", () => {}] },
+    "../fleet-computers": fleetComputers,
+    "../ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      RowCheckbox: "RowCheckbox",
+      Segmented: "Segmented",
+    },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(Computers());
+    },
+  };
+}
+
+test("Computers keeps the paired list and its Map/List switch with Fleet off, and is the Fleet map alone with Fleet on", async () => {
+  const off = fleetComputersScreen({ fleetOn: false, view: { state: fleetIn(), removed: false } }).render();
+  assert.equal(find(off, (node) => node.type === "Segmented")?.props.label, "Show computers as");
+  assert.equal(find(off, (node) => node.type === "ToolbarButton").props.accessibilityLabel, "Add computer");
+
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn(), removed: false } });
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "Segmented"),
+    undefined,
+    "no Map/List switch with Fleet on",
+  );
+  assert.match(texts(tree), /Everything your fleet shares with this iPhone\./);
+  const map = find(tree, (node) => node.type === "ComputerMap");
+  assert.deepEqual(
+    map.props.machines.map((machine) => [machine.name, machine.state, machine.route]),
+    [
+      ["Studio", "active", "LAN"],
+      ["Lab", "offline", "Offline"],
+    ],
+  );
+  assert.equal(map.props.hubLabel, "In your fleet · reaches 2");
+  map.props.onOpen("relay:studio");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/fleet-computer", params: { id: "relay:studio" } });
+  map.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } }, "a direct pairing keeps its own settings page");
+  const add = find(tree, (node) => node.type === "ToolbarButton");
+  assert.equal(add.props.accessibilityLabel, "Add a device");
+  add.props.onPress();
+  assert.equal(screen.routes.at(-1), "/fleet-invite");
+  assert.equal(find(tree, (node) => node.type === "ListRow" && node.props.title === "Your fleet").props.subtitle, "2 members · you're an admin");
+  find(tree, (node) => node.type === "ListRow" && node.props.title === "Leave fleet").props.onPress();
+  await settle();
+  assert.deepEqual(plain(screen.commands), [{ op: "leave" }]);
+
+  const member = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio]), removed: false } }).render();
+  assert.ok(find(member, (node) => node.type === "ComputerMap"));
+  assert.equal(
+    find(member, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "a member can't invite, so there is no +",
+  );
+});
+
+test("Add a device shows the fleet invite with its countdown, shares or copies the link, and makes a new code once it runs out", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const host = hookHost({ effects: true });
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"c".repeat(64)}`;
+  const calls = [];
+  const { default: FleetInvite } = load("app/fleet-invite.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View", Share: { share: async (content) => void calls.push(["share", content.message]) } },
+    "expo-router": { router: { back() {} } },
+    "expo-clipboard": { setStringAsync: async (text) => void calls.push(["copy", text]) },
+    "react-native-svg": { __esModule: true, default: "Svg", Path: "Path", Rect: "Rect" },
+    "@milagre/shared/fleet-qr": require("../packages/shared/src/fleet-qr.mjs"),
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        calls.push([command.op]);
+        return { fleet: "f", snapshot: fleetIn().snapshot, checked: 1, link, until: Date.now() + 10 * 60_000 };
+      },
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { CircleButton: "CircleButton", ErrorNotice: "ErrorNotice", PillButton: "PillButton", SheetBody: "SheetBody", SheetHeader: "SheetHeader" },
+  });
+  const render = () => {
+    host.begin();
+    return FleetInvite();
+  };
+  render();
+  await settle();
+  let tree = render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Add a device");
+  assert.ok(
+    find(tree, (node) => node.type === "Svg"),
+    "the invite shows as a QR code",
+  );
+  assert.match(texts(tree), /Works for 10:00/);
+  assert.match(texts(tree), /Scan this with Milagre on the other device, then allow it when the request pops up\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Share").props.onPress();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Copy link").props.onPress();
+  await settle();
+  assert.deepEqual(plain(calls), [["invite"], ["share", link], ["copy", link]]);
+  assert.ok(find(render(), (node) => node.type === "PillButton" && node.props.title === "Copied"));
+  t.mock.timers.tick(10 * 60_000);
+  tree = render();
+  assert.match(texts(tree), /This code expired\./);
+  assert.equal(
+    find(tree, (node) => node.type === "PillButton" && node.props.title === "Share"),
+    undefined,
+  );
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "New code").props.onPress();
+  render();
+  await settle();
+  assert.match(texts(render()), /Works for 10:00/);
+  assert.equal(calls.filter(([op]) => op === "invite").length, 2);
+});
+
+test("Computers with Fleet on and no fleet offers Join your fleet, and says so when an admin removed this phone", () => {
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: null, snapshot: null, checked: 0 }, removed: false } });
+  const tree = screen.render();
+  const paired = find(tree, (node) => node.type === "ComputerMap");
+  assert.equal(paired.props.hubLabel, "Paired with this iPhone");
+  assert.deepEqual(
+    paired.props.machines.map((machine) => machine.name),
+    ["Lab"],
+    "direct pairings stay on Computers outside a fleet",
+  );
+  paired.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } });
+  assert.equal(
+    find(tree, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "the empty state holds the way in",
+  );
+  const empty = find(tree, (node) => node.type === "EmptyState");
+  assert.equal(empty.props.title, "Join your fleet");
+  empty.props.action.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1" } });
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
+
+  const removed = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: "f", snapshot: null, checked: 0 }, removed: true } }).render();
+  assert.equal(find(removed, (node) => node.type === "EmptyState").props.title, "You were removed from your fleet");
+  const waiting = fleetComputersScreen({
+    fleetOn: true,
+    view: { state: { fleet: "f", snapshot: { pending: true, code: "123456", until: 1 }, checked: 0 }, removed: false },
+  }).render();
+  assert.equal(find(waiting, (node) => node.type === "EmptyState").props.title, "Waiting for an admin");
+});
+
+function fleetInviteScanner({ state }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const sheets = [];
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const { default: AddComputer } = load("app/add-computer.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable", StyleSheet: { absoluteFill: {} }, Linking: {}, Platform: { OS: "ios" } },
+    "expo-router": { router: { dismissAll() {}, replace: (route) => routes.push(route), back() {} }, useLocalSearchParams: () => ({ fleet: "1" }) },
+    "expo-camera": { CameraView: "CameraView", useCameraPermissions: () => [{ granted: true }, () => {}] },
+    "expo-clipboard": { getStringAsync: async () => link },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/pairing-link": require("@milagre/shared/pairing-link"),
+    "../fleet-setting": { useFleetSetting: () => [true] },
+    "../pairing": require("@milagre/shared/pairing-link"),
+    "../pairing-steps": { PairingStepView: "PairingStepView", usePairingSteps: () => ({ step: { kind: "idle" }, start() {}, connect() {}, cancel() {} }) },
+    "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet: (...args) => sheets.push(args) },
+    "../fleet-native": { useFleetState: () => ({ state, removed: false }) },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../icons": { Icon: "Icon" },
+    "../ui": {
+      CircleButton: "CircleButton",
+      ErrorNotice: "ErrorNotice",
+      Field: "Field",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+      Group: "Group",
+      ListRow: "ListRow",
+      SheetHeader: "SheetHeader",
+    },
+  });
+  return {
+    routes,
+    sheets,
+    render() {
+      host.begin();
+      return AddComputer();
+    },
+  };
+}
+
+test("the Fleet + scanner reads fleet invites only, asks before joining and opens the waiting screen", async () => {
+  const scanner = fleetInviteScanner({ state: { fleet: null, snapshot: null, checked: 0 } });
+  let tree = scanner.render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Join fleet");
+  assert.equal(
+    find(tree, (node) => node.type === "ListRow"),
+    undefined,
+    "no pairing rows when scanning a fleet invite",
+  );
+  find(tree, (node) => node.type === "CameraView").props.onBarcodeScanned({ data: "milagre://pair?relay=x" });
+  tree = scanner.render();
+  assert.match(find(tree, (node) => node.type === "ErrorNotice").props.message, /not a fleet invite/);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  const [[title, message, buttons]] = scanner.sheets;
+  assert.equal(title, "Join this fleet?");
+  assert.equal(message, "An admin will check a code before you're in.");
+  assert.deepEqual(
+    plain(buttons).map((button) => button.text),
+    ["Join", "Cancel"],
+  );
+  buttons[0].onPress();
+  assert.deepEqual(plain(scanner.routes), [{ pathname: "/fleet-join", params: { id: "a".repeat(43), invite: "b".repeat(64) } }]);
+
+  const member = fleetInviteScanner({ state: fleetIn() });
+  find(member.render(), (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  assert.equal(member.sheets.length, 0);
+  assert.match(find(member.render(), (node) => node.type === "ErrorNotice").props.message, /already in a fleet\. Leave it before joining another\./);
+});
+
+function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold, holdJoin }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const commands = [];
+  let view = { state: { fleet: null, snapshot: null, checked: 0 }, removed: false };
+  const { default: FleetJoin } = load("app/fleet-join.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "expo-router": {
+      router: { replace: (route) => routes.push(route), back: () => routes.push("back"), navigate: (route) => routes.push(route) },
+      useLocalSearchParams: () => ({ id: "a".repeat(43), invite: "b".repeat(64) }),
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/fleet": require("@milagre/shared/fleet"),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        commands.push(command.op);
+        if (command.op === "local") {
+          if (hold) await hold;
+          return local;
+        }
+        if (command.op === "join") {
+          if (holdJoin) await holdJoin;
+          if (joined instanceof Error) throw joined;
+          return joined;
+        }
+        if (command.op === "read") {
+          const next = read();
+          if (next instanceof Error) throw next;
+          view = { state: next, removed: false };
+          return next;
+        }
+        return { fleet: null, snapshot: null, checked: 0 };
+      },
+      useFleetState: () => view,
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../fleet-code": { CodeCells: "CodeCells" },
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", ProgressBar: "ProgressBar" },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(FleetJoin());
+    },
+  };
+}
+
+const refused = () => Object.assign(new Error("Fleet request refused."), { status: 403 });
+
+test("joining a fleet shows the code while an admin decides, then You're in from the directory", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  let answer = () => ({ fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 });
+  const screen = fleetJoinScreen({ read: () => answer(), joined: { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 } });
+  assert.match(texts(screen.render()), /Sending your request/);
+  await settle();
+  let tree = screen.render();
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  assert.match(texts(tree), /Waiting for an admin/);
+  assert.match(texts(tree), /Code works for 5:00/);
+  assert.match(texts(tree), /No request on their screen\? They need Milagre open on a computer in your fleet\./);
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  tree = screen.render();
+  assert.match(texts(tree), /You're in the fleet/);
+  assert.match(texts(tree), /with Chats only\. 1 computer is on their way\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Show computers").props.onPress();
+  assert.deepEqual(plain(screen.routes), ["back", "/computers"]);
+  assert.deepEqual(plain(screen.commands), ["local", "join", "read"]);
+});
+
+test("a join an admin refuses reads Request denied, and one nobody answers reads The code expired", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const denied = fleetJoinScreen({ read: refused, joined: pending });
+  denied.render();
+  await settle();
+  denied.render();
+  t.mock.timers.tick(3000);
+  await settle();
+  let tree = denied.render();
+  assert.match(texts(tree), /Request denied/);
+  assert.ok(denied.commands.includes("forget"), "a refused join forgets the fleet on this phone");
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Scan again").props.onPress();
+  assert.deepEqual(plain(denied.routes), [{ pathname: "/add-computer", params: { fleet: "1" } }]);
+
+  const expired = fleetJoinScreen({ read: () => pending, joined: pending });
+  expired.render();
+  await settle();
+  expired.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  tree = expired.render();
+  assert.match(texts(tree), /The code expired/);
+  assert.deepEqual(
+    findAll(tree, (node) => node.type === "PillButton").map((node) => node.props.title),
+    ["Scan again", "Close"],
+  );
+});
+
+test("a join keeps the saved credential when retrying the same fleet, and an approval that lands at expiry still lets it in", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "a".repeat(43), snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const retry = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "a".repeat(43), snapshot: null, checked: 0 } });
+  retry.render();
+  await settle();
+  assert.deepEqual(plain(retry.commands), ["local", "join"], "no forget before joining the same fleet again");
+  const other = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "o".repeat(43), snapshot: null, checked: 0 } });
+  other.render();
+  await settle();
+  assert.deepEqual(plain(other.commands), ["local", "forget", "join"]);
+
+  let answer = () => pending;
+  const late = fleetJoinScreen({ read: () => answer(), joined: pending });
+  late.render();
+  await settle();
+  late.render();
+  t.mock.timers.tick(5 * 60_000 - 3000);
+  await settle();
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  assert.match(texts(late.render()), /You're in the fleet/);
+  assert.ok(!late.commands.includes("forget"), "an admitted phone keeps its credential");
+});
+
+test("after the countdown ends the join says Checking until the directory answers, and a cancelled join that got in keeps its credential", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const offline = fleetJoinScreen({ read: () => new Error("The network connection was lost."), joined: pending });
+  offline.render();
+  await settle();
+  offline.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  const tree = offline.render();
+  assert.match(texts(tree), /Checking…/);
+  assert.doesNotMatch(texts(tree), /The code expired/);
+  assert.ok(!offline.commands.includes("forget"), "nothing is forgotten before the directory answers");
+
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const admitted = fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  const late = fleetJoinScreen({ read: () => admitted, joined: admitted, holdJoin: hold });
+  late.render();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"]);
+  find(late.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"], "a join that came back allowed is kept, not forgotten");
+
+  for (const [failure, forgets] of [
+    [new Error("The network connection was lost."), false],
+    [Object.assign(new Error("Fleet request refused."), { status: 403 }), true],
+  ]) {
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const lost = fleetJoinScreen({ read: () => pending, joined: failure, holdJoin: gate });
+    lost.render();
+    await settle();
+    find(lost.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+    open();
+    await settle();
+    assert.equal(
+      lost.commands.includes("forget"),
+      forgets,
+      forgets ? "a refused join is forgotten" : "a join with no answer keeps its credential for the next read",
+    );
+  }
+});
+
+test("Cancel while the join is starting sends no join", async () => {
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until: Date.now() + 60_000 }, checked: 0 };
+  const screen = fleetJoinScreen({ read: () => pending, joined: pending, hold });
+  const tree = screen.render();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(screen.commands), ["local"]);
+  assert.deepEqual(plain(screen.routes), ["back"]);
+});
+
+function fleetRequestsOverlay(initial) {
+  const host = hookHost({ effects: true });
+  const commands = [];
+  const view = { state: initial, removed: false };
+  const { FleetRequests } = load("fleet-requests.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "react-native-reanimated": { default: { View: "AnimatedView" }, FadeInUp: "FadeInUp", FadeOutUp: "FadeOutUp" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+    "./fleet-native": { fleetCommand: async (command) => void commands.push(command), useFleetPoll() {}, useFleetState: () => view },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./fleet-code": { CodeCells: "CodeCells" },
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", Segmented: "Segmented" },
+  });
+  return {
+    view,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(jsx(FleetRequests, {}));
+    },
+  };
+}
+
+test("a join request drops in for an admin, arms Allow after a moment and sends the chosen access", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const request = { member: ipad, code: "482913", until: 1_000_000 + 272_000 };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [request]));
+  let tree = overlay.render();
+  assert.match(texts(tree), /Ana's iPad wants to join/);
+  assert.match(texts(tree), /4:32 left/);
+  assert.match(texts(tree), /Allow only if their screen shows this code\./);
+  assert.doesNotMatch(texts(tree), /can answer too/);
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  const allow = () => find(overlay.render(), (node) => node.type === "PillButton" && node.props.title === "Allow");
+  assert.equal(allow().props.disabled, true, "Allow waits before it can be tapped");
+  t.mock.timers.tick(500);
+  assert.equal(allow().props.disabled, false);
+  find(overlay.render(), (node) => node.type === "Segmented").props.onChange("full");
+  allow().props.onPress();
+  await settle();
+  assert.deepEqual(plain(overlay.commands), [{ op: "allow", id: "q", code: "482913", revision: 3, scope: "all", access: "full", role: "member" }]);
+  tree = overlay.render();
+  assert.equal(tree, null, "the card leaves once answered here");
+  overlay.view.state = fleetIn(undefined, [{ ...request, code: "777111" }]);
+  assert.match(texts(overlay.render()), /Ana's iPad wants to join/, "a new request from the same device shows again");
+
+  const stale = fleetRequestsOverlay(fleetIn(undefined, [{ ...request, member: { ...ipad, id: "s" } }]));
+  stale.render();
+  t.mock.timers.tick(500);
+  find(stale.render(), (node) => node.type === "Segmented").props.onChange("full");
+  stale.view.state = fleetIn([{ ...fleetPhone, role: "approver", access: "chats" }, fleetStudio], [{ ...request, member: { ...ipad, id: "s" } }]);
+  find(stale.render(), (node) => node.type === "PillButton" && node.props.title === "Allow").props.onPress();
+  await settle();
+  assert.equal(stale.commands[0].access, "chats", "a chats-only approver can't hand out full control");
+
+  const members = fleetRequestsOverlay(fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio], [request]));
+  assert.equal(members.render(), null, "members don't answer join requests");
+});
+
+test("a join request another admin answers first says so and slides away", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [{ member: ipad, code: "482913", until: 1_000_000 + 272_000 }]));
+  overlay.render();
+  overlay.view.state = fleetIn([fleetPhone, fleetStudio, { ...ipad, role: "member", access: "chats", scope: "all" }]);
+  overlay.render();
+  const tree = overlay.render();
+  assert.match(texts(tree), /Allowed on another computer/);
+  assert.match(texts(tree), /Ana's iPad · Nothing to do here\./);
+  t.mock.timers.tick(3200);
+  overlay.render();
+  assert.equal(overlay.render(), null);
+});
+
+function pairingLinkScreen({ hosts = [], params, connects = true }) {
+  const pairingLink = require("@milagre/shared/pairing-link");
+  const { RelayTransportError } = require("../apps/mobile/src/relay-transport.ts");
+  const host = hookHost({ effects: true });
+  const seen = { connected: [], forgotten: [], routes: [], transports: 0, ready: null };
+  const approvals = load("pairing-approval.ts", { react: host });
+  const steps = load("pairing-steps.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "@milagre/shared/relay-crypto": require("@milagre/shared/relay-crypto"),
+    "./client": { validRelay: pairingLink.validRelay },
+    "./hosts-store": { pairingConflict: require("../apps/mobile/src/hosts-store.ts").pairingConflict },
+    "./icons": { SpinnerRing: "SpinnerRing" },
+    "./pairing-approval": approvals,
+    "./relay-native": {
+      relayRuntime: {
+        async transport() {
+          seen.transports++;
+          return { ready: () => new Promise((resolve, reject) => (seen.ready = { resolve, reject })) };
+        },
+        forget: (id) => seen.forgotten.push(id),
+      },
+    },
+    "./relay-transport": { RelayTransportError },
+    "./session": {
+      useSession: () => ({
+        hosts,
+        connect: async (pairing) => {
+          seen.connected.push(pairing);
+          return connects;
+        },
+      }),
+    },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const { default: PairLink } = load("app/pair.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+    "expo-router": { Stack: { Screen: "Screen" }, router: { dismissAll() {}, replace: (to) => seen.routes.push(to) }, useLocalSearchParams: () => params },
+    "../pairing": pairingLink,
+    "../pairing-steps": steps,
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const render = () => {
+    host.begin();
+    const link = PairLink();
+    const view = find(link.type(link.props), (node) => node.type === steps.PairingStepView);
+    return view.type(view.props);
+  };
+  const button = (title) => find(render(), (node) => node.type === "PillButton" && node.props.title === title);
+  return { seen, render, button, unmount: () => host.unmount(), approvals: approvals.pairingApprovals, RelayTransportError };
+}
+
+test("a pairing link asks first, shows the code while the computer holds it, and connects only once allowed", async () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  const allowed = pairingLinkScreen({ params });
+  assert.equal(textOf(find(allowed.render(), (node) => node.type === "Text")), "Pair with Studio?");
+  assert.equal(allowed.button("Pair").props.secondary, undefined);
+  assert.equal(allowed.seen.transports, 0, "opening the link connects nothing before the user agrees");
+  allowed.button("Pair").props.onPress();
+  await tick();
+  allowed.approvals.set(hostId, "042917");
+  const waiting = allowed.render();
+  assert.ok(find(waiting, (node) => textOf(node) === "Waiting for approval on Studio"));
+  assert.ok(find(waiting, (node) => node.type === "Text" && node.props.children === "042 917"));
+  assert.deepEqual(allowed.seen.connected, [], "the Chat list waits for the computer's Allow");
+  allowed.approvals.set(hostId, null);
+  allowed.seen.ready.resolve();
+  await tick();
+  assert.equal(allowed.seen.connected.length, 1);
+  assert.deepEqual(allowed.seen.routes, ["/projects"]);
+
+  const cancelled = pairingLinkScreen({ params });
+  cancelled.button("Pair").props.onPress();
+  await tick();
+  cancelled.approvals.set(hostId, "042917");
+  cancelled.button("Cancel").props.onPress();
+  assert.deepEqual(cancelled.seen.forgotten, [hostId], "cancelling while held drops the held connection");
+  assert.equal(cancelled.approvals.get(hostId), null);
+  assert.deepEqual(cancelled.seen.routes, ["/"]);
+
+  const denied = pairingLinkScreen({ params });
+  denied.button("Pair").props.onPress();
+  await tick();
+  denied.seen.ready.reject(new denied.RelayTransportError("denied", "Your computer didn't allow this phone. Pair again to ask once more."));
+  await tick();
+  assert.match(find(denied.render(), (node) => node.type === "ErrorNotice").props.message, /didn't allow this phone/);
+  assert.deepEqual(denied.seen.forgotten, [hostId], "a refused pairing starts fresh on Try again");
+  assert.ok(denied.button("Try again"));
+
+  const left = pairingLinkScreen({ params });
+  left.button("Pair").props.onPress();
+  await tick();
+  left.approvals.set(hostId, "042917");
+  left.unmount();
+  assert.deepEqual(left.seen.forgotten, [hostId], "leaving the screen while held drops the held connection");
+  left.seen.ready.resolve();
+  await tick();
+  assert.deepEqual([left.seen.connected, left.seen.routes], [[], []], "an Allow after leaving neither connects nor navigates");
+
+  const early = pairingLinkScreen({ params });
+  early.button("Pair").props.onPress();
+  await tick();
+  early.unmount();
+  assert.deepEqual(early.seen.forgotten, [hostId], "leaving before the computer answers closes the connection too");
+
+  const late = pairingLinkScreen({ params });
+  late.button("Pair").props.onPress();
+  await tick();
+  late.seen.ready.resolve();
+  await tick();
+  late.unmount();
+  assert.deepEqual(late.seen.forgotten, [], "leaving once allowed keeps the connection the Chat list uses");
+
+  const superseded = pairingLinkScreen({ params, connects: false });
+  superseded.button("Pair").props.onPress();
+  await tick();
+  superseded.seen.ready.resolve();
+  await tick();
+  assert.equal(superseded.seen.connected.length, 1);
+  assert.ok(superseded.button("Pair"), "a connect another one replaced goes back to asking, not a stuck spinner");
+  assert.deepEqual(superseded.seen.routes, []);
+});
+
+test("a pairing link for a saved computer with another key defaults to Cancel", () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const hosts = [{ id: `relay://${hostId}`, name: "Studio", relay: { url: "wss://relay.milagre.cloud", hostId, key: "B".repeat(42) + "A" } }];
+  const screen = pairingLinkScreen({ hosts, params });
+  assert.equal(textOf(find(screen.render(), (node) => node.type === "Text")), "This isn't the computer you paired before");
+  const buttons = findAll(screen.render(), (node) => node.type === "PillButton");
+  assert.deepEqual(
+    buttons.map((node) => [node.props.title, Boolean(node.props.secondary), Boolean(node.props.destructive)]),
+    [
+      ["Cancel", false, false],
+      ["Pair anyway", true, true],
+    ],
+  );
+  screen.button("Cancel").props.onPress();
+  assert.equal(screen.seen.transports, 0);
+  assert.deepEqual(screen.seen.routes, ["/"]);
 });
 
 test("phone changes choose a comparison branch and keep its base when opening a diff; commit details expand", () => {
@@ -21390,6 +23225,330 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
+test("Try again on an offline task refreshes its computer, active session and failed Chat page", async (t) => {
+  const hosts = [];
+  const screen = chatHost({
+    computers: {
+      useNewChatProjects: () => [],
+      useNoProjectChoice: () => undefined,
+      useComputerViews: () => [],
+      allComputers: { viewOf: () => undefined, refreshHosts: async (ids) => hosts.push(...ids) },
+    },
+  });
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.messagesInChats = true;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  let attempts = 0;
+  const reconnect = deferred();
+  screen.session.refresh = async () => {
+    if (++attempts === 1) throw new Error("Offline");
+    if (attempts === 2) return reconnect.promise;
+    screen.session.error = "";
+  };
+  let reads = 0;
+  globalThis.chatPage = (client, path, id) =>
+    client && path === "/p" && id === 7
+      ? { messages: [], loading: false, total: 0, retry: async () => (++reads === 1 ? "Read timed out" : undefined) }
+      : undefined;
+  t.after(() => delete globalThis.chatPage);
+  const strip = () => find(screen.render(), (node) => node.type?.name === "TaskStrip");
+  const retry = () => find(strip(), (node) => node.type === "Pressable" && textOf(node) === "Try again");
+  await retry().props.onPress();
+  assert.match(textOf(strip()), /Couldn't reconnect/);
+  assert.equal(reads, 0);
+  const pending = retry().props.onPress();
+  assert.equal(reads, 0);
+  reconnect.resolve();
+  await pending;
+  assert.equal(reads, 1);
+  assert.match(textOf(strip()), /Couldn't load this Chat/);
+  await retry().props.onPress();
+  assert.equal(attempts, 3);
+  assert.equal(reads, 2);
+  assert.deepEqual(hosts, ["mac", "mac", "mac"]);
+  assert.equal(retry(), undefined);
+});
+
+test("a task Chat disconnected before its first read only claims a saved copy once it has messages", () => {
+  const screen = chatHost();
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  const strip = () => textOf(find(screen.render(), (node) => node.type?.name === "TaskStrip"));
+  assert.doesNotMatch(strip(), /Saved copy|No saved messages/);
+  screen.session.error = "Disconnected";
+  assert.match(strip(), /No saved messages/);
+  assert.doesNotMatch(strip(), /Saved copy/);
+  state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
+  assert.match(strip(), /Saved copy/);
+});
+
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
+});
+
+test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
+  const screen = chatHost();
+  const react = hookHost();
+  const task = { id: "home-task", state: "started", projectPath: "/p", sessionId: 7, remoteComputerId: "peer", remoteTaskId: "peer-task", computer: "Studio" };
+  const item = { task, away: { reason: "offline", computer: "Studio" }, kind: "remote" };
+  const peer = (hostId, taskId) => {
+    const sessions = { 7: { id: 7, orchestrator: { taskId } } };
+    const copy = { project: { path: "/p", state: { sessions, messagesInChats: true } } };
+    return { hostId, name: "Studio", state: "offline", copies: new Map([["/p", copy]]) };
+  };
+  const views = [peer("wrong", "unrelated"), peer("right", "peer-task")];
+  const allComputers = { views: () => views, viewOf: (id) => views.find((view) => view.hostId === id), hostFor: (id) => ({ id }) };
+  const pages = new Map([["wrong|/p#7", { messages: [{}] }]]);
+  const opened = [];
+  const session = { client: { url: "home" }, navigationVersion: () => 0, openCachedChat: (...args) => opened.push(args) };
+  const modules = {
+    react,
+    "expo-router": { router: screen.router },
+    "./all-computers": { allComputers },
+    "./chat-pages": { recallChatPage: async () => {}, peekChatPage: (key) => pages.get(key) },
+    "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
+    "./beside-session": {},
+  };
+  const actions = load("orchestrator-actions.ts", modules);
+  await actions.openBoardItem(item, task.id, session, "home", { fromSheet: true });
+  assert.equal(opened.length, 0);
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(screen.router.pushed.at(-1).params.id, task.id);
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
+  const { OrchestratorTaskSheet } = load("orchestrator-task-sheet.tsx", {
+    ...modules,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text" },
+    "./orchestrator-actions": actions,
+    "./orchestrator-task-away": { TaskAwayNotice: "TaskAwayNotice" },
+    "./orchestrator-cards": { TaskMark: "TaskMark" },
+    "./orchestrator-task-actions": {},
+    "./confirm-store": {},
+    "./session": { useSession: () => session },
+    "./ui": { useSheetBottomInset: () => 0, PageScroll: "PageScroll", PillButton: "PillButton" },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: { tasks: [task], settings: {} }, store: {} }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => ({ hostId: "home" }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [item] }) },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => [] },
+  });
+  const render = (props = {}) => {
+    react.begin();
+    return OrchestratorTaskSheet({ taskId: task.id, ...props });
+  };
+  const open = (tree) => find(tree, (node) => node.props?.title === "Open Chat");
+  const saved = (tree) => find(tree, (node) => node.type === "TaskAwayNotice").props.saved;
+  assert.equal(saved(render({ inChat: true })), false);
+  assert.equal(open(render()), undefined);
+  pages.set("right|/p#7", { messages: [{}] });
+  const tree = render();
+  assert.equal(saved(tree), true);
+  assert.equal(
+    find(tree, (node) => node.type?.name === "Actions"),
+    undefined,
+  );
+  assert.equal(open(render({ inChat: true })), undefined);
+  assert.match(textOf(render({ owner: "other", inChat: true })), /original board/);
+  await open(tree).props.onPress();
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][2].id, "right");
+  assert.equal(opened[0][4], "peer-task");
+  assert.equal(screen.router.pushed.at(-1).params.angeloHome, "home");
+  assert.equal(screen.router.pushed.at(-1).params.hostId, "right");
+  task.state = "failed";
+  item.kind = "failed";
+  assert.ok(open(render()));
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/chat");
+  assert.equal(opened.length, 2);
+  pages.clear();
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(opened.length, 2);
+  views.pop();
+  assert.equal(actions.taskHost(task, "home", views), undefined);
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat" });
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
+  assert.match(screen.router.pushed.at(-1).params.error, /Pair Studio/);
+});
+
 for (const source of ["assistant", "task"]) {
   test(`the ${source} Chat opened from Angelo closes from the button beside the phone Chat menu`, async () => {
     const screen = chatHost();
@@ -21398,10 +23557,13 @@ for (const source of ["assistant", "task"]) {
     const { openAssistantChat, openTaskChat } = load("orchestrator-actions.ts", {
       react: {},
       "expo-router": { router: screen.router },
-      "./all-computers": { allComputers: { views: () => [] } },
+      "./all-computers": { allComputers: { views: () => [], viewOf: () => undefined } },
+      "./chat-pages": {},
+      "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
       "./beside-session": {},
     });
-    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1 };
+    const taskId = source === "assistant" ? require("@milagre/shared/orchestrator").ASSISTANT_TASK_ID : "task-7";
+    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId } };
     if (source === "assistant") await openAssistantChat({ client: { call: async () => target }, hostId: client.url }, screen.session);
     else await openTaskChat(target, screen.session, client.url);
     assert.equal(screen.router.pushed.length, 1);
@@ -21409,6 +23571,15 @@ for (const source of ["assistant", "task"]) {
     assert.equal(route.pathname, "/chat");
     Object.assign(screen.params, route.params);
     const tree = screen.render();
+    const details = find(tree, (node) => node.props?.accessibilityLabel === "Angelo task details");
+    if (source === "task") {
+      details.props.onPress();
+      const sheet = screen.router.pushed.at(-1);
+      assert.equal(sheet.pathname, "/orchestrator-task");
+      assert.equal(sheet.params.id, taskId);
+      assert.equal(sheet.params.from, "chat");
+      assert.equal(sheet.params.owner, client.url);
+    } else assert.equal(details, undefined);
     const group = find(tree, (node) => node.type?.name === "HeaderActionGroup");
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction");
     assert.deepEqual(
@@ -21420,6 +23591,65 @@ for (const source of ["assistant", "task"]) {
     assert.equal(screen.router.backs, 1);
   });
 }
+
+test("the replacement task Chat shows the failed reply and its attachment for manual recovery", () => {
+  const react = hookHost();
+  const recovered = [];
+  const item = {
+    id: "queued",
+    owner: "/p",
+    computerId: "mac",
+    taskId: "task",
+    status: "failed",
+    phase: "ready",
+    request: { sessionId: 7, body: "Check this" },
+    attachments: [{ name: "log.txt" }],
+  };
+  const { OfflineTray } = load("offline-tray.tsx", {
+    react,
+    "./outbox": { useOutbox: () => ({ items: [item] }), outbox: { recover: async (...args) => recovered.push(args) } },
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+  });
+  const chat = { id: 9, worktree_id: 2, orchestrator: { taskId: "task" } };
+  const tray = OfflineTray({ target: { computerId: "mac", owner: "/p", sessionId: 9, chat } });
+  const row = find(tray, (node) => node.type?.name === "Row");
+  const shown = row.type(row.props);
+  assert.match(textOf(shown), /Check this.*log.txt.*previous task Chat/);
+  assert.equal(recovered.length, 0);
+  find(shown, (node) => node.props?.label === "Send to this Chat").props.onPress();
+  assert.deepEqual(recovered, [["queued", { sessionId: 9, worktreeId: 2 }]]);
+});
+
+test("retrying an offline task PR clears the previous opening error", async (t) => {
+  const url = "https://github.com/o/r/pull/90";
+  let attempts = 0;
+  const screen = chatHost({
+    worktreePath: "/p-fix",
+    openURL: async (target) => {
+      assert.equal(target, url);
+      if (++attempts === 1) throw new Error("Offline");
+    },
+  });
+  screen.params.id = "7";
+  screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  globalThis.chatPullRequest = { number: 90, state: "OPEN", url };
+  t.after(() => delete globalThis.chatPullRequest);
+  const open = () => find(screen.render(), (node) => node.type?.name === "HeaderAction" && node.props.label === "Pull request #90").props.onPress();
+  const error = () => find(screen.render(), (node) => node.props?.message === "Couldn’t open the pull request.");
+  open();
+  await settle();
+  assert.ok(error());
+  open();
+  await settle();
+  assert.equal(attempts, 2);
+  assert.equal(error(), undefined);
+});
 
 test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;
@@ -21494,6 +23724,159 @@ test("an offline phone send saves text, destination and attachment bytes before 
   assert.equal(host.calls.filter((call) => call.method === "chat:send").length, 0);
   // The message waits in this Chat's composer tray, which says the computer is offline.
   assert.equal(find(host.render(), (node) => node.type === "OfflineTray")?.props.target.offline, true);
+});
+
+test("a live phone send the computer never received moves to the outbox once its retries run out, not back to the composer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { createOutbox } = require("@milagre/shared/outbox");
+  let saved;
+  const box = createOutbox({
+    storage: {
+      read: async () => null,
+      write: async (data) => {
+        saved = structuredClone(data);
+      },
+    },
+    available: () => false,
+    deliver: async () => assert.fail("offline delivery"),
+  });
+  const host = chatHost({
+    localOutbox: box,
+    call: (method) => {
+      if (method === "project:branches") return Promise.resolve(["main"]);
+      if (method === "chat:send") return Promise.reject(new Error("studio is offline. Your command was not sent."));
+      return Promise.resolve();
+    },
+  });
+  host.render();
+  host.send();
+  await settle();
+  for (let tick = 0; tick < 30; tick++) {
+    if (saved) break;
+    t.mock.timers.tick(30_000);
+    await settle();
+  }
+  await settle();
+  const sends = host.calls.filter((call) => call.method === "chat:send");
+  assert.ok(sends.length > 1, "it is retried first");
+  assert.equal(saved.items.length, 1);
+  assert.equal(saved.items[0].id, sends[0].args[0].clientMessageId, "the outbox keeps the id the computer dedupes by");
+  assert.equal(saved.items[0].request.body, "first message");
+  assert.equal(host.field().value, "", "the composer is not refilled");
+  assert.equal(host.calls.filter((call) => call.method === "chat:send-status").length, 0, "a send that never left needs no receipt check");
+});
+
+function unsentBox() {
+  const { createOutbox } = require("@milagre/shared/outbox");
+  const saved = { items: [] };
+  const box = createOutbox({
+    storage: {
+      read: async () => null,
+      write: async (data) => {
+        saved.items = structuredClone(data.items);
+      },
+    },
+    available: () => false,
+    deliver: async () => assert.fail("offline delivery"),
+  });
+  return { box, saved };
+}
+
+async function untilQueued(t, saved, count) {
+  for (let tick = 0; tick < 30 && saved.items.length < count; tick++) {
+    t.mock.timers.tick(30_000);
+    await settle();
+  }
+  await settle();
+  assert.equal(saved.items.length, count);
+}
+
+test("a phone send handed to the outbox lets go of its resend id and its new Chat, so the next send is its own", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let sends = 0;
+  let created = 0;
+  const screen = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method === "project:branches") return ["main"];
+      if (method === "project-git:read") return { effective: { baseBranch: "" } };
+      if (method === "worktree:create") {
+        created++;
+        return { worktreeId: 8 + created, project: { state: { sessions: { [6 + created]: { id: 6 + created, worktree_id: 8 + created } } } } };
+      }
+      if (method !== "chat:send") return undefined;
+      sends++;
+      if (sends === 1) throw new Error("The agent could not start.");
+      if (saved.items.length === 0) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 8 };
+    },
+  });
+  screen.session.snapshot.project.state.worktrees = { 1: { id: 1, name: "main" } };
+  find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Choose isolation").props.onSelect("worktree");
+  await settle();
+  screen.send();
+  await settle();
+  assert.equal(screen.field().value, "first message", "a refused send goes back to the composer");
+  screen.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const chatSends = () => screen.calls.filter((call) => call.method === "chat:send").map((call) => call.args[0]);
+  const remembered = chatSends()[0].clientMessageId;
+  assert.equal(saved.items[0].id, remembered, "the retry kept the id the computer dedupes by");
+  assert.equal(saved.items[0].request.sessionId, 7);
+  screen.field().onChangeText("first message");
+  screen.send();
+  await settle();
+  await settle();
+  const last = chatSends().at(-1);
+  assert.notEqual(last.clientMessageId, remembered, "the same text sent again is a new message");
+  assert.equal(created, 2, "a New Chat submission after the handoff makes its own Chat");
+  assert.equal(last.sessionId, 8);
+});
+
+test("a Link send handed to the outbox lets go of its operation, so the same text sent again is a new message", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let online = false;
+  const chat = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method !== "link:send") return { sessionId: 42 };
+      if (!online) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 43 };
+    },
+  });
+  const id = "40996067-6cc2-4427-bc1e-9007c5f51875",
+    owner = `milagre-link:${id}`;
+  chat.session.snapshot = require("../apps/mobile/src/chat-scope.ts").phoneSnapshot({
+    link: {
+      link: { id, name: "Food", projectIds: ["api", "web"] },
+      projects: [
+        { id: "api", path: "/api", name: "API" },
+        { id: "web", path: "/web", name: "Web" },
+      ],
+      state: { next_id: 1, sessions: {}, messages: [], preparations: {} },
+    },
+    runs: { runs: {} },
+  });
+  chat.params.worktreeId = "0";
+  chat.session.drafts = { [`${owner}#new:0`]: "Update both Projects" };
+  chat.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const queuedOperation = saved.items[0].link.operationId;
+  online = true;
+  await box.remove(saved.items[0].id);
+  chat.field().onChangeText("Update both Projects");
+  chat.send();
+  await settle();
+  await settle();
+  const sends = chat.calls.filter((call) => call.method === "link:send").map((call) => call.args[0]);
+  assert.equal(sends[0].operationId, queuedOperation, "the outbox keeps the operation it retries with");
+  assert.notEqual(sends.at(-1).operationId, queuedOperation);
 });
 
 test("an offline queue storage failure keeps the phone draft and attachments", async () => {
@@ -21730,6 +24113,27 @@ test("the mic is a 44 point target and the take's capsule can discard it or stop
   // While the model downloads, the mic keeps its 44 point box: a ring filling around a dropping arrow, which cancels.
   const downloading = render(DictationCapsule({ phase: "downloading", level: { value: 0 }, download: 0.4, onDiscard: () => discards++, onStop() {} }));
   assert.equal(downloading.props.accessibilityLabel, "Downloading speech model, 40 percent");
+  let downloadCancels = 0;
+  const elsewhere = render(
+    DictationCapsule({
+      phase: "idle",
+      level: { value: 0 },
+      download: 0.4,
+      onDiscard: () => discards++,
+      onCancelDownload: () => downloadCancels++,
+      onStop() {},
+    }),
+  );
+  assert.equal(elsewhere.props.accessibilityLabel, "Downloading speech model, 40 percent", "a download another screen started still shows on this mic");
+  elsewhere.props.onPress();
+  assert.equal(downloadCancels, 1, "its ring cancels the download, not a take");
+  const takeFirst = render(
+    DictationCapsule({ phase: "recording", level: { value: 0 }, download: 0.4, onDiscard() {}, onCancelDownload: () => downloadCancels++, onStop() {} }),
+  );
+  assert.ok(
+    find(takeFirst, (node) => node.props?.accessibilityLabel === "Stop dictation"),
+    "a running take keeps its controls while another model downloads",
+  );
   const downloadStyle = downloading.props.style({ pressed: false });
   assert.equal(downloadStyle.width, 44);
   assert.equal(downloadStyle.height, 44);
@@ -22091,7 +24495,6 @@ test("phone dictation language opens a checked list and saves the chosen languag
 test("iPhone automatic detection routes to Whisper and individual languages still use Apple", async () => {
   const calls = [];
   const native = {
-    isAvailable: () => true,
     prepare: async (language) => calls.push(["apple", language]),
   };
   const whisper = {
@@ -22102,11 +24505,11 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
     },
   };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: () => native } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: () => native } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": { getTranscriber: () => whisper },
+    "./voice-models": { getTranscriber: () => whisper },
   });
   const transcriber = getTranscriber();
   await transcriber.prepare("auto");
@@ -22123,34 +24526,29 @@ test("iPhone automatic detection routes to Whisper and individual languages stil
 
 test("older iPhones and iPads can use Whisper without an available Apple recognizer", async () => {
   const whisper = { prepare() {}, transcribe() {} };
-  for (const apple of [
-    null,
-    { isAvailable: () => false },
-    {
-      isAvailable() {
-        throw new Error("Unavailable");
-      },
-    },
+  for (const [apple, version] of [
+    [null, "26.0"],
+    [{ prepare() {} }, "18.6"],
   ]) {
     const { getTranscriber } = load("voice-transcription.ios.ts", {
-      "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
+      "react-native": { Platform: { Version: version }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? {} : apple) } },
       "@react-native-ai/apple/src/NativeAppleTranscription": { default: apple },
       "@milagre/shared/dictation": require("@milagre/shared/dictation"),
       "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-      "./voice-transcription-whisper": { getTranscriber: () => whisper },
+      "./voice-models": { getTranscriber: () => whisper },
     });
     assert.equal(getTranscriber(), whisper);
   }
 });
 
 test("a build without Whisper still offers Apple languages and explains why auto detection is unavailable", async () => {
-  const native = { isAvailable: () => true, prepare: async () => {} };
+  const native = { prepare: async () => {} };
   const { getTranscriber } = load("voice-transcription.ios.ts", {
-    "react-native": { TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
+    "react-native": { Platform: { Version: "26.0" }, TurboModuleRegistry: { get: (name) => (name === "RNWhisper" ? null : native) } },
     "@react-native-ai/apple/src/NativeAppleTranscription": { default: native },
     "@milagre/shared/dictation": require("@milagre/shared/dictation"),
     "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "./voice-transcription-whisper": {
+    "./voice-models": {
       getTranscriber: () => {
         throw new Error("Must not load Whisper");
       },
@@ -22161,24 +24559,27 @@ test("a build without Whisper still offers Apple languages and explains why auto
   await assert.rejects(transcriber.prepare("auto"), /Choose a language or update Milagre/);
 });
 
-test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+function speechModels({ os = "android", free = 10e9, network = "WIFI", answer = "Download", parakeet = null, whisper = null } = {}) {
   const files = new Map();
+  const directories = new Set();
   const shared = require("@milagre/shared/dictation");
-  const small = shared.speechModelFor("phone", "small");
-  const english = shared.speechModelFor("phone", "small-en");
-  let directoryReady = false;
-  let downloads = 0;
-  let options;
-  let releases = 0;
-  let hold = null;
+  const world = { downloads: 0, hold: null, alerts: [], appState: {}, timers: [], files };
   class Directory {
-    uri = "file:///documents/whisper";
+    constructor(parent, name) {
+      this.uri = `${parent.uri}/${name}`;
+    }
     get exists() {
-      return directoryReady;
+      return directories.has(this.uri);
     }
     async create() {
       await Promise.resolve();
-      directoryReady = true;
+      for (let at = this.uri.indexOf("/", "file:///".length); at > 0; at = this.uri.indexOf("/", at + 1)) directories.add(this.uri.slice(0, at));
+      directories.add(this.uri);
+    }
+    async delete() {
+      await Promise.resolve();
+      for (const uri of directories) if (uri === this.uri || uri.startsWith(`${this.uri}/`)) directories.delete(uri);
+      for (const uri of files.keys()) if (uri.startsWith(`${this.uri}/`)) files.delete(uri);
     }
   }
   class File {
@@ -22203,67 +24604,149 @@ test("the phone awaits model installation and keeps the moved model for later di
       this.uri = destination.uri; // Expo updates the source object's URI after moving it.
     }
     static async downloadFileAsync(url, destination, { signal, onProgress }) {
-      assert.equal(directoryReady, true, "the destination directory must exist before downloading");
-      downloads++;
-      const model = shared.SPEECH_MODELS.phone.find((item) => url.endsWith(item.file));
-      onProgress({ bytesWritten: model.size / 2 });
-      if (hold) await hold;
+      assert.ok(directories.has(destination.uri.slice(0, destination.uri.lastIndexOf("/"))), "the destination directory must exist before downloading");
+      world.downloads++;
+      const file = shared
+        .phoneSpeechModels(os)
+        .flatMap((model) => model.files)
+        .find((item) => item.url === url);
+      onProgress({ bytesWritten: file.size / 2 });
+      if (world.hold) await world.hold;
       if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      files.set(destination.uri, model.size);
+      files.set(destination.uri, file.size);
       return destination;
     }
   }
-  const { getTranscriber, downloadWhisperModel, cancelWhisperModel, deleteWhisperModel } = load("voice-transcription-whisper.ts", {
-    react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
-    "expo-file-system": { Directory, File, Paths: { document: {} } },
-    "@milagre/shared/dictation": shared,
-    "./voice-transcription-queue": { serializeTranscription: (work) => work() },
-    "whisper.rn/index": {
-      initWhisper: async ({ filePath }) => {
-        assert.equal(files.has(filePath), true, "the installed model survives cleanup");
-        return {
-          transcribeData: (_audio, opts) => {
-            options = opts;
-            return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+  const module = load(
+    "voice-models.ts",
+    {
+      react: { useSyncExternalStore: (_subscribe, snapshot) => snapshot() },
+      "react-native": {
+        Platform: { OS: os },
+        AppState: { addEventListener: (type, listener) => (world.appState[type] = listener) },
+        Alert: {
+          alert: (title, message, buttons) => {
+            world.alerts.push([title, message]);
+            buttons.find((button) => button.text === answer).onPress();
           },
-          release: async () => {
-            releases++;
-          },
-        };
+        },
       },
+      "expo-file-system": { Directory, File, Paths: { document: { uri: "file:///documents" }, availableDiskSpace: free } },
+      "expo-network": { getNetworkStateAsync: async () => ({ type: network }), NetworkStateType: { CELLULAR: "CELLULAR" } },
+      "@milagre/shared/dictation": shared,
+      "./voice-transcription-queue": { serializeTranscription: (work) => work() },
+      "./voice-parakeet": { parakeetAvailable: !!parakeet, openParakeet: async (directory) => parakeet.open(directory) },
+      "whisper.rn/index": { initWhisper: async (options) => whisper.open(options) },
     },
-  });
+    "",
+    new Map(),
+  );
+  return { ...module, world, shared };
+}
+
+test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
+  let options;
+  let releases = 0;
+  const whisper = {
+    open: ({ filePath }) => {
+      assert.equal(phone.world.files.has(filePath), true, "the installed model survives cleanup");
+      return {
+        transcribeData: (_audio, opts) => {
+          options = opts;
+          return { promise: Promise.resolve({ result: "Olá, please review the code." }) };
+        },
+        release: async () => {
+          releases++;
+        },
+      };
+    },
+  };
+  const phone = speechModels({ whisper });
+  const { getTranscriber, fetchSpeechModel, cancelSpeechModel, deleteSpeechModel, world, shared } = phone;
+  const small = shared.speechModelFor("phone", "small");
+  const english = shared.speechModelFor("phone", "small-en");
   const transcriber = getTranscriber();
   assert.equal(transcriber.missingModel("auto", "small"), "small", "a model that isn't on the phone has to download first");
+  await assert.rejects(transcriber.prepare("auto", "small"), /Download Whisper Small in Settings/, "only someone picking a model downloads it");
+  assert.equal(world.downloads, 0);
+  await fetchSpeechModel("small");
   await transcriber.prepare("auto", "small");
-  await transcriber.prepare("auto", "small");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(transcriber.missingModel("auto", "small"), null);
   const audio = new Int16Array(3200).fill(3000).buffer;
   assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["Milagre"], model: "small" }), "Olá, please review the code.");
-  assert.equal(downloads, 1);
+  assert.equal(world.downloads, 1);
   assert.equal(options.language, "auto");
   assert.equal(options.translate, false);
   assert.match(options.prompt, /switch languages/);
 
   // A cancelled download leaves nothing behind; an English-only model always listens for English.
   let open;
-  hold = new Promise((resolve) => {
+  world.hold = new Promise((resolve) => {
     open = resolve;
   });
-  const running = downloadWhisperModel(english.id);
-  await Promise.resolve();
-  cancelWhisperModel(english.id);
+  const running = fetchSpeechModel(english.id);
+  await new Promise((resolve) => setImmediate(resolve));
+  cancelSpeechModel(english.id);
   open();
   await assert.rejects(running, (error) => error.name === "AbortError");
   assert.equal(transcriber.missingModel("pt", english.id), english.id);
-  hold = null;
+  world.hold = null;
+  await fetchSpeechModel(english.id);
   await transcriber.transcribe(audio, { language: "pt", terms: [], model: english.id });
   assert.equal(options.language, "en");
   assert.equal(releases, 1, "switching models frees the last one");
 
-  await deleteWhisperModel(small.id);
+  world.appState.memoryWarning();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(releases, 2, "a memory warning gives the loaded model's memory back");
+
+  await deleteSpeechModel(small.id);
   assert.equal(transcriber.missingModel("auto", small.id), small.id, "a deleted model downloads again on its next take");
+});
+
+test("Parakeet runs on the phone from its own files, and asks before cellular data or a full disk", async () => {
+  const loaded = [];
+  let unloads = 0;
+  const parakeet = {
+    open: (directory) => {
+      loaded.push(directory);
+      return { transcribe: async () => "Review voice-models.ts please", release: async () => unloads++ };
+    },
+  };
+  for (const [os, folder, count] of [
+    ["ios", "parakeet-tdt-0.6b-v3-coreml", 21],
+    ["android", "parakeet-tdt-0.6b-v3", 4],
+  ]) {
+    const { getTranscriber, fetchSpeechModel, deleteSpeechModel, PHONE_MODELS, world } = speechModels({ os, parakeet });
+    assert.ok(PHONE_MODELS.some((model) => model.id === "parakeet-v3"));
+    await fetchSpeechModel("parakeet-v3");
+    assert.equal(world.downloads, count, `${os} downloads every file of its runtime`);
+    const transcriber = getTranscriber();
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), null);
+    const audio = new Int16Array(3200).fill(3000).buffer;
+    assert.equal(await transcriber.transcribe(audio, { language: "auto", terms: ["voice-models.ts"], model: "parakeet-v3" }), "Review voice-models.ts please");
+    assert.equal(loaded.at(-1), `file:///documents/whisper/${folder}`);
+    await deleteSpeechModel("parakeet-v3");
+    assert.equal(transcriber.missingModel("auto", "parakeet-v3"), "parakeet-v3", "deleting removes the whole model folder");
+    assert.equal(world.files.size, 0);
+  }
+  assert.equal(unloads, 2, "deleting a loaded model unloads it first");
+
+  const declined = speechModels({ parakeet, network: "CELLULAR", answer: "Cancel" });
+  await assert.rejects(declined.fetchSpeechModel("parakeet-v3"), (error) => error.name === "AbortError");
+  assert.deepEqual(declined.world.alerts, [["Download on cellular data?", "Parakeet TDT 0.6B v3 is 671 MB. Wi-Fi keeps it off your data plan."]]);
+  assert.equal(declined.world.downloads, 0);
+  const accepted = speechModels({ parakeet, network: "CELLULAR" });
+  await accepted.fetchSpeechModel("parakeet-v3");
+  assert.equal(accepted.world.downloads, 4);
+
+  const full = speechModels({ parakeet, free: 500e6 });
+  await assert.rejects(full.fetchSpeechModel("parakeet-v3"), /needs 871 MB free\. This phone has 500 MB/);
+  assert.equal(full.world.downloads, 0);
+
+  const old = speechModels({ parakeet: null });
+  assert.ok(!old.PHONE_MODELS.some((model) => model.id === "parakeet-v3"), "a build without the native module doesn't offer Parakeet");
 });
 
 test("secret form masks input, preserves bytes, clears drafts and declines without a summary", () => {
@@ -22470,8 +24953,10 @@ test("artifact feedback opens its tab and reveals after ready, including a repea
 test("artifact route forwards a feedback target to the native viewer", () => {
   const params = { hostId: "mac", chatId: "/p#7", id: "page", kind: "html", tab: "headers", comment: "12345678", requestId: "2" };
   const { default: Screen } = load("app/artifact-sheet.tsx", {
+    react: { useEffect() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "expo-router": { useLocalSearchParams: () => params },
+    "../hosts-native": { savedNavigation: { setViewer: async () => {} } },
     "../artifact": { ArtifactSheet: "ArtifactSheet" },
     "../designs-sheet": { DesignsSheet: "DesignsSheet" },
   });
@@ -22538,9 +25023,15 @@ test("the Artifact's page menu switches between Canvas and the HTML page in plac
   tree = await d.open(canvasProps);
   await settle();
   tree = d.render("DesignsSheet", canvasProps);
-  const header = find(tree, (node) => node.type === "SheetHeader");
-  title = header.props.center;
-  assert.equal(title.type.name, "ArtifactPageTitle");
+  const header = find(tree, (node) => node.type === "CompactViewerBar");
+  assert.equal(
+    find(tree, (node) => node.type === "SheetHeader"),
+    undefined,
+    "a phone's canvas stands its title row in the screen's bar",
+  );
+  assert.equal(d.commands().find((command) => command.t === "set").pad.top, 64, "the canvas fits its designs below that bar");
+  title = find(header, (node) => node.type?.name === "ArtifactPageTitle");
+  assert.equal(title.props.compact, true);
   assert.deepEqual(
     JSON.parse(JSON.stringify(title.props.sections.flatMap((section) => section.items.map((item) => [item.id, !!item.checked])))),
     [
@@ -22685,6 +25176,24 @@ function panelHost(width = 390) {
     },
   };
 }
+
+test("the phone tab backdrop follows a partial swipe back to clear, blurring only on iOS", () => {
+  for (const OS of ["ios", "android"]) {
+    const { PickerBackdrop } = load("primitives/glass-surface.tsx", {
+      ...primitiveModules,
+      "react-native": { ...primitiveModules["react-native"], Platform: { OS } },
+    });
+    const draw = (value) => PickerBackdrop({ progress: { get: () => value } });
+    const strength = (node) => (OS === "ios" ? node.props.animatedProps.blurAmount : Object.assign({}, ...node.props.style).opacity);
+    const open = draw(-1);
+    assert.equal(open.type, OS === "ios" ? "BlurView" : "AnimatedView");
+    assert.equal(open.props.pointerEvents, "none");
+    assert.ok(strength(draw(-0.5)) > 0 && strength(draw(-0.5)) < strength(open));
+    assert.equal(strength(draw(0)), 0);
+    assert.equal(strength(draw(0.1)), 0);
+    assert.equal(strength(draw(-1.1)), strength(open));
+  }
+});
 
 test("a new iPad Chat clears docked Changes through attachment and in-place updates", () => {
   for (const transition of ["attach", "update"]) {
@@ -22900,6 +25409,31 @@ test("a Subchat opens under a capsule that goes back to its parent alone; a top 
     undefined,
     "hidden in a secondary pane",
   );
+});
+
+test("a delegated task keeps its parent bookmark, task actions and offline retry above the transcript", () => {
+  const host = ongoingChatHost();
+  const { sessions } = host.session.snapshot.project.state;
+  sessions[1] = { id: 1, title: "Parent" };
+  Object.assign(sessions[7], { parent: 1, orchestrator: { taskId: "task-7" } });
+  host.params.angeloHome = "home";
+  for (const offline of [false, true]) {
+    host.session.error = offline ? "Disconnected" : "";
+    const tree = host.render();
+    const bookmark = find(tree, (node) => node.type === "SubchatBookmarkHost");
+    const strip = find(tree, (node) => node.type?.name === "TaskStrip");
+    assert.ok(bookmark && strip);
+    assert.ok(strip.props.top >= bookmark.props.top + 40);
+    const list = find(tree, (node) => node.type === "KeyboardChatScrollView");
+    const padding = [list.props.contentContainerStyle].flat(Infinity).find((style) => style?.paddingTop !== undefined).paddingTop;
+    assert.ok(padding >= strip.props.top + (offline ? 92 : 40));
+    assert.equal(Boolean(find(strip, (node) => node.type === "Pressable" && textOf(node) === "Try again")), offline);
+    find(strip, (node) => node.props?.accessibilityLabel === "Angelo task details").props.onPress();
+    assert.equal(host.router.pushed.at(-1).params.id, "task-7");
+    assert.equal(host.router.pushed.at(-1).params.owner, "home");
+    bookmark.props.onBack("/p#1");
+    assert.equal(host.router.pushed.at(-1).params.id, "1");
+  }
 });
 
 test("a Subchat's transcript leaves room for its capsule: its content and message jumps sit 16 lower", () => {
@@ -23146,6 +25680,150 @@ test("an iPad dictation shortcut reaches one focused composer and ignores unavai
   available = true;
   toggleDictationShortcut();
   assert.equal(calls.length, 2, "a route that lost focus no longer receives shortcuts");
+});
+
+test("a widget's call starts once on Angelo's page, and a link to the page never starts one", async () => {
+  const react = hookHost();
+  const waiting = load("call-when-ready.ts", { react, "expo-router": { useFocusEffect: react.effect } });
+  let calls = 0;
+  const start = () => calls++;
+  const focusPage = (ready) => {
+    react.cleanup();
+    react.begin();
+    waiting.useWaitingCall(ready, start);
+    react.flush();
+  };
+  let saved = "milagre://call-angelo";
+  let routeSaved;
+  const opened = [];
+  const widgetReact = { ...hookHost({ effects: true }), createContext: () => ({ Provider: "Provider" }), useContext() {} };
+  const AppState = { currentState: "background", addEventListener: () => ({ remove() {} }) };
+  const { WidgetsProvider } = load("widgets.tsx", {
+    react: widgetReact,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { AppState, Linking: { openURL: async (url) => opened.push(url) } },
+    "expo-secure-store": { getItemAsync: () => new Promise(() => {}) },
+    "@milagre/shared/widget-snapshot": {},
+    "./all-computers": {},
+    "./angelo-widget-look": { AngeloWidgetLook: "AngeloWidgetLook" },
+    "./call-when-ready": waiting,
+    "./live-activity-native": {
+      nativeActivity: {
+        addListener: (event, listener) => {
+          if (event === "widgetRoute") routeSaved = listener;
+          return { remove() {} };
+        },
+        takeWidgetRouteAsync: async () => {
+          const route = saved;
+          saved = null;
+          return route;
+        },
+      },
+    },
+    "./session": { useSession: () => ({ hosts: [] }) },
+    "./theme-store": {},
+    "./widget-usage-native": {},
+  });
+  widgetReact.begin();
+  WidgetsProvider({ children: null });
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, [], "the route waits until the app is in front");
+  AppState.currentState = "active";
+  routeSaved();
+  await new Promise(setImmediate);
+  assert.deepEqual(opened, ["milagre://call-angelo"]);
+  focusPage(false);
+  assert.equal(calls, 0, "the call waits for the computer");
+  focusPage(true);
+  focusPage(true);
+  assert.equal(calls, 1);
+  waiting.callWhenReady(Date.now() - 31_000);
+  focusPage(true);
+  assert.equal(calls, 1, "a request from too long ago is dropped");
+  react.cleanup();
+});
+
+test("calling Angelo from a closed app takes over the launch, and returns to Angelo's page when it is open", async () => {
+  const open = async ({ client = null, hosts = [{ id: "studio" }, { id: "mac" }], routes = [], restore = async () => {} }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const { default: CallAngelo } = load("app/call-angelo.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { router: { dismissTo: (href) => went.push(`back:${href}`) }, useNavigation: () => ({ getState: () => ({ routes }) }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../session": {
+        useSession: () => ({
+          booted: true,
+          client,
+          hosts,
+          lastLocation: { hostId: "mac" },
+          cancelNavigation: () => went.push("cancel"),
+          restoreHost: async (host) => {
+            went.push(`restore:${host.id}`);
+            await restore();
+          },
+        }),
+      },
+      "../tab-navigation": { openChat: (href) => went.push(`open:${href}`) },
+    });
+    react.begin();
+    CallAngelo();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: CallAngelo().props.error };
+  };
+  assert.deepEqual((await open({})).went, ["cancel", "restore:mac", "open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {} })).went, ["open:/orchestrator"]);
+  assert.deepEqual((await open({ client: {}, routes: [{ name: "orchestrator" }, { name: "call-angelo" }] })).went, ["back:/orchestrator"]);
+  assert.match((await open({ hosts: [] })).error, /Pair a computer/);
+  const offline = await open({
+    restore: async () => {
+      throw new Error("Your computer didn't answer.");
+    },
+  });
+  assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
+});
+
+test("the Usage widget opens Usage on the computer it shows", async () => {
+  const open = async ({ computer, show, current = null, forgotten = false, connect = async () => true }) => {
+    const react = hookHost({ effects: true });
+    const went = [];
+    const hosts = { savedHosts: { list: async () => [{ id: "studio" }, { id: "mac" }] } };
+    const push = { pushStore: { read: async () => ({ pending: forgotten ? [{ id: computer, forgotten }] : [] }) } };
+    const session = {
+      booted: true,
+      client: current && { url: current },
+      connect: async (host) => {
+        went.push(`connect:${host.id}`);
+        return connect();
+      },
+    };
+    const { default: PlanUsage } = load("app/plan-usage.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "expo-router": { useLocalSearchParams: () => ({ computer, show }) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../linked-computer": load("linked-computer.ts", { "./hosts-native": hosts, "./push-native": push }),
+      "../session": { useSession: () => session },
+      "../tab-navigation": { openSettingsPage: (href) => went.push(href) },
+    });
+    react.begin();
+    PlanUsage();
+    await new Promise(setImmediate);
+    react.begin();
+    return { went, error: PlanUsage().props.error };
+  };
+  assert.deepEqual(await open({ computer: "mac", current: "mac" }), { went: ["/usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "mac", show: "tokens" }), { went: ["/token-usage"], error: "" });
+  assert.deepEqual(await open({ computer: "mac", current: "studio" }), { went: ["connect:mac", "/usage"], error: "" });
+  assert.deepEqual((await open({ computer: "mac", connect: async () => false })).went, ["connect:mac"], "something else was opened meanwhile");
+  assert.match((await open({ computer: "gone" })).error, /no longer paired/);
+  assert.match((await open({ computer: "mac", forgotten: true })).error, /no longer paired/);
+  const offline = async () => {
+    throw new Error("Your computer didn't answer.");
+  };
+  assert.deepEqual(await open({ computer: "mac", connect: offline }), { went: ["connect:mac"], error: "Your computer didn't answer." });
 });
 
 test("flow drafts serialize edits before Publish and keep failed saves available for retry", async () => {
@@ -23622,12 +26300,13 @@ test("a comment pill opens under its pin or box, inside the viewer and above the
   const keep = () => find(frame().pill, (node) => node.type?.name === "RoundButton" && node.props.label === "Keep comment");
   assert.equal(keep().type.name, "RoundButton");
   const round = () => keep().type(keep().props);
+  assert.equal(find(round(), (node) => node.type === "Icon").props.icon, "ArrowUp01Icon");
   assert.equal(round().props.style.backgroundColor, "field");
   field.props.onChangeText("Bigger title");
-  assert.equal(round().props.style.backgroundColor, "ink", "the check fills once there is text");
+  assert.equal(round().props.style.backgroundColor, "ink", "the arrow button fills once there is text");
   round().props.onPress();
   field.props.onSubmitEditing();
-  assert.deepEqual(kept, [1, 1], "the check and Return both keep the draft");
+  assert.deepEqual(kept, [1, 1], "the arrow and Return both keep the draft");
   assert.equal(
     find(frame().pill, (node) => node.props.label === "Add a photo"),
     undefined,
@@ -24649,4 +27328,468 @@ test("the phone's Documents pill hides with no Documents and shows the count wit
   assert.equal(pill.type, "StatusPill");
   assert.equal(pill.props.count, 1);
   assert.equal(pill.props.accessibilityLabel, "Documents, 1 attached");
+});
+
+test("the phone overview opens Chats and Changes and selects only the front card", () => {
+  const { PhoneTabGrid } = load("phone-workspace-tabs.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text" },
+    "./status-indicators": { ChatMarkIcon: "ChatMarkIcon" },
+    "./chat-pages": { peekChatPage: () => undefined },
+    "./theme": themeHooks,
+    "./ui": { IconButton: "IconButton", PullDown: "PullDown", tap() {} },
+  });
+  const opened = [];
+  const closed = [];
+  const tabs = {
+    set: { tabs: [{ kind: "chat", chatId: 4 }, { kind: "diff" }, { kind: "chat", chatId: 7 }] },
+    front: "chat:4",
+    describe: (tab) => ({ title: tab.kind === "diff" ? "Changes" : tab.chatId === 4 ? "Map" : "Journal" }),
+    menu: () => [],
+    open: (tab) => opened.push(tab),
+    close: (id) => closed.push(id),
+  };
+  const grid = (changesSelected) => PhoneTabGrid({ tabs, where: { hostId: "host", projectPath: "/repo", worktreeId: 3 }, changesSelected });
+  const targets = (tree) => findAll(tree, (n) => n.type?.name === "TabTarget").map((n) => n.type(n.props).props);
+  const labels = (tree) => targets(tree).map((target) => target.label);
+  assert.deepEqual(labels(grid(false)), ["Map, Selected", "Changes", "Journal"]);
+  targets(grid(false))[1].onPress();
+  assert.deepEqual(labels(grid(true)), ["Map", "Changes, Selected", "Journal"]);
+  targets(grid(true))[2].onPress();
+  tabs.front = "chat:7";
+  assert.deepEqual(labels(grid(false)), ["Map", "Changes", "Journal, Selected"]);
+  find(grid(false), (n) => n.props?.label === "Close Changes").props.onPress();
+  assert.deepEqual(opened, [{ kind: "diff" }, { kind: "chat", chatId: 7 }]);
+  assert.deepEqual(closed, ["diff"]);
+  tabs.set.tabs.splice(1, 1);
+  assert.deepEqual(labels(grid(true)), ["Map", "Journal, Selected"]);
+});
+
+function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
+  class Directory {
+    exists = true;
+  }
+  class File {
+    exists = true;
+    text = read;
+    write(text) {
+      disk.raw = text;
+    }
+  }
+  return load("workspace-tabs-store.ts", {
+    react: {},
+    "./device-setting": { deviceSetting: () => ({ get: () => true }) },
+    "expo-file-system": { Directory, File, Paths: { document: "/document" } },
+  });
+}
+
+test("Chat and Browser share the pending first Terminal and keep a later selection", async () => {
+  const react = hookHost();
+  const { useSelectedTerminal } = load("workspace-terminal.ts", { react, "react-native": {} });
+  const sheet = () => {
+    react.begin();
+    return useSelectedTerminal("mac|/p#1");
+  };
+  const result = deferred();
+  let opens = 0;
+  const client = {
+    call: (method) => {
+      assert.equal(method, "terminal:open");
+      opens++;
+      return result.promise;
+    },
+  };
+  const { open: openFromChat } = sheet();
+  const chat = openFromChat(client, "/p#1", undefined, undefined, true);
+  const { select, open: openFromBrowser } = sheet();
+  const browser = openFromBrowser(client, "/p#1", undefined, undefined, true);
+  select("other");
+  result.resolve({ id: "shared" });
+  assert.equal((await chat).id, "shared");
+  assert.equal((await browser).id, "shared");
+  assert.equal(opens, 1);
+  assert.equal(sheet().active, "other");
+  const first = deferred();
+  const folders = { call: (_method, [{ cwd }]) => (cwd === "/a" ? first.promise : Promise.resolve({ id: "b" })) };
+  const folderA = openFromChat(folders, "/p#1", "/a", undefined, true);
+  const folderB = openFromBrowser(folders, "/p#1", "/b", undefined, true);
+  first.resolve({ id: "a" });
+  assert.equal((await folderA).id, "a");
+  assert.equal((await folderB).id, "b");
+  assert.equal(sheet().active, "b");
+  const stale = sheet();
+  await openFromChat(
+    {
+      call: async () => {
+        throw new Error("Offline");
+      },
+    },
+    "/p#1",
+  );
+  assert.ok(sheet().error);
+  sheet().onList([{ id: "b" }]);
+  assert.ok(sheet().error);
+  await openFromBrowser({ call: async () => ({ id: "new" }) }, "/p#1");
+  assert.equal(sheet().error, undefined);
+  stale.onList([{ id: "b" }]);
+  assert.equal(sheet().active, "new");
+  sheet().onList([{ id: "b" }]);
+  assert.equal(sheet().active, undefined);
+});
+
+test("the phone keeps the Terminal with its original Chat across tabs and isolates other Worktrees and computers", async () => {
+  const react = hookHost();
+  const alerts = [];
+  const { useChatTerminal, showWorkspaceTerminal } = load("workspace-terminal.ts", {
+    react,
+    "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
+  });
+  const sessions = { 1: { id: 1, worktree_id: 7 }, 2: { id: 2, worktree_id: 7 }, 3: { id: 3, worktree_id: 8 } };
+  const project = { path: "/p", state: { sessions } };
+  const render = (id, hostId = "mac") => {
+    react.begin();
+    return useChatTerminal({ hostId, projectPath: project.path, worktreeId: sessions[id].worktree_id }, project, `/p#${id}`, false);
+  };
+  render(1).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  assert.equal(render(2).terminalChatId, "/p#1");
+  assert.equal(render(3).terminalShown, false);
+  assert.equal(render(2, "other").terminalShown, false);
+  render(3).showTerminal();
+  render(2, "other").showTerminal();
+  render(2).hideTerminal();
+  assert.equal(render(1).terminalShown, false);
+  assert.equal(render(3).terminalShown, true);
+  assert.equal(render(3).terminalChatId, "/p#3");
+  assert.equal(render(2, "other").terminalShown, true);
+  assert.equal(render(2, "other").terminalChatId, "/p#2");
+  render(2).showTerminal();
+  assert.equal(render(1).terminalChatId, "/p#1");
+  sessions[1].archived = true;
+  assert.equal(render(2).terminalShown, false);
+  sessions[2].done_at = 1;
+  render(2).showTerminal();
+  assert.equal(render(2).terminalShown, true);
+  sessions[1].archived = false;
+  assert.equal(render(1).terminalShown, false);
+  delete sessions[2].done_at;
+  const link = { hostId: "mac", projectPath: project.path, worktreeId: "link" };
+  const available = new Set(["/p#1", "/p#2", "/p#3"]);
+  let offline = false;
+  const client = {
+    url: "mac",
+    call: async (method, [{ chatId }]) => {
+      assert.equal(method, "terminal:list");
+      if (offline) throw new Error("Disconnected");
+      return { terminals: available.has(chatId) ? [{ id: chatId }] : [] };
+    },
+  };
+  const linked = (id) => {
+    react.begin();
+    return useChatTerminal(link, project, `/p#${id}`, false, client);
+  };
+  linked(1).showTerminal();
+  const { run, terminalChatId, hideTerminal: finishEarlierClose } = linked(3);
+  assert.equal(terminalChatId, "/p#1");
+  assert.equal(run.chatId, "/p#3");
+  run.dock(run.chatId);
+  finishEarlierClose();
+  assert.equal(linked(1).terminalShown, true);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  linked(1).hideTerminal();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(3).terminalChatId, "/p#1");
+  await showWorkspaceTerminal(link, project, 3, client);
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  const pending = linked(1).showTerminal();
+  linked(3).hideTerminal();
+  await pending;
+  assert.equal(linked(3).terminalShown, false);
+  const first = linked(1).showTerminal();
+  const second = linked(2).showTerminal();
+  await Promise.all([first, second]);
+  assert.equal(linked(1).terminalChatId, "/p#2");
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  offline = true;
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalShown, false);
+  offline = false;
+  alerts
+    .at(-1)[2]
+    .find((button) => button.text === "Try again")
+    .onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).terminalShown, true);
+  await linked(3).showTerminal();
+  linked(3).hideTerminal();
+  available.delete("/p#1");
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#3");
+  assert.equal(linked(1).terminalShown, true);
+  linked(1).hideTerminal();
+  available.clear();
+  await linked(1).showTerminal();
+  assert.equal(linked(1).terminalChatId, "/p#1");
+  assert.equal(linked(1).chat.id, 1);
+});
+
+test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openTab } = require("../packages/shared/src/workspace-tabs.ts");
+  const { withChangesTab } = require("../apps/mobile/src/workspace-tabs-kinds.ts");
+  const closed = { tabs: [], active: null, changesClosed: true, at: 1 };
+  const disk = { raw: JSON.stringify({ a: closed, b: closed }) };
+  const read = deferred();
+  const store = phoneTabStore(disk, () => read.promise);
+  for (const key of ["a", "b"]) {
+    store.updateTabSet(key, (set) => {
+      const next = openTab(set, { kind: "chat", chatId: 7 });
+      return set.changesClosed ? next : withChangesTab(next);
+    });
+  }
+  store.updateTabSet("b", withChangesTab);
+  const original = disk.raw;
+  t.mock.timers.runAll();
+  assert.equal(disk.raw, original);
+  read.resolve(original);
+  await new Promise(setImmediate);
+  assert.equal(store.tabSet("a").tabs.length, 1);
+  assert.equal(store.tabSet("b").tabs[1].kind, "diff");
+  t.mock.timers.runAll();
+  assert.equal(JSON.parse(disk.raw).a.changesClosed, true);
+  assert.equal(JSON.parse(disk.raw).b.changesClosed, undefined);
+});
+
+test("closing the last Changes tab survives restart within the phone's 40-workspace limit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100 });
+  const { closeOtherTabs, closeTab, openTab, parseTabSets, tabId } = require("../packages/shared/src/workspace-tabs.ts");
+  const { withChangesTab } = require("../apps/mobile/src/workspace-tabs-kinds.ts");
+  const disk = { raw: JSON.stringify(Object.fromEntries(Array.from({ length: 40 }, (_, at) => [at, { tabs: [{ kind: "chat", chatId: at }], at }]))) };
+  const first = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  first.updateTabSet("work", withChangesTab);
+  first.updateTabSet("work", (set) => closeOtherTabs(set, "diff"));
+  first.updateTabSet("work", (set) => closeTab(set, "diff"));
+  t.mock.timers.runAll();
+  const saved = JSON.parse(disk.raw);
+  assert.equal(Object.keys(saved).length, 40);
+  assert.equal(saved.work.changesClosed, true);
+  assert.equal(saved[0], undefined);
+  const second = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  assert.equal(second.tabSet("work").changesClosed, true);
+  second.updateTabSet("work", withChangesTab);
+  second.updateTabSet("work", (set) => openTab(set, { kind: "chat", chatId: 8 }));
+  t.mock.timers.runAll();
+  assert.equal(JSON.parse(disk.raw).work.changesClosed, undefined);
+  assert.deepEqual(parseTabSets(disk.raw).work.tabs.map(tabId), ["chat:8"]);
+  const third = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  assert.deepEqual(Array.from(third.tabSet("work").tabs, tabId), ["diff", "chat:8"]);
+  assert.equal(third.tabSet("work").active, "chat:8");
+});
+
+test("phone storage migrates an active Changes tab without leaving an unusable row for older clients", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openTab, parseTabSets, tabId } = require("../packages/shared/src/workspace-tabs.ts");
+  const disk = { raw: JSON.stringify({ work: { tabs: [{ kind: "chat", chatId: 4 }, { kind: "diff" }], active: "diff", at: 1 } }) };
+  const store = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  store.updateTabSet("work", (set) => openTab(set, { kind: "chat", chatId: 7 }, { focus: false }));
+  t.mock.timers.runAll();
+  const legacy = parseTabSets(disk.raw).work;
+  assert.deepEqual(legacy.tabs.map(tabId), ["chat:4", "chat:7"]);
+  assert.equal(legacy.active, "chat:4");
+  const restored = phoneTabStore(disk).tabSet;
+  await new Promise(setImmediate);
+  assert.deepEqual(Array.from(restored("work").tabs, tabId), ["chat:4", "diff", "chat:7"]);
+  assert.equal(restored("work").active, "diff");
+});
+
+test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, Start now starts the task and Answer opens its question", async () => {
+  const react = hookHost();
+  const sent = [];
+  const pushed = [];
+  const written = [];
+  const client = {
+    call: async (method, args) => {
+      sent.push([method, args]);
+      return null;
+    },
+    live: () => ({ close() {} }),
+  };
+  const { createOrchestratorStore } = require("../apps/mobile/src/orchestrator-store.ts");
+  const store = createOrchestratorStore(client, { subscribe: () => () => {} });
+  const give = { kind: "give", label: "Give to Angelo", url: "https://linear.app/x/RD-1", prompt: "Work on Linear issue RD-1: Fix\nhttps://linear.app/x/RD-1" };
+  const row = (key, extra = {}) => ({ key, projectPath: null, title: key, meta: "meta", ...extra });
+  const today = {
+    needs: [
+      row("task:t3", { taskId: "t3", action: { kind: "answer", label: "Answer", taskId: "t3" } }),
+      row("task:t4", { taskId: "t4", action: { kind: "start", label: "Start now", taskId: "t4" } }),
+    ],
+    queue: [row("linear:RD-1", { source: "linear", action: give })],
+    working: [row("task:t1", { taskId: "t1" })],
+    done: [{ key: "task:t2", projectPath: null, title: "Shipped", at: 1 }],
+  };
+  const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
+  const actions = load("use-today-actions.ts", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./browser-link": { openBrowserLink: (...args) => opened.push(args) },
+    react,
+    "react-native": { Linking: { openURL: async () => {} } },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
+    "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
+    "./pr-nav": {
+      openPullRequest(route) {
+        opened.push(route);
+      },
+    },
+    "./pr-store": {
+      writePr: async (...args) => {
+        written.push(args);
+        return { ok: true };
+      },
+    },
+    "./session": { useSession: () => ({ client }) },
+  });
+  const opened = [];
+  const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "react-native-svg": { default: "Svg", Ellipse: "Ellipse", Path: "Path" },
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./icon-data": {},
+    "./running-logo": { ShimmerText: "ShimmerText" },
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
+    "expo-router": { Stack: { Screen: "StackScreen" } },
+    "expo-router/react-navigation": { useHeaderHeight: () => 106 },
+    "./bottom-fade": { EdgeFade: "EdgeFade" },
+    "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
+    "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
+    "./use-orchestrator-today": {
+      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, unavailable: {}, openOnGithub: false, refresh() {} }),
+    },
+    "./use-today-actions": actions,
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PageScroll: "PageScroll" },
+  });
+  react.begin();
+  const tree = OrchestratorTodayScreen();
+  const sections = findAll(tree, (node) => typeof node.type === "function" && node.type.name === "Section");
+  assert.deepEqual(
+    sections.map((node) => node.props.title),
+    ["Needs you", "Your queue", "Angelo is on it", "Done today"],
+  );
+  const working = sections[2];
+  const emptyWorking = (state) => working.type({ ...working.props, children: null, count: 0, ...state });
+  assert.match(texts(emptyWorking({})), /No tasks in progress/);
+  assert.match(texts(emptyWorking({ unavailable: true })), /Temporarily unavailable/);
+  assert.doesNotMatch(texts(emptyWorking({ loading: true })), /No tasks in progress/);
+  for (const key of Object.keys(today)) today[key] = [];
+  react.begin();
+  const clear = find(OrchestratorTodayScreen(), (node) => node.type?.name === "ClearDay");
+  const message = clear.type(clear.props);
+  assert.equal(message.props.title, "You’re all caught up");
+  assert.equal(message.props.preview, undefined);
+  assert.ok(find(message.props.illustration, (node) => node.type === "Mascot"));
+  const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  queue.props.onOpen({ ...queue.props.item, url: give.url });
+  const pr = { url: "https://github.com/x/y/pull/3", number: 3, projects: [{ cwd: "/p/y" }] };
+  find(tree, (node) => node.type === "DoneRow").props.onOpen({ pr, url: pr.url });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [["mac", "angelo:today", give.url], { host: "mac", cwd: "/p/y", number: "3" }]);
+  await queue.props.perform(queue.props.item.action);
+  assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
+  for (const kind of ["start", "answer"]) {
+    const need = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === kind);
+    await need.props.perform(need.props.item.action);
+  }
+  assert.equal(sent.find(([method]) => method === "orchestrator:task:start")?.[1][0], "t4");
+  await queue.props.perform({ kind: "merge", label: "Merge", url: "https://github.com/x/y/pull/3", number: 3, cwd: "/p/y", head: "a".repeat(40) });
+  assert.deepEqual(JSON.parse(JSON.stringify(written[0].slice(2))), [3, "pr:merge", { method: "squash", head: "a".repeat(40) }]);
+  assert.deepEqual(
+    pushed.map((route) => `${route.pathname}?id=${route.params.id}`),
+    ["/orchestrator-waiting?id=t3"],
+  );
+});
+
+test("Angelo's Today shows each feed as it arrives, keeps a feed's last good read, and drops the old computer's rows", async () => {
+  const react = hookHost({ effects: true });
+  const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
+  const forever = new Promise(() => {});
+  const clientFor = (answers) => ({
+    call: (method, args) => (method in answers ? answers[method](args) : Promise.resolve({ items: [] })),
+    live: () => ({ close() {} }),
+  });
+  const home = { client: null, hostId: "mac", recent: [] };
+  let listChanged = () => {};
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], today: true, workspace: "w", workspaces: [] });
+  const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
+  home.client = first;
+  const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
+    react,
+    "expo-router": { useFocusEffect() {} },
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./orchestrator-today.ts": { todayTasks: () => [] },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: null, confirmed: true, store: null }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [] }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => home },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: () => [{ path: "/p", name: "p" }] },
+    "./orchestrator-thread": { useTicker: () => 0 },
+    "./pr-status": {
+      onPullRequestListChanged: (_client, callback) => {
+        listChanged = callback;
+        return () => {};
+      },
+    },
+  });
+  const render = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    react.begin();
+    return useOrchestratorToday().today.queue.map((item) => item.title);
+  };
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  react.begin();
+  assert.deepEqual(
+    useOrchestratorToday().activity.map((bar) => bar.count),
+    [null, 1],
+  );
+  linear = () => Promise.reject(new Error("offline"));
+  listChanged();
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
+  const requests = [];
+  home.client = clientFor({
+    "github:issues": () => forever,
+    "linear:issues": async ([request]) => {
+      requests.push(request);
+      if (request.today) throw Object.assign(new Error("Outside Fleet access"), { status: 403 });
+      return { issues: [issue("MAG-2")] };
+    },
+  });
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-2"]);
+  assert.deepEqual(
+    requests.map((request) => request.today),
+    [true, undefined],
+  );
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
+  home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
+  react.begin();
+  assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");
+  react.unmount();
 });

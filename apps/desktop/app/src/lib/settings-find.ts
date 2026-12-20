@@ -1,3 +1,5 @@
+import { requestAngeloSettings } from "./angelo-settings-request.ts";
+import { ANGELO_SETTINGS_INDEX } from "./angelo-settings-index.ts";
 import { useSyncExternalStore } from "react";
 
 export type SettingsFindTarget = { section: string; title: string; nonce: number };
@@ -11,6 +13,10 @@ function emit() {
 }
 
 export function findSetting(section: string, title: string) {
+  if (section === "experimental") {
+    const angelo = ANGELO_SETTINGS_INDEX.find((row) => row.title === title);
+    requestAngeloSettings(angelo ? angelo.place : "church");
+  }
   target = { section, title, nonce: ++nonce };
   emit();
 }

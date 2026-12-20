@@ -1,10 +1,11 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
 import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "./icon-data";
 import type { ChatMessage, ContextUsage, Subagent } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
+import { withAlpha } from "@milagre/shared/themes";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
 import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
@@ -12,6 +13,7 @@ import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
 import { useChatWorkSuggestion, WorkSuggestionTray } from "./work-suggestion-tray";
+import { BabysitTray } from "./babysit-tray";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -22,7 +24,7 @@ import { ContextRing } from "./context-ring";
 import { PiStats } from "./pi-stats";
 import { ProviderSetupNotice } from "./provider-setup-notice";
 import { Icon } from "./icons";
-import { DISABLED_OPACITY, IconButton, PageScroll, PullDown, useStyles } from "./ui";
+import { DISABLED_OPACITY, IconButton, PageScroll, ProgressRing, PullDown, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
@@ -38,11 +40,11 @@ import { QueuedMessages } from "./queued-messages";
 import { SubchatWaitingNote } from "./subchat-note";
 import { ActivityQuestions } from "./questions";
 import { ActivityComposerQuestion } from "./composer-question";
-import { asksInComposer } from "@milagre/shared/question-composer";
+import { asksInComposer, projectQuestionKey } from "@milagre/shared/question-composer";
 import { UndoPanel, type CheckpointReview, type UndoIntent } from "./undo-panel";
 import type { KnownFiles } from "./file-mentions";
 import type { PastedImage } from "./attachment-picker";
-import type { Attachment } from "./attachments";
+import { attachmentUploads, type Attachment } from "./attachments";
 import type { MobileModel, TurnPreferences } from "./turn-options";
 import type { RunShape } from "./run-shape";
 import { armSendLaunch } from "./send-launch-store";
@@ -68,6 +70,7 @@ type DockChipsProps = {
   mergeable: boolean;
   openThreads: number;
   onOpenPr: (page?: "threads") => void;
+  terminalChatId: string;
   terminalDocks: boolean;
   terminalShown: boolean;
   terminalCount?: number;
@@ -96,8 +99,8 @@ function DockChips(props: DockChipsProps) {
       <View style={{ flex: 1 }} />
       {saved && chat && !chat.archived && !props.terminalShown && (
         <TerminalChip
-          key={`terminal-${chatId}`}
-          chatId={chatId}
+          key={`terminal-${props.terminalChatId}`}
+          chatId={props.terminalChatId}
           places={terminalPlaces(chat)}
           onOpen={props.terminalDocks ? props.onTerminal : undefined}
           docked={props.terminalDocks ? props.terminalShown : undefined}
@@ -114,69 +117,114 @@ function DockChips(props: DockChipsProps) {
 }
 
 function AttachmentStrip({ chatId, attachments, disabled }: { chatId: string; attachments: Attachment[]; disabled: boolean }) {
+  return (
+    <PageScroll horizontal contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 8 }}>
+      {attachments.map((item) => (
+        <AttachmentTile
+          key={item.id}
+          chatId={chatId}
+          item={item}
+          imageIndex={item.image ? attachments.filter((attachment) => attachment.image).indexOf(item) + 1 : 0}
+          disabled={disabled}
+        />
+      ))}
+    </PageScroll>
+  );
+}
+
+const MB = 1024 * 1024;
+const megabytes = (bytes: number, total: number) => (bytes / MB).toFixed(total < 10 * MB ? 1 : 0);
+
+function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string; item: Attachment; imageIndex: number; disabled: boolean }) {
   const { colors } = useTheme();
   const openFile = useOpenFile();
   const styles = useStyles();
   const composer = useComposer();
+  const upload = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.progress(item.id));
+  const percent = upload?.totalBytes ? Math.min(100, Math.round((upload.sentBytes / upload.totalBytes) * 100)) : 0;
+  const ring = upload && (
+    <ProgressRing
+      size={30}
+      stroke={2.5}
+      progress={percent / 100}
+      accessibilityLabel={`Uploading ${item.name}`}
+      valueText={`${megabytes(upload.sentBytes, upload.totalBytes)} of ${megabytes(upload.totalBytes, upload.totalBytes)} MB`}
+    >
+      {!item.image && <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={16} />}
+    </ProgressRing>
+  );
+  const details = (
+    <View style={{ flexShrink: 1, paddingLeft: space.sm, paddingVertical: space.sm, gap: space.xxs }}>
+      <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
+        {item.image ? `#${imageIndex} ${item.name}` : item.name}
+      </Text>
+      {upload && <Text style={[styles.caption, { fontVariant: ["tabular-nums"] }]}>{`Uploading ${percent}%`}</Text>}
+    </View>
+  );
   return (
-    <PageScroll horizontal contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 8 }}>
-      {attachments.map((item) => {
-        const imageIndex = item.image ? attachments.filter((attachment) => attachment.image).indexOf(item) + 1 : 0;
-        return (
-          <View
-            key={item.id}
-            style={{
-              backgroundColor: colors.field,
-              borderRadius: radius.card,
-              borderCurve: "continuous",
-              paddingLeft: item.image ? 4 : space.md,
-              flexDirection: "row",
-              alignItems: "center",
-              maxWidth: 220,
-            }}
-          >
-            {item.image ? (
-              <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Preview ${item.name}`}
-                onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
-                style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
+    <View
+      style={{
+        backgroundColor: colors.field,
+        borderRadius: radius.card,
+        borderCurve: "continuous",
+        paddingLeft: item.image ? 4 : space.md,
+        flexDirection: "row",
+        alignItems: "center",
+        maxWidth: 220,
+      }}
+    >
+      {item.image ? (
+        <>
+          <View>
+            <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
+            {ring && (
+              <View
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.control,
+                  backgroundColor: withAlpha(colors.field, 0.6),
+                }}
               >
-                <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />
-                <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, paddingLeft: 6 }]}>
-                  {item.name}
-                </Text>
-              </Pressable>
+                {ring}
+              </View>
             )}
-            {item.image && (
-              <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, paddingLeft: 6 }]}>
-                {`#${imageIndex} ${item.name}`}
-              </Text>
-            )}
-            <IconButton
-              label={`Remove ${item.name}`}
-              icon={Cancel01Icon}
-              size={32}
-              disabled={disabled}
-              onPress={() => {
-                composer.setAttachments((currentAttachments) => ({
-                  ...currentAttachments,
-                  [chatId]: (currentAttachments[chatId] || []).filter((attachment) => attachment.id !== item.id),
-                }));
-                if (imageIndex > 0) {
-                  composer.setDrafts((current) => ({
-                    ...current,
-                    [chatId]: shiftImageMentions(current[chatId] || "", imageIndex),
-                  }));
-                }
-              }}
-            />
           </View>
-        );
-      })}
-    </PageScroll>
+          {details}
+        </>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Preview ${item.name}`}
+          onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
+          style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
+        >
+          {ring ?? <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />}
+          {details}
+        </Pressable>
+      )}
+      <IconButton
+        label={upload ? `Cancel uploading ${item.name}` : `Remove ${item.name}`}
+        icon={Cancel01Icon}
+        size={32}
+        disabled={disabled}
+        onPress={() => {
+          attachmentUploads.cancel(item.id);
+          composer.setAttachments((currentAttachments) => ({
+            ...currentAttachments,
+            [chatId]: (currentAttachments[chatId] || []).filter((attachment) => attachment.id !== item.id),
+          }));
+          if (imageIndex > 0) {
+            composer.setDrafts((current) => ({
+              ...current,
+              [chatId]: shiftImageMentions(current[chatId] || "", imageIndex),
+            }));
+          }
+        }}
+      />
+    </View>
   );
 }
 
@@ -195,6 +243,7 @@ type ComposerControlsProps = {
   canCompact: boolean;
   threshold: number;
   onContext?: () => void;
+  part?: "attach" | "model" | "trailing";
 };
 
 function ComposerControls(props: ComposerControlsProps) {
@@ -202,76 +251,98 @@ function ComposerControls(props: ComposerControlsProps) {
   const { attachDisabled, compactButton, quietContext, compactionFeedback } = props;
   const local = props.model.provider === "pi" && Boolean(props.model.local);
   const contextUsage = props.contextUsage ?? (local && props.model.contextWindow ? { used: 0, size: props.model.contextWindow } : undefined);
+  const attach = (
+    <PullDown
+      label="Attach photos or files"
+      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
+      sections={[
+        {
+          items: [
+            { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: attachDisabled },
+            { id: "camera", title: "Take Photo", systemImage: "camera", disabled: attachDisabled },
+            { id: "files", title: "Choose Files", systemImage: "folder", disabled: attachDisabled },
+            { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: attachDisabled },
+          ],
+        },
+      ]}
+      onSelect={(kind) => props.onPick(kind as "photos" | "camera" | "files" | "paste")}
+    >
+      <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: attachDisabled ? DISABLED_OPACITY.control : 1 }}>
+        <Icon icon={Attachment01Icon} tone="ink2" size={18} />
+      </View>
+    </PullDown>
+  );
+  const model = (
+    <AgentControls
+      compact={Boolean(compactButton) || Boolean(props.part)}
+      model={props.model}
+      effort={props.preferences.effort}
+      fastMode={props.preferences.fastMode}
+      ultracode={props.preferences.ultracode}
+      onToggle={props.onModel}
+    />
+  );
+  if (props.part === "attach") return attach;
+  const receipt = !quietContext && compactionFeedback && (
+    <Text
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+      style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
+    >
+      ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
+    </Text>
+  );
+  if (props.part === "model")
+    return (
+      <>
+        {model}
+        {receipt}
+      </>
+    );
+  const context =
+    receipt ||
+    (!quietContext && (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {props.compactWarning && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: "50%",
+              height: 34,
+              transform: [{ translateY: -17 }],
+              borderRadius: radius.full,
+              backgroundColor: colors.orangeTint,
+            }}
+          />
+        )}
+        {compactButton}
+        {contextUsage && contextUsage.size > 0 && props.onContext && (
+          <ContextRing
+            {...contextUsage}
+            canCompact={props.canCompact}
+            threshold={props.threshold}
+            showSize={props.showContextSize || local}
+            onPress={props.onContext}
+          />
+        )}
+      </View>
+    ));
+  if (props.part === "trailing")
+    return (
+      <>
+        {model}
+        {context}
+      </>
+    );
   return (
     <>
-      <PullDown
-        label="Attach photos or files"
-        nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
-        sections={[
-          {
-            items: [
-              { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: attachDisabled },
-              { id: "camera", title: "Take Photo", systemImage: "camera", disabled: attachDisabled },
-              { id: "files", title: "Choose Files", systemImage: "folder", disabled: attachDisabled },
-              { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: attachDisabled },
-            ],
-          },
-        ]}
-        onSelect={(kind) => props.onPick(kind as "photos" | "camera" | "files" | "paste")}
-      >
-        <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: attachDisabled ? DISABLED_OPACITY.control : 1 }}>
-          <Icon icon={Attachment01Icon} tone="ink2" size={18} />
-        </View>
-      </PullDown>
-      <AgentControls
-        compact={Boolean(compactButton)}
-        model={props.model}
-        effort={props.preferences.effort}
-        fastMode={props.preferences.fastMode}
-        ultracode={props.preferences.ultracode}
-        onToggle={props.onModel}
-      />
+      {attach}
+      {model}
       <View style={{ flex: 1 }} />
-      {!quietContext && compactionFeedback ? (
-        <Text
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-          style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
-        >
-          ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
-        </Text>
-      ) : (
-        !quietContext &&
-        (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            {props.compactWarning && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: "50%",
-                  height: 34,
-                  transform: [{ translateY: -17 }],
-                  borderRadius: radius.full,
-                  backgroundColor: colors.orangeTint,
-                }}
-              />
-            )}
-            {compactButton}
-            {contextUsage && contextUsage.size > 0 && props.onContext && (
-              <ContextRing
-                {...contextUsage}
-                canCompact={props.canCompact}
-                threshold={props.threshold}
-                showSize={props.showContextSize || local}
-                onPress={props.onContext}
-              />
-            )}
-          </View>
-        )
-      )}
+      {context}
     </>
   );
 }
@@ -311,15 +382,16 @@ type DraftComposerProps = {
   onBlur: () => void;
   onTouchStart: () => void;
   controls: ReactNode;
+  compactControls: { attach: ReactNode; model: ReactNode; trailing: ReactNode };
   documentChat?: { archived?: boolean; readOnlyReason?: string } | null;
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
+const grownChats = new Set<string>();
 const NO_ATTACHMENTS: Attachment[] = [];
 
 function DraftComposer(props: DraftComposerProps) {
-  const { colors } = useTheme();
-  const styles = useStyles();
+  const { colors, settings } = useTheme();
   const composer = useComposer();
   const held = useComposerDrafts();
   const { chatId, start, ultracodeOn, picking, busy, running, offline } = props;
@@ -327,7 +399,8 @@ function DraftComposer(props: DraftComposerProps) {
   const quotes = held.quotes[chatId] || NO_QUOTES;
   const attachments = held.attachments[chatId] || NO_ATTACHMENTS;
   const empty = !draft.trim() && !attachments.length;
-  const sendDisabled = props.sendBlocked || empty;
+  const uploading = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.pending(attachments));
+  const sendDisabled = props.sendBlocked || empty || (uploading && !offline);
   const focused = useRef(false);
   const field = useRef<ViewInstance>(null);
   const send = () => {
@@ -335,6 +408,10 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const [, setOpened] = useState(0);
+  if (!draft) grownChats.delete(chatId);
+  const grown = grownChats.has(chatId);
+  const compact = settings.composer === "compact";
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
   const renderSurface = (content: ReactNode, suggestions: ReactNode) =>
@@ -356,11 +433,6 @@ function DraftComposer(props: DraftComposerProps) {
       >
         {!start && <ComposerGlass radius={radius.composer} />}
         {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
-        {picking && (
-          <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
-            Preparing attachment...
-          </Text>
-        )}
         <QuoteChips
           quotes={quotes}
           named={mentionedQuotes(draft, quotes.length)}
@@ -416,30 +488,46 @@ function DraftComposer(props: DraftComposerProps) {
       onTouchStart={props.onTouchStart}
       onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
       renderSurface={renderSurface}
-      renderControls={(mic) => (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          {props.controls}
-          {mic}
-          {running && !offline && empty && (
-            <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
-          )}
-          {(offline || !running || !empty) && (
-            <IconButton
-              label={props.sendLabel}
-              icon={ArrowUp01Icon}
-              filled
-              size={36}
-              loading={busy}
-              disabled={sendDisabled}
-              onPress={send}
-              onLongPress={sendStay}
-              longPressLabel="Start in a new worktree, stay here"
-            />
-          )}
-        </View>
-      )}
+      pill={
+        compact
+          ? {
+              leading: props.compactControls.attach,
+              renderTrailing: (mic) => actions(grown ? props.compactControls.trailing : props.compactControls.model, mic),
+              stacked: grown,
+              onWrap: () => {
+                if (!draft || grown) return;
+                grownChats.add(chatId);
+                setOpened((count) => count + 1);
+              },
+            }
+          : undefined
+      }
+      renderControls={(mic) => (compact ? null : actions(props.controls, mic))}
     />
   );
+
+  function actions(controls: ReactNode, mic: ReactNode) {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+        {controls}
+        {mic}
+        {running && !offline && empty && <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />}
+        {(offline || !running || !empty) && (
+          <IconButton
+            label={props.sendLabel}
+            icon={ArrowUp01Icon}
+            filled
+            size={36}
+            loading={busy}
+            disabled={sendDisabled}
+            onPress={send}
+            onLongPress={sendStay}
+            longPressLabel="Start in a new worktree, stay here"
+          />
+        )}
+      </View>
+    );
+  }
 }
 
 type ChatComposerDockProps = {
@@ -478,7 +566,7 @@ type ChatComposerDockProps = {
   start: boolean;
   trayTarget: OfflineTrayTarget;
   tray: ReactNode;
-  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "renderTray">;
+  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "compactControls" | "renderTray">;
   controls: ComposerControlsProps;
   settle?: SettleActions;
 };
@@ -492,7 +580,7 @@ function QuestionInComposer({
   const { composer } = props;
   return (
     <ActivityComposerQuestion
-      key={question.requestId}
+      key={projectQuestionKey(client.url, project.path, props.sessionId, question.requestId)}
       hostId={client.url}
       projectPath={project.path}
       sessionId={props.sessionId}
@@ -565,7 +653,12 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
         ledge={
           <>
             {ledge}
-            {activeChat && !question && !suggestions && !trayTarget.offline && <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />}
+            {activeChat && !question && !suggestions && !trayTarget.offline && (
+              <>
+                <BabysitTray key={`babysit:${chatId}`} client={client} chatId={chatId} />
+                <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />
+              </>
+            )}
           </>
         }
         suggestions={suggestions}
@@ -628,6 +721,11 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
                   chatId={chatId}
                   start={props.start}
                   controls={<ComposerControls {...props.controls} />}
+                  compactControls={{
+                    attach: <ComposerControls {...props.controls} part="attach" />,
+                    model: <ComposerControls {...props.controls} part="model" />,
+                    trailing: <ComposerControls {...props.controls} part="trailing" />,
+                  }}
                   documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
                   renderTray={renderTray}
                 />

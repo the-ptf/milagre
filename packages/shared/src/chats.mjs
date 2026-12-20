@@ -10,6 +10,7 @@ export {
   mergesCheckedOutBranch,
 } from "./chat-pull-requests.mjs";
 import { chatSummary, summarizeChat } from "./chat-summary.mjs";
+import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
 import { promptTitle } from "./prompt-parts.mjs";
 
 export function chatMarkTone(mark) {
@@ -54,6 +55,7 @@ export function fullChatTitle(session, messages = []) {
 }
 
 function titleOf(session, messages, shorten) {
+  if (isBrainChat(session)) return "Brain";
   if (session.title?.trim()) return session.title.trim();
   if (session.generatedTitle?.trim()) return session.generatedTitle.trim();
   const first = session.summary ? undefined : messages.find((message) => message.role !== "assistant" && message.body.trim());
@@ -72,18 +74,23 @@ export function isHiddenRunChat(session, waiting = false) {
   return session?.routine?.hidden === true && !waiting;
 }
 
+export function isBrainChat(session) {
+  return isHiddenTaskChat(session) && session.orchestrator.taskId === ASSISTANT_TASK_ID;
+}
+
 /** An Orchestrator task's Chat lives on the Orchestrator board until the user moves it to the sidebar. */
 export function isHiddenTaskChat(session) {
   return session?.orchestrator?.hidden === true;
 }
 
 /**
- * The chat lists show a chat once it has a message, or while a handover prepares it; a worktree's empty starter chat stays
- * out. A hidden Run Chat stays out too, unless `waiting` says it waits on an approval or question.
+ * The chat lists show a chat once it has a message, while a handover prepares it, or when an agent made it with
+ * `chat_create` so the user can find it before its first message; a worktree's empty starter chat stays out. A hidden
+ * Run Chat stays out too, unless `waiting` says it waits on an approval or question.
  */
 export function isListedChat(session, messageCount, waiting = false) {
   if (isHiddenRunChat(session, waiting) || isHiddenTaskChat(session)) return false;
-  return messageCount > 0 || isHandoverChat(session);
+  return messageCount > 0 || isHandoverChat(session) || Boolean(session?.localMcpOperations?.length);
 }
 
 /** Sorts pinned chats first, in their manual order; 0 for two unpinned chats, so the list's own order decides those. */

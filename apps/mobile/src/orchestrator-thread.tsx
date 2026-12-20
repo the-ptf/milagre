@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { FadeInDown, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { PlayIcon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { leadingSkill } from "@milagre/shared/orchestrator-thread";
@@ -14,14 +14,15 @@ import { Fold, FoldChip } from "./orchestrator-cheers";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
-import { ReplyQuote } from "./orchestrator-reply";
+import { ANGELO_COLUMN, ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { PullRequestAction } from "./orchestrator-reply-cards";
+import { usePointing, useHover } from "./primitives/hover";
 import { ProjectIcon } from "./project-icon";
 import { promptPartNode } from "./prompt-chip";
 import { ShimmerText } from "./running-logo";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, pressStyle } from "./ui";
+import { DISABLED_OPACITY, PillButton, pressStyle } from "./ui";
 
 const BUBBLE_RADIUS = 22;
 const LOOK: MascotGaze[] = [
@@ -102,7 +103,7 @@ export function Bubble({
       }}
       style={{
         alignSelf: mine ? "flex-end" : "flex-start",
-        maxWidth: mine ? "80%" : "84%",
+        maxWidth: mine ? "80%" : ANGELO_COLUMN,
         backgroundColor: mine ? fill : colors.surface,
         borderRadius: BUBBLE_RADIUS,
         borderCurve: "continuous",
@@ -254,7 +255,7 @@ export function TaskRow({
       style={({ pressed }) => [
         {
           alignSelf: "flex-start",
-          width: inList ? "100%" : "84%",
+          width: inList ? "100%" : ANGELO_COLUMN,
           minHeight: 56,
           flexDirection: "row",
           alignItems: "center",
@@ -274,10 +275,10 @@ export function TaskRow({
           {task.title}
         </Text>
         <Text
-          numberOfLines={1}
+          numberOfLines={item.away ? 2 : 1}
           style={{ color: item.column === "needs" ? colors.orangeInk : colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}
         >
-          {task.projectPath ? `${project} · ${detail}` : detail}
+          {task.projectPath && !item.away ? `${project} · ${detail}` : detail}
         </Text>
       </View>
       {inList && item.mergeTarget ? <PullRequestAction item={item} /> : null}
@@ -303,7 +304,7 @@ export function TaskRows({
     <View
       style={{
         alignSelf: "flex-start",
-        width: "84%",
+        width: ANGELO_COLUMN,
         overflow: "hidden",
         backgroundColor: colors.surface,
         borderRadius: BUBBLE_RADIUS,
@@ -330,20 +331,40 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** Pebble looking around while the Orchestrator reads a message, with what it is doing. */
-export function WorkingLine({ color, since, status }: { color: string; since: number; status: string }) {
+type Working = { color: string; since: number; status: string; messageId?: string; onStop?: (messageId: string) => void };
+
+/** `onStop` stops the work on the owner's message `messageId`, so a new question doesn't wait behind it. */
+export function WorkingLine({ color, since, status, messageId, onStop }: Working) {
   const { colors, motionScale } = useTheme();
   const reduced = useReducedMotion();
   const gazeAt = useTicker(GAZE_MS, !reduced);
   const gaze = reduced ? null : LOOK[Math.floor(gazeAt / GAZE_MS) % LOOK.length];
   const style = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
+  const { hovered, ...pointer } = useHover();
+  const [focused, setFocused] = useState(false);
+  const stopShown = !usePointing() || hovered || focused;
+  const stopStyle = useAnimatedStyle(() => ({ opacity: withTiming(stopShown ? 1 : 0, { duration: duration.fast * motionScale }) }), [stopShown, motionScale]);
   return (
     <View
+      {...pointer}
       accessibilityLiveRegion="polite"
       accessibilityLabel={status}
-      style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+        gap: space.md,
+        paddingTop: space.md,
+        paddingHorizontal: space.xxs,
+      }}
     >
       <Mascot size={26} color={color} mood="thinking" gaze={gaze} live />
-      <Animated.View key={status} entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}>
+      <Animated.View
+        key={status}
+        entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}
+        style={{ flexShrink: 1, minWidth: 0 }}
+      >
         {reduced ? (
           <Text style={style}>{status}</Text>
         ) : (
@@ -353,6 +374,18 @@ export function WorkingLine({ color, since, status }: { color: string; since: nu
         )}
       </Animated.View>
       <Elapsed since={since} />
+      {messageId && onStop ? (
+        <Animated.View style={stopStyle}>
+          <PillButton
+            title="Stop"
+            size="small"
+            variant="plain"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onPress={() => onStop(messageId)}
+          />
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

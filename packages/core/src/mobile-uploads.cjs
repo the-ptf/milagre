@@ -1,5 +1,5 @@
 const fs = require("node:fs/promises");
-const { realpathSync } = require("node:fs");
+const { realpathSync, createReadStream } = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 
@@ -7,6 +7,11 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const { MAX_ATTACHMENT_BYTES: MAX_BYTES } = require("@milagre/shared/limits");
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+async function fileDigest(file) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
 const failure = (status, message) => Object.assign(new Error(message), { status });
 const filename = (name) =>
   path
@@ -97,27 +102,38 @@ function createMobileUploads({ dataDir, now = Date.now }) {
     return kept;
   }
   return {
-    upload: (request) =>
+    upload: (request, staged) =>
       serial(async () => {
         const { projectPath, reuse, quota } = request;
         if (typeof projectPath !== "string" || !projectPath) throw failure(400, "Invalid attachment scope");
         const entries = await read();
         let entry;
         let bytes;
+        let size;
+        let hash;
         let name;
         if (reuse !== undefined) {
           if (typeof reuse !== "string" || !UUID.test(reuse)) throw failure(400, "Invalid attachment receipt");
           entry = entries.find((item) => item.id === reuse && item.projectPath === projectPath);
           if (!entry || !(await intact(entry))) return null;
         } else {
-          if (typeof request.name !== "string" || typeof request.base64 !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(request.base64))
-            throw failure(400, "Invalid attachment");
-          bytes = Buffer.from(request.base64, "base64");
-          if (bytes.length > MAX_BYTES) throw failure(413, "Each file must be 50 MiB or smaller");
-          if (!bytes.length || bytes.toString("base64") !== request.base64) throw failure(400, "Invalid attachment data");
+          if (staged) {
+            if (typeof request.name !== "string") throw failure(400, "Invalid attachment");
+            size = (await fs.stat(staged.file)).size;
+            if (size > MAX_BYTES) throw failure(413, "Each file must be 50 MiB or smaller");
+            if (!size) throw failure(400, "Invalid attachment data");
+            hash = await fileDigest(staged.file);
+          } else {
+            if (typeof request.name !== "string" || typeof request.base64 !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(request.base64))
+              throw failure(400, "Invalid attachment");
+            bytes = Buffer.from(request.base64, "base64");
+            if (bytes.length > MAX_BYTES) throw failure(413, "Each file must be 50 MiB or smaller");
+            if (!bytes.length || bytes.toString("base64") !== request.base64) throw failure(400, "Invalid attachment data");
+            size = bytes.length;
+            hash = digest(bytes);
+          }
           name = filename(request.name);
           if (!name || name === "." || name === "..") throw failure(400, "Choose a file with a name");
-          const hash = digest(bytes);
           for (const candidate of entries)
             if (candidate.projectPath === projectPath && candidate.name === name && candidate.digest === hash && (await intact(candidate))) {
               entry = candidate;
@@ -127,14 +143,15 @@ function createMobileUploads({ dataDir, now = Date.now }) {
             if (quota !== undefined) {
               if (!Number.isSafeInteger(quota) || quota < 0) throw failure(400, "Invalid attachment quota");
               const { folderBytes } = require("./upload-bytes.cjs");
-              if ((await folderBytes(path.dirname(root))) + bytes.length > quota) throw failure(507, "This demo computer is full.");
+              if ((await folderBytes(path.dirname(root))) + size > quota) throw failure(507, "This demo computer is full.");
             }
-            entry = { id: randomUUID(), projectPath, name, digest: hash, size: bytes.length, usedAt: now(), claimed: false };
+            entry = { id: randomUUID(), projectPath, name, digest: hash, size, usedAt: now(), claimed: false };
             await directory(path.dirname(root));
             await directory(root);
             await fs.mkdir(path.dirname(destination(entry)), { mode: 0o700 });
             try {
-              await fs.writeFile(destination(entry), bytes, { mode: 0o600, flag: "wx" });
+              if (staged) await fs.rename(staged.file, destination(entry));
+              else await fs.writeFile(destination(entry), bytes, { mode: 0o600, flag: "wx" });
               entries.push(entry);
               await write(entries);
             } catch (error) {

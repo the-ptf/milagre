@@ -1,8 +1,8 @@
-import { PHONE_PAGES, PHONE_TERMINALS, scopeKey, tabScope } from "./workspace-tabs-kinds";
+import { PHONE_PAGES, scopeKey, tabScope } from "./workspace-tabs-kinds";
 import { deviceSetting } from "./device-setting";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
-import { EMPTY_TABS, openTab, parseTabSets, pruneTabSets, type StoredTabSets, type TabSet, type WorkspaceTab } from "@milagre/shared/workspace-tabs";
+import { EMPTY_TABS, openTab, parseTabSets, type TabSet, type WorkspaceTab } from "@milagre/shared/workspace-tabs";
 
 const REMEMBERED_WORKSPACES = 40;
 const folder = new Directory(Paths.document, "workspace-tabs");
@@ -25,16 +25,50 @@ export const useWorkspaceTabs = deviceSetting(
 );
 export const workspaceTabsEnabled = useWorkspaceTabs.get;
 
-let sets: StoredTabSets = {};
-let touched = new Set<string>();
+type MobileSet = TabSet & { changesClosed?: boolean };
+type MobileSets = Record<string, MobileSet & { at: number }>;
+
+function readSets(raw: string): MobileSets {
+  const saved: MobileSets = parseTabSets(raw);
+  const metadata = JSON.parse(raw);
+  for (const [key, set] of Object.entries(saved)) {
+    if (set.tabs.some((tab) => tab.kind === "diff")) continue;
+    const { changesClosed, changesIndex, active } = metadata[key];
+    if (changesClosed === true) set.changesClosed = true;
+    else if (Number.isSafeInteger(changesIndex) && changesIndex >= 0) {
+      set.tabs.splice(changesIndex, 0, { kind: "diff" });
+      if (active === "diff") set.active = active;
+    }
+  }
+  return saved;
+}
+
+function writeSets(sets: MobileSets) {
+  const recent = Object.entries(sets)
+    .filter(([, set]) => set.tabs.length || set.changesClosed)
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, REMEMBERED_WORKSPACES);
+  return JSON.stringify(
+    Object.fromEntries(
+      recent.map(([key, set]) => {
+        const changesIndex = set.tabs.findIndex((tab) => tab.kind === "diff");
+        if (changesIndex < 0) return [key, set];
+        return [key, { ...set, tabs: set.tabs.filter((tab) => tab.kind !== "diff"), changesIndex }];
+      }),
+    ),
+  );
+}
+
+let sets: MobileSets = {};
+let pending: (() => void)[] | null = [];
 void (async () => {
   try {
-    if (!file.exists) return;
-    const saved = parseTabSets(await file.text());
-    sets = { ...saved, ...Object.fromEntries([...touched].map((key) => [key, sets[key]!])) };
-    touched = new Set();
-    notify();
+    if (file.exists) sets = readSets(await file.text());
   } catch {}
+  const queued = pending;
+  pending = null;
+  queued?.forEach((update) => update());
+  notify();
 })();
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -45,21 +79,25 @@ function save() {
     try {
       if (!folder.exists) folder.create({ intermediates: true });
       if (!file.exists) file.create();
-      void file.write(JSON.stringify(pruneTabSets(sets, REMEMBERED_WORKSPACES)));
+      void file.write(writeSets(sets));
     } catch {}
   }, 300);
 }
 
-export function tabSet(workspace: string): TabSet {
+export function tabSet(workspace: string): MobileSet {
   return sets[workspace] ?? EMPTY_TABS;
 }
 
-export function updateTabSet(workspace: string, change: (set: TabSet) => TabSet) {
+export function updateTabSet(workspace: string, change: (set: MobileSet) => TabSet) {
+  if (pending) {
+    pending.push(() => updateTabSet(workspace, change));
+    return;
+  }
   const current = tabSet(workspace);
   const next = change(current);
   if (next === current) return;
-  sets = { ...sets, [workspace]: { tabs: next.tabs, active: next.active, at: Date.now() } };
-  touched.add(workspace);
+  const changesClosed = !next.tabs.some((tab) => tab.kind === "diff") && (current.changesClosed || current.tabs.some((tab) => tab.kind === "diff"));
+  sets = { ...sets, [workspace]: { tabs: next.tabs, active: next.active, at: Date.now(), ...(changesClosed ? { changesClosed } : {}) } };
   notify();
   save();
 }
@@ -79,7 +117,7 @@ type PhoneSession = {
   } | null;
 };
 
-/** The phone opening a Chat's Browser or Terminal: its tab set gets a tab that opens it again. */
+/** Keep a tab for the Chat's Browser sheet. */
 function notePhoneTab(session: PhoneSession, chatKey: string, tab: WorkspaceTab) {
   const snapshot = session.snapshot;
   if (!workspaceTabsEnabled() || !session.client || !snapshot || !chatKey.startsWith(`${snapshot.project.path}#`)) return;
@@ -88,13 +126,12 @@ function notePhoneTab(session: PhoneSession, chatKey: string, tab: WorkspaceTab)
   updateTabSet(`${session.client.url}|${scopeKey(snapshot.project.path, scope)}`, (current) => openTab(current, tab));
 }
 
-/** A sheet that shows a Chat's Browser pages or Terminals keeps a tab for them in its Worktree's set while tabs are on. */
-export function useNotePhoneTab(session: PhoneSession, hostId: string | undefined, chatKey: string | undefined, kind: "browser" | "terminal") {
+export function useNotePhoneTab(session: PhoneSession, hostId: string | undefined, chatKey: string | undefined) {
   const ready = !!session.snapshot && session.client?.url === hostId;
   useEffect(() => {
     if (!ready || !chatKey) return;
     const chatId = Number(chatKey.slice(chatKey.lastIndexOf("#") + 1));
-    notePhoneTab(session, chatKey, kind === "browser" ? { kind, chatId, pageId: PHONE_PAGES } : { kind, chatId, terminalId: PHONE_TERMINALS });
+    notePhoneTab(session, chatKey, { kind: "browser", chatId, pageId: PHONE_PAGES });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- notes once per Chat the sheet opens on
-  }, [ready, chatKey, kind]);
+  }, [ready, chatKey]);
 }

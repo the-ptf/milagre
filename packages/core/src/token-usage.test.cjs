@@ -144,13 +144,15 @@ test("Codex usage leaves cached input out of input, skips repeats and a fork's c
   assert.equal(scan.rows()[0].requests, 2);
 });
 
-test("prices match transcript model names with a date suffix or a provider prefix", () => {
+test("prices match transcript model names with a date suffix, a provider prefix or a preview release", () => {
   const models = slimPrices({
     "claude-haiku-4-5": { input_cost_per_token: 1e-6, output_cost_per_token: 5e-6, cache_read_input_token_cost: 1e-7 },
     "bedrock/claude-haiku-4-5": { input_cost_per_token: 9, output_cost_per_token: 9 },
     "no-output-price": { input_cost_per_token: 1e-6 },
+    "gemini-3.1-pro-preview": { input_cost_per_token: 2e-6, output_cost_per_token: 12e-6 },
   });
-  assert.deepEqual(Object.keys(models), ["claude-haiku-4-5"]);
+  assert.deepEqual(Object.keys(models), ["claude-haiku-4-5", "gemini-3.1-pro-preview"]);
+  assert.equal(priceOf(models, "gemini-3.1-pro"), models["gemini-3.1-pro-preview"]);
   assert.equal(models["claude-haiku-4-5"].cacheWrite, 1e-6);
   assert.equal(priceOf(models, "claude-haiku-4-5-20251001"), models["claude-haiku-4-5"]);
   assert.equal(priceOf(models, "us.anthropic.claude-haiku-4-5"), models["claude-haiku-4-5"]);

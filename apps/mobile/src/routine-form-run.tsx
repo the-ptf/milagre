@@ -287,7 +287,9 @@ export function promptSection({ form, resolved, flow, editing, styles, change, p
       ? { kind: "linear", workspace: resolved.linear.workspace, event: form.linear.event }
       : form.trigger === "webhook"
         ? { kind: "webhook", hookId: "", signed: false }
-        : { kind: "schedule", cron: "", timezone: form.schedule.timezone }) as RoutineTrigger,
+        : form.trigger === "skill"
+          ? { kind: "skill", name: form.skill.name }
+          : { kind: "schedule", cron: "", timezone: form.schedule.timezone }) as RoutineTrigger,
   );
   return (
     <>

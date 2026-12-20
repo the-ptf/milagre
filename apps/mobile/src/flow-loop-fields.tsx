@@ -2,6 +2,7 @@ import { Text } from "react-native";
 import { RepeatIcon, TextIcon } from "./icon-data";
 import { flattenSteps, type FlowReadable } from "@milagre/shared/routine-flows";
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
+import { valueOptions } from "./flow-looks";
 import { Field, PullDown, useStyles } from "./ui";
 import { Card, FormRow, shows } from "./routine-form-parts";
 
@@ -26,9 +27,12 @@ export function LoopFields({
   const styles = useStyles();
   const set = (patch: Partial<FlowLoopStep>) => onChange({ ...step, ...patch });
   const flat = flattenSteps(steps).map((entry) => entry.step);
-  const targets = flat.slice(0, flat.findIndex((item) => item.id === step.id));
+  const targets = flat.slice(
+    0,
+    flat.findIndex((item) => item.id === step.id),
+  );
   const field = fields.find((item) => item.ref === step.field);
-  const options = field?.type === "choice" ? (field.choices ?? []) : field?.type === "yes-no" ? ["yes", "no"] : [];
+  const options = valueOptions(field);
   const unlimited = step.max == null;
   return (
     <>
@@ -59,14 +63,14 @@ export function LoopFields({
         >
           <FormRow icon={TextIcon} label="Test" value={TESTS.find((item) => item.id === step.test)?.title ?? step.test} />
         </PullDown>
-        {step.test === "is-set" ? null : options.length ? (
+        {step.test === "is-set" ? null : options.length && step.test !== "contains" ? (
           <PullDown
             label="Value"
             title="Value"
-            sections={[{ items: options.map((option) => ({ id: option, title: option, checked: option === step.value })) }]}
+            sections={[{ items: options.map((option) => ({ ...option, checked: option.id === step.value })) }]}
             onSelect={(value) => set({ value })}
           >
-            <FormRow icon={TextIcon} label="Value" value={step.value || "Choose"} />
+            <FormRow icon={TextIcon} label="Value" value={options.find((option) => option.id === step.value)?.title ?? (step.value || "Choose")} />
           </PullDown>
         ) : (
           <FormRow icon={TextIcon} label="Value">

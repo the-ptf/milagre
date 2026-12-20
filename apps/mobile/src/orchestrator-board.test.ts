@@ -1,9 +1,23 @@
+import { glassesPromptItems } from "./glasses-board-prompts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentRun } from "@milagre/shared/agent-runs";
 import type { AgentSession } from "@milagre/shared/model";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
-import { boardCounts, boardItem, columnItems, modelAndEffort, projectName, relativeAge, shownPullRequestMark } from "./orchestrator-board.ts";
+import {
+  awayCopy,
+  hasSavedTaskMessages,
+  opensChat,
+  withAway,
+  withoutAsks,
+  boardCounts,
+  boardItem,
+  columnItems,
+  modelAndEffort,
+  projectName,
+  relativeAge,
+  shownPullRequestMark,
+} from "./orchestrator-board.ts";
 
 const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask => ({
   id: "t1",
@@ -27,6 +41,7 @@ const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask => ({
   checks: [],
   rulesApproved: false,
   fixRounds: 0,
+  reroutes: 0,
   state: "started",
   error: null,
   createdAt: 1000,
@@ -121,6 +136,19 @@ test("completed replies require the recorded outcome on the phone", () => {
   assert.equal(boardItem(task(), { chat: chat() }, null, 0).column, "running");
 });
 
+test("a finished task whose Chat offered designs asks for a pick on the phone too", () => {
+  const options = ["A", "B", "C"].map((title) => ({ id: title.toLowerCase(), title }));
+  const offered = { chat: chat({ summary: { count: 4, lastOutcome: "completed", designOptions: options } as AgentSession["summary"] }) };
+  const item = boardItem(task(), offered, null, 0);
+  assert.equal(item.column, "needs");
+  assert.equal(item.detail, "Pick a design to continue: 3 options are waiting (A, B, C).");
+  assert.deepEqual(item.designPick?.options, options);
+  assert.equal(boardItem(task({ outcome: "reply" }), offered, null, 0).column, "needs");
+  assert.equal(boardItem(task(), offered, "open", 0).designPick, null, "a PR outranks the pick");
+  const blocked = { chat: chat({ ...offered.chat, orchestrator: { blocked: { reason: "Pick one." } } } as AgentSession) };
+  assert.equal(boardItem(task(), blocked, null, 0).designPick?.note, "Blocked: Pick one.", "the agent's block shows beside the options");
+});
+
 test("a finished task is Done; one its agent marked blocked or that asks a question waits in Needs you with why", () => {
   const summary = { count: 2, lastOutcome: "completed" } as AgentSession["summary"];
   const reason = "Sign in to the resend MCP server with /mcp, then reply continue.";
@@ -135,6 +163,22 @@ test("a finished task is Done; one its agent marked blocked or that asks a quest
   assert.equal(boardItem(task({ outcome: "reply" }), { chat: { ...blocked, done_at: 5 } }, null, 0).column, "done", "marking the Chat Done accepts it");
 });
 
+test("Glasses mode leaves merge requests on the phone for explicit approval", () => {
+  const item = (kind: "merge" | "command") =>
+    boardItem(
+      task({ outcome: "reply" }),
+      { chat: chat(), run: run({ approvals: [{ kind, requestId: kind, tool: kind, title: kind, allowForChat: false }] }) },
+      null,
+      0,
+    );
+  const merge = item("merge");
+  assert.equal(merge.ask?.kind, "approval");
+  assert.deepEqual(
+    glassesPromptItems([merge, item("command")]).map((row) => row.prompt.text),
+    ["command"],
+  );
+});
+
 test("a waiting card carries what its Chat asks, so the phone can answer it outside the Chat", () => {
   const question = { requestId: "q", questions: [{ id: "0", header: "", question: "Which sender?", options: [], multiSelect: false }] };
   const approval = { requestId: "a", title: "npm install" };
@@ -143,6 +187,16 @@ test("a waiting card carries what its Chat asks, so the phone can answer it outs
   assert.equal(ask({ approvals: [approval] as never, questions: [question] as never })?.kind, "approval");
   assert.equal(ask({ approvals: [approval] as never, answered: { a: "allow" } })?.kind, undefined);
   assert.equal(boardItem(task({ state: "needs-project" }), undefined, null, 0).ask, null);
+});
+
+test("until Angelo's snapshot is confirmed, a card doesn't show what its Chat waits on as current", () => {
+  const question = { requestId: "q", questions: [{ id: "0", header: "", question: "Red or Blue?", options: [], multiSelect: false }] };
+  const asking = { chat: chat(), run: run({ questions: [question] as never }) };
+  assert.equal(boardItem(task({ outcome: "reply" }), asking, null, 0).column, "needs");
+  const unconfirmed = boardItem(task({ outcome: "reply" }), withoutAsks(asking), null, 0);
+  assert.deepEqual([unconfirmed.column, unconfirmed.ask], ["running", null]);
+  const idle = { chat: chat(), run: run() };
+  assert.equal(withoutAsks(idle), idle, "a Chat that waits on nothing is passed through");
 });
 
 test("a done or in-review card leads with its PR mark; a running one keeps its own", () => {
@@ -166,4 +220,50 @@ test("a Done card counts down to when its computer archives the Chat, as the Don
 test("a task the owner moved stays in that column on the phone too", () => {
   const moved = chat({ summary: { count: 2, lastOutcome: "completed" } as never, orchestrator: { taskId: "t1", hidden: true, column: "running" } });
   assert.equal(boardItem(task(), { chat: moved }, null, 0).column, "running");
+});
+
+test("a task opens its Chat only once the host has assigned it a Project and session", () => {
+  const opens = (patch: Partial<OrchestratorTask>) => opensChat(boardItem(task(patch), undefined, null, 0));
+  for (const state of ["routing", "waiting", "needs-answer", "needs-project", "failed"] as const) assert.equal(opens({ state }), false);
+  assert.equal(opens({ projectPath: null }), false);
+  assert.equal(opens({ sessionId: null }), false);
+  assert.equal(opens({}), true);
+  assert.equal(opens({ remoteComputerId: "studio" }), true);
+  const failed = boardItem(task({ state: "failed" }), undefined, null, 0);
+  assert.equal(opensChat(failed, "chat"), true);
+  assert.equal(opensChat(boardItem(task({ state: "failed", sessionId: null }), undefined, null, 0), "chat"), false);
+  const unpaired = withAway(failed, { reason: "unpaired", computer: "Studio", seen: 0 }, 0);
+  assert.equal(opensChat(unpaired, "chat"), false);
+});
+
+test("an unreachable task names the computer and never offers stale live controls", () => {
+  const item = boardItem(task(), { chat: chat(), run: run() }, null, 0);
+  const away = { computer: "Studio", reason: "offline", seen: 60000 } as const;
+  const offline = withAway(item, away, 780000);
+  assert.equal(offline.detail, "Studio offline · seen 12m ago");
+  assert.equal(offline.mark, null);
+  assert.equal(offline.opening, null);
+  assert.equal(offline.ask, null);
+  assert.equal(offline.mergeTarget, null);
+  assert.equal(opensChat(offline), true);
+  assert.match(awayCopy(away, true, true).body, /saved copy.*Queued replies stay with this Chat.*unsent replies/);
+  assert.match(awayCopy(away, true, false).body, /Open the saved copy/);
+  for (const inChat of [true, false]) assert.match(awayCopy(away, false, inChat).body, /no saved messages/);
+  const unpaired = withAway(item, { ...away, reason: "unpaired" }, 780000);
+  assert.equal(opensChat(unpaired), false);
+  assert.match(unpaired.detail, /Studio isn't paired/);
+  assert.equal(withAway(item, null, 780000), item);
+});
+
+test("offline navigation needs a transcript for this Chat, even when its Project preview contains message snippets", () => {
+  const project = { state: { messages: [{ session_id: 4 }] } };
+  const preview = { project, previewOnly: true };
+  assert.equal(hasSavedTaskMessages(undefined, 4, 1), false);
+  assert.equal(hasSavedTaskMessages(preview, 4), false);
+  assert.equal(hasSavedTaskMessages(preview, 4, 2), true);
+  assert.equal(hasSavedTaskMessages({ project }, 4), true);
+  assert.equal(hasSavedTaskMessages({ project }, 8), false);
+  const lean = { project: { state: { messagesInChats: true } } };
+  assert.equal(hasSavedTaskMessages(lean, 4, 0), false);
+  assert.equal(hasSavedTaskMessages(lean, 4, 1), true);
 });

@@ -257,8 +257,8 @@ async function browserChecks() {
       ["review", 0],
     ]);
     assert.ok(await evaluate('document.querySelector("[data-slot=subagent-popover]").textContent.includes("1 failed · 3 working · 1 done")'));
-    const iconX = (id) => evaluate(`document.querySelector('[data-subagent-id="${id}"] [data-subagent-title]').getBoundingClientRect().left`);
-    assert.equal((await iconX("unit")) - (await iconX("tests")), 20, "A child's row starts one indent past its parent's");
+    const titleX = (id) => `document.querySelector('[data-subagent-id="${id}"] [data-subagent-title]').getBoundingClientRect().left`;
+    await waitFor(`${titleX("unit")} - ${titleX("tests")} === 20`);
     await screenshot("subagents-tree");
     await clickLabel("Hide the 2 subagents Run tests started");
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 2');

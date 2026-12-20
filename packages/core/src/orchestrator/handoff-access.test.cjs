@@ -163,3 +163,18 @@ test("the handoff key and access step survive storage", async (t) => {
   run.store.updateTask(task.id, () => ({ state: "routing", step: "access" }));
   assert.equal(createOrchestratorStore({ file: path.join(run.dir, "orchestrator.json") }).task(task.id).step, "access");
 });
+
+test("a handoff from a Chat without execution still runs in that Chat's mode and Projects, not Angelo's", async (t) => {
+  const run = handoff(t, { routeTo: "gym" });
+  const task = await run.send({ execution: undefined });
+  await until(() => run.calls.sent.length === 1);
+  assert.equal(run.calls.sent[0].permissionMode, "ask");
+  assert.deepEqual(run.store.task(task.id).executionGrant, { projectPaths: [run.gym], permissionMode: "ask" });
+
+  const outside = handoff(t, { decide: () => "deny" });
+  await outside.send({ execution: undefined });
+  await until(() => outside.store.read().tasks[0]?.state === "failed");
+  assert.equal(outside.cards.length, 1);
+  assert.match(outside.cards[0].title, /Let Angelo start this task in "food"/);
+  assert.equal(outside.calls.sent.length, 0);
+});

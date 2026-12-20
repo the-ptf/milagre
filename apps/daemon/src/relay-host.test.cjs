@@ -25,7 +25,7 @@ const {
 
 async function startMac(
   t,
-  { relayUrl, bridgeUrl, canPair = () => false, token = TOKEN, timing, onStatus, openPeer, allowComputer = async () => "allowed", WebSocket, diagnostics } = {},
+  { relayUrl, bridgeUrl, canPair = () => false, token = TOKEN, timing, onStatus, openPeer, awaitAllow = async () => "allowed", WebSocket, diagnostics } = {},
 ) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "relay-host-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
@@ -42,7 +42,7 @@ async function startMac(
     canPair: (key) => canPair(key),
     timing,
     openPeer,
-    allowComputer,
+    awaitAllow,
     ...(WebSocket ? { WebSocket } : {}),
     ...(diagnostics ? { diagnostics } : {}),
     onStatus: (status) => {
@@ -531,6 +531,9 @@ test("a phone's hello names it: a first pairing saves the name, a later hello re
   t.after(() => first.close());
   assert.ok((await first.hello()).channel);
   assert.equal(mac.phones.list().find((device) => device.key === id).name, "iPhone 16 Pro");
+  assert.deepEqual(mac.host.connectedKeys(), [], "connected only once a frame from the phone opens");
+  first.send({ t: "ping" });
+  assert.equal((await first.next()).t, "pong");
   assert.deepEqual(mac.host.connectedKeys(), [id]);
   first.close();
   await until(() => mac.host.connectedKeys().length === 0, "the closed channel is gone");
@@ -538,7 +541,9 @@ test("a phone's hello names it: a first pairing saves the name, a later hello re
   const second = connectPhone({ relayUrl: relay.url, identity: mac.identity, key, name: "Victor's iPhone" });
   t.after(() => second.close());
   assert.ok((await second.hello()).channel);
-  await until(() => mac.phones.list().find((device) => device.key === id).name === "Victor's iPhone", "renamed by the hello");
+  assert.equal(mac.phones.list().find((device) => device.key === id).name, "iPhone 16 Pro", "a hello alone could be a replay, so it renames nothing");
+  second.send({ t: "ping" });
+  await until(() => mac.phones.list().find((device) => device.key === id).name === "Victor's iPhone", "renamed once the phone proved its key");
   // The hello does not wait for the write, so wait for the file before the test's cleanup removes the directory.
   await until(
     async () => (await fs.readFile(path.join(mac.dir, "devices.json"), "utf8").catch(() => "")).includes("Victor's iPhone"),
@@ -578,8 +583,8 @@ test("a desktop pairs in the window as a computer, and its frames reach the daem
     mac.phones.list().map((device) => [device.key, device.kind, device.name]),
     [[id, "computer", "studio"]],
   );
-  assert.deepEqual(mac.host.connectedKeys(), [id]);
   assert.deepEqual((await desktop.call("daemon:status")).result, { echo: [] });
+  assert.deepEqual(mac.host.connectedKeys(), [id]);
   // Both ways through the real room, whose frames stop at 1 MiB.
   const big = "ação🙂".repeat(150_000);
   assert.deepEqual((await desktop.call("echo", [big])).result, { echo: [big] });
@@ -749,7 +754,7 @@ function owner() {
   const asked = [];
   return {
     asked,
-    allowComputer: (request) =>
+    awaitAllow: (request) =>
       new Promise((resolve) => {
         asked.push({ ...request, answer: resolve });
         request.waiting();
@@ -761,7 +766,7 @@ function owner() {
 test("a computer's first hello waits for Allow, and only then is saved and gets its daemon connection", async (t) => {
   const daemon = fakePeerDaemon();
   const you = owner();
-  const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, allowComputer: you.allowComputer } });
+  const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, awaitAllow: you.awaitAllow } });
   const desktop = connectDesktop({ relayUrl: relay.url, identity: mac.identity, name: "studio" });
   t.after(() => desktop.close());
   const hello = desktop.hello({ ms: 10_000 });
@@ -786,11 +791,11 @@ test("a computer's first hello waits for Allow, and only then is saved and gets 
 test("Deny, a request past its window and a busy Mac turn the computer away with their reasons, saving nothing", async (t) => {
   for (const [verdict, error] of [
     ["denied", { t: "error", code: "unknown-phone", reason: "denied" }],
-    ["expired", { t: "error", code: "unknown-phone" }],
+    ["expired", { t: "error", code: "unknown-phone", reason: "expired" }],
     ["busy", { t: "error", code: "unknown-phone", reason: "busy" }],
   ]) {
     const daemon = fakePeerDaemon();
-    const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, allowComputer: async () => verdict } });
+    const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, awaitAllow: async () => verdict } });
     const desktop = connectDesktop({ relayUrl: relay.url, identity: mac.identity });
     t.after(() => desktop.close());
     assert.deepEqual(await desktop.hello(), { error }, verdict);
@@ -799,34 +804,38 @@ test("Deny, a request past its window and a busy Mac turn the computer away with
   }
 });
 
-test("a phone pairs as before and a known computer reconnects, neither asking", async (t) => {
+test("a new phone and a new computer each ask once, and neither asks again when it reconnects", async (t) => {
   const asked = [];
   const daemon = fakePeerDaemon();
   const { relay, mac, connect } = await paired(t, {
     mac: {
       openPeer: daemon.openPeer,
-      allowComputer: async (request) => {
-        asked.push(request.key);
+      awaitAllow: async (request) => {
+        asked.push(request.kind);
         return "allowed";
       },
     },
   });
-  await connect();
+  const phone = await connect();
+  assert.deepEqual(asked, ["phone"], "the phone's first pairing asked");
+  const phoneAgain = connectPhone({ relayUrl: relay.url, identity: mac.identity, key: phone.key });
+  t.after(() => phoneAgain.close());
+  assert.ok((await phoneAgain.hello()).channel);
   const desktop = connectDesktop({ relayUrl: relay.url, identity: mac.identity });
   t.after(() => desktop.close());
   assert.ok((await desktop.hello()).channel);
-  assert.equal(asked.length, 1, "the computer's first pairing asked");
+  assert.deepEqual(asked, ["phone", "computer"], "the computer's first pairing asked");
   const again = connectDesktop({ relayUrl: relay.url, identity: mac.identity, key: desktop.key });
   t.after(() => again.close());
   assert.ok((await again.hello()).channel);
-  assert.equal(asked.length, 1, "its reconnect did not");
+  assert.deepEqual(asked, ["phone", "computer"], "neither reconnect asked");
 });
 
 test("a held hello outlasts the hello timeout, hearing a notice every few seconds", async (t) => {
   const daemon = fakePeerDaemon();
   const you = owner();
   const { relay, mac } = await paired(t, {
-    mac: { openPeer: daemon.openPeer, allowComputer: you.allowComputer, timing: { helloMs: 200, pendingRepeatMs: 40 } },
+    mac: { openPeer: daemon.openPeer, awaitAllow: you.awaitAllow, timing: { helloMs: 200, pendingRepeatMs: 40 } },
   });
   const desktop = connectDesktop({ relayUrl: relay.url, identity: mac.identity });
   t.after(() => desktop.close());
@@ -839,7 +848,7 @@ test("a held hello outlasts the hello timeout, hearing a notice every few second
 
 test("a computer that leaves while it waits drops its request", async (t) => {
   const you = owner();
-  const { relay, mac } = await paired(t, { mac: { openPeer: fakePeerDaemon().openPeer, allowComputer: you.allowComputer } });
+  const { relay, mac } = await paired(t, { mac: { openPeer: fakePeerDaemon().openPeer, awaitAllow: you.awaitAllow } });
   const desktop = connectDesktop({ relayUrl: relay.url, identity: mac.identity });
   void desktop.hello({ ms: 2000 }).catch(() => {});
   await until(() => you.asked.length === 1, "the request");
@@ -853,7 +862,7 @@ test("a request that throws is aborted, so nothing is left waiting for it", asyn
   const { relay, mac } = await paired(t, {
     mac: {
       openPeer: fakePeerDaemon().openPeer,
-      allowComputer: async (request) => {
+      awaitAllow: async (request) => {
         signals.push(request.signal);
         throw new Error("boom");
       },
@@ -871,7 +880,7 @@ test("waiting() runs once however often it is called, and not at all after the r
   const { relay, mac } = await paired(t, {
     mac: {
       openPeer: fakePeerDaemon().openPeer,
-      allowComputer: (asked) =>
+      awaitAllow: (asked) =>
         new Promise((resolve) => {
           request = { ...asked, resolve };
           asked.waiting();
@@ -896,13 +905,13 @@ test("a computer's second hello replaces its first while it waits, and the new c
   const daemon = fakePeerDaemon();
   // As phone.cjs does: a second request from the same key settles the first one as dropped.
   const waiting = new Map();
-  const allowComputer = (request) =>
+  const awaitAllow = (request) =>
     new Promise((resolve) => {
       waiting.get(request.key)?.("dropped");
       waiting.set(request.key, resolve);
       request.waiting();
     });
-  const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, allowComputer, timing: { pendingRepeatMs: 30 } } });
+  const { relay, mac } = await paired(t, { mac: { openPeer: daemon.openPeer, awaitAllow, timing: { pendingRepeatMs: 30 } } });
   const key = boxKeyPair(random);
   const first = connectDesktop({ relayUrl: relay.url, identity: mac.identity, key, name: "studio" });
   t.after(() => first.close());

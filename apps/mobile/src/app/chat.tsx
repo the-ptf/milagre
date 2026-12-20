@@ -1,12 +1,13 @@
 import { useRenderValues } from "../render-values";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
-import { chrome, lineHeight, type } from "../design-tokens";
+import { lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
+import { queuedChat, unsentOutboxItem } from "@milagre/shared/outbox";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
-import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
+import { isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chatHistory } from "@milagre/shared/chat-history";
@@ -16,12 +17,10 @@ import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { sessionForWorktree } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { compactButtonState } from "@milagre/shared/chat-display";
 import { useCompactButtonDisplay, useShowContextSize } from "../chat-display-setting";
-import type { ChatMessage, LinkIssueResult, PullRequestActionContext } from "@milagre/shared/model";
+import { sessionForWorktree, type ChatMessage, type LinkIssueResult, type PullRequestActionContext } from "@milagre/shared/model";
 import { BtwDock, messageForkAction } from "../chat-branch-actions";
 import { CHAT_COMMANDS, STORAGE_COMMANDS, NO_CHECKPOINTS, composerCommandHandler, readComposerDraft } from "../chat-commands";
 import { useBtw } from "../use-btw";
@@ -40,7 +39,7 @@ import { ChatLinkProvider, chatLinks } from "../chat-link-context";
 import { composerQuote, quotedMessage, quoteSource, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { QuoteFrom } from "../message-actions";
 import { useReachableHost } from "../routes-native";
-import { sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
+import { chatConnection, sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
 import { useChatEdit } from "../use-chat-edit";
 import { checkpointLine } from "../message-edit-divider";
 import { ChatComposerDock } from "../chat-composer-dock";
@@ -48,26 +47,27 @@ import { useTaskEffort } from "../use-orchestrator";
 import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
-import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { pickAttachments, preparePastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
+import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
+import { pickPendingAttachments, pendingPastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
 import { chatMentionChoices, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import {
   addMention,
-  appendAttachments,
-  appendImageMentions,
   attachmentPrompt,
+  attachmentUploads,
+  keepPendingAttachments,
+  type PendingAttachment,
   mentionAttachments,
   prepareAnswerImages,
   prepareAttachments,
+  type Attachment,
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { NewTabPage, terminalRequested, useTabCount, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
-import { tabsAt } from "../workspace-tabs-kinds";
-import { useWorkspaceTabs } from "../workspace-tabs-store";
+import { useChatTerminal } from "../workspace-terminal";
+import { NewTabPage, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { openPrPage, openPullRequest } from "../pr-nav";
-import { onPullRequestRequest, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
-import { READING_WIDTH, widthClass } from "../split-width";
+import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
+import { READING_WIDTH } from "../split-width";
 import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
 import { useBrowserShortcut } from "../browser";
 import { useInternalBrowser } from "../browser-setting";
@@ -94,7 +94,7 @@ import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import { type UndoIntent } from "../undo-panel";
 import { isBabysitStopped } from "@milagre/shared/babysit";
 import { RoutineRunDivider } from "../routine-run-divider";
-import { chatBranchLabel, RUN_WORKTREE_REMOVED_NOTE, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
+import { chatBranchLabel, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
 import { isHandoff } from "@milagre/shared/handoff";
 import { CompactionDivider } from "../compaction-divider";
 import { isAccountSwitch, isLimitReset } from "@milagre/shared/usage-limit";
@@ -104,13 +104,14 @@ import { EdgeFade } from "../bottom-fade";
 import { JumpToBottom } from "../jump-to-bottom";
 import { useDotBackground } from "../dot-background";
 import { answersWithImages } from "../questions";
-import { followUpDelivery } from "@milagre/shared/queued-messages";
+import { alwaysSteers, followUpDelivery } from "@milagre/shared/queued-messages";
 import { afterSend, chatPreferences, modelsFor, selectedModel, sendOptions, turnTarget } from "../turn-options";
 import { Icon } from "../icons";
 import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
-import { LoadingLogo } from "../loading-logo";
+import { ChatTranscriptNotices } from "../chat-transcript-notices";
+import { TaskStrip, chatTopLayout } from "../orchestrator-task-strip";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
@@ -125,7 +126,7 @@ import {
   isPhoneHeader,
 } from "../chat-phone-header";
 import { ErrorNotice, PillButton, pressStyle, useStyles } from "../ui";
-import { clearSentDraft } from "../draft-clear";
+import { carryOver, clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { ProviderUpdatePane } from "../provider-update-notice";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
@@ -160,9 +161,10 @@ import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
+import { useHeaderAutoHide } from "../use-header-autohide";
+import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
-import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
+import { openSavedPr, useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
 
 const PAGE = 40;
@@ -171,7 +173,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back", string>>;
+type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "back" | "angeloHome", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -280,7 +282,6 @@ function ChatPane({
   const navigation = useNavigation<NavigationProp<{ chat: { worktreeId?: string } }, "chat">>();
   const secondary = pane === "secondary";
   const paired = pane !== "single";
-  const closeToAngelo = !paired && params.back === "angelo";
   const [ownDraft] = useState(() => randomUUID());
   const draftId = params.draft || ownDraft;
   const session = useSession();
@@ -288,7 +289,8 @@ function ChatPane({
   const ownProject = !sameSession(session, openSession);
   const composer = useComposer();
   const pendingStore = usePendingChats();
-  const insets = useSafeAreaInsets();
+  const insets = useChatInsets();
+  const { column: columnActions, closeToAngelo } = useColumnActions(paired, params.back);
   const window = useWindowDimensions();
   const split = useSplitLayout();
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
@@ -301,8 +303,6 @@ function ChatPane({
   const [picking, setPicking] = useState(false);
   const [trayRowWidth, setTrayRowWidth] = useState(0);
   const [dockHeight, setDockHeight] = useState(140);
-  const [terminalFor, setTerminalFor] = useState<string | null>(() => terminalRequested(params));
-  const [terminalMounted, setTerminalMounted] = useState<string | null>(null);
   const [terminalHeight, setTerminalHeight] = useState(0);
   const [terminalCount, setTerminalCount] = useState<number | undefined>(undefined);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -348,7 +348,6 @@ function ChatPane({
   const targetHost = params.hostId || session.client?.url || "";
   const bookmark =
     !secondary && params.id && session.snapshot ? chatBookmark(session.snapshot.project.state.sessions, `${session.snapshot.project.path}#${params.id}`) : null;
-  const topClear = insets.top + (bookmark ? 100 : 84);
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
@@ -386,7 +385,8 @@ function ChatPane({
   const [historyState, setHistoryState] = useState({ key: scrollKey, loading: false, error: "" });
   const [jumpState, setJumpState] = useState({ key: scrollKey, visible: false });
   const showJumpToBottom = jumpState.key === scrollKey && jumpState.visible;
-  const [underHeader, setUnderHeader] = useState(false);
+  const phone = isPhoneHeader(split.widthClass, paired);
+  const headerAutoHide = useHeaderAutoHide(phone, columnActions, insets, scrollKey);
   const [placedKey, setPlacedKey] = useState<string | null>(null);
   const placed = placedKey === scrollKey;
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -512,7 +512,7 @@ function ChatPane({
       setPendingChats((current) => (current[pendingKey] ? { ...current, [pendingKey]: { ...current[pendingKey], promoted: true } } : current));
     }, [acceptedSessionId, pending?.promoted, pendingKey, setPendingChats, adoptChat]),
   );
-  const { lean, media, historyPage, messages } = useChatTranscriptData({
+  const { lean, media, historyPage, retryChat, messages, hasSavedMessages } = useChatTranscriptData({
     session,
     connected,
     projectPath,
@@ -608,11 +608,9 @@ function ChatPane({
   useFocusEffect(useCallback(() => void (canRemember && rememberChat(Number(params.id))), [canRemember, params.id, rememberChat]));
   const savedChatKey = targetMatches && projectPath && params.id ? `${projectPath}#${params.id}` : undefined;
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
-  const [workspaceTabsOn] = useWorkspaceTabs();
-  const tabsProject = targetMatches ? session.snapshot?.project : undefined;
-  const tabsWhere = workspaceTabsOn && !secondary ? tabsAt(targetHost, tabsProject, params.id ? Number(params.id) : undefined, params.worktreeId) : null;
-  const shownTabs = useWorkspaceTabSync(workspaceTabsOn, tabsWhere, tabsProject?.state.sessions, params.id ? Number(params.id) : undefined);
-  const tabCount = useTabCount(shownTabs);
+  const tabsProject = targetMatches && !secondary ? session.snapshot?.project : undefined;
+  const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, tabsProject, params, phone);
+  const drawer = useChatTerminal(tabsWhere, tabsProject, savedChatKey, !secondary && split.widthClass !== "compact", session.client);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     chatKey: savedChatKey,
@@ -782,7 +780,7 @@ function ChatPane({
   }
   const client = session.client;
   const { project } = session.snapshot;
-  const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
+  const { offline, offlineShown, trayOffline } = chatConnection(session.error, allComputers.viewOf?.(client.url)?.state);
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
   const worktreeId = resolvedWorktreeId(chat?.worktree_id, params.worktreeId, starterId);
   const worktree = project.state.worktrees[worktreeId];
@@ -801,7 +799,9 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const run = chat ? liveRun : undefined;
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offlineShown, hasSavedMessages, params.angeloHome);
+  const activeRun = chat ? liveRun : undefined;
+  const run = strip?.offline ? undefined : activeRun;
   const phase =
     pending && !run
       ? sendStatusLabel({
@@ -818,7 +818,7 @@ function ChatPane({
   const ownHeartbeat = ownRoutine?.target.kind === "chat";
   const openRoutine = () => ownRoutine && router.push({ pathname: "/routine", params: { id: ownRoutine.id } });
   const undoHighlight = (undo.view === "list" ? undo.tasks[0] : undo.view === "preview" ? undo.preview : null)?.messageId;
-  const activity = chat ? chatActivity(chat, run) : undefined;
+  const activity = chat && !strip?.offline ? chatActivity(chat, run) : undefined;
   const background = chat ? backgroundItems(chat, ports) : [];
   const designsMoved = history.designActivity + (run?.designActivity ?? 0);
   const contextUsage = run?.contextUsage ?? chat?.contextUsage;
@@ -829,11 +829,12 @@ function ChatPane({
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
+    if (strip?.offline) return openSavedPr(savedPrUrl(rowPrs, number, memberCwd, placeOf), setError);
     if (!number || !worktree) return false;
     const cwd = project.link ? (memberCwd ?? prChoices.find((choice) => choice.number === number)?.cwd) : undefined;
     if (project.link && !cwd) return false;
     const route = { worktreeId: String(worktreeId), number: String(number), chat: chatId, ...(cwd ? { cwd } : {}) };
-    if (widthClass(window.width) !== "compact" && !secondary) panels.showPullRequest(prChoiceKey({ number, cwd }));
+    if (split.widthClass !== "compact" && !secondary) panels.showPullRequest(prChoiceKey({ number, cwd }));
     else if (page) openPrPage(page, route);
     else openPullRequest(route);
     return true;
@@ -875,7 +876,7 @@ function ChatPane({
   const compactQueued = chat?.queued?.find((item) => compactionContext(item));
   const compacting = compactionContext(lastCompaction)?.status === "preparing";
   const canSteer = !compacting && providerCapabilities(chat?.provider ?? actualProvider).steer;
-  const delivery = followUpDelivery(contextSettings.followUps);
+  const delivery = followUpDelivery(contextSettings.followUps, alwaysSteers(chat));
   const queuesFollowUp = delivery === "queue" || !canSteer;
   const compactBlocked = compacting || busy || Boolean(session.error) || Boolean(chat?.archived) || unavailable;
   const compactButton =
@@ -920,11 +921,12 @@ function ChatPane({
   const hostName = onSeveralComputers ? "" : (newChatProjects.find((item) => item.hostId === client.url)?.hostName ?? session.hostName);
   const computerName = projectCopies.find(isOpenCopy)?.hostName ?? session.hostName;
   const trayTarget = {
+    chat,
     computerId: client.url,
     owner: project.path,
     sessionId: params.id ? Number(params.id) : null,
     computerName: computerName || "This computer",
-    offline,
+    offline: trayOffline,
   };
   const computerCopies: NewChatProject[] = projectCopies.length
     ? projectCopies
@@ -1073,6 +1075,10 @@ function ChatPane({
       setBusy(false);
     }
   }
+  const keepPicked = (attachments: Attachment[], picked: PendingAttachment[]) =>
+    keepPendingAttachments(composer, chatId, attachments, picked, (item) =>
+      offline ? attachmentUploads.cancel(item.id) : attachmentUploads.start(client, project.path, [item]),
+    ).then((failure) => failure && currentScrollKey.current === scrollKey && setError(failure));
   async function pick(kind: "photos" | "camera" | "files" | "paste") {
     if (attachmentDisabled || pickingNow.current) return;
     pickingNow.current = true;
@@ -1080,15 +1086,9 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await pickAttachments(kind);
+      const picked = await pickPendingAttachments(kind);
       if (currentScrollKey.current !== scrollKey) return;
-      const existingImages = attachments.filter((item) => item.image).length;
-      const addedImages = added.filter((item) => item.image).length;
-      const next = appendAttachments(attachments, added);
-      composer.setAttachments((current) => ({ ...current, [chatId]: next }));
-      if (addedImages > 0) {
-        composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, addedImages) }));
-      }
+      await keepPicked(attachments, picked);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1117,12 +1117,7 @@ function ChatPane({
     setError("");
     const { attachments } = heldDraft();
     try {
-      const added = await preparePastedImage(image);
-      if (currentScrollKey.current !== scrollKey) return;
-      const existingImages = attachments.filter((item) => item.image).length;
-      const next = appendAttachments(attachments, [added]);
-      composer.setAttachments((current) => ({ ...current, [chatId]: next }));
-      composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, 1) }));
+      await keepPicked(attachments, [pendingPastedImage(image)]);
     } catch (failure) {
       if (currentScrollKey.current === scrollKey) setError((failure as Error).message);
     } finally {
@@ -1160,7 +1155,7 @@ function ChatPane({
     const { draft, quotes, attachments } = heldDraft();
     const outgoing = quotedMessage(quotes, draft);
     const body = typedBody ?? outgoing;
-    const messageDelivery = run && !prAction && !issue ? delivery : undefined;
+    const messageDelivery = activeRun && !prAction && !issue ? delivery : undefined;
     const own = !prAction && body === outgoing;
     const typed = own ? draft : body;
     const sentQuotes = own ? quotes : NO_QUOTES;
@@ -1170,13 +1165,13 @@ function ChatPane({
     };
     if (command(typed, withAttachments && !sentQuotes.length, sendOptions(model, preferences))) return false;
     const issueKey = issueChoiceId(issue);
-    const steered = Boolean(run) && messageDelivery !== "queue" && canSteer;
+    const steered = Boolean(activeRun) && messageDelivery !== "queue" && canSteer;
     const stayDraft = stay ? randomUUID() : undefined;
     const origin = stayDraft ? pendingOrigin(project.path, undefined, String(worktreeId), stayDraft) : originChatId;
     const key = `${client.url}|${origin}`;
     const sendKey = stay ? key : sendingKey;
     if (!body && !(withAttachments && attachments.length)) return false;
-    if (busy || sendingRef.current.has(sendKey) || picking) return "busy";
+    if (busy || sendingRef.current.has(sendKey) || picking || (withAttachments && !offline && attachmentUploads.pending(attachments))) return "busy";
     sendingRef.current.add(sendKey);
     setSendingKeys((current) => [...current, sendKey]);
     setError("");
@@ -1192,10 +1187,8 @@ function ChatPane({
         const picked = withAttachments ? [...attachments, ...mentioned] : extra;
         await outbox.enqueue({
           id,
-          computerId: client.url,
+          ...queuedChat(client.url, project.path, chat, id, trayTarget.sessionId),
           computerName: computerName || "Computer",
-          owner: project.path,
-          conversation: params.id ? `chat:${params.id}` : id,
           request: {
             projectPath: project.path,
             sessionId: params.id ? Number(params.id) : null,
@@ -1296,6 +1289,11 @@ function ChatPane({
     const retried = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) !== null });
     const retriedUnsent = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) === "unsent" });
     let accepted = false;
+    let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
+    let prepared: typeof preparedTarget.current = null;
+    const releasePrepared = () => {
+      if (prepared && preparedTarget.current === prepared) preparedTarget.current = null;
+    };
     try {
       const media = await prepareAttachments(client, sendingProjectPath, sending, retried);
       let target = { sessionId: params.id ? Number(params.id) : (null as number | null), worktreeId };
@@ -1319,53 +1317,37 @@ function ChatPane({
           ready = { client, path: sendingProjectPath, base, issueKey, worktreeId: created.worktreeId, sessionId: chat.id };
           if (!stay) preparedTarget.current = ready;
         }
+        prepared = ready;
         target = { sessionId: ready.sessionId, worktreeId: ready.worktreeId };
       }
       pendingStore.setPendingChats((current) =>
         current[key] ? { ...current, [key]: { ...current[key], preview: { ...current[key].preview, targetSessionId: target.sessionId } } } : current,
       );
       const link = project.link;
+      const clientMessageId = preview.message.clientMessageId!;
       const prompt = prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(sent, media.files);
-      const result = await retriedUnsent(() =>
-        link
-          ? client.call<{ sessionId: number }>("link:send", [
-              {
-                linkId: link.link.id,
-                sessionId: params.id ? Number(params.id) : null,
-                operationId,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ])
-          : client.call<{ sessionId: number }>("chat:send", [
-              {
-                projectPath: sendingProjectPath,
-                ...target,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ]),
-      ).catch(async (error) => {
-        if (retryKind(error) !== "unknown") throw error;
-        const receipt = await client
-          .call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, preview.message.clientMessageId])
-          .catch(() => null);
-        if (receipt) return receipt;
-        throw error;
+      const message = { clientMessageId, body: sent, ...media, prompt, ...options, ...issueSendFields(issue, draft) };
+      const request = { projectPath: sendingProjectPath, ...target, ...message };
+      unsent = unsentOutboxItem({
+        computerId: client.url,
+        computerName,
+        request,
+        chat,
+        link: link && operationId ? { linkId: link.link.id, operationId } : undefined,
       });
+      const result = await retryDelivery(
+        () =>
+          link
+            ? client.call<{ sessionId: number }>("link:send", [
+                { ...message, linkId: link.link.id, sessionId: target.sessionId, operationId, sentFrom: SENT_FROM },
+              ])
+            : client.call<{ sessionId: number }>("chat:send", [{ ...request, sentFrom: SENT_FROM }]),
+        { status: () => client.call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, clientMessageId]) },
+      );
       accepted = true;
       failedSends.current.forget(key);
       if (operationId) composer.linkOperations.accepted(key, operationId);
+      releasePrepared();
       const promote = current();
       pendingStore.setPendingChats((current) =>
         current[key]
@@ -1383,28 +1365,12 @@ function ChatPane({
       const destination = `${sendingProjectPath}#${result.sessionId}`;
       const here = promote || !!params.id;
       if (here && (clearsDraft || destination !== chatId))
-        composer.setDrafts((current) => {
-          const remaining = current[chatId] || "";
-          const preserved = destination !== chatId ? current[destination] || "" : "";
-          const next = { ...current, [destination]: [preserved, remaining].filter(Boolean).join("\n") };
-          if (destination !== chatId) delete next[chatId];
-          return next;
-        });
-      if (here && destination !== chatId)
-        composer.setQuotes((held) => {
-          const next = { ...held, [destination]: [...(held[destination] || []), ...(held[chatId] || [])] };
-          delete next[chatId];
-          return next;
-        });
+        composer.setDrafts((current) => carryOver(current, chatId, destination, (into, moved) => [into, moved].filter(Boolean).join("\n")));
+      if (here && destination !== chatId) composer.setQuotes((held) => carryOver(held, chatId, destination, (into = [], moved = []) => [...into, ...moved]));
       if (here)
-        composer.setAttachments((current) => {
-          const sentIds = new Set(sending.map((item) => item.id));
-          const remaining = (current[chatId] || []).filter((item) => !sentIds.has(item.id));
-          const preserved = destination !== chatId ? current[destination] || [] : [];
-          const next = { ...current, [destination]: [...preserved, ...remaining] };
-          if (destination !== chatId) delete next[chatId];
-          return next;
-        });
+        composer.setAttachments((current) =>
+          carryOver(current, chatId, destination, (into = [], moved = []) => [...into, ...moved.filter((item) => !sentIds.has(item.id))]),
+        );
       composer.setPreferences((current) => {
         const next = { ...current, [destination]: afterSend((here && current[chatId]) || preferences, turn, chat?.provider, model.id, steered) };
         if (here && destination !== chatId) delete next[chatId];
@@ -1419,13 +1385,20 @@ function ChatPane({
       void session.refresh().catch(() => {});
       return true;
     } catch (e) {
+      const queued = !accepted && (await outbox.queueUnsent(e, unsent));
+      if (queued) {
+        failedSends.current.forget(key);
+        if (operationId) composer.linkOperations.accepted(key, operationId);
+        releasePrepared();
+      }
       if (!accepted) {
-        failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
+        if (!queued) failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
         pendingStore.setPendingChats((current) => {
           const next = { ...current };
           delete next[key];
           return next;
         });
+        if (queued) return true;
         if (clearsDraft) composer.setDrafts((current) => ({ ...current, [chatId]: [draft, current[chatId]].filter(Boolean).join("\n\n") }));
         if (sentQuotes.length)
           composer.setQuotes((held) => ({
@@ -1453,7 +1426,7 @@ function ChatPane({
     else if (id === "linear" && linearIssue) openLinearIssue(linearIssue.url);
     else if (id === "link-issue") linkIssue();
     else if (id === "unlink-issue") void unlinkWorktreeIssue();
-    else if (id === "pr" && pr) openPr(pr.number);
+    else if (id === "pr" && pr) openPr(pr.number, undefined, prChoices[0]?.cwd);
     else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
     else if (id === "rename" && chat) void promptRename(title, (value) => action(() => client.call("chat:patch", [project.path, chat.id, { title: value }])));
@@ -1518,18 +1491,16 @@ function ChatPane({
     openFamilyChat(id);
   }
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
-  const topRamp = tabsInHeader ? 20 : topClear - insets.top - chrome.header;
+  const topRamp = tabsInHeader ? 20 : topClear - insets.barBottom;
   const tabActions: TabActions = {
     openInPanel,
-    terminal: () => setTerminalFor(chatId),
     panel: headerAction,
-    beside: { browser: browserBeside, terminal: terminalFor === chatId },
+    beside: { browser: browserBeside },
   };
-  const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
+  const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
-  const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
+  const info = chatInfoSection({ phone, chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
   const header = tabsInHeader ? (
     <WorkspaceTabStrip where={shownTabs} activeChatId={chat?.id} actionCount={actionCount} actions={tabActions} />
@@ -1556,7 +1527,7 @@ function ChatPane({
           onFamily: selectFamilyItem,
         })}
         {phone ? (
-          <ChatHeaderPlace project={projectName} computer={computerName} />
+          <ChatHeaderPlace project={projectName} computer={computerName} offline={strip?.offline} />
         ) : (
           <ChatHeaderSubtitle
             paired={paired}
@@ -1571,7 +1542,7 @@ function ChatPane({
             worktreeShown={!!worktree}
             diff={diff}
             pr={pr}
-            onPr={(number) => openPr(number)}
+            onPr={(number) => openPr(number, undefined, prChoices[0]?.cwd)}
           />
         )}
       </HeaderTitleBox>
@@ -1618,12 +1589,9 @@ function ChatPane({
   ) : null;
   const sendBlocked =
     busy || picking || (newWorktree && !base) || !!chat?.archived || !!chat?.formerWorktree || !!chat?.readOnlyReason || (!offline && unavailable);
-  const terminalDocks = !secondary && split.widthClass !== "compact";
-  const terminalShown = terminalDocks && terminalFor === chatId && !!chat && !chat.archived;
-  if (terminalShown && terminalMounted !== chatId) setTerminalMounted(chatId);
-  const dockPadding = terminalShown ? 12 : Math.max(insets.bottom, 12);
-  const terminalTyping = terminalShown && !composerFocused;
-  const lift = dockPadding - 8 + (terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
+  const dockPadding = drawer.terminalShown ? 12 : Math.max(insets.bottom, 12);
+  const terminalTyping = drawer.terminalShown && !composerFocused;
+  const lift = dockPadding - 8 + (drawer.terminalShown ? Math.min(terminalHeight, restingKeyboard) : 0);
   const tray =
     startTray && chatsHomeOpen ? (
       <ChatsTrayLabel />
@@ -1688,10 +1656,11 @@ function ChatPane({
         mergeable: !prAction && pr?.state === "OPEN" && !!pr.readyToMerge,
         openThreads: prOpenThreads,
         onOpenPr: (page) => pr && openPr(pr.number, page, placeOf(pr)?.cwd),
-        terminalDocks,
-        terminalShown,
+        terminalDocks: drawer.terminalDocks,
+        terminalShown: drawer.terminalShown,
         terminalCount,
-        onTerminal: () => setTerminalFor((current) => (current === chatId ? null : chatId)),
+        onTerminal: drawer.showTerminal,
+        terminalChatId: drawer.terminalChatId ?? chatId,
         ports,
         planPanel,
         agents,
@@ -1790,7 +1759,7 @@ function ChatPane({
         compactButton,
         model,
         preferences,
-        onModel: () => openModelSheet({ chatId, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
+        onModel: () => openModelSheet({ chatId, hostId: targetHost, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
         quietContext,
         compactionFeedback,
         contextUsage,
@@ -1802,7 +1771,7 @@ function ChatPane({
       }}
     />
   );
-  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url, secondary });
+  const terminal = terminalRunner({ ...drawer.run, chat, offline, hostId: client.url, secondary });
   return (
     <GenerativeUIProvider send={genuiSend}>
       <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
@@ -1813,12 +1782,13 @@ function ChatPane({
               title,
               starting: startingChat,
               header,
-              sidebar: <ChatLeftToolbar back={params.back} grouped />,
+              sidebar: <ChatLeftToolbar back={params.back} />,
               closeToAngelo,
               shape: slots.shown.join("|"),
               actions: headerActions,
               toolbar: headerToolbar,
               onSelect,
+              hidden: headerAutoHide.hidden,
             })}
             <View style={{ flex: 1 }}>
               <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
@@ -1849,10 +1819,9 @@ function ChatPane({
                   onScroll={({ nativeEvent: e }) => {
                     const previous = scrollOffset.current;
                     scrollOffset.current = e.contentOffset.y;
-                    const under = e.contentOffset.y > 4;
-                    setUnderHeader((current) => (current === under ? current : under));
                     const distance = e.contentSize.height + (e.contentInset?.bottom ?? 0) - e.contentOffset.y - e.layoutMeasurement.height;
                     if (!placed && distance <= 1) setPlacedKey(scrollKey);
+                    headerAutoHide.onScroll({ offset: e.contentOffset.y, previous, distance, user: dragging.current });
                     // Native scroll events can arrive before the jump catches up with image layout.
                     const step = nextFollow(
                       {
@@ -1886,44 +1855,21 @@ function ChatPane({
                     <Text style={styles.caption}>Demo agent. Send tools, approval, question, or slow to try the controls.</Text>
                   )}
                   {session.providerError ? <Text style={styles.caption}>{session.providerError}</Text> : null}
-                  {chat?.readOnlyReason ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{chat.readOnlyReason}</Text>
-                    </View>
-                  ) : chat?.formerWorktree ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{RUN_WORKTREE_REMOVED_NOTE}</Text>
-                    </View>
-                  ) : (
-                    chat?.archived && (
-                      <View style={styles.card}>
-                        <Text style={styles.muted}>This Chat is archived. Restore it to send a message.</Text>
-                        <PillButton
-                          title="Restore Chat"
-                          disabled={busy}
-                          onPress={() => void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
-                          style={{ alignSelf: "flex-start" }}
-                        />
-                      </View>
-                    )
-                  )}
-                  {!messages.length && !run && !pageLoading && !historyPage.error && !startingChat && (
-                    <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
-                      <Text style={styles.subtitle}>What are we working on?</Text>
-                      <Text style={[styles.muted, { textAlign: "center" }]}>
-                        {project.link
-                          ? LINK_CHAT_WORKTREES_TEXT
-                          : newWorktree
-                            ? `Your agent starts in a new worktree from ${base || "the selected branch"} on your computer.`
-                            : `Your agent runs in ${worktree?.name || "this Worktree"} on your computer.`}
-                      </Text>
-                    </View>
-                  )}
-                  {newWorktree && branches?.error && !base ? <ErrorNotice message={branches.error} /> : null}
-                  {pageLoading ? <LoadingLogo /> : null}
-                  {lean && historyPage.error ? (
-                    <ErrorNotice message={`Could not load this Chat: ${historyPage.error}`} retry={() => void historyPage.retry()} />
-                  ) : null}
+                  <ChatTranscriptNotices
+                    chat={chat}
+                    busy={busy}
+                    restore={() => chat && void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
+                    empty={!messages.length && !run && !startingChat}
+                    loading={pageLoading}
+                    offline={strip?.offline}
+                    pageError={lean ? historyPage.error : undefined}
+                    retry={historyPage.retry}
+                    branchError={branches?.error}
+                    linked={!!project.link}
+                    newWorktree={newWorktree}
+                    base={base}
+                    worktreeName={worktree?.name}
+                  />
                   {historyState.key === scrollKey && historyState.error ? <ErrorNotice message={historyState.error} retry={() => void showEarlier()} /> : null}
                   {messages.length + remote > visible && (
                     <PillButton
@@ -2043,12 +1989,11 @@ function ChatPane({
                   {error ? <ErrorNotice message={error} /> : null}
                   {session.error && !offline ? <ErrorNotice message={session.error} retry={() => router.dismissTo("/")} /> : null}
                 </KeyboardChatScrollView>
-                {/* Solid behind the title and Project line; drawn here because iOS's own soft edge only follows a view's first child. */}
-                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid ramp={topRamp} />}
+                {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
+                {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
-                {bookmark && (
-                  <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.top + chrome.header + 8} onBack={onOpenFamilyChat} />
-                )}
+                {strip && !headerAutoHide.hidden && <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} />}
+                {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View
                     pointerEvents="box-none"
@@ -2057,7 +2002,7 @@ function ChatPane({
                         position: "absolute",
                         left: 24,
                         right: 24,
-                        top: insets.top + 56,
+                        top: insets.barBottom + 4,
                         bottom: dockHeight,
                         alignItems: "center",
                         justifyContent: "center",
@@ -2139,8 +2084,8 @@ function ChatPane({
                     <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
-                {toast ? <TopToast top={insets.top + 64} text={toast.text} ms={3000} /> : null}
-                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.top + 64} {...historyToast} /> : null}
+                {toast ? <TopToast top={insets.barBottom + 12} text={toast.text} ms={3000} /> : null}
+                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.barBottom + 12} {...historyToast} /> : null}
                 <KeyboardStickyView
                   enabled={!terminalTyping}
                   pointerEvents="box-none"
@@ -2154,17 +2099,18 @@ function ChatPane({
               </PanelSwipe>
               <NewTabPage where={shownTabs} activeChatId={chat?.id} worktreeId={worktreeId} pr={pr} actions={tabActions} />
             </View>
-            {terminalMounted === chatId && chat && (
+            {drawer.mounted && drawer.terminalChatId && (
               <TerminalDock
-                key={chatId}
-                chatId={chatId}
-                places={terminalPlaces(chat)}
-                open={terminalShown}
-                onClosed={() => setTerminalMounted(null)}
+                key={drawer.terminalChatId}
+                chatId={drawer.terminalChatId}
+                {...drawer.creation}
+                places={drawer.chat && terminalPlaces(drawer.chat)}
+                open={drawer.terminalShown}
+                onClosed={drawer.onClosed}
                 keyboard={ownsKeyboard && terminalTyping}
                 onHeight={setTerminalHeight}
                 onCount={setTerminalCount}
-                onClose={() => setTerminalFor(null)}
+                onClose={drawer.hideTerminal}
               />
             )}
             <PlanPanel panel={planPanel} />

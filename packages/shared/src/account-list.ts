@@ -1,4 +1,4 @@
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount } from "./model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot, ProviderAccount } from "./model";
 import { providerCapabilities } from "./provider-capabilities.mjs";
 import { providerName } from "./providers.mjs";
 
@@ -18,12 +18,13 @@ export const TERMINAL_SIGN_IN: Partial<Record<ModelProvider, string>> = {
 
 export const isCliLogin = (provider: ModelProvider, id: string) => id === "default" && (provider === "claude" || provider === "codex");
 
-export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
+  if (account.renamed) return account.label;
   if (isCliLogin(provider, account.id)) return "Terminal";
   return account.id === "default" && provider === "antigravity" ? "Main" : account.label;
 }
 
-export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
   return `${providerName(provider)} · ${accountName(provider, account)}`;
 }
 
@@ -52,8 +53,12 @@ export function managedProvider(group: Pick<AccountGroup, "provider" | "installe
 
 export function accountRows(snapshot: AccountsSnapshot | null): AccountRow[] {
   return (snapshot?.providers ?? [])
-    .filter(managedProvider)
-    .flatMap((group) => group.accounts.map((account) => ({ provider: group.provider, account, isDefault: group.selectedId === account.id })));
+    .filter((group) => managedProvider(group) && group.installed !== false)
+    .flatMap((group) =>
+      group.accounts
+        .filter((account) => account.id !== "default" || account.state !== "signed-out")
+        .map((account) => ({ provider: group.provider, account, isDefault: group.selectedId === account.id })),
+    );
 }
 
 export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
@@ -69,6 +74,10 @@ export function terminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
     });
 }
 
+export function listedTerminalRows(snapshot: AccountsSnapshot | null): TerminalRow[] {
+  return terminalRows(snapshot).filter((row) => row.installed && row.tone === "ready");
+}
+
 export function rowKey(provider: ModelProvider, id: string) {
   return `${provider}:${id}`;
 }
@@ -79,6 +88,23 @@ export type ProjectChoice = {
   elsewhere: string | null;
   cli: boolean;
 };
+
+export type AccountAssignment = { key: string; provider: ModelProvider; result: ProjectAccountsSnapshot };
+
+export function applyAccountAssignment(scopes: ProjectAccountScope[] | null, { key, provider, result }: AccountAssignment) {
+  const group = result.providers.find((item) => item.provider === provider);
+  return (
+    scopes?.map((scope) =>
+      scope.key === key
+        ? {
+            ...scope,
+            accounts: group ? { ...scope.accounts, [provider]: group.effectiveId } : scope.accounts,
+            cleanupWarnings: result.cleanupWarnings ?? { ...scope.cleanupWarnings, [provider]: result.cleanupWarning },
+          }
+        : scope,
+    ) ?? null
+  );
+}
 
 export function projectChoices(
   scopes: ProjectAccountScope[],

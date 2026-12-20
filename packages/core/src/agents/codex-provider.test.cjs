@@ -28,7 +28,6 @@ function codex(
   {
     scenario = "reply",
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     linked,
@@ -36,6 +35,7 @@ function codex(
     command = process.execPath,
     interruptGraceMs,
     refuse = () => null,
+    signedInHomes = new Set(),
   } = {},
 ) {
   const events = [];
@@ -43,7 +43,6 @@ function codex(
   const session = new CodexSession({
     cwd: os.tmpdir(),
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     linked,
@@ -51,6 +50,7 @@ function codex(
     command,
     clientVersion: "test",
     interruptGraceMs,
+    signedInHomes,
     emit: (event) => events.push(event),
     createRpc: (options) => {
       const rpc = new CodexRpc({ ...options, args: [FAKE], env: { ...process.env, FAKE_SCENARIO: scenario } });
@@ -246,6 +246,22 @@ test("interrupts a running turn", async (t) => {
   await session.interrupt();
   await ended(events);
   assert.deepEqual(events.at(-1), { type: "turn-cancelled" });
+});
+
+test("starts Codex's turn only once its undo checkpoint is captured", async (t) => {
+  const { session, events } = codex(t);
+  let capture;
+  const toolGate = new Promise((resolve) => (capture = resolve));
+  const pending = session.startTurn({ ...TURN, toolGate });
+  await waitUntil(() => events.some((event) => event.type === "session-started"));
+  assert.equal(
+    (await received(session)).some((message) => message.method === "turn/start"),
+    false,
+  );
+  capture();
+  await pending;
+  await ended(events);
+  assert.deepEqual(events.at(-1), { type: "turn-completed" });
 });
 
 test("cancels before Codex has started the turn", async (t) => {
@@ -690,6 +706,22 @@ test("a logged-out Codex fails the turn at once with the login message", async (
   await session.startTurn(TURN);
   assert.deepEqual(events, [failedWith(loginMessage("codex"), { login: true })]);
   assert.equal(session.closed, true);
+});
+
+test("a Codex home whose login passed starts its next thread without waiting for the check, and a logout found then is remembered", async (t) => {
+  const signedInHomes = new Set();
+  const first = codex(t, { signedInHomes });
+  await first.session.startTurn(TURN);
+  await ended(first.events);
+  assert.deepEqual([...signedInHomes], [process.env.CODEX_HOME ?? ""]);
+  const { session, events } = codex(t, { scenario: "logged-out", signedInHomes });
+  await session.startTurn(TURN);
+  await ended(events);
+  assert.deepEqual(events.at(-1), { type: "turn-completed" });
+  assert.equal(signedInHomes.size, 0);
+  const again = codex(t, { scenario: "logged-out", signedInHomes });
+  await again.session.startTurn(TURN);
+  assert.deepEqual(again.events, [failedWith(loginMessage("codex"), { login: true })]);
 });
 
 test("a Codex on a provider that needs no OpenAI login isn't held up", async (t) => {
@@ -1174,18 +1206,6 @@ test("a crashed Codex's failure is one of Milagre's own messages", async (t) => 
   await session.startTurn(TURN);
   await ended(events);
   assert.equal(events.at(-1).notice, true);
-});
-
-test("TLDR can be disabled when starting or resuming Codex", async (t) => {
-  for (const resumeId of [undefined, "thread-existing"]) {
-    const { session, events } = codex(t, { tldrEnabled: false, resumeId });
-    await session.startTurn(TURN);
-    await ended(events);
-    const calls = await received(session);
-    const params = calls.find((call) => call.method === (resumeId ? "thread/resume" : "thread/start")).params;
-    assert.ok(!params.developerInstructions.includes("# tldr eval"));
-    assert.match(params.developerInstructions, /TLDR.*disabled/);
-  }
 });
 
 function childPoller(request) {
