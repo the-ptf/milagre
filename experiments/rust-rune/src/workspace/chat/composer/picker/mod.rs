@@ -169,7 +169,7 @@ fn card(s: &State, look: Look, max_h: f32, layer: &mut Layer) -> rune::El {
 /// inside the Chat card, 8 from its edges. Its bottom sits 8 above the model button and its top is at least 48 below the
 /// window's top.
 pub(super) fn place(anchors: &Anchors) -> Option<(f32, f32)> {
-    let [rx, ry, rw, _] = anchors.card;
+    let [rx, _, rw, _] = anchors.card;
     let [bx, by, bw, _] = anchors.model_chip;
     if rw <= 0.0 || bw <= 0.0 {
         return None;

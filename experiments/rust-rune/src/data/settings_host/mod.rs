@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod angelo;
+pub mod babysit;
 pub mod browser;
 pub mod btw;
 pub mod computers;
@@ -58,6 +59,7 @@ struct Hosts {
     computers: computers::Host,
     projects: projects::Host,
     angelo: angelo::Host,
+    babysit: babysit::Host,
     voice: voice::Host,
     simulators: simulators::Host,
     designs: designs::Host,
@@ -132,7 +134,7 @@ impl MemoryHost {
         }
         let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let hosts = &mut *hosts;
-        let handlers: [&mut dyn Handler; 19] = [
+        let handlers: [&mut dyn Handler; 20] = [
             &mut hosts.usage,
             &mut hosts.models,
             &mut hosts.accounts,
@@ -145,6 +147,7 @@ impl MemoryHost {
             &mut hosts.computers,
             &mut hosts.projects,
             &mut hosts.angelo,
+            &mut hosts.babysit,
             &mut hosts.voice,
             &mut hosts.simulators,
             &mut hosts.designs,

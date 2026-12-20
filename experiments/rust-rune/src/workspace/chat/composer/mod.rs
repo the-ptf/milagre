@@ -9,6 +9,7 @@
 
 mod actions;
 pub mod attachments;
+mod babysit;
 mod bar;
 pub mod btw;
 pub mod catalog;
@@ -180,6 +181,7 @@ pub struct Composer {
     /// Claude's predicted follow-up, which Tab takes into an empty prompt.
     pub suggestion: Option<String>,
     pub picker: PickerState,
+    pub babysit: babysit::Babysit,
     pub context_card: bool,
     pub new_chat: Option<NewChat>,
     /// `/compact` waits for the running turn.
@@ -235,6 +237,7 @@ impl Default for Composer {
             follow_ups: Delivery::Now,
             suggestion: None,
             picker: PickerState::default(),
+            babysit: babysit::Babysit::default(),
             context_card: false,
             new_chat: None,
             compact_queued: false,
@@ -477,6 +480,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .mb(COMPOSER_BOTTOM)
         .children(btw::overlay(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
+        .children(babysit::tray(s, look))
         .children(ledge)
         .child(card)
         .children(footer::note(s, look))

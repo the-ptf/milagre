@@ -188,3 +188,31 @@ pub fn question(s: &mut State) {
 pub fn new_chat(s: &mut State) {
     s.composer_open_new_chat();
 }
+
+pub fn babysit_waiting(s: &mut State) {
+    super::babysit::scene(s, "waiting", false);
+}
+
+pub fn babysit_open(s: &mut State) {
+    super::babysit::scene(s, "waiting", true);
+}
+
+pub fn babysit_question(s: &mut State) {
+    super::babysit::scene(s, "needs-you", true);
+}
+
+pub fn babysit_approval(s: &mut State) {
+    super::babysit::scene(s, "needs-you-approval", true);
+}
+
+pub fn babysit_ready(s: &mut State) {
+    super::babysit::scene(s, "ready", false);
+}
+
+pub fn babysit_asking(s: &mut State) {
+    super::babysit::scene(s, "asking", true);
+}
+
+pub fn babysit_merged(s: &mut State) {
+    super::babysit::scene(s, "merged", true);
+}

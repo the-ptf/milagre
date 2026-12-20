@@ -45,9 +45,13 @@ impl State {
         let focused = self.composer.edit.focused;
         let key = self.model.chat.key.clone();
         let side = std::mem::take(&mut self.composer.btw);
+        let watch = std::mem::take(&mut self.composer.babysit);
         *self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
         if side.chat.as_deref() == Some(key.as_str()) {
             self.composer.btw = side;
+        }
+        if watch.chat.as_deref() == Some(key.as_str()) {
+            self.composer.babysit = watch;
         }
         self.composer.follow_ups = follow_ups;
         self.composer.pr_dismissed = dismissed;
