@@ -25690,6 +25690,39 @@ test("an iPad dictation shortcut reaches one focused composer and ignores unavai
   assert.equal(calls.length, 2, "a route that lost focus no longer receives shortcuts");
 });
 
+test("the Angelo widget writes its look only on clients that support it", async () => {
+  const react = hookHost();
+  const settings = { name: "Angelo", mascotAvatar: "pebble", mascotColor: "#ffffff" };
+  const nativeActivity = {};
+  const { AngeloWidgetLook } = load("angelo-widget-look.tsx", {
+    react,
+    "react/jsx-runtime": { jsx },
+    "react-native": { View: "View" },
+    "react-native-svg": { SvgXml: "SvgXml" },
+    "open-bot-avatar": { renderAvatarSvg: () => "<svg/>" },
+    "@milagre/shared/mascot-avatars": { mascotDefinition: () => ({}) },
+    "./live-activity-native": { nativeActivity },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: { settings } }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => ({ client: {} }) },
+  });
+  const render = () => {
+    react.begin();
+    const look = AngeloWidgetLook();
+    if (!look) return null;
+    const view = look.type(look.props);
+    view.props.children.props.ref.current = { toDataURL: (write) => write("image") };
+    view.props.onLayout();
+    return view;
+  };
+  assert.equal(render(), null, "an older client skips rendering the widget image");
+  const writes = [];
+  nativeActivity.writeAngeloAsync = async (look) => writes.push(JSON.parse(look));
+  render();
+  await new Promise(setImmediate);
+  assert.deepEqual(writes, [{ name: "Angelo", color: "#ffffff", ink: "#111418", backed: true, image: "image" }]);
+  assert.equal(render(), null, "a successful write is not repeated");
+});
+
 test("a widget's call starts once on Angelo's page, and a link to the page never starts one", async () => {
   const react = hookHost();
   const waiting = load("call-when-ready.ts", { react, "expo-router": { useFocusEffect: react.effect } });
