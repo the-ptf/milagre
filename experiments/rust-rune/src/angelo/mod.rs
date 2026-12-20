@@ -125,6 +125,8 @@ pub struct Angelo {
     /// Where a closed field's last edits land.
     pub scratch: TextEdit,
     pub quick: Option<quick::Quick>,
+    /// The separate-task suggestion tray over a Chat's prompt.
+    pub suggestion: crate::workspace::chat::composer::suggestion::Memory,
 }
 
 /// The header's View tabs (`View`).
@@ -303,6 +305,7 @@ pub fn poll(s: &mut State) -> bool {
         changed = true;
     }
     row::poll(s);
+    changed |= crate::workspace::chat::composer::suggestion::poll(s);
     s.angelo_tour_refresh();
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);

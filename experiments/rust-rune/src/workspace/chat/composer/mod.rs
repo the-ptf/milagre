@@ -18,6 +18,7 @@ pub mod dictation;
 mod editor;
 pub mod footer;
 mod ledge;
+pub mod suggestion;
 mod menu;
 mod menu_view;
 mod new_chat;
@@ -477,7 +478,8 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
 fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let ledge = queue::view(s, look).map(|queue| ledge::view(look, "composer/ledge", [queue]));
     let card = editor::card(s, look, layer);
-    let card = if ledge.is_some() { card.mt(-ledge::OVERLAP) } else { card };
+    let suggestion = suggestion::tray(s, look);
+    let card = if ledge.is_some() || suggestion.is_some() { card.mt(-ledge::OVERLAP) } else { card };
     col()
         .key("composer/dock")
         .on_layout_tx(Anchors::keep(|a| &mut a.dock))
@@ -486,6 +488,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .mb(COMPOSER_BOTTOM)
         .children(btw::overlay(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
+        .children(suggestion)
         .children(ledge)
         .child(card)
         .children(footer::note(s, look))
