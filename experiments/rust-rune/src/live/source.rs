@@ -381,6 +381,14 @@ impl DataSource for LiveSource {
         let _ = self.device.save_sidebar(prefs);
     }
 
+    fn model_pins(&self) -> Value {
+        self.device.model_pins()
+    }
+
+    fn save_model_pins(&self, pins: Value) {
+        let _ = self.device.save_model_pins(pins);
+    }
+
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
         then(self.composer(Action::Send { scope, chat, message }), |_| Ok(()))
     }
