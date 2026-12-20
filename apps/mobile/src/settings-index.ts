@@ -110,6 +110,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   },
   {
     page: "appearance",
+    title: "Composer",
+    group: "Text and motion",
+    description: "Compact keeps the prompt on one row until it wraps.",
+    keywords: "prompt input compact expanded one row",
+  },
+  {
+    page: "appearance",
     title: "Animations",
     group: "Text and motion",
     description: "In-app motion. Navigation transitions stay native.",
@@ -403,6 +410,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   { page: "orchestrator-settings/memory", title: "Read again", keywords: "import notes claude code codex antigravity kiro" },
   { page: "orchestrator-settings/memory", title: "Forget everything", keywords: "memory notes reset" },
   { page: "orchestrator-settings/sidebar", title: "Keep task Subchats out of the sidebar", keywords: "hide task chats" },
+  { page: "orchestrator-settings/sidebar", title: "Open Today links on GitHub", keywords: "needs you pull requests PR issues default browser" },
   { page: "orchestrator-settings/sidebar", title: "Notify me when a task needs me", keywords: "push alerts" },
   { page: "orchestrator-settings/sidebar", title: "Show the board", keywords: "collapse hide running needs you in review done" },
 

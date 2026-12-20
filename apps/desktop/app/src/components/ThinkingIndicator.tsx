@@ -6,6 +6,7 @@ import { activityBoundary, earlierStepsLabel } from "../lib/activity-window";
 import { ActivityTitle } from "./agents/ActivityBlock";
 import { StepRow } from "./agents/StepRow";
 import { Button } from "./primitives/Button";
+import { useSettings } from "../lib/settings";
 import { useLiveActivity } from "../lib/live-activity";
 import { StepDetailsScope } from "./agents/step-details";
 import { formatElapsed } from "@milagre/shared/display-clock";
@@ -58,7 +59,8 @@ function ThinkingIndicator({
   const elapsed = useElapsed(startedAt);
   const sweep = useStepTitleSweep(showLabel);
   const [open, setOpen] = useState(false);
-  const thought = liveThoughtLine(steps);
+  const { expandReasoning } = useSettings();
+  const thought = expandReasoning ? liveThoughtLine(steps) : "";
   if (steps.length && !showLabel)
     return (
       <div className="flex min-w-0 flex-col">

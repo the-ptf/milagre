@@ -3,7 +3,11 @@ import { type DropZone } from "@/lib/chat-list";
 
 export const DRAG_THRESHOLD = 4;
 
-export const DROP_HINTS = { "same-worktree": "Same worktree: a Link joins two different Worktrees", linked: "Already linked" };
+export const DROP_HINTS = {
+  "same-worktree": "Same worktree: a Link joins two different Worktrees",
+  linked: "Already linked",
+  "both-remote": "Link a Chat on this computer",
+};
 
 export function dragScopeHeader(
   event: ReactPointerEvent<HTMLElement>,

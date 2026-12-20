@@ -17,6 +17,7 @@ import { pageKey, type PageElement, type SavedPageComment } from "@milagre/share
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { directPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url";
 import type { Client } from "./client";
+import { allComputers } from "./all-computers";
 import { useSession } from "./session";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
@@ -129,6 +130,16 @@ type PageControls = {
   inject(script: string): void;
 };
 
+function useBrowserSession(hostId?: string, chatId?: string) {
+  const session = useSession();
+  if (chatId !== "angelo:today" || !hostId || session.client?.url === hostId) return session;
+  return { ...session, client: allComputers.clientFor(hostId), snapshot: null };
+}
+
+function canComment(chatId: string | undefined, loaded: boolean) {
+  return loaded && chatId !== "angelo:today";
+}
+
 export function BrowserSheet({
   hostId,
   chatId,
@@ -146,7 +157,7 @@ export function BrowserSheet({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const { client, snapshot, reconnects } = useSession();
+  const { client, snapshot, reconnects } = useBrowserSession(hostId, chatId);
   const insets = useSafeAreaInsets();
   // In the panel docked beside the Chat (an iPad) the toolbar is one row; full screen (a phone) it is a header.
   const docked = onClose !== goBack;
@@ -334,7 +345,7 @@ export function BrowserSheet({
     else if (id === "pages") openPages();
   };
 
-  const commentButton = selected && loaded && (
+  const commentButton = selected && canComment(chatId, loaded) && (
     <CircleButton
       key="comment"
       label={commenting ? "Stop commenting" : "Comment on the page"}

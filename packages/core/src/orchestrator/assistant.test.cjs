@@ -292,6 +292,7 @@ test("a question asked while a lookup runs steers the Chat, and the interrupted 
   assert.equal(again.body, "which model are you using?", "nobody had to repeat it");
   assert.equal(again.clientMessageId, `${model.id}:again-1`);
   assert.equal(again.delivery, "now");
+  assert.equal(again.notTyped, true);
   assert.match(again.prompt, /^A later message interrupted you/);
 
   reply("I'm routing on Codex and answering lookups on Claude Sonnet.", "completed");

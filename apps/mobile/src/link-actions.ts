@@ -1,10 +1,10 @@
 import { BubbleChatIcon } from "./icon-data.ts";
 import type { CanvasLink } from "@milagre/shared/chat-links";
 import type { Client } from "./client";
-import { REMOVE_LINK, createChatLink, linkChatKey, linkNoticeIsProblem, linkPickerItems, removeChatLink, type LinkChat } from "./chat-links";
+import { REMOVE_LINK, createChatLink, linkNoticeIsProblem, linkPickerChat, linkPickerItems, removeChatLink, type LinkChat } from "./chat-links";
 import { showChoiceSheet } from "./choice-store";
 import { confirm, confirmSheet } from "./confirm-store";
-import { askLinkChoice } from "./link-chat-store";
+import { undoHistory } from "./undo-history";
 import { refreshLinks, setLinks } from "./use-links";
 
 export function linkWithChat({
@@ -12,17 +12,13 @@ export function linkWithChat({
   links,
   source,
   chats,
-  send,
   notify,
-  onAsked,
 }: {
   client: Client;
   links: readonly CanvasLink[];
   source: LinkChat;
   chats: readonly LinkChat[];
-  send: (message: { body: string; prompt: string }) => Promise<unknown>;
   notify: (notice: string) => void;
-  onAsked?: () => void;
 }) {
   showChoiceSheet({
     title: "Link with…",
@@ -31,34 +27,29 @@ export function linkWithChat({
     icon: BubbleChatIcon,
     items: linkPickerItems(links, source, chats),
     onSelect: (id) => {
-      const target = chats.find((chat) => linkChatKey(chat) === id);
-      if (target) void confirmLink({ client, source, target, send, notify, onAsked });
+      const target = linkPickerChat(chats, id);
+      if (target) void createLink(client, source, target, notify);
     },
   });
 }
 
-async function confirmLink({
-  client,
-  source,
-  target,
-  send,
-  notify,
-  onAsked,
-}: {
-  client: Client;
-  source: LinkChat;
-  target: LinkChat;
-  send: (message: { body: string; prompt: string }) => Promise<unknown>;
-  notify: (notice: string) => void;
-  onAsked?: () => void;
-}) {
-  const choice = await askLinkChoice(source, target);
-  if (!choice) return;
-  const result = await createChatLink({ call: client.call, source, target, choice, send });
+async function createLink(client: Client, source: LinkChat, target: LinkChat, notify: (notice: string) => void) {
+  const result = await createChatLink({ call: client.call, source, target });
   if (result.links) setLinks(client, result.links);
   else void refreshLinks(client);
-  if (linkNoticeIsProblem(result.notice)) notify(result.notice);
-  else if (choice.text.trim()) onAsked?.();
+  const link = result.link;
+  if (!link) return void (linkNoticeIsProblem(result.notice) && notify(result.notice));
+  undoHistory.record({
+    text: result.notice,
+    kind: linkNoticeIsProblem(result.notice) ? "failed" : "done",
+    place: "list",
+    undoneText: "Link removed",
+    undo: async () => {
+      const removed = await removeChatLink(client.call, link.id);
+      if (removed.links) setLinks(client, removed.links);
+      else notify(removed.notice);
+    },
+  });
 }
 
 export async function removeLinkFromChat({

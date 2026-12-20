@@ -31,7 +31,7 @@ import {
   Wrench01Icon,
 } from "./icon-data";
 import type { Client } from "./client";
-import { Icon, type IconData, type Tone } from "./icons";
+import { Icon, SpinnerRing, type IconData, type Tone } from "./icons";
 import { Avatar, VERDICT } from "./pr-lists";
 import { PR_LIFECYCLE, lifecycleOf } from "./pr-state-mark";
 import { MERGE_METHODS } from "./pr-review";
@@ -42,16 +42,16 @@ import { useTheme } from "./theme";
 import { InlineError, PillButton, PullDown, pressStyle, tap, useStyles } from "./ui";
 
 const TONE: Record<StatusRow["tone"], Tone> = { pass: "green", fail: "red", running: "orange", none: "ink3" };
-const CHECK_ICON: Record<StatusRow["tone"], IconData> = {
+const CHECK_ICON: Record<StatusRow["tone"], IconData | null> = {
   pass: CheckmarkCircle02Icon,
   fail: CancelCircleIcon,
-  running: DashedLineCircleIcon,
+  running: null,
   none: CircleIcon,
 };
 const REVIEW_ICON: Record<StatusRow["tone"], IconData> = { pass: UserCheck01Icon, fail: UserRemove01Icon, running: UserIcon, none: UserIcon };
-const OUTCOME: Record<PullRequestCheck["outcome"], { icon: IconData; tone: Tone; label: string }> = {
+const OUTCOME: Record<PullRequestCheck["outcome"], { icon: IconData | null; tone: Tone; label: string }> = {
   fail: { icon: CancelCircleIcon, tone: "red", label: "Failed" },
-  running: { icon: DashedLineCircleIcon, tone: "orange", label: "Running" },
+  running: { icon: null, tone: "orange", label: "Running" },
   pass: { icon: CheckmarkCircle02Icon, tone: "green", label: "Passed" },
   skipped: { icon: MinusSignCircleIcon, tone: "ink3", label: "Skipped" },
   neutral: { icon: CircleIcon, tone: "ink3", label: "Neutral" },
@@ -69,7 +69,7 @@ function CardRow({
   first,
   children,
 }: {
-  icon: IconData;
+  icon: IconData | null;
   tone: Tone;
   title: string;
   trailing?: React.ReactNode;
@@ -82,7 +82,7 @@ function CardRow({
   const foldable = !!children;
   const body = (
     <>
-      <Icon icon={icon} tone={tone} size={20} />
+      {icon ? <Icon icon={icon} tone={tone} size={20} /> : <SpinnerRing size={20} tone={tone} />}
       <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
         {title}
       </Text>
@@ -182,7 +182,7 @@ function ChecksRow({ pr }: { pr: PullRequestDetail }) {
             return (
               <Line
                 key={`${check.workflow ?? ""}/${check.name}/${check.url ?? ""}`}
-                icon={outcome.icon}
+                icon={outcome.icon ?? <SpinnerRing size={16} tone={outcome.tone} />}
                 tone={outcome.tone}
                 text={check.workflow ? `${check.workflow} / ${check.name}` : check.name}
                 trailing={outcome.label}

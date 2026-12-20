@@ -1,4 +1,4 @@
-import { ApiIcon, Clock01Icon, Comment01Icon, Exchange01Icon, Pulse01Icon, Tag01Icon, UserCheck01Icon } from "./icon-data.ts";
+import { ApiIcon, Clock01Icon, Comment01Icon, Exchange01Icon, MagicWand01Icon, Pulse01Icon, Tag01Icon, UserCheck01Icon } from "./icon-data.ts";
 import { clock, nextRunWhen, triggerText } from "@milagre/shared/routines";
 import { deleteWarning } from "@milagre/shared/routine-form";
 import { needsAnswer } from "@milagre/shared/routine-flows";
@@ -21,6 +21,8 @@ export function routineIcon(routine: Pick<Routine, "target" | "trigger">): IconD
   const { trigger } = routine;
   if (trigger.kind === "webhook") return ApiIcon;
   if (trigger.kind === "schedule") return Clock01Icon;
+  if (trigger.kind === "skill") return MagicWand01Icon;
+  if (trigger.kind !== "linear") return Exchange01Icon;
   if (trigger.event === "label-added") return Tag01Icon;
   if (trigger.event === "assigned") return UserCheck01Icon;
   if (trigger.event === "comment") return Comment01Icon;

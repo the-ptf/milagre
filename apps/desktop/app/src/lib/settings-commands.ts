@@ -64,6 +64,8 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
     appearanceChoice("dots", "off", "Background dots: Off", "appearance grid pattern background plain"),
     appearanceChoice("providerIcons", "original", "Provider icons: Original", "appearance logos brand colors"),
     appearanceChoice("providerIcons", "simplified", "Provider icons: Simplified", "appearance logos monochrome black white"),
+    appearanceChoice("composer", "expanded", "Composer: Expanded", "appearance prompt input tall"),
+    appearanceChoice("composer", "compact", "Composer: Compact", "appearance prompt input one row small"),
     choice("chatOrder", "created", "Chat order: Newest Chat first", "sidebar sort created date"),
     choice("chatOrder", "recent", "Chat order: Latest message first", "sidebar sort recent activity"),
     choice("chatOrder", "free", "Chat order: Free", "sidebar sort manual drag drop arrange custom"),

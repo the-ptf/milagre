@@ -6,6 +6,9 @@ const { routineIssueContext } = require("@milagre/shared/linear-issue");
 const { routineRunOf } = require("@milagre/shared/routines");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { createGit } = require("../git/client.cjs");
+const { createRoutineSaves } = require("./routine-saves.cjs");
+const { removeRoutineSkill } = require("./routine-skill.cjs");
+const { noteSkillUses } = require("./skill-trigger.cjs");
 const { createRoutineStore } = require("./store.cjs");
 const { createGitActions } = require("../git-actions.cjs");
 const { readPullRequestState } = require("../pull-request.cjs");
@@ -597,9 +600,9 @@ function createRoutines({
 
   webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
   forgetPurged(new Set([...purgedEarly.splice(0), ...angelo.removedBindings]));
-  function removeRoutine(routineId, { byChat } = {}) {
-    return angelo.retire(routineId, () => {
-      const before = store.get(routineId);
+  async function removeRoutine(routineId, { byChat } = {}) {
+    const before = store.get(routineId);
+    const gone = await angelo.retire(routineId, () => {
       const removed = store.remove(routineId);
       if (removed) webhooks.forget(routineId);
       if (removed && before && !before.completedAt) {
@@ -608,6 +611,8 @@ function createRoutines({
       }
       return removed;
     });
+    if (gone) await removeRoutineSkill(before).catch((error) => console.warn("[routines] couldn't delete a Routine's skill", error));
+    return gone;
   }
 
   async function keepRunChat(chatId) {
@@ -740,31 +745,14 @@ function createRoutines({
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
     createBabysit: (request) => angelo.createBabysit(request),
+    noteSkillUses: (use) => noteSkillUses(store, scheduler, use),
     beforeChatSend: angelo.beforeChatSend,
     resumePolicy: angelo.resumePolicy,
     babysitStatus: (chatId) => angelo.status(chatId),
     babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
     useAngelo: (port) => angelo.use(port),
     reviewFindings: (url, findings) => babysitReviewFindings({ store, scheduler, now }, url, findings),
-    async create(input) {
-      if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("A Routine needs its settings.");
-      const target = await checkTarget(input.target);
-      const routine =
-        input.trigger?.kind === "webhook" ? webhooks.create({ ...input, target }) : store.create({ ...input, target, createdBy: { kind: "user" } });
-      if (input.trigger?.kind !== "webhook") changed();
-      await keepTarget(routine);
-      return routine;
-    },
-    async update(id, patch) {
-      if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
-      if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("A Routine change must be an object.");
-      const checked = patch.target === undefined ? patch : { ...patch, target: await checkTarget(patch.target) };
-      const webhook = store.get(id)?.trigger.kind === "webhook";
-      const routine = webhook ? webhooks.update(id, checked) : store.update(id, checked);
-      if (!webhook) changed();
-      await keepTarget(routine);
-      return routine;
-    },
+    ...createRoutineSaves({ store, webhooks, checkTarget, keepTarget, changed }),
     async remove(id) {
       if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
       const removed = await removeRoutine(id);

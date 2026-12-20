@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -243,6 +243,7 @@ type ComposerControlsProps = {
   canCompact: boolean;
   threshold: number;
   onContext?: () => void;
+  part?: "attach" | "model" | "trailing";
 };
 
 function ComposerControls(props: ComposerControlsProps) {
@@ -250,76 +251,98 @@ function ComposerControls(props: ComposerControlsProps) {
   const { attachDisabled, compactButton, quietContext, compactionFeedback } = props;
   const local = props.model.provider === "pi" && Boolean(props.model.local);
   const contextUsage = props.contextUsage ?? (local && props.model.contextWindow ? { used: 0, size: props.model.contextWindow } : undefined);
+  const attach = (
+    <PullDown
+      label="Attach photos or files"
+      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
+      sections={[
+        {
+          items: [
+            { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: attachDisabled },
+            { id: "camera", title: "Take Photo", systemImage: "camera", disabled: attachDisabled },
+            { id: "files", title: "Choose Files", systemImage: "folder", disabled: attachDisabled },
+            { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: attachDisabled },
+          ],
+        },
+      ]}
+      onSelect={(kind) => props.onPick(kind as "photos" | "camera" | "files" | "paste")}
+    >
+      <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: attachDisabled ? DISABLED_OPACITY.control : 1 }}>
+        <Icon icon={Attachment01Icon} tone="ink2" size={18} />
+      </View>
+    </PullDown>
+  );
+  const model = (
+    <AgentControls
+      compact={Boolean(compactButton) || Boolean(props.part)}
+      model={props.model}
+      effort={props.preferences.effort}
+      fastMode={props.preferences.fastMode}
+      ultracode={props.preferences.ultracode}
+      onToggle={props.onModel}
+    />
+  );
+  if (props.part === "attach") return attach;
+  const receipt = !quietContext && compactionFeedback && (
+    <Text
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+      style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
+    >
+      ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
+    </Text>
+  );
+  if (props.part === "model")
+    return (
+      <>
+        {model}
+        {receipt}
+      </>
+    );
+  const context =
+    receipt ||
+    (!quietContext && (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {props.compactWarning && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: "50%",
+              height: 34,
+              transform: [{ translateY: -17 }],
+              borderRadius: radius.full,
+              backgroundColor: colors.orangeTint,
+            }}
+          />
+        )}
+        {compactButton}
+        {contextUsage && contextUsage.size > 0 && props.onContext && (
+          <ContextRing
+            {...contextUsage}
+            canCompact={props.canCompact}
+            threshold={props.threshold}
+            showSize={props.showContextSize || local}
+            onPress={props.onContext}
+          />
+        )}
+      </View>
+    ));
+  if (props.part === "trailing")
+    return (
+      <>
+        {model}
+        {context}
+      </>
+    );
   return (
     <>
-      <PullDown
-        label="Attach photos or files"
-        nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
-        sections={[
-          {
-            items: [
-              { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: attachDisabled },
-              { id: "camera", title: "Take Photo", systemImage: "camera", disabled: attachDisabled },
-              { id: "files", title: "Choose Files", systemImage: "folder", disabled: attachDisabled },
-              { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: attachDisabled },
-            ],
-          },
-        ]}
-        onSelect={(kind) => props.onPick(kind as "photos" | "camera" | "files" | "paste")}
-      >
-        <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: attachDisabled ? DISABLED_OPACITY.control : 1 }}>
-          <Icon icon={Attachment01Icon} tone="ink2" size={18} />
-        </View>
-      </PullDown>
-      <AgentControls
-        compact={Boolean(compactButton)}
-        model={props.model}
-        effort={props.preferences.effort}
-        fastMode={props.preferences.fastMode}
-        ultracode={props.preferences.ultracode}
-        onToggle={props.onModel}
-      />
+      {attach}
+      {model}
       <View style={{ flex: 1 }} />
-      {!quietContext && compactionFeedback ? (
-        <Text
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-          style={{ fontSize: type.caption1, lineHeight: lineHeight.caption1, color: colors.greenInk, paddingHorizontal: 8 }}
-        >
-          ✓ {compactionFeedback.percent}% · {compactionFeedback.freed} freed
-        </Text>
-      ) : (
-        !quietContext &&
-        (compactButton || ((props.showContextSize || local) && contextUsage && contextUsage.size > 0)) && (
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            {props.compactWarning && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: "50%",
-                  height: 34,
-                  transform: [{ translateY: -17 }],
-                  borderRadius: radius.full,
-                  backgroundColor: colors.orangeTint,
-                }}
-              />
-            )}
-            {compactButton}
-            {contextUsage && contextUsage.size > 0 && props.onContext && (
-              <ContextRing
-                {...contextUsage}
-                canCompact={props.canCompact}
-                threshold={props.threshold}
-                showSize={props.showContextSize || local}
-                onPress={props.onContext}
-              />
-            )}
-          </View>
-        )
-      )}
+      {context}
     </>
   );
 }
@@ -359,14 +382,16 @@ type DraftComposerProps = {
   onBlur: () => void;
   onTouchStart: () => void;
   controls: ReactNode;
+  compactControls: { attach: ReactNode; model: ReactNode; trailing: ReactNode };
   documentChat?: { archived?: boolean; readOnlyReason?: string } | null;
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
+const grownChats = new Set<string>();
 const NO_ATTACHMENTS: Attachment[] = [];
 
 function DraftComposer(props: DraftComposerProps) {
-  const { colors } = useTheme();
+  const { colors, settings } = useTheme();
   const composer = useComposer();
   const held = useComposerDrafts();
   const { chatId, start, ultracodeOn, picking, busy, running, offline } = props;
@@ -383,6 +408,10 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const [, setOpened] = useState(0);
+  if (!draft) grownChats.delete(chatId);
+  const grown = grownChats.has(chatId);
+  const compact = settings.composer === "compact";
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
   const renderSurface = (content: ReactNode, suggestions: ReactNode) =>
@@ -459,30 +488,46 @@ function DraftComposer(props: DraftComposerProps) {
       onTouchStart={props.onTouchStart}
       onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
       renderSurface={renderSurface}
-      renderControls={(mic) => (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          {props.controls}
-          {mic}
-          {running && !offline && empty && (
-            <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
-          )}
-          {(offline || !running || !empty) && (
-            <IconButton
-              label={props.sendLabel}
-              icon={ArrowUp01Icon}
-              filled
-              size={36}
-              loading={busy}
-              disabled={sendDisabled}
-              onPress={send}
-              onLongPress={sendStay}
-              longPressLabel="Start in a new worktree, stay here"
-            />
-          )}
-        </View>
-      )}
+      pill={
+        compact
+          ? {
+              leading: props.compactControls.attach,
+              renderTrailing: (mic) => actions(grown ? props.compactControls.trailing : props.compactControls.model, mic),
+              stacked: grown,
+              onWrap: () => {
+                if (!draft || grown) return;
+                grownChats.add(chatId);
+                setOpened((count) => count + 1);
+              },
+            }
+          : undefined
+      }
+      renderControls={(mic) => (compact ? null : actions(props.controls, mic))}
     />
   );
+
+  function actions(controls: ReactNode, mic: ReactNode) {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+        {controls}
+        {mic}
+        {running && !offline && empty && <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />}
+        {(offline || !running || !empty) && (
+          <IconButton
+            label={props.sendLabel}
+            icon={ArrowUp01Icon}
+            filled
+            size={36}
+            loading={busy}
+            disabled={sendDisabled}
+            onPress={send}
+            onLongPress={sendStay}
+            longPressLabel="Start in a new worktree, stay here"
+          />
+        )}
+      </View>
+    );
+  }
 }
 
 type ChatComposerDockProps = {
@@ -521,7 +566,7 @@ type ChatComposerDockProps = {
   start: boolean;
   trayTarget: OfflineTrayTarget;
   tray: ReactNode;
-  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "renderTray">;
+  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "compactControls" | "renderTray">;
   controls: ComposerControlsProps;
   settle?: SettleActions;
 };
@@ -676,6 +721,11 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
                   chatId={chatId}
                   start={props.start}
                   controls={<ComposerControls {...props.controls} />}
+                  compactControls={{
+                    attach: <ComposerControls {...props.controls} part="attach" />,
+                    model: <ComposerControls {...props.controls} part="model" />,
+                    trailing: <ComposerControls {...props.controls} part="trailing" />,
+                  }}
                   documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
                   renderTray={renderTray}
                 />

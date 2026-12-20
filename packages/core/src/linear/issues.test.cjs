@@ -63,6 +63,156 @@ test("with no query the list is the issues assigned to me, started or unstarted,
   assert.match(linear.calls[0].document, /type: \{ in: \["started", "unstarted"\] \}/);
 });
 
+test("Today follows every open assignment page, deduplicates across pages and leaves the picker alone", async () => {
+  const linear = fakeLinear({
+    answer: (document, { after }) => {
+      if (!document.includes("query Today")) return { viewer: { assignedIssues: { nodes: [node("ENG-2")] } } };
+      assert.match(document, /"triage", "backlog", "unstarted", "started"/);
+      const nodes = Array.from({ length: 50 }, (_, i) => node(`ENG-${Number(after) + i}`, { project: { name: "Milagre" } }));
+      return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo: { hasNextPage: after !== "98", endCursor: String(Number(after) + 49) } } } };
+    },
+  });
+  const service = createLinearIssues({ linear });
+  const { issues } = await service.list("", { today: true });
+  assert.equal(issues.length, 148);
+  assert.equal(issues.at(-1).projectName, "Milagre");
+  assert.equal((await service.list()).issues.length, 1);
+  assert.equal((await service.list("", { today: true })).issues.length, 148);
+  assert.equal(linear.calls.length, 4);
+});
+
+test("Today shares simultaneous reads and reconciles resumed assignments before certifying a total", async () => {
+  for (const change of ["unchanged", "closed", "reassigned"]) {
+    const issues = Array.from({ length: 1700 }, (_, i) => node(`ENG-${i}`));
+    const linear = fakeLinear({
+      answer: (document, { after }) => {
+        const start = Number(after);
+        const members = document.includes("query TodayMembers");
+        const end = start + (members ? 250 : 50);
+        const slice = issues.slice(start, end);
+        const nodes = members ? slice.map(({ url }) => ({ url })) : slice;
+        const pageInfo = { hasNextPage: end < issues.length, endCursor: String(end) };
+        return { viewer: { email: "v@x", assignedIssues: { nodes, pageInfo } } };
+      },
+    });
+    let at = 0;
+    const service = createLinearIssues({ linear, now: () => at });
+    const read = (fresh = false) => service.list("", { today: true, fresh });
+    const [first, shared] = await Promise.all([read(), read(true)]);
+    assert.equal(linear.calls.length, 32);
+    assert.equal(first.today, false);
+    assert.equal(first.issues.length, 1600);
+    assert.deepEqual(shared, first);
+    at = 120_000;
+    if (change === "closed") issues.splice(5, 1);
+    if (change === "reassigned") issues.splice(5, 1, node("NEW-1"));
+    const [result, other] = await Promise.all([read(), read()]);
+    assert.deepEqual(result, other);
+    assert.equal(linear.calls.length, 41);
+    assert.equal(
+      result.issues.some((issue) => issue.key === "ENG-5"),
+      change === "unchanged",
+    );
+    assert.equal(result.today, change === "unchanged");
+    if (result.today) {
+      assert.equal(result.issues.length, 1700);
+      assert.deepEqual(await read(), result);
+      assert.equal(linear.calls.length, 41);
+    }
+  }
+});
+
+test("Today rechecks earlier membership pages before counting assignments across refreshes", async () => {
+  for (const change of ["unchanged", "closed", "shifted", "deferred"]) {
+    const count = change === "deferred" ? 101 : 66;
+    let closed = false;
+    const page = (after, details = false) => {
+      const index = Number(after);
+      const issue = node(`ENG-${index}`);
+      const nodes = closed && index === 0 ? [] : [details ? issue : { url: issue.url }];
+      const pageInfo = { hasNextPage: index + 1 < count, endCursor: closed && change === "shifted" && index === 0 ? "new" : String(index + 1) };
+      return { nodes, pageInfo };
+    };
+    const linear = fakeLinear({
+      answer: (document, variables) => {
+        const viewer = { email: "v@x" };
+        if (document.includes("query TodayConfirm")) {
+          for (const [key, after] of Object.entries(variables)) {
+            assert.ok(document.includes(`${key}: assignedIssues(first: 250, after: $${key},`));
+            viewer[key] = page(after);
+          }
+        } else viewer.assignedIssues = page(variables.after, document.includes("query Today("));
+        return { viewer };
+      },
+    });
+    const service = createLinearIssues({ linear });
+    const read = () => service.list("", { today: true });
+    for (let i = 1; i <= 4; i++) {
+      assert.equal((await read()).today, false);
+      assert.equal(linear.calls.length, 32 * i);
+      if (i === 3) closed = change === "closed" || change === "shifted";
+    }
+    if (change === "deferred") {
+      for (let i = 0; i < 3; i++) assert.equal((await read()).today, false);
+      assert.equal(linear.calls.length, 202);
+    } else assert.equal(linear.calls.length, 128);
+    const before = linear.calls.length;
+    const verified = await read();
+    assert.equal(verified.today, change !== "shifted");
+    if (verified.today) {
+      assert.equal(
+        verified.issues.some((issue) => issue.key === "ENG-0"),
+        !closed,
+      );
+      assert.equal(verified.issues.length, closed ? count - 1 : count);
+    } else assert.equal(verified.issues.length, count);
+    assert.ok(linear.calls.length - before <= 32);
+    if (count === 66) assert.equal(linear.calls[128].variables.after, "62");
+  }
+});
+
+test("Today isolates overlapping Linear scans when the connected account changes", async () => {
+  const workspaces = [acme];
+  const held = Promise.withResolvers();
+  const result = (email, key) => ({ viewer: { email, assignedIssues: { nodes: [node(key)], pageInfo: { hasNextPage: false } } } });
+  const linear = fakeLinear({ workspaces, answer: () => (workspaces[0] === acme ? held.promise : result("new@x", "ENG-2")) });
+  const service = createLinearIssues({ linear });
+  const read = () => service.list("", { today: true });
+  const old = read();
+  workspaces[0] = { ...acme, viewer: { email: "new@x" } };
+  const current = await read();
+  held.resolve(result("v@x", "ENG-1"));
+  assert.match((await old).error, /account changed/);
+  assert.equal(current.issues[0].key, "ENG-2");
+  assert.deepEqual(await read(), current);
+  assert.equal(linear.calls.length, 2);
+});
+
+test("Today discards a Linear read if an assignment page belongs to another account", async () => {
+  let changed = true;
+  const linear = fakeLinear({
+    answer: (_, { after }) => ({
+      viewer: {
+        email: after && changed ? "other@x" : "v@x",
+        assignedIssues: {
+          nodes: [node(after ? "ENG-2" : "ENG-1")],
+          pageInfo: { hasNextPage: !after, endCursor: "next" },
+        },
+      },
+    }),
+  });
+  const service = createLinearIssues({ linear });
+  const failed = await service.list("", { today: true });
+  assert.match(failed.error, /account changed/);
+  assert.equal(failed.workspace, "acme");
+  assert.deepEqual(failed.workspaces, [{ id: "acme", name: "Acme" }]);
+  changed = false;
+  const result = await service.list("", { today: true });
+  assert.equal(result.today, true);
+  assert.equal(result.issues.length, 2);
+  assert.equal(linear.calls.length, 4);
+});
+
 test("the assigned list is kept for a minute, and fresh reads it again", async () => {
   let clock = 0;
   const linear = fakeLinear({ answer: () => ({ viewer: { assignedIssues: { nodes: [node("ENG-1")] } } }) });

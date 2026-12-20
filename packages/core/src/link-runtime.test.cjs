@@ -999,9 +999,9 @@ test("read-only original and released shared Chats retain checkpoint previews bu
   const side = sides[0];
   const chatId = `${side.project.path}#${side.session.id}`;
   const file = path.join(side.worktree.path, "keep.txt");
-  const wait = require("./agents/test-helpers.cjs").waitUntil;
+  const { waitUntil: wait, pollUntil } = require("./agents/test-helpers.cjs");
   await f.runtime.invoke("chat:send", [{ projectPath: side.project.path, sessionId: side.session.id, body: "Edit", provider: "codex", model: "test" }]);
-  await wait(() => f.created.length === 1);
+  await pollUntil(async () => (await f.runtime.invoke("checkpoint:list", [{ chatId }])).length === 1, { tries: 300, delayMs: 10, message: "No checkpoint" });
   await fs.writeFile(file, "original agent edit");
   finish();
   await f.settle(1);
@@ -1023,7 +1023,11 @@ test("read-only original and released shared Chats retain checkpoint previews bu
   await f.runtime.invoke("link:send", [
     { linkId: shared.linkId, sessionId: 1, operationId: randomUUID(), provider: "codex", model: "test", body: "Shared edit" },
   ]);
-  await wait(() => f.created.length === 2);
+  await pollUntil(async () => (await f.runtime.invoke("checkpoint:list", [{ chatId: sharedId }])).length === 1, {
+    tries: 300,
+    delayMs: 10,
+    message: "No shared checkpoint",
+  });
   await fs.writeFile(file, "shared agent edit");
   finish();
   await f.settle(2);

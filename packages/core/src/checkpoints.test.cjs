@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { createCheckpoints } = require("./checkpoints.cjs");
+const { createCheckpoints, fileOperation, CAPTURE_WORKERS } = require("./checkpoints.cjs");
 async function fixture(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoints-")));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -477,4 +477,69 @@ test("rewinding to a message undoes every later task, each file to before the fi
   const redo = await f.store.preview(f.chatId, result.recoveryId);
   await f.store.restore(f.chatId, { token: redo.token, decisions: decisions(redo), approved: true });
   assert.equal(await f.read("a.txt"), "second edit\n");
+});
+test("a capture waits only on earlier captures of its own or a nested Worktree, and a preview waits for every capture", async (t) => {
+  const held = await fixture(t);
+  const other = await fixture(t);
+  const nested = path.join(held.root, "..nested");
+  await fs.mkdir(nested);
+  execFileSync("git", ["init", "-q", nested]);
+  await fs.appendFile(path.join(held.root, ".git", "info", "exclude"), "..nested/\n");
+  let open, entered;
+  const gate = new Promise((resolve) => (open = resolve));
+  const heldScanning = new Promise((resolve) => (entered = resolve));
+  const scanned = [];
+  const scan = async (request) => {
+    scanned.push(request.root);
+    if (request.root === held.root && scanned.filter((root) => root === held.root).length === 1) {
+      entered();
+      await gate;
+    }
+    return fileOperation(request);
+  };
+  const store = createCheckpoints({ ...held.options, scan });
+  let heldDone = false;
+  const holding = store.begin({ chatId: held.chatId, roots: [held.root] }).finally(() => (heldDone = true));
+  const later = [store.begin({ chatId: `${held.root}#2`, roots: [held.root] }), store.begin({ chatId: `${nested}#1`, roots: [nested] })];
+  const first = await store.begin({ chatId: other.chatId, roots: [other.root] });
+  await store.finish(other.chatId);
+  await heldScanning;
+  assert.equal(heldDone, false);
+  assert.deepEqual(
+    scanned.filter((root) => root !== other.root),
+    [held.root],
+  );
+  let previewed = false;
+  const preview = store.preview(other.chatId, first.id).then(() => (previewed = true));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(previewed, false);
+  open();
+  await holding;
+  await Promise.all(later);
+  await preview;
+});
+test("at most CAPTURE_WORKERS captures run at once, and the next starts once one ends", async (t) => {
+  const repos = [];
+  for (let i = 0; i <= CAPTURE_WORKERS; i++) repos.push(await fixture(t));
+  const gates = new Map(repos.map((repo) => [repo.root, Promise.withResolvers()]));
+  const entered = new Map(repos.map((repo) => [repo.root, Promise.withResolvers()]));
+  const busy = Promise.withResolvers();
+  const scanning = [];
+  const finished = [];
+  const scan = async (request) => {
+    scanning.push(request.root);
+    entered.get(request.root).resolve([...finished]);
+    if (scanning.length === CAPTURE_WORKERS) busy.resolve();
+    await gates.get(request.root).promise;
+    return fileOperation(request);
+  };
+  const store = createCheckpoints({ ...repos[0].options, scan });
+  const begun = repos.map((repo) => store.begin({ chatId: repo.chatId, roots: [repo.root] }).then(() => finished.push(repo.root)));
+  await busy.promise;
+  const [first] = scanning;
+  const last = repos.find((repo) => !scanning.includes(repo.root)).root;
+  gates.get(first).resolve();
+  assert.deepEqual(await entered.get(last).promise, [first]);
+  for (const gate of gates.values()) gate.resolve();
+  await Promise.all(begun);
 });

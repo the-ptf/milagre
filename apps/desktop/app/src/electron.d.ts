@@ -303,7 +303,7 @@ export type RuntimeSnapshot = {
   ports: AgentPorts;
   eventSeq: number;
 };
-export type LinkEndpoint = { project_id: string; worktree_path?: string };
+export type LinkEndpoint = import("@milagre/shared/chat-links").LinkEnd;
 export type ProjectLink = import("@milagre/shared/chat-links").CanvasLink;
 export type CanvasSnapshot = {
   projects: { id: string; path: string; name: string; position: { x: number; y: number } | null; openedAt: string }[];
@@ -613,7 +613,7 @@ export type MilagreBridge = DesktopBridgeBase & {
   /** The Linear switch (Settings › Connectors › Linear) changed, on this Mac or from a phone. */
   onLinearEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
   /** Assigned issues when query is empty, otherwise workspace matches (a key also finds that issue first). Never rejects. */
-  listLinearIssues: (query?: string, options?: { fresh?: boolean; workspace?: string }) => Promise<LinearIssuesResult>;
+  listLinearIssues: (query?: string, options?: { today?: boolean; fresh?: boolean; workspace?: string }) => Promise<LinearIssuesResult>;
   /** Each Worktree's Linear issue by worktree path, for the chips. {} when off, disconnected or on error. */
   readWorktreeLinearIssues: (projectPath: string) => Promise<Record<string, LinearIssue>>;
   /** The Project's open GitHub issues, read with its computer's gh; a search, or a pasted issue link or number, narrows them. Never rejects for gh's reasons: it answers `{ error, code }`. */

@@ -365,6 +365,11 @@ test("triggerText words a webhook trigger", () => {
   assert.equal(triggerText({ kind: "webhook", hookId: "ab12", signed: true }), "Webhook");
 });
 
+test("triggerText words a skill trigger", () => {
+  assert.equal(triggerText({ kind: "skill", name: "review" }), "skill /review");
+  assert.equal(triggerChipText({ kind: "skill", name: "review" }), "Skill /review");
+});
+
 test("triggerText copes with a trigger from a newer version", () => {
   assert.equal(triggerText({ kind: "email" }), "email");
   assert.equal(triggerText(linear("teleport", { team: "MIL" })), "Linear · team MIL");

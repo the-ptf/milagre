@@ -15,4 +15,10 @@ The Steps tab and an open Run draw the same canvas from `@milagre/shared/routine
 
 Rejected: a separate SQLite database for flow Runs. The store's single atomic file already gives each step its transaction, and one place keeps the Runs list, trimming and paired-computer routing as they are. Revisit if flow Runs make `routines.json` large.
 
+**Skill trigger.** A Run starts when a Chat in the Routine's Project sends a message that uses its skill (`/name`); an Angelo Routine listens to every Chat on this computer. Only what was typed counts (`typed` on the turn, matched against the Routines' own skill names), so a Run's own prompt, an Angelo task a Routine started and the turn that continues after a usage limit never start another Run. The message reaches the agent fenced, as `{{skill.text}}`, with `{{skill.name}}`.
+
+Milagre writes the skill itself, at `.agents/skills/<name>/SKILL.md` in the Project, or in the home folder for Angelo, so `/name` completes in the composer. A name any other skill has is refused. The file follows the Routine's name, title and folder and is deleted with it, unless someone edited it: then it is theirs, and Milagre leaves it.
+
+**Loop steps** go back to an earlier step while a field test holds, clearing the state of every step in between. Those steps then act again, which is the one exception to receipts: a Linear comment inside a loop is posted on each pass, while a pull request step still finds the one it opened. No limit is allowed only when every pass reaches an agent, Ask me or Wait for step whichever path its Ifs take; anything else would spin. A Test run goes back once when there is no limit.
+
 Open: no reservation stops two Routines from working the same issue. That needs a contract with the Routines that pick issues today.

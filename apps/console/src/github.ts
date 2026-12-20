@@ -14,6 +14,7 @@ export interface Run {
   title: string;
   workflow: string;
   branch: string;
+  commit: string;
   pullRequest: number | null;
   state: JobState | "approval";
   createdAt: string;
@@ -22,6 +23,7 @@ export interface Run {
 }
 
 export interface Runner {
+  id: number;
   name: string;
   online: boolean;
   busy: boolean;
@@ -48,6 +50,7 @@ interface ApiRun {
   name: string;
   display_title: string;
   head_branch: string | null;
+  head_sha: string;
   status: string;
   conclusion: string | null;
   created_at: string;
@@ -93,6 +96,7 @@ const toRun = (run: ApiRun, jobs: Job[]): Run => ({
   title: run.display_title,
   workflow: run.name,
   branch: run.head_branch ?? "",
+  commit: run.head_sha.slice(0, 7),
   pullRequest: run.pull_requests?.[0]?.number ?? null,
   state: runState(run, jobs),
   createdAt: run.created_at,
@@ -103,8 +107,9 @@ const toRun = (run: ApiRun, jobs: Job[]): Run => ({
 export class GitHubError extends Error {}
 
 export function github(repository: string, token: string, fetcher: typeof fetch = (...args) => fetch(...args)) {
-  async function get<T>(path: string): Promise<T> {
+  async function get<T>(path: string, method = "GET"): Promise<T> {
     const answer = await fetcher(`https://api.github.com/repos/${repository}/actions/${path}`, {
+      method,
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,
@@ -113,15 +118,18 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
       },
     });
     if (!answer.ok) throw new GitHubError(`GitHub answered ${answer.status}`);
-    return (await answer.json()) as T;
+    return (answer.status === 204 ? undefined : await answer.json()) as T;
   }
   const jobsOf = async (run: ApiRun) =>
     (await get<{ jobs: ApiJob[] }>(`runs/${run.id}/jobs?per_page=100`)).jobs.filter((job) => job.conclusion !== "skipped").map(toJob);
   const withJobs = (runs: ApiRun[]) => Promise.all(runs.map(async (run) => toRun(run, await jobsOf(run))));
   return {
     async runners(): Promise<Runner[]> {
-      const { runners } = await get<{ runners: { name: string; status: string; busy: boolean }[] }>("runners?per_page=100");
-      return runners.map(({ name, status, busy }) => ({ name, online: status === "online", busy }));
+      const { runners } = await get<{ runners: { id: number; name: string; status: string; busy: boolean }[] }>("runners?per_page=100");
+      return runners.map(({ id, name, status, busy }) => ({ id, name, online: status === "online", busy }));
+    },
+    async removeRunner(id: number): Promise<void> {
+      await get<void>(`runners/${id}`, "DELETE");
     },
     async activeRuns(): Promise<{ runs: Run[]; more: number }> {
       const runsIn = async (status: string) => (await get<{ workflow_runs: ApiRun[] }>(`runs?per_page=50&status=${status}`)).workflow_runs;
@@ -132,6 +140,10 @@ export function github(repository: string, token: string, fetcher: typeof fetch 
         runs: [...waiting.map((run) => toRun(run, [])), ...(await withJobs(runs.slice(0, RUNS_WITH_JOBS)))],
         more: Math.max(0, runs.length - RUNS_WITH_JOBS),
       };
+    },
+    async registrationToken(): Promise<{ token: string; expiresAt: string }> {
+      const registration = await get<{ token: string; expires_at: string }>("runners/registration-token", "POST");
+      return { token: registration.token, expiresAt: registration.expires_at };
     },
     async latestRuns(workflow: string, count: number): Promise<Run[]> {
       const { workflow_runs } = await get<{ workflow_runs: ApiRun[] }>(`workflows/${workflow}/runs?per_page=${count}`);

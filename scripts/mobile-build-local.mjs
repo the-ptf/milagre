@@ -19,7 +19,8 @@ const USAGE = `Usage: node scripts/mobile-build-local.mjs --platform <ios|androi
 
 Builds a release of apps/mobile on this Mac: expo prebuild --clean, then an App Store IPA (xcodebuild archive and
 -exportArchive, automatic signing for team ${TEAM_ID}) or signed per-ABI APKs and an AAB (gradlew). The build takes
-Hot Updater bundles for the fingerprint in apps/mobile/fingerprint.json.
+Hot Updater bundles for the fingerprint in apps/mobile/fingerprint.json. APP_VARIANT=dev builds Milagre Dev instead
+(app.config.ts): its own bundle id, App Store Connect app and Hot Updater channel dev.
 
   --build-number <n>   default: one past the highest of App Store Connect's builds
   --output <dir>       where the IPA, APKs and AAB go (default: a new temp directory)
@@ -80,18 +81,25 @@ function asc() {
   return { keyId, issuerId, keyPath };
 }
 
-async function buildNumber(credentials) {
+function appConfig() {
+  const config = JSON.parse(output("npx", ["expo", "config", "--json", "--type", "public"]));
+  return { name: config.name, version: config.version, bundleId: config.ios?.bundleIdentifier };
+}
+
+async function buildNumber(credentials, bundleId) {
   if (args["build-number"]) return wholeNumber("--build-number", args["build-number"], 1);
   if (!credentials) stop("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH to number the build after App Store Connect's highest, or pass --build-number.");
   const token = ascToken({ keyId: credentials.keyId, issuerId: credentials.issuerId, privateKeyPem: readFileSync(credentials.keyPath, "utf8") });
-  const latest = await latestBuildNumber({ token });
-  console.error(`App Store Connect's highest build is ${latest}; this one is ${latest + 1}.`);
+  const latest = await latestBuildNumber({ token, bundleId });
+  console.error(`App Store Connect's highest ${bundleId} build is ${latest}; this one is ${latest + 1}.`);
   return latest + 1;
 }
 
 function prebuild(platform) {
   run("npx", ["expo", "prebuild", "--clean", "--no-install", "--platform", platform]);
 }
+
+const appleTools = { env: { ...process.env, PATH: `/usr/bin:${process.env.PATH}` } };
 
 function buildIos({ number, version, work, out, credentials }) {
   const ios = join(mobile, "ios");
@@ -112,29 +120,33 @@ function buildIos({ number, version, work, out, credentials }) {
       ]
     : ["-allowProvisioningUpdates"];
   const archive = join(work, `${scheme}.xcarchive`);
-  run("xcodebuild", [
-    "-workspace",
-    join(ios, workspace),
-    "-scheme",
-    scheme,
-    "-configuration",
-    "Release",
-    "-destination",
-    "generic/platform=iOS",
-    "-archivePath",
-    archive,
-    "-derivedDataPath",
-    join(work, "DerivedData"),
-    ...authentication,
-    `DEVELOPMENT_TEAM=${TEAM_ID}`,
-    `CURRENT_PROJECT_VERSION=${number}`,
-    `MARKETING_VERSION=${version}`,
-    "archive",
-  ]);
+  run(
+    "xcodebuild",
+    [
+      "-workspace",
+      join(ios, workspace),
+      "-scheme",
+      scheme,
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=iOS",
+      "-archivePath",
+      archive,
+      "-derivedDataPath",
+      join(work, "DerivedData"),
+      ...authentication,
+      `DEVELOPMENT_TEAM=${TEAM_ID}`,
+      `CURRENT_PROJECT_VERSION=${number}`,
+      `MARKETING_VERSION=${version}`,
+      "archive",
+    ],
+    appleTools,
+  );
   const options = join(work, "ExportOptions.plist");
   writeFileSync(options, exportOptionsPlist());
   const exported = join(work, "export");
-  run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportPath", exported, "-exportOptionsPlist", options, ...authentication]);
+  run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportPath", exported, "-exportOptionsPlist", options, ...authentication], appleTools);
   const ipa = readdirSync(exported).find((name) => name.endsWith(".ipa"));
   if (!ipa) stop(`xcodebuild -exportArchive wrote no IPA to ${exported}.`);
   const file = join(out, `Milagre-${version}-${number}.ipa`);
@@ -177,7 +189,7 @@ async function main() {
   if (args.help) return console.log(USAGE);
   if (args["number-only"]) {
     absoluteEnv(["ASC_KEY_PATH"]);
-    return console.log(await buildNumber(asc()));
+    return console.log(await buildNumber(asc(), appConfig().bundleId));
   }
   const platform = args.platform;
   if (platform !== "ios" && platform !== "android") stop(USAGE);
@@ -202,13 +214,13 @@ async function main() {
     fingerprint: existsSync(fingerprintFile) ? JSON.parse(readFileSync(fingerprintFile, "utf8")) : null,
     platform,
   });
-  const version = JSON.parse(readFileSync(join(mobile, "app.json"), "utf8")).expo.version;
+  const { name, version, bundleId } = appConfig();
   const commit = output("git", ["rev-parse", "HEAD"]);
-  const number = await buildNumber(credentials);
+  const number = await buildNumber(credentials, bundleId);
   const out = outputDir || mkdtempSync(join(tmpdir(), "milagre-mobile-build-"));
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "milagre-mobile-work-"));
-  console.log(`Building ${platform} ${version} (${number}), fingerprint ${fingerprint.slice(0, 8)}, commit ${commit.slice(0, 8)}.`);
+  console.log(`Building ${name} ${platform} ${version} (${number}), fingerprint ${fingerprint.slice(0, 8)}, commit ${commit.slice(0, 8)}.`);
   try {
     prebuild(platform);
     const files = platform === "ios" ? buildIos({ number, version, work, out, credentials }) : buildAndroid({ number, version, out });

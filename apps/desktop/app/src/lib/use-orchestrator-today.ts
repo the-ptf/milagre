@@ -4,6 +4,11 @@ import type { PullRequestListItem } from "@milagre/shared/pull-request-list";
 import {
   readTodayLinear,
   todayGithub,
+  todayActivity,
+  readTodayPullRequests,
+  todayFeed,
+  type TodayFeed,
+  todayLoading,
   todaySections,
   type TodayGithubIssue,
   type TodayLinearIssue,
@@ -20,39 +25,25 @@ const REFRESH_MS = 2 * 60_000;
 const RETRY_MS = 15_000;
 const local = () => bridgeFor(LOCAL_COMPUTER);
 
-type Sources = { pullRequests: PullRequestListItem[]; linear: TodayLinearIssue[]; github: TodayGithubIssue[] };
+type Sources = { pullRequests?: TodayFeed<PullRequestListItem>; linear?: TodayFeed<TodayLinearIssue>; github?: TodayFeed<TodayGithubIssue> };
 
-/** Open and merged PRs, or null when a read failed, so the last ones stay until a retry reads them. */
-async function readPullRequests(): Promise<PullRequestListItem[] | null> {
-  const read = (state: "open" | "merged") =>
-    local()
-      .listPullRequests({ state })
-      .then(
-        (list) => list?.items ?? [],
-        () => null,
-      );
-  const [open, merged] = await Promise.all([read("open"), read("merged")]);
-  return open && merged ? [...open, ...merged] : null;
-}
+const readLinear = () => readTodayLinear((workspace) => local().listLinearIssues("", { workspace, today: true }));
 
-const readLinear = () => readTodayLinear((workspace) => local().listLinearIssues("", workspace ? { workspace } : {}));
-
-async function readGithub(projects: readonly { path: string; name: string }[]): Promise<TodayGithubIssue[]> {
+async function readGithub(projects: readonly { path: string; name: string }[]): Promise<TodayFeed<TodayGithubIssue>> {
   const reads = await Promise.all(
-    projects.map(async (project) =>
-      todayGithub(
-        await local()
-          .listGithubIssues(project.path, "assignee:@me")
-          .catch(() => null),
-        project,
-      ),
+    projects.map((project) =>
+      local()
+        .listGithubIssues(project.path, "assignee:@me")
+        .catch(() => null),
     ),
   );
-  return reads.flat();
+  const complete = reads.every((result) => result && ("issues" in result || result.code === "issues-off" || result.code === "no-github"));
+  return { items: projects.flatMap((project, i) => todayGithub(reads[i], project)), complete, failure: complete ? undefined : "read" };
 }
 
-function useSources(projects: readonly { path: string; name: string }[]): Sources {
-  const [sources, setSources] = useState<Sources>({ pullRequests: [], linear: [], github: [] });
+function useSources(projects: readonly { path: string; name: string }[]) {
+  const [loading, setLoading] = useState({ pullRequests: true, linear: true, github: true });
+  const [sources, setSources] = useState<Sources>({});
   const projectKey = JSON.stringify(projects.map((project) => [project.path, project.name]));
   useEffect(() => {
     let alive = true;
@@ -61,13 +52,23 @@ function useSources(projects: readonly { path: string; name: string }[]): Source
     const listed: [string, string][] = JSON.parse(projectKey);
     const reload = () => {
       const read = ++reads;
-      void readPullRequests().then((pullRequests) => {
-        if (!alive || read !== reads) return;
-        if (pullRequests) setSources((last) => ({ ...last, pullRequests }));
-        else if (retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
-      });
-      void readLinear().then((linear) => linear && alive && read === reads && setSources((last) => ({ ...last, linear })));
-      void readGithub(listed.map(([path, name]) => ({ path, name }))).then((github) => alive && read === reads && setSources((last) => ({ ...last, github })));
+      setLoading({ pullRequests: true, linear: true, github: true });
+      const finish = (key: keyof Sources) => {
+        if (alive && read === reads) setLoading((last) => ({ ...last, [key]: false }));
+      };
+      void readTodayPullRequests((request) => local().listPullRequests(request), Date.now())
+        .then((pullRequests) => {
+          if (!alive || read !== reads) return;
+          setSources((last) => ({ ...last, pullRequests: todayFeed(last.pullRequests, pullRequests) }));
+          if (pullRequests.failure && retry === undefined) retry = window.setTimeout(() => ((retry = undefined), reload()), RETRY_MS);
+        })
+        .finally(() => finish("pullRequests"));
+      void readLinear()
+        .then((linear) => alive && read === reads && setSources((last) => ({ ...last, linear: todayFeed(last.linear, linear) })))
+        .finally(() => finish("linear"));
+      void readGithub(listed.map(([path, name]) => ({ path, name })))
+        .then((github) => alive && read === reads && setSources((last) => ({ ...last, github: todayFeed(last.github, github) })))
+        .finally(() => finish("github"));
     };
     reload();
     const timer = window.setInterval(reload, REFRESH_MS);
@@ -79,7 +80,7 @@ function useSources(projects: readonly { path: string; name: string }[]): Source
       off?.();
     };
   }, [projectKey]);
-  return sources;
+  return { sources, loading };
 }
 
 /** Today for this computer's Angelo: its Board tasks, this computer's PRs, assigned issues and Angelo's Routines. */
@@ -97,11 +98,34 @@ export function useOrchestratorToday({
   now: number;
 }) {
   useEffect(readOrchestratorProjects, []);
-  const sources = useSources(projects);
-  const { routines } = useRoutines();
+  const { sources, loading } = useSources(projects);
+  const { routines, byComputer } = useRoutines();
   const mine = useMemo(() => routines.filter((routine) => computerOfRoutine(routine) === LOCAL_COMPUTER) as unknown as TodayRoutine[], [routines]);
-  return useMemo(
-    () => todaySections({ tasks: todayTasks(cards), routines: mine, requests: taskRequests(tasks), project, now, ...sources }),
+  const failed = {
+    openOnly: sources.pullRequests?.failure === "open",
+    pullRequests: sources.pullRequests?.complete === false,
+    linear: !project && sources.linear?.complete === false,
+    github: sources.github?.complete === false,
+    routines: Boolean(byComputer[LOCAL_COMPUTER]?.error),
+  };
+  const today = useMemo(
+    () =>
+      todaySections({
+        tasks: todayTasks(cards),
+        routines: mine,
+        requests: taskRequests(tasks),
+        project,
+        now,
+        pullRequests: sources.pullRequests?.items,
+        linear: sources.linear?.items,
+        github: sources.github?.items,
+      }),
     [cards, mine, tasks, project, now, sources],
   );
+  return {
+    today,
+    activity: todayActivity(today.done, project ? null : (sources.linear?.items.length ?? 0), failed),
+    unavailable: todayLoading(failed),
+    loading: todayLoading({ ...loading, routines: !byComputer[LOCAL_COMPUTER] }),
+  };
 }

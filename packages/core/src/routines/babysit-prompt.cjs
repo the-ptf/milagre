@@ -43,7 +43,7 @@ function levelLines(level, onBranch, settings, headBranch, prBranch) {
   return lines;
 }
 
-function babysitPrompt({ settings, event, pr, onBranch, headBranch = null, routineId, worktreeAlias }) {
+function babysitPrompt({ settings, event, pr, onBranch, runner = false, headBranch = null, routineId, worktreeAlias }) {
   const level = effectiveLevel(settings, onBranch);
   const heartbeat = routineId ? `this Heartbeat (${routineId})` : "this Heartbeat";
   const changes = renderRoutinePrompt("{{body}}", { body: event.summary }, { body: `PR #${pr.number} changes` });
@@ -59,7 +59,9 @@ function babysitPrompt({ settings, event, pr, onBranch, headBranch = null, routi
     "Use the skill for each kind of change: a review comment, milagre-address-review; a failing check, milagre-fix-ci; merge conflicts, milagre-resolve-conflicts; a branch behind its base, milagre-update-branch. The level above limits what you do with them.",
     `End every GitHub comment you post with ${BABYSIT_MARKER}`,
     effectiveResolve(settings, level) ? "Resolve a review thread only after you replied on it and pushed the fix." : "Do not resolve review threads.",
-    "Don't merge the PR on your own. If it's ready to merge, ask the user with your question tool; merging works once they answer.",
+    runner || !onBranch
+      ? "Leave merging to the owner. Do not request merge approval."
+      : "Don't merge the PR on your own. If it's ready to merge, ask the user with milagre request_merge_approval using the PR URL in the url field. It merges only on approval.",
   ];
   if (own) {
     lines.push(

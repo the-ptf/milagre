@@ -227,7 +227,7 @@ function SubchatAskRow({
         </button>
         {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
       </span>
-      {request && (
+      {request && !(request.kind === "approval" && request.request.kind === "merge") && (
         <span className="flex flex-wrap gap-1.5 pl-10">
           {request.kind === "approval" ? (
             <>

@@ -22,6 +22,17 @@ test("defaults to stable, persists beta, ignores garbage", (t) => {
   assert.throws(() => store.set("nightly"), /Unknown release channel/);
 });
 
+test("a Windows beta follows beta updates until the user chooses another channel", (t) => {
+  const file = tempFile(t);
+  const options = { file, platform: "win32", version: "0.235.0-beta.1" };
+  assert.equal(createReleaseChannelStore({ ...options, version: "0.235.0" }).get(), "stable");
+  assert.equal(createReleaseChannelStore({ ...options, platform: "darwin" }).get(), "stable");
+  const installed = createReleaseChannelStore(options);
+  assert.equal(installed.get(), "beta");
+  installed.set("stable");
+  assert.equal(createReleaseChannelStore(options).get(), "stable");
+});
+
 function fakeUpdater() {
   const updater = { feeds: [] };
   updater.setFeedURL = (options) => updater.feeds.push(options);

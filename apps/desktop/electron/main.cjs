@@ -5,6 +5,7 @@ const { createEditorOpener } = require("./editor-open.cjs");
 const { createHostMethods } = require("./host-methods.cjs");
 const { createMainWindow } = require("./main-window.cjs");
 const { registerQuitFlow } = require("./quit-flow.cjs");
+const { registerHaptics } = require("./haptics.cjs");
 const {
   app,
   clipboard,
@@ -274,7 +275,7 @@ async function startDesktop() {
     loaded.logger = updateLog.logger;
     return loaded;
   });
-  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json") });
+  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json"), version: app.getVersion() });
   const updates = createAppUpdates({
     updater,
     enabled: app.isPackaged,
@@ -726,6 +727,7 @@ async function startDesktop() {
     },
   });
 }
+registerHaptics(electron.ipcMain);
 void startDesktop().catch((error) => {
   console.error("Milagre could not start:", error);
   void app.whenReady().then(() => {

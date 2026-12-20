@@ -29,7 +29,7 @@ Run lint and typecheck before declaring any task done.
 
 ## Shipping: OTA updates, native changes on a release branch
 
-Changes ship as [Hot Updater](https://hot-updater.dev) bundles on channel `testflight` to the build people already have, served from `updates.milagre.cloud`. The update strategy is `fingerprint`: a bundle only reaches builds whose native fingerprint matches the committed `fingerprint.json`. The whole flow, release branches and bundle signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
+Changes ship as [Hot Updater](https://hot-updater.dev) bundles on channel `testflight` to the build people already have, served from `updates.milagre.cloud`. Milagre Dev, the internal app (`APP_VARIANT=dev`, `app.config.ts`), takes channel `dev` instead. The update strategy is `fingerprint`: a bundle only reaches builds whose native fingerprint matches the committed `fingerprint.json`. The whole flow, release branches and bundle signing included, is in [docs/agents/release.md](../../docs/agents/release.md#phone-app).
 
 Before you write a change, and again before you publish:
 
@@ -39,17 +39,17 @@ Before you write a change, and again before you publish:
 
 Config plugins are not in Hot Updater's fingerprint. A change to a plugin or a native `app.json` field still needs a new build, even when `fingerprint.json` stays the same.
 
-A new native build ships through the **Mobile release** GitHub Action from `main` or a `release/native-*` branch (iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release, arm64-v8a served by the site). Every run waits for a maintainer's approval on the `mobile-release` environment; never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
+A new native build ships through the **Mobile release** GitHub Action, built on one of our build computers, from `main` or a `release/native-*` branch (iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release, arm64-v8a served by the site). It starts as soon as it is dispatched, with no approval step, so never dispatch it, or Mobile OTA, without the user's go-ahead. The day a release branch's build ships, that branch merges back into `main` in a PR with the `native-build-approved` label, and `main` takes over its OTA updates.
 
 `npm run update:testflight -- --platform ios --message "<what changed>"` from a clean checkout is the local fallback. It signs the bundle with the key in `~/.private_keys/hot-updater/` and reads the Cloudflare credentials from `~/.private_keys/hot-updater.env`. In CI both are secrets on the `mobile-ota` environment. Never read, print or commit them.
 
-Google Play takes an app bundle, not the APK: the `play` build profile makes one (`npx eas-cli@latest build --platform android --profile play`), and the `play` submit profile sends it to the internal testing track as a draft (`npx eas-cli@latest submit --platform android --profile play`), using the Google service account key stored in the project's EAS credentials. It is a new native build like any other, so it needs the same approval. The Hot Updater plugin bakes channel `testflight` into every build, so the Play app takes the same OTA updates as the APK and the TestFlight build.
+Google Play takes an app bundle, not the APK: every Android run of Mobile release keeps one as a 14-day run artifact, and the `play` submit profile sends it to the internal testing track as a draft (`npx eas-cli@latest submit --platform android --profile play --path <aab>`), using the Google service account key stored in the project's EAS credentials. Sending it needs the same approval as a build. The Hot Updater plugin bakes channel `testflight` into every build, so the Play app takes the same OTA updates as the APK and the TestFlight build.
 
 CI runs the same check as the `Mobile fingerprint` check: it fails when `fingerprint.json` is stale, and a PR into `main` fails when the hash changes without the `native-build-approved` label; a PR into `release/native-*` passes.
 
 Run EAS CLI as `npx eas-cli@latest <command>` and substitute that for bare `eas` in docs examples. Docs: https://docs.expo.dev/eas/index.md
 
-**Mobile release (local)** (`mobile-release-local.yml`) makes the same native build on the maintainer's MacBook Pro runner and runs alongside Mobile release until the first local build ships. It builds only a branch on Hot Updater whose `fingerprint.json` is current, so it refuses `main` until `release/native-1` merges back; OTA updates through Hot Updater land with that merge-back. The same approval rule applies: never dispatch it or run `scripts/mobile-build-local.mjs` yourself. See [docs/agents/release.md](../../docs/agents/release.md#local-native-builds).
+Mobile release builds on our build computers (`scripts/mobile-build-local.mjs`), not on EAS's servers, and only when `fingerprint.json` is current. Never run that script yourself. See [docs/agents/release.md](../../docs/agents/release.md#native-builds).
 
 ## Rules
 

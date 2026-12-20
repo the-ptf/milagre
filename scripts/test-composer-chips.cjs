@@ -523,6 +523,30 @@ async function browserChecks() {
     await draftIs("");
     console.log("PASS: Down from before a chip in a wrapped recalled prompt moves the caret, and recalls only from the bottom row");
 
+    await evaluate(`(() => {
+      const settings = JSON.parse(localStorage.getItem('milagre-settings'));
+      localStorage.setItem('milagre-settings', JSON.stringify({ ...settings, appearance: { ...settings.appearance, composer: 'compact' } }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'milagre-settings' }));
+    })()`);
+    const compact = `document.querySelector('.promptbar-surface').hasAttribute('data-compact')`;
+    const oneRow = `(() => { const field = ${editor}.getBoundingClientRect(); const send = document.querySelector('[data-composer-submit]').getBoundingClientRect(); return field.top < send.bottom && send.top < field.bottom; })()`;
+    await waitFor(compact, "the compact composer");
+    assert.equal(await evaluate(oneRow), true, "the compact prompt shares a row with Send");
+    await typeText("short");
+    await draftIs("short");
+    assert.equal(await evaluate(compact), true, "a one-line draft keeps the compact row");
+    await evaluate(`${editor}.value = ${JSON.stringify("words that wrap ".repeat(30).trim())}`);
+    await waitFor(`!(${compact})`, "the composer opening once the prompt wraps");
+    assert.equal(await evaluate(oneRow), false, "the opened composer puts the prompt above its controls");
+    await evaluate(`${editor}.value = "short"`);
+    await draftIs("short");
+    await delay(150);
+    assert.equal(await evaluate(compact), false, "a draft that fits again keeps the composer open");
+    await evaluate(`${editor}.value = ""`);
+    await waitFor(compact, "the composer closing when the draft is empty");
+    await screenshot("composer-compact");
+    console.log("PASS: the compact composer stays on one row until the prompt wraps, then stays open until the draft is empty");
+
     assert.deepEqual(errors, []);
     app.exit(0);
   } catch (error) {

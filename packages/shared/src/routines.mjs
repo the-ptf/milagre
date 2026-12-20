@@ -4,6 +4,9 @@ import { computerOfKey, isLinkScopeKey, qualifyKey } from "./chat-scopes.mjs";
 
 const SUMMARY_LIMIT = 80;
 
+/** A skill Milagre may create for a Routine: the name is also a folder on macOS, Windows and Linux. */
+export const ROUTINE_SKILL_NAME = /^[a-zA-Z0-9](?:[\w.-]{0,62}[\w-])?$/;
+
 /**
  * The divider a message stands for, or null. A Linear Run's first message (the issue card with `routine`) reads as the
  * same divider.
@@ -190,6 +193,8 @@ export function triggerText(trigger) {
       return linearText(trigger);
     case "webhook":
       return "Webhook";
+    case "skill":
+      return `skill /${trigger.name}`;
     case "pull-request":
       return `PR #${trigger.number}`;
     default:

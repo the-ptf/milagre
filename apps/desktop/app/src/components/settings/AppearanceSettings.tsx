@@ -12,6 +12,7 @@ import {
   CHAT_SIZES,
   CHAT_WIDTHS,
   CODE_SIZES,
+  COMPOSER_STYLES,
   DIFF_PAIRS,
   clampChatWidth,
   MONO_FONTS,
@@ -345,6 +346,16 @@ export function AppearanceSettings() {
                 }))}
               />
             </div>
+          </Row>
+          <Row label="Composer" description="Compact keeps the prompt on one row until it wraps." preview={preview.row("chat")}>
+            <Select
+              label="Composer"
+              width={200}
+              value={appearance.composer}
+              onChange={(composer) => change("chat", { composer })}
+              onOpenChange={preview.menu("chat")}
+              options={COMPOSER_STYLES.map((style) => ({ value: style.id, label: style.label }))}
+            />
           </Row>
           <Row label="Provider icons" description="Original colors, or black and white to match the mode." preview={preview.row("ui")}>
             <Select

@@ -349,6 +349,12 @@ class SessionManager {
     return Boolean(this.sessions.get(chatId)?.session.turnActive);
   }
 
+  busyChats() {
+    const busy = [];
+    for (const [chatId, entry] of this.sessions) if (!entry.session.closed && (entry.session.turnActive || busyWithoutTurn(entry))) busy.push(chatId);
+    return busy;
+  }
+
   async setPermissionMode(chatId, mode) {
     if (!PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
     await this.sessions.get(chatId)?.session.setPermissionMode(mode);

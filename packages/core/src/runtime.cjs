@@ -196,11 +196,7 @@ function createRuntime(options) {
     terminals,
   } = toolServices;
   const searchFiles = createFileSearch();
-  const worktreePaths = (chatId) =>
-    chatWorktrees(chatId).then(
-      (worktrees) => worktrees.map((worktree) => worktree.path),
-      () => [],
-    );
+  const worktreePaths = async (chatId) => (await chatWorktrees(chatId).catch(() => [])).map(({ path }) => path);
   const environmentReady =
     options.environmentReady ??
     loadLoginEnvironment().then(
@@ -433,6 +429,7 @@ function createRuntime(options) {
   let subchatEscalation = null;
   function publishAgentEvent(chatId, event, state, seq) {
     if (state) limitResume?.trackState(projectOfKey(chatId), state);
+    mergeApproval.observe(chatId, event);
     if (event.limitResumeAborted) {
       void track(() => checkpoints.discard(chatId, event.messageId), background).catch((error) =>
         console.warn("Milagre couldn't discard a cancelled continuation's checkpoint:", error.message),
@@ -446,8 +443,7 @@ function createRuntime(options) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
       );
-      secrets?.chatSecrets.cancel(chatId);
-      bugReports?.cancel(chatId);
+      for (const service of [secrets?.chatSecrets, bugReports]) service?.cancel(chatId);
     }
     options.observeAgentEvent?.(chatId, event);
     subchatEscalation?.observe(chatId, event);
@@ -525,7 +521,6 @@ function createRuntime(options) {
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };
     if (cli.problem) return chats.receive(request.chatId, failedWith(cli.problem)).then(() => ({ turnId: null, steered: false }));
-    if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
       const setup = await worktreeSetups.beforeTurn(request.chatId, cwd, request.toolGate);
@@ -553,6 +548,7 @@ function createRuntime(options) {
         await chats.receive(request.chatId, { type: "turn-cancelled" });
         return { turnId: null, steered: false, cancelled: true };
       }
+      if (request.typed) routines?.noteSkillUses({ chatId: request.chatId, messageId: request.messageId, text: request.typed });
       const started = await agents.startTurn({
         ...request,
         prompt: text,
@@ -772,7 +768,7 @@ function createRuntime(options) {
     worktreeRoot,
     chatsHome,
     projectRegistry: () => projectRegistry(),
-    chats,
+    busyChats: () => [...chats.busyChats(), ...agents.busyChats()],
     scopeStates,
     heldState,
     routines: () => routines,
@@ -960,6 +956,7 @@ function createRuntime(options) {
     changing: (folder) => canvasChatModes.changing(folder),
   });
 
+  const mergeApproval = require("./merge-approval.cjs").createMergeApproval({ chatWorktrees, chats, agents });
   const {
     stopChat,
     respondPermission,
@@ -1019,6 +1016,7 @@ function createRuntime(options) {
     bugReports: () => bugReports,
     canvasChatModes: () => canvasChatModes,
     chatSecrets: () => secrets?.chatSecrets,
+    mergeApproval,
     chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
@@ -1052,8 +1050,8 @@ function createRuntime(options) {
     (registryStore ??= createProjectRegistry(path.join(dataDir, "project-registry.json"), options.registryRoots ? { roots: options.registryRoots } : {}));
   const projectWorktreePaths = async (project) => [project.id, (await registeredWorktrees(project)).map((worktree) => worktree.path)];
   const canvasActiveWorktrees = async () => Object.fromEntries(await Promise.all((await projectRegistry().list()).map(projectWorktreePaths)));
-  async function pruneLinks(active) {
-    const removed = await projectRegistry().pruneLinks(active ?? (await canvasActiveWorktrees()));
+  async function pruneLinks(active, { drop } = {}) {
+    const removed = drop ? await drop(projectRegistry()) : await projectRegistry().pruneLinks(active ?? (await canvasActiveWorktrees()));
     for (const link of removed) await linked.linkRemoved(link.id);
     if (removed.length) await linksChanged();
   }
@@ -1082,10 +1080,7 @@ function createRuntime(options) {
     await linkedState(projectPath);
     return chatIds ? scopeStates.chatMessages(projectPath, chatIds) : scopeStates.allMessages(projectPath);
   };
-  const planTools = require("./chat-plan-tools.cjs").createChatPlanTools({
-    read: (chatId) => chats.plan(chatId),
-    update: (chatId, change) => chats.updatePlan(chatId, change),
-  });
+  const planTools = require("./chat-plan-tools.cjs").chatPlans(chats);
   secrets = createSecretsWiring({ dataDir, commands, chats, scopeStates, options, mcp: () => localMcp });
   bugReports = require("./runtime/bug-reports-wiring.cjs").createBugReportsForRuntime({
     chats,
@@ -1148,6 +1143,7 @@ function createRuntime(options) {
       (await advisorStore.read(chatId)).some((record) => record.completions?.some((result) => ["pending", "sending"].includes(result.delivery))),
     extraTools: (chatId, context) => [
       ...planTools.definitions(chatId),
+      mergeApproval.tool(chatId),
       ...validation.tools(chatId),
       ...(autopilot?.tools(chatId) ?? []),
       ...secrets.tools(chatId),
@@ -1285,7 +1281,7 @@ function createRuntime(options) {
   commands.handle("delegation:receive", (_event, request) => linked.hosted.receive(request));
   commands.handle("delegation:reports", (_event, request) => linked.hosted.reports(request));
   commands.handle("delegation:collected", (_event, request) => linked.hosted.collected(request));
-  require("./runtime/remote-delegation.cjs").followRemoteDelegations(remoteComputers, linked);
+  require("./runtime/remote-delegation.cjs").followRemoteDelegations(remoteComputers, linked, (drop) => pruneLinks(undefined, { drop }));
   commands.handle("chat:detach", (_event, projectPath, sessionId) => {
     if (typeof projectPath !== "string" || !Number.isSafeInteger(sessionId)) throw new Error("Choose a Chat to detach.");
     return linked.detach(`${projectPath}#${sessionId}`);
