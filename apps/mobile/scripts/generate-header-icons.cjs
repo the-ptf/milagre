@@ -1,11 +1,11 @@
-// Rasterize the Chat header's Hugeicons to local PNG assets the native iOS header buttons can load
+// Rasterize the Chat header's and Chats list's Hugeicons to local PNG assets the native iOS header buttons can load
 // synchronously, so they keep one shared capsule instead of each sitting in its own glass circle.
 // Run: node apps/mobile/scripts/generate-header-icons.cjs
 const { Buffer } = require("node:buffer");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { GitPullRequestIcon, PaintBoardIcon, File01Icon, Globe02Icon, MoreHorizontalIcon } = require("@hugeicons/core-free-icons");
+const { GitPullRequestIcon, PaintBoardIcon, File01Icon, Globe02Icon, MoreHorizontalIcon, FilterIcon } = require("@hugeicons/core-free-icons");
 
 const ICONS = {
   pr: GitPullRequestIcon,
@@ -13,6 +13,7 @@ const ICONS = {
   artifact: File01Icon,
   browser: Globe02Icon,
   ellipsis: MoreHorizontalIcon,
+  filter: FilterIcon,
 };
 
 const SIZES = [
