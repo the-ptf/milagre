@@ -91,7 +91,7 @@ export const computerChatDisk = {
   writeProject: (host: SavedHost, value: Snapshot) => write(host, "project", value),
 };
 
-export type UnconfirmedProject = { snapshot: Snapshot; opening: Promise<Snapshot> | null; chatId: number };
+export type UnconfirmedProject = { snapshot: Snapshot; opening: Promise<Snapshot> | null; chatId: number | undefined };
 
 export function usePhoneChatCache(client: Client | null, hosts: SavedHost[], snapshot: Snapshot | null, unconfirmed: { current: UnconfirmedProject | null }) {
   const projectPath = snapshot?.project.path;

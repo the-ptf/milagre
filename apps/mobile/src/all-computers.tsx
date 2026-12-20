@@ -1,32 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
-import { createAllComputersStore, type HostView, type ViewPolicy } from "./all-computers-store";
+import { type HostView, type ViewPolicy } from "./all-computers-store";
 import { listArchivedChats } from "./chat-list-archived";
-import { setChatPagesForeground, warmChatPages } from "./chat-pages";
-import { computerChatDisk } from "./computer-chat-disk";
-import { createClient } from "./client";
-import { savedChatDefaults, savedFoldedProjects, savedHiddenProjects, savedProjectOrder, useChatDefaultsVersion } from "./hosts-native";
+import { savedChatDefaults, savedFoldedProjects, savedHiddenProjects, useChatDefaultsVersion } from "./hosts-native";
 import type { SavedHost } from "./hosts-store";
 import { newChatProjects, noProjectChoice, type NewChatProject, type NoProjectChoice } from "./new-chat-project";
 import type { Client, RecentProject } from "./client";
-import { relayRuntime } from "./relay-native";
+import { allComputers } from "./computers-native";
 import { useSession } from "./session";
 
-export const allComputers = createAllComputersStore({
-  createClient: (host) => createClient(host, fetch, 10000, relayRuntime),
-  applyProjects: async (hostId, projects) => savedProjectOrder.apply(hostId, await savedHiddenProjects.apply(hostId, projects)),
-  disk: computerChatDisk,
-  now: Date.now,
-  random: Math.random,
-  setTimer: (run, ms) => setTimeout(run, ms),
-  clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-  warm: (client, chats, limit) =>
-    client.chatMessages ? warmChatPages({ url: client.url, chatMessages: client.chatMessages }, chats, limit) : Promise.resolve(),
-});
-AppState.addEventListener("change", (state) => {
-  allComputers.setForeground(state === "active");
-  setChatPagesForeground(state === "active");
-});
+export { allComputers };
 
 let foldVersion = 0;
 savedFoldedProjects.subscribe(() => foldVersion++);

@@ -256,8 +256,12 @@ test("a computer's five most recent Chats are copied to the phone, skipping curr
   assert.deepEqual(reads, [3, 4, 5]);
   assert.equal(limited, 3, "every read goes through the computer's request limit");
   assert.deepEqual(writes, ["test://warm|/p#3", "test://warm|/p#4", "test://warm|/p#5"]);
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#2")), [20], "the disk copy is ready for the first render");
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#3")), [30], "the fetched window is ready too");
   await warmChatPages(client, chats);
   assert.deepEqual(reads, [3, 4, 5], "each Chat is copied once");
+  await warmChatPages({ ...client, chatMessages: async () => page([30, 31]) }, [{ projectPath: "/p", chatId: 3, lastAt: 101, lastId: 31 }]);
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#3")), [30, 31], "new activity replaces an inactive window before the next open");
   setChatPageDisk(null);
 });
 
