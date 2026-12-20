@@ -272,6 +272,43 @@ test("Fleet supplies the PR scope and rechecks it before returning a list", asyn
   );
 });
 
+test("a picture sends through Fleet even when a different shared Project is unopened", async (t) => {
+  const fs = require("node:fs/promises");
+  const project = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-picture-"));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
+  const closed = project + "-closed";
+  const policy = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project, closed] }));
+  const reads = [];
+  const invoke = async (method, [arg]) => {
+    if (method === "attachment:upload") return { file: { path: project + "-" + arg.name } };
+    if (method === "project:worktree-paths") {
+      reads.push(arg);
+      if (arg === closed) throw new Error("Open the project before reading its worktrees.");
+      return [project];
+    }
+    assert.ok(["chat:send", "link:send", "chat:edit"].includes(method));
+    return arg;
+  };
+  const upload = { projectPath: project, name: "picture.png", base64: "AAAA" };
+  const image = (await policy.upload(upload, invoke)).file;
+  const send = (files) => policy.call("chat:send", [{ projectPath: project, sessionId: 1, body: "", images: [image], files }], invoke);
+  assert.deepEqual((await send([])).images, [image]);
+  const desktop = (await policy.call("attachment:upload", [{ ...upload, name: "desktop.png" }], invoke)).file;
+  const edit = { projectPath: project, sessionId: 1, images: [desktop] };
+  assert.deepEqual((await policy.call("chat:edit", [edit], invoke)).images, [desktop]);
+  const linkId = "11111111-1111-1111-1111-111111111111";
+  const linked = (await policy.upload({ ...upload, projectPath: "milagre-link:" + linkId, name: "link.png" }, invoke)).file;
+  const link = (images) => policy.call("link:send", [{ linkId, images }], invoke);
+  assert.deepEqual((await link([linked])).images, [linked]);
+  assert.deepEqual(reads, []);
+  await assert.rejects(link([image]), { status: 403 });
+  const file = path.join(project, "notes.txt");
+  await fs.writeFile(file, "notes");
+  assert.deepEqual((await send([file])).files, [file]);
+  await assert.rejects(send([__filename]), { status: 403 });
+  await assert.rejects(policy.call("project:files", [project], invoke), /Open the project before reading its worktrees/);
+});
+
 test("full Fleet access matches a direct pairing outside the Projects a computer keeps; chats-only stays limited", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));

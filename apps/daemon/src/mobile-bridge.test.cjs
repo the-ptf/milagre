@@ -2127,9 +2127,9 @@ test("completed usage reads notify Project and Project-less phone views", async 
   assert.equal(projectPhone.messages.filter((type) => type === "usage").length, 1);
 });
 
-test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use image references", async (t) => {
-  const { project, request, rpc } = await fixture(t);
-  await rpc("project:open", [project]);
+test("a phone uploads a large picture to a known but unopened Project and sends it by reference", async (t) => {
+  const { project, dataDir, request, rpc } = await fixture(t);
+  await fs.writeFile(path.join(dataDir, "recent-projects.json"), JSON.stringify([{ path: project, name: "project" }]));
   const { uploadAttachment } = require("@milagre/shared/attachment-upload");
   const bytes = Buffer.alloc(6 * 1024 * 1024, 0);
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);

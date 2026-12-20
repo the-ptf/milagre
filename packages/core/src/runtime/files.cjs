@@ -35,8 +35,11 @@ function createFiles({
     upload: (request, staged) => mobileUploads.upload(request, staged),
   });
   commands.handle("attachment:upload", async (context, request) => {
-    if (request?.projectPath !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(request?.projectPath))
-      throw new Error("Open the Project or Link before uploading files.");
+    const owner = request?.projectPath;
+    if (owner !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(owner)) {
+      if (typeof owner !== "string" || !path.isAbsolute(owner)) throw new Error("Open the Project or Link before uploading files.");
+      await commands.invoke("project:read", [owner, { state: false }]);
+    }
     try {
       return { file: await attachmentTransfers.receive(request, context?.peerKey ?? phoneOf(request) ?? context?.clientId) };
     } catch (error) {

@@ -1,5 +1,5 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
-const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
 const { peerPolicy } = require("./peer-policy.cjs");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
@@ -26,9 +26,18 @@ const scopedRoutes = new Set(["/snapshot", "/chat-messages", "/message", "/runs"
 const allScopeRoutes = new Set(["/search-all", "/attention", "/inbox", "/live"]);
 const filePath = require("node:path");
 const fs = require("node:fs/promises");
-async function sharedRoots(projects, invoke) {
-  const worktrees = await Promise.all(projects.map((p) => invoke("project:worktree-paths", [p])));
-  return [...new Set([...projects, ...worktrees.flat()])];
+async function sharedRoots(projects, invoke, { skipUnopened = false } = {}) {
+  const roots = await Promise.all(
+    projects.map(async (project) => {
+      try {
+        return [project, ...(await invoke("project:worktree-paths", [project]))];
+      } catch (error) {
+        if (skipUnopened && error.message === "Open the project before reading its worktrees.") return [];
+        throw error;
+      }
+    }),
+  );
+  return [...new Set(roots.flat())];
 }
 async function projectFile(method, args, invoke, projects) {
   const roots = await sharedRoots(projects, invoke);
@@ -123,15 +132,16 @@ function createFleetPolicy(access, pullRequests, notify) {
       runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => shares(projectOfKey(key)))),
     };
   }
-  async function attachments(request, permission, invoke) {
+  async function attachments(request, permission, invoke, scope = request.projectPath) {
     if (permission.access !== "full") return { files: [], images: [] };
     const files = Array.isArray(request.files) ? request.files : [];
     const images = Array.isArray(request.images) ? request.images : [];
-    const roots = files.length || images.length ? await sharedRoots(permission.projects, invoke) : [];
+    let roots;
     async function allowed(path) {
       if (typeof path !== "string" || !filePath.isAbsolute(path)) refused();
-      if (uploads.get(path) === request.projectPath) return;
+      if (uploads.get(path) === scope) return;
       const data = await fs.realpath(path).catch(() => refused());
+      roots ??= await sharedRoots(permission.projects, invoke, { skipUnopened: true });
       if (!(await within(roots, data))) refused();
     }
     for (const file of files) await allowed(file);
@@ -174,8 +184,9 @@ function createFleetPolicy(access, pullRequests, notify) {
   }
   async function confineAttachments(method, args, invoke, permission) {
     const request = args[0] ?? {};
-    if (method === "chat:edit") requireProject(request.projectPath);
-    return invoke(method, [{ ...request, ...(await attachments(request, permission, invoke)) }, ...args.slice(1)]);
+    const scope = method === "link:send" ? scopeKey({ kind: "link", linkId: request.linkId }) : request.projectPath;
+    requireProject(scope);
+    return invoke(method, [{ ...request, ...(await attachments(request, permission, invoke, scope)) }, ...args.slice(1)]);
   }
   async function upload(request, invoke) {
     if (grant().access !== "full") refused();
@@ -258,6 +269,7 @@ function createFleetPolicy(access, pullRequests, notify) {
       requireProject(projectPath);
       return invoke(method, [{ projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue }]);
     }
+    if (method === "attachment:upload") return upload(args[0], invoke);
     if (method === "media:read") return invoke(method, [{ ...args[0], path: await media(args[0]?.scope, args[0]?.path, invoke) }]);
     if (["browser:frame", "browser:status", "browser:close", "browser:input", "browser:control"].includes(method)) {
       const id = args[0]?.viewerId;
