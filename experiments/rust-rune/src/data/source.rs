@@ -249,6 +249,14 @@ pub trait DataSource: Send + Sync + 'static {
     /// Keeps the sidebar's choices for the next launch.
     fn save_sidebar_prefs(&self, _prefs: serde_json::Value) {}
 
+    /// The starred models this device kept (`milagre.modelPins`), as `provider:id` keys.
+    fn model_pins(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Keeps the starred models.
+    fn save_model_pins(&self, _pins: serde_json::Value) {}
+
     /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
 

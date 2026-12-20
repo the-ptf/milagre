@@ -9,6 +9,7 @@
 
 mod actions;
 pub mod attachments;
+mod babysit;
 mod bar;
 pub mod btw;
 pub mod catalog;
@@ -140,16 +141,7 @@ impl ChatRef {
     }
 }
 
-/// The model picker's own state: the provider tab it shows, its search, the row the arrow keys reached, the effort
-/// slider's drag and the permissions menu.
-#[derive(Clone, Debug, Default)]
-pub struct PickerState {
-    pub provider: Option<&'static str>,
-    pub search: TextEdit,
-    pub active: Option<usize>,
-    pub dragging: bool,
-    pub permissions: bool,
-}
+pub use picker::PickerState;
 
 /// Everything the composer draws from.
 #[derive(Clone, Debug)]
@@ -190,6 +182,7 @@ pub struct Composer {
     /// Claude's predicted follow-up, which Tab takes into an empty prompt.
     pub suggestion: Option<String>,
     pub picker: PickerState,
+    pub babysit: babysit::Babysit,
     pub context_card: bool,
     pub new_chat: Option<NewChat>,
     /// `/compact` waits for the running turn.
@@ -245,6 +238,7 @@ impl Default for Composer {
             follow_ups: Delivery::Now,
             suggestion: None,
             picker: PickerState::default(),
+            babysit: babysit::Babysit::default(),
             context_card: false,
             new_chat: None,
             compact_queued: false,
@@ -488,6 +482,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .mb(COMPOSER_BOTTOM)
         .children(btw::overlay(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
+        .children(babysit::tray(s, look))
         .children(suggestion)
         .children(ledge)
         .child(card)

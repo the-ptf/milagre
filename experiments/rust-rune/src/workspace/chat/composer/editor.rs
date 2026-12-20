@@ -74,14 +74,14 @@ fn sized(field: El) -> El {
     col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
-/// The card, opaque so the transcript scrolling under it and the `@` or `/` tray rising from behind it stay hidden.
+/// The card, opaque so the transcript scrolling under it and the `@` or `/` or babysit tray rising from behind it stay hidden.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
     let under = t.page;
     let (border, fill) = if c.ultracode {
         (t.purple.alpha(0.55), composite(composite(t.purple, 0.12, t.surface), ULTRACODE_ALPHA, under))
-    } else if c.token().is_some() {
+    } else if c.token().is_some() || c.babysit.status.is_some() {
         (t.line, t.surface)
     } else {
         (t.line, glass_fill(t, under))

@@ -29,6 +29,11 @@ const FAILURES: [u64; 3] = [2, 3, 5];
 const WAKE: [(&str, &str); 4] =
     [("comments", "Review comments"), ("checks", "Failed checks"), ("conflicts", "Merge conflicts"), ("behind", "Branch behind base")];
 
+/// `BABYSIT_LEVELS[level].title`.
+pub fn level_title(level: u64) -> Option<&'static str> {
+    LEVELS.iter().find(|item| item.level == level).map(|item| item.title)
+}
+
 struct Level {
     level: u64,
     title: &'static str,
