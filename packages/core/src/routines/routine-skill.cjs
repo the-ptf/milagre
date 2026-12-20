@@ -57,14 +57,18 @@ async function isSameFile(left, right) {
 }
 
 async function rewriteSkill(file, previous, next, write) {
-  if (!(await isUntouched(file, previous))) return write();
+  if (skillText(next) === skillText(previous) || !(await isUntouched(file, previous))) return write();
+  const staged = `${file}.next`;
+  let saved;
   try {
-    await fsp.writeFile(file, skillText(next), "utf8");
-    return await write();
+    await fsp.writeFile(staged, skillText(next), "utf8");
+    saved = await write();
   } catch (error) {
-    await fsp.writeFile(file, skillText(previous), "utf8").catch(() => {});
+    await fsp.rm(staged, { force: true }).catch(() => {});
     throw error;
   }
+  await fsp.rename(staged, file).catch((error) => console.warn("[routines] couldn't update a Routine's skill file", error));
+  return saved;
 }
 
 /**

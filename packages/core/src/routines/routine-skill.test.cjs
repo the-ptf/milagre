@@ -130,7 +130,12 @@ test("a save that fails leaves the skill it was about to change as it was", asyn
     /no space/,
   );
   assert.equal(wrote, false);
+  assert.equal(await save(first, first), "saved", "a change the skill doesn't show never writes it");
   mocked.mock.restore();
+  assert.deepEqual(fs.readdirSync(path.dirname(file("ship"))), ["SKILL.md"]);
+  await save(retitled, first);
+  assert.match(fs.readFileSync(file("ship"), "utf8"), /Starts the Release Routine/);
+  assert.deepEqual(fs.readdirSync(path.dirname(file("ship"))), ["SKILL.md"]);
 });
 
 test("a rename is kept when the old skill file can't be deleted", async (t) => {

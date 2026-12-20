@@ -206,7 +206,8 @@ function createAutopilot({ store, ports, now = () => Date.now(), schedule = setT
     const irreversible = isIrreversible({ text });
     if (irreversible) return;
     const verdict = await flowVerdict(routine, step, approval);
-    if (!verdict || stopped()) return;
+    const superseded = () => ports.flowApproval?.(run.id, step.id)?.askedAt !== approval.askedAt;
+    if (!verdict || stopped() || superseded()) return;
     const kind = `flow:${step.kind}`;
     const decision = autopilotDecision({
       mode: settings.autopilot,
@@ -215,10 +216,9 @@ function createAutopilot({ store, ports, now = () => Date.now(), schedule = setT
       trust: trustScore(store.read().memory.trust[kind]),
     });
     const approve = async () => {
-      if (stopped()) return;
+      if (stopped() || superseded()) return;
       const owner = ports.flowApproval?.(run.id, step.id);
-      if (owner?.askedAt !== approval.askedAt) return;
-      if (owner.decision) return learn(kind, owner.decision === "approved" ? "answered" : "corrected");
+      if (owner?.decision) return learn(kind, owner.decision === "approved" ? "answered" : "corrected");
       await ports.approveFlow(run.id, verdict.summary);
       learn(kind, "answered");
     };

@@ -183,6 +183,10 @@ test("a veto window from one pass of a Loop never approves the next pass", async
   await timers[2].run();
   await settle();
   assert.equal(calls.approved.length, 1);
+
+  pilot.considerFlow(waiting);
+  await settle();
+  assert.equal(timers.length, 3, "a late verdict for an earlier pass plans nothing");
 });
 
 test("answers a Run Chat's question but leaves a design question waiting", async (t) => {
