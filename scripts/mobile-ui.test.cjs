@@ -15060,6 +15060,7 @@ test("the phone's loader shows the running calls and opens them in the activity 
   const routes = [];
   let run;
   let display = "compact";
+  let expandReasoning = false;
   const { RunIndicator } = load("run-indicator.tsx", {
     react: { useMemo: (compute) => compute() },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
@@ -15069,7 +15070,7 @@ test("the phone's loader shows the running calls and opens them in the activity 
     "@milagre/shared/reply-parts": require("@milagre/shared/reply-parts"),
     "@milagre/shared/tool-activity": require("@milagre/shared/tool-activity"),
     "./activity-item": { ActivityTitle: "ActivityTitle" },
-    "./chat-display-setting": { useToolCallDisplay: () => [display, () => {}] },
+    "./chat-display-setting": { useExpandReasoning: () => [expandReasoning, () => {}], useToolCallDisplay: () => [display, () => {}] },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./running-logo": { ThinkingIndicator: "ThinkingIndicator" },
     "./session": { useRun: () => run },
@@ -15108,6 +15109,13 @@ test("the phone's loader shows the running calls and opens them in the activity 
   display = "full";
   assert.equal(draw().props.detail, undefined, "Full detail keeps every call inline");
   display = "compact";
+  const thinking = { id: "loader-thought", kind: "thinking", title: "Thinking", status: "done", detail: "Checking the config first.", offset: 9 };
+  run = { ...run, steps: [thinking, { ...command, id: "loader-after-thought" }] };
+  const thoughtLine = () => find(draw(), (node) => node.type === "Text" && node.props.children === "Checking the config first.");
+  assert.ok(!thoughtLine(), "Folded reasoning keeps the latest thought in its row");
+  expandReasoning = true;
+  assert.ok(thoughtLine(), "Expanded reasoning shows it above the running call");
+  expandReasoning = false;
   const phase = draw({ phase: "Running Worktree setup" });
   assert.equal(phase.props.showLabel, true);
   assert.equal(phase.props.label, "Running Worktree setup");
