@@ -19,13 +19,6 @@ fn grouping_of(chat_list: &str) -> Grouping {
     if chat_list == "list" { Grouping::None } else { Grouping::Project }
 }
 
-fn order_of(chat_order: &str) -> ChatOrder {
-    match chat_order {
-        "recent" => ChatOrder::Recent,
-        _ => ChatOrder::Created,
-    }
-}
-
 impl State {
     /// Opens the layout and order menu at the pointer.
     pub fn sidebar_open_layout_menu(&mut self, at: PointerPress) {
@@ -39,7 +32,7 @@ impl State {
     /// Draws the list as Settings › General says: its layout and order. Redraws only when one changed.
     pub fn sidebar_follow_settings(&mut self) {
         let store = &self.settings.store;
-        let (grouping, order) = (grouping_of(&store.chat_list), order_of(&store.chat_order));
+        let (grouping, order) = (grouping_of(&store.chat_list), ChatOrder::parse(&store.chat_order));
         let prefs = &mut self.sidebar.prefs;
         if prefs.grouping == grouping && prefs.order == order {
             return;

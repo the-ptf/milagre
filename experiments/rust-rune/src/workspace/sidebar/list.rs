@@ -17,7 +17,7 @@ use crate::data::{
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
-use crate::logic::lists::order::{ChatOrder, order_chats};
+use crate::logic::lists::order::{ChatOrder, FreeOrder, free_rank, order_chats};
 use crate::logic::lists::pins::{DevicePins, sessions_with_pins};
 use crate::logic::lists::snooze::{by_snoozed_until, is_snoozed, without_sleeping_families};
 use crate::logic::lists::subchats::nest_subchats;
@@ -102,6 +102,8 @@ pub struct ListPrefs {
     /// Computers whose Projects the list leaves out (Filters › Computers).
     pub hidden_computers: HashSet<String>,
     pub order: ChatOrder,
+    /// This device's ranks for the Chats it moved (`milagre.chatFreeOrder`), read in Free order.
+    pub free: FreeOrder,
     pub grouping: Grouping,
     /// The Subchat families this device opened, by the parent's key (`milagre.subchatsOpen`).
     pub open_families: HashSet<String>,
@@ -115,6 +117,7 @@ impl Default for ListPrefs {
             pins: DevicePins::default(),
             hidden_computers: HashSet::new(),
             order: ChatOrder::Recent,
+            free: FreeOrder::new(),
             grouping: Grouping::None,
             open_families: HashSet::new(),
             folded: HashSet::new(),
@@ -204,6 +207,8 @@ pub enum Entry {
         depth: usize,
         family: Option<Family>,
     },
+    /// The room a dragged Chat will take in Free order: the rows below it slide down.
+    Gap,
 }
 
 impl Entry {
@@ -214,6 +219,7 @@ impl Entry {
             Entry::Chat { row, .. } => row.key.clone(),
             Entry::PinnedLabel => PINNED_LABEL.to_owned(),
             Entry::PinnedGap => PINNED_GAP.to_owned(),
+            Entry::Gap => GAP.to_owned(),
         }
     }
 
@@ -379,18 +385,33 @@ fn scope_rows(data: &SidebarData, scope: usize, prefs: &ListPrefs, marks: &RunMa
             chat.is_listed(marks.waiting(&at) || marks.asking(&at))
         })
         .collect();
-    order_chats(&listed, prefs.order, |chat| chat.sort_key()).into_iter().map(|chat| row_of(data, scope, chat, marks, now)).collect()
+    let ordered = order_chats(&listed, prefs.order, |chat| chat.sort_key());
+    let mut rows: Vec<Row> = ordered.into_iter().map(|chat| row_of(data, scope, chat, marks, now)).collect();
+    if prefs.order == ChatOrder::Free {
+        rows.sort_by(|a, b| {
+            a.pinned
+                .cmp(&b.pinned)
+                .reverse()
+                .then_with(|| if a.pinned { std::cmp::Ordering::Equal } else { rank_of(prefs, b, now).total_cmp(&rank_of(prefs, a, now)) })
+        });
+    }
+    rows
+}
+
+fn rank_of(prefs: &ListPrefs, row: &Row, now: Millis) -> f64 {
+    free_rank(&prefs.free, &row.key, row.first_at, row.last_at, now)
 }
 
 /// `mergeScopeChats`: scopes' rows as one list, each keeping its order, interleaved by the row each has next
 /// (pinned by pin order, the rest by the Chat order's time). Ties go to the earlier scope.
-fn merge(scopes: &[Vec<Row>], order: ChatOrder, pinned: bool) -> Vec<Row> {
-    let time_of = |row: &Row| match order {
-        ChatOrder::Created => row.first_at.or(row.last_at),
-        ChatOrder::Recent => row.last_at,
+fn merge(scopes: &[Vec<Row>], prefs: &ListPrefs, now: Millis, pinned: bool) -> Vec<Row> {
+    let time_of = |row: &Row| match prefs.order {
+        ChatOrder::Created => row.first_at.or(row.last_at).unwrap_or(0) as f64,
+        ChatOrder::Recent => row.last_at.unwrap_or(0) as f64,
+        ChatOrder::Free => rank_of(prefs, row, now),
     };
     let before = |a: &Row, b: &Row| {
-        if pinned { a.pin_order.unwrap_or(0.0) < b.pin_order.unwrap_or(0.0) } else { time_of(a).unwrap_or(0) > time_of(b).unwrap_or(0) }
+        if pinned { a.pin_order.unwrap_or(0.0) < b.pin_order.unwrap_or(0.0) } else { time_of(a) > time_of(b) }
     };
     let queues: Vec<Vec<&Row>> = scopes.iter().map(|rows| rows.iter().filter(|row| row.pinned == pinned).collect()).collect();
     let mut at = vec![0; queues.len()];
@@ -411,10 +432,10 @@ fn merge(scopes: &[Vec<Row>], order: ChatOrder, pinned: bool) -> Vec<Row> {
 }
 
 /// Pinned rows flat, then the rest with Subchats nested under their topmost listed ancestor.
-fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, String>) -> Vec<Entry> {
+fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, now: Millis, parents: &HashMap<String, String>) -> Vec<Entry> {
     let mut out: Vec<Entry> =
-        merge(scopes, prefs.order, true).into_iter().map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None }).collect();
-    let rest = merge(scopes, prefs.order, false);
+        merge(scopes, prefs, now, true).into_iter().map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None }).collect();
+    let rest = merge(scopes, prefs, now, false);
     for group in nest_subchats(&rest, |row| row.key.clone(), |key| parents.get(key).cloned()) {
         let listed = prefs.grouping != Grouping::None;
         let open = listed && prefs.open_families.contains(&group.row.key);
@@ -433,6 +454,7 @@ fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, Stri
 /// The keys of a grouped list's "Pinned" label and the room under its pinned rows.
 pub const PINNED_LABEL: &str = "sidebar/pinned-label";
 pub const PINNED_GAP: &str = "sidebar/pinned-gap";
+pub const GAP: &str = "sidebar/gap";
 
 /// The one Chats heading over every computer's Chats home (`CHATS_GROUP_KEY`).
 pub const CHATS_GROUP_ID: &str = "chats";
@@ -497,10 +519,10 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         .collect();
     if prefs.grouping == Grouping::None {
         let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
-        return Lists { entries: nested(&rows, prefs, &parents), done, snoozed };
+        return Lists { entries: nested(&rows, prefs, now, &parents), done, snoozed };
     }
     let all_rows: Vec<Vec<Row>> = live.iter().map(|(_, rows)| rows.clone()).collect();
-    let pinned = merge(&all_rows, prefs.order, true);
+    let pinned = merge(&all_rows, prefs, now, true);
     let mut entries = Vec::new();
     if !pinned.is_empty() {
         entries.push(Entry::PinnedLabel);
@@ -513,7 +535,7 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         push_group(&mut groups, head, rows.into_iter().filter(|row| !row.pinned).collect());
     }
     for (mut head, scopes) in groups {
-        let inner = nested(&scopes, prefs, &parents);
+        let inner = nested(&scopes, prefs, now, &parents);
         head.count = inner.len();
         if head.count == 0 {
             continue;

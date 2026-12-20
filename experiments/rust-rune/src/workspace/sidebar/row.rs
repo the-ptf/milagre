@@ -475,9 +475,13 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
     }
     let dragging = s.sidebar.drag.as_ref().is_some_and(|drag| drag.key == r.key);
     let dim = dragging || (r.offline && r.remote);
+    let closed = dragging && s.sidebar.gap.is_some();
     let mut wrap = col().w_full().pl(depth as f32 * SUBCHAT_INDENT).pb(EDGE_ROW_PAD).opacity(if dim { 0.5 } else { 1.0 }).child(button);
     for level in 0..depth.min(2) {
         wrap = wrap.child(el().pin(Some(SUBCHAT_GUIDE + level as f32 * SUBCHAT_INDENT), Some(0.0), None, Some(0.0)).w(1.0).fill(t.line));
+    }
+    if closed {
+        wrap = wrap.h(0.0).clip_rounded(0.0);
     }
     wrap
 }

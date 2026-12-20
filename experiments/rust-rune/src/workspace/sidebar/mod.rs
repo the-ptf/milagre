@@ -22,6 +22,7 @@ pub mod done;
 pub mod drag;
 pub mod filters;
 pub(crate) mod fold;
+pub mod free;
 pub mod kept;
 pub mod layout_menu;
 pub mod link_popover;
@@ -40,6 +41,8 @@ pub mod undo;
 mod drag_tests;
 #[cfg(test)]
 mod footer_tests;
+#[cfg(test)]
+mod free_tests;
 #[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
@@ -138,6 +141,7 @@ fn entry(s: &State, look: Look, entry: &Entry) -> El {
         Entry::PinnedLabel => pinned_label(look).key(list::PINNED_LABEL),
         Entry::PinnedGap => el().key(list::PINNED_GAP).h(PINNED_GAP),
         Entry::Chat { row, depth, family } => chat_row(s, look, row, *depth, *family),
+        Entry::Gap => free::gap_row(s, look),
     }
 }
 

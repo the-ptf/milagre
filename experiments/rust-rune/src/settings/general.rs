@@ -11,7 +11,7 @@ use crate::app::State;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 
-pub const CHAT_ORDERS: [(&str, &str); 2] = [("created", "Newest Chat first"), ("recent", "Latest message first")];
+pub const CHAT_ORDERS: [(&str, &str); 3] = [("created", "Newest Chat first"), ("recent", "Latest message first"), ("free", "Free")];
 /// `DONE_RETENTION_OPTIONS`, in hours; 0 never archives.
 pub const DONE_RETENTION: [(u32, &str); 6] =
     [(1, "1 hour"), (8, "8 hours"), (24, "24 hours"), (72, "3 days"), (168, "1 week"), (0, "Never")];
@@ -91,7 +91,13 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             s,
             Some("Sidebar"),
             None,
-            vec![setting(look, s, "Chat order", Some("Newest Chat first keeps Chats in place as replies arrive"), chat_order)],
+            vec![setting(
+                look,
+                s,
+                "Chat order",
+                Some("Newest Chat first keeps Chats in place as replies arrive. Free keeps the order you drag them into."),
+                chat_order,
+            )],
         ))
         .child(choice_group(
             look,

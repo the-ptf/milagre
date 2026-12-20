@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{PointerPress, TextEdit, Tx};
 
 use super::drag::DragState;
+use super::free::GapAt;
 use super::links::LinkOverlay;
 use super::list::{ListPrefs, Lists, SidebarData, lists};
 use super::undo::{Op, UndoBook, toast_secs};
@@ -59,6 +60,8 @@ pub struct SidebarState {
     /// When the toast on screen goes, on the window's clock, and its id.
     pub toast_until: Option<(u64, f64)>,
     pub drag: Option<DragState>,
+    /// Free order, pointer drag: the dragged row closes its place and the gap opens where it would land.
+    pub gap: Option<GapAt>,
     /// What the keyboard drag last said, for screen readers.
     pub announcement: String,
     pub links_open: Option<LinkOverlay>,
@@ -134,6 +137,7 @@ impl SidebarState {
             book: UndoBook::default(),
             toast_until: None,
             drag: None,
+            gap: None,
             announcement: String::new(),
             links_open: None,
             next_link: 0,
@@ -154,7 +158,11 @@ impl SidebarState {
 
     /// Draws the lists again from the data and the choices.
     pub fn refresh(&mut self) {
-        self.lists = Rc::new(lists(&self.data, &self.prefs, self.now));
+        let mut drawn = lists(&self.data, &self.prefs, self.now);
+        if let Some(gap) = &self.gap {
+            super::free::open_gap(&mut drawn.entries, gap);
+        }
+        self.lists = Rc::new(drawn);
         self.generation += 1;
     }
 
