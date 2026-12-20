@@ -48,6 +48,7 @@ export function timezones(current: string): string[] {
 function draftTrigger(state: RoutineFormState): RoutineTrigger {
   if (state.trigger === "linear") return { kind: "linear", workspace: state.linear.workspace, event: state.linear.event };
   if (state.trigger === "webhook") return { kind: "webhook", hookId: "", signed: false };
+  if (state.trigger === "skill") return { kind: "skill", name: state.skill.name };
   return { kind: "schedule", cron: "", timezone: state.schedule.timezone };
 }
 

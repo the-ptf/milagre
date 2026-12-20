@@ -1,5 +1,4 @@
-import { Children, useState, type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -17,7 +16,6 @@ import {
   Shield01Icon,
   SparklesIcon,
   Alert02Icon,
-  TextIcon,
 } from "../icon-data";
 import {
   FLOW_LIMITS,
@@ -54,31 +52,19 @@ import { useFlowDraft } from "../flow-draft";
 import { modelsFor } from "../turn-options";
 import { PlaceholderField } from "../placeholder-field";
 import { confirm } from "../confirm-store";
-import { Icon, type IconData } from "../icons";
+import { Icon } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, SheetHeader, Toggle, useStyles } from "../ui";
 import { useTheme } from "../theme";
+import { LoopFields } from "../flow-loop-fields";
+import { Card, ConditionCard, FIELD_TYPES, Label, NumberField, Row, fieldTypeName, shows } from "../flow-step-parts";
 
 const DEFAULT = "__default";
-const FIELD_TYPES: { id: FlowField["type"]; title: string }[] = [
-  { id: "text", title: "Text" },
-  { id: "choice", title: "Choice" },
-  { id: "yes-no", title: "Yes or no" },
-  { id: "number", title: "Number" },
-  { id: "link", title: "Link" },
-];
-const TESTS: { id: FlowIfStep["test"]; title: string }[] = [
-  { id: "is", title: "is" },
-  { id: "is-not", title: "is not" },
-  { id: "contains", title: "contains" },
-  { id: "is-set", title: "is set" },
-];
 const WAITS: { id: FlowWaitStep["until"]["kind"]; title: string }[] = [
   { id: "time", title: "A time" },
   { id: "linear-state", title: "A Linear state" },
   { id: "pr-review", title: "A PR review" },
 ];
-const shows = (value: string) => ({ systemImage: "chevron.right", title: value });
 
 export default function FlowStepSheet() {
   const params = useLocalSearchParams<{ id: string; step: string }>();
@@ -159,6 +145,8 @@ export default function FlowStepSheet() {
             <AgentFields step={step} fields={fields} placeholders={placeholders} onChange={change} steps={draft.steps} />
           ) : step.kind === "if" ? (
             <IfFields step={step} fields={fields} onChange={change} />
+          ) : step.kind === "loop" ? (
+            <LoopFields step={step} steps={draft.steps} fields={fields} onChange={change} />
           ) : step.kind === "ask" ? (
             <AskFields step={step} fields={fields} placeholders={placeholders} onChange={change} />
           ) : step.kind === "wait" ? (
@@ -194,89 +182,8 @@ export default function FlowStepSheet() {
   );
 }
 
-const fieldTypeName = (kind: FlowField["type"]) => FIELD_TYPES.find((item) => item.id === kind)?.title.toLowerCase() ?? kind;
-
 function Header({ title }: { title: string }) {
   return <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />;
-}
-
-function Label({ text, trailing }: { text: string; trailing?: ReactNode }) {
-  const styles = useStyles();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 4, marginTop: 6, minHeight: 24 }}>
-      <Text style={[styles.label, { flex: 1 }]}>{text}</Text>
-      {trailing}
-    </View>
-  );
-}
-
-function Card({ children }: { children: ReactNode }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  return (
-    <View style={[styles.card, { paddingVertical: 0, gap: 0 }]}>
-      {Children.toArray(children)
-        .filter(Boolean)
-        .map((child, index) => (
-          <View key={(child as { key?: string }).key ?? String(index)}>
-            {index > 0 ? <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.line }} /> : null}
-            {child}
-          </View>
-        ))}
-    </View>
-  );
-}
-
-function Row({ icon, label, value, children }: { icon: IconData; label: string; value?: string; children?: ReactNode }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      accessible={!children}
-      accessibilityLabel={children ? undefined : `${label}: ${value ?? ""}`}
-      style={{ flexDirection: "row", alignItems: "center", gap: space.lg, minHeight: 48, paddingVertical: Platform.OS === "ios" ? space.lg : space.md }}
-    >
-      <Icon icon={icon} tone="ink" size={20} />
-      <Text style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>{label}</Text>
-      {children ? (
-        <View style={{ flex: 1, alignItems: "flex-end" }}>{children}</View>
-      ) : (
-        <>
-          <Text numberOfLines={1} style={{ flex: 1, textAlign: "right", color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-            {value}
-          </Text>
-          <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
-        </>
-      )}
-    </View>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max }: { label: string; value: number; onChange: (value: number) => void; min: number; max: number }) {
-  const { colors } = useTheme();
-  const [text, setText] = useState(String(value));
-  const [shownFor, setShownFor] = useState(value);
-  if (shownFor !== value && Number(text) !== value) {
-    setShownFor(value);
-    setText(String(value));
-  }
-  return (
-    <Field
-      label={label}
-      hideLabel
-      keyboardType="number-pad"
-      value={text}
-      onChangeText={(next) => {
-        const digits = next.replace(/\D/g, "");
-        setText(digits);
-        const number = Number(digits);
-        if (digits && number >= min && number <= max) {
-          setShownFor(number);
-          onChange(number);
-        }
-      }}
-      style={{ backgroundColor: "transparent", color: colors.ink2, textAlign: "right", paddingHorizontal: 0, minWidth: 80, fontSize: type.subheadline }}
-    />
-  );
 }
 
 function InsertField({ fields, onInsert }: { fields: FlowReadable[]; onInsert: (ref: string) => void }) {
@@ -523,75 +430,10 @@ function AgentFields({
 
 function IfFields({ step, fields, onChange }: { step: FlowIfStep; fields: FlowReadable[]; onChange: (next: FlowStep) => void }) {
   const styles = useStyles();
-  const { colors } = useTheme();
-  const set = (patch: Partial<FlowIfStep>) => onChange({ ...step, ...patch });
-  const field = fields.find((item) => item.ref === step.field);
-  const options = field?.type === "choice" ? (field.choices ?? []) : field?.type === "yes-no" ? ["yes", "no"] : [];
   return (
     <>
       <Label text="Test" />
-      <Card>
-        <PullDown
-          label="Field"
-          title="Field"
-          searchable={{ placeholder: "Search fields", emptyLabel: "No earlier step gives a field yet" }}
-          nativeTrigger={shows(step.field || "Choose")}
-          sections={[
-            {
-              items: fields.map((item) => ({
-                id: item.ref,
-                title: item.ref,
-                subtitle: `${item.stepName}, ${fieldTypeName(item.type)}`,
-                checked: item.ref === step.field,
-              })),
-            },
-          ]}
-          onSelect={(ref) => set({ field: ref })}
-        >
-          <Row icon={TextIcon} label="Field" value={step.field || "Choose"} />
-        </PullDown>
-        <PullDown
-          label="Test"
-          title="Test"
-          sections={[{ items: TESTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === step.test })) }]}
-          onSelect={(test) => {
-            const next: FlowIfStep = { ...step, test: test as FlowIfStep["test"] };
-            if (test === "is-set") delete next.value;
-            else next.value = step.value ?? "";
-            onChange(next);
-          }}
-        >
-          <Row icon={GitBranchIcon} label="Test" value={TESTS.find((item) => item.id === step.test)?.title ?? step.test} />
-        </PullDown>
-        {step.test === "is-set" ? null : options.length ? (
-          <PullDown
-            label="Value"
-            title="Value"
-            sections={[{ items: options.map((option) => ({ id: option, title: option, checked: option === step.value })) }]}
-            onSelect={(value) => set({ value })}
-          >
-            <Row icon={TextIcon} label="Value" value={step.value || "Choose"} />
-          </PullDown>
-        ) : (
-          <Row icon={TextIcon} label="Value">
-            <Field
-              label="Value"
-              hideLabel
-              placeholder="large"
-              value={step.value ?? ""}
-              onChangeText={(value) => set({ value })}
-              style={{
-                backgroundColor: "transparent",
-                color: colors.ink2,
-                textAlign: "right",
-                paddingHorizontal: 0,
-                minWidth: 140,
-                fontSize: type.subheadline,
-              }}
-            />
-          </Row>
-        )}
-      </Card>
+      <ConditionCard condition={step} fields={fields} onChange={(patch) => onChange({ ...step, ...patch })} />
       <Text style={[styles.footnote, { paddingHorizontal: space.xs }]}>
         Yes runs when the test holds, Otherwise when it does not. Separate values with commas to match any of them. Add steps to each path in the Steps list.
       </Text>

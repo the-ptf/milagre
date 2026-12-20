@@ -35,7 +35,7 @@ const {
 } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, patchSession } = require("@milagre/shared/project-edits");
 const { catchUpStart, handoffKind, isHandoff, lastTurnProvider } = require("@milagre/shared/handoff");
-const { framedBrief, renderTranscript, turnPrompt, withLead } = require("./handover.cjs");
+const { framedBrief, renderTranscript, turnMessage, turnPrompt, withLead } = require("./handover.cjs");
 const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-activity");
 const { summarizeStep } = require("@milagre/shared/tool-activity");
@@ -1102,7 +1102,7 @@ class ChatHost {
           images,
           resumeId: target.resumeId,
           rewind: request.rewind,
-          messageId: pendingId,
+          ...turnMessage(pendingId, body, request),
           toolGate,
           ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId, claimStart: request.claimStart } : {}),
         });

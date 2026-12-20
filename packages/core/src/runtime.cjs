@@ -521,7 +521,6 @@ function createRuntime(options) {
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };
     if (cli.problem) return chats.receive(request.chatId, failedWith(cli.problem)).then(() => ({ turnId: null, steered: false }));
-    if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const setupNotes = [];
     for (const cwd of request.workspaceRoots ?? [request.cwd]) {
       const setup = await worktreeSetups.beforeTurn(request.chatId, cwd, request.toolGate);
@@ -549,6 +548,7 @@ function createRuntime(options) {
         await chats.receive(request.chatId, { type: "turn-cancelled" });
         return { turnId: null, steered: false, cancelled: true };
       }
+      if (request.typed) routines?.noteSkillUses({ chatId: request.chatId, messageId: request.messageId, text: request.typed });
       const started = await agents.startTurn({
         ...request,
         prompt: text,

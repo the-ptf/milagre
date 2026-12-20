@@ -18,6 +18,7 @@ import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { FieldError, PromptStep, ReviewStep, StartStep, WhereStep } from "./RoutineEditorFields";
+import { useSkillNames } from "../useSkills";
 import { useRoutineForm } from "./use-routine-form";
 import { routineDeleteWarning, type RoutineWithRuns } from "../../lib/routines";
 import { bridgeForKey } from "../../lib/computer-bridge";
@@ -80,7 +81,8 @@ export function RoutineEditor({
   const [returnToReview, setReturnToReview] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const stepIndex = ROUTINE_FORM_STEPS.indexOf(step);
-  const validation = routineStepProblem(state, step, { routine: initial, flow: form.flow });
+  const skillNames = useSkillNames(state.projectPath, state.trigger);
+  const validation = routineStepProblem(state, step, { routine: initial, flow: form.flow, skillNames });
   const nameInput = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState("");

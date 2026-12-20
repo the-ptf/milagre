@@ -10,6 +10,8 @@ export function routineRunOf(message: ChatMessage | null | undefined): RoutineRu
  * message is not one: it is a `linear-issue` message that carries `routine`, which only `routineRunOf` reads.
  */
 export function isRoutineRun(message: ChatMessage | null | undefined): message is ChatMessage & { context: RoutineRunContext };
+/** A skill Milagre may create for a Routine: the name is also a folder on macOS, Windows and Linux. */
+export const ROUTINE_SKILL_NAME: RegExp;
 export function parsePass(text: string): { quiet: true; summary: string } | { quiet: false };
 /** "HH:MM" on a 24 hour clock in `timeZone` (the computer's when left out); with `withDate`, "YYYY-MM-DD HH:MM". */
 export function clock(at: number | Date, timeZone?: string, withDate?: boolean): string;

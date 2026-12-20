@@ -137,13 +137,13 @@ _Avoid_: reminder, cron job
 A **Heartbeat** Milagre adds to a **Chat** that opened a PR, when Babysit PRs is on. It checks the PR itself and wakes the agent only when something changed.
 
 **Trigger**:
-What fires a **Routine**: a schedule, a Linear event or a webhook. Used loosely for a **Routine** whose target is a new **Chat**.
+What fires a **Routine**: a schedule, a Linear event, a webhook, or a skill of its own that a **Chat** uses. Used loosely for a **Routine** whose target is a new **Chat**.
 
 **Run**:
 One firing of a **Routine**. It acts, is quiet, fails, or is skipped because its **Chat** was busy or the **Computer** missed its time.
 
 **Flow**:
-A **Routine** whose **Runs** go step by step instead of one turn on one prompt: agent steps (each a turn in a **Run Chat** that hands back typed fields), Ifs that pick a path, approvals, waits, and actions (open a pull request, comment on Linear). Edited as a draft and published as numbered revisions; a **Run** keeps the revision it started on ([routines](docs/routines.md)).
+A **Routine** whose **Runs** go step by step instead of one turn on one prompt: agent steps (each a turn in a **Run Chat** that hands back typed fields), Ifs that pick a path, Loops that go back to an earlier step, approvals, waits, and actions (open a pull request, comment on Linear). Edited as a draft and published as numbered revisions; a **Run** keeps the revision it started on ([routines](docs/routines.md)).
 
 **Step**:
 One part of a **Flow**. An agent step hands its fields back with `flow_step_output`; later steps read them as `{{step.field}}`.

@@ -1032,7 +1032,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 747,
+            "max": 717,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1060,7 +1060,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1059,
+            "max": 1047,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1068,7 +1068,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 362,
+            "max": 347,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1094,7 +1094,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1133,
+            "max": 1091,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1229,19 +1229,6 @@
       "files": ["packages/shared/src/design.mjs"],
       "rules": {
         "complexity": ["error", 62]
-      }
-    },
-    {
-      "files": ["packages/shared/src/model.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 856,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
       }
     },
     {

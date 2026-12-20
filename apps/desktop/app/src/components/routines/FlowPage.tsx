@@ -60,6 +60,7 @@ function triggerSentence(trigger: RoutineTrigger): string {
     }
   }
   if (trigger.kind === "webhook") return "Starts when its webhook gets a POST";
+  if (trigger.kind === "skill") return `Starts when /${trigger.name} is used`;
   return `Starts ${triggerText(trigger)}`;
 }
 

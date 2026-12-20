@@ -1956,6 +1956,14 @@ test("recovering multiple legacy handoffs preserves old and untouched sessions",
   assert.equal(await states.get(ALPHA), after, "recovery without changes keeps the snapshot");
 });
 
+test("a turn carries what was typed in it, unless a Routine sent it", async () => {
+  const { turnMessage } = require("./handover.cjs");
+  const context = { kind: "routine-run", routineId: "r1", runId: "run-1", name: "Ship", at: NOW };
+  const issue = { kind: "linear-issue", routine: { routineId: "r1", runId: "run-1", name: "Ship", at: NOW } };
+  assert.deepEqual(turnMessage(4, "/ship it", {}), { messageId: 4, typed: "/ship it" });
+  for (const request of [{ context }, { context: issue }, { startedByRoutine: true }]) assert.deepEqual(turnMessage(4, "/ship it", request), { messageId: 4 });
+});
+
 test("a quit saves no resume for a Routine's turn, which the scheduler owns; a user's turn still resumes", async (t) => {
   const { host, manager, saved, session } = harness();
   t.after(() => manager.closeAll());

@@ -23,10 +23,11 @@ export type RoutineLinearEvent = "assigned" | "label-added" | "state" | "comment
 /** Everything the Routines form holds. Empty strings mean "not chosen". */
 export type RoutineFormState = {
   name: string;
-  trigger: "schedule" | "linear" | "webhook";
+  trigger: "schedule" | "linear" | "webhook" | "skill";
   schedule: RoutineFormSchedule;
   linear: { workspace: string; event: RoutineLinearEvent; team: string; label: string; state: string };
   webhook: { signed?: boolean; signingHeader: string; signingSecret: string };
+  skill: { name: string };
   projectPath: string;
   /** "orchestrator": each Run is a new Orchestrator task, which picks the Project, role and model. */
   runIn: "worktree" | "project" | "chat" | "orchestrator";
@@ -53,6 +54,7 @@ export type RoutineFormField =
   | "label"
   | "state"
   | "signingSecret"
+  | "skill"
   | "project"
   | "runIn"
   | "chat"
@@ -61,7 +63,12 @@ export type RoutineFormField =
 export type RoutineFormProblem = { field: RoutineFormField; error: string };
 export const ROUTINE_FORM_STEPS: readonly ["Start", "Where", "Prompt", "Review"];
 export type RoutineFormStep = (typeof ROUTINE_FORM_STEPS)[number];
-export function routineStepProblem(state: RoutineFormState, step: RoutineFormStep, options?: { routine?: Routine; flow?: boolean }): RoutineFormProblem | null;
+export function skillNameTaken(name: string, names: readonly string[] | undefined, keep?: string): string | null;
+export function routineStepProblem(
+  state: RoutineFormState,
+  step: RoutineFormStep,
+  options?: { routine?: Routine; flow?: boolean; skillNames?: readonly string[]; keepSkill?: string },
+): RoutineFormProblem | null;
 export function routineStepForField(field: RoutineFormField): RoutineFormStep;
 export function routineFormTriggerText(state: RoutineFormState, localZone?: string): string;
 
