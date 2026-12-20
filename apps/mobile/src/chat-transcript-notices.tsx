@@ -10,7 +10,7 @@ export function ChatTranscriptNotices({
   busy,
   restore,
   empty,
-  loading,
+  loading: reading,
   offline,
   pageError,
   retry,
@@ -35,6 +35,7 @@ export function ChatTranscriptNotices({
   worktreeName?: string;
 }) {
   const styles = useStyles();
+  const loading = reading && (offline || chat?.summary?.count !== 0);
   return (
     <>
       {chat?.readOnlyReason ? (

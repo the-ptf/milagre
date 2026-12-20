@@ -354,6 +354,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return require(`../apps/mobile/src/${base.replace(/\.ts$/, "")}.ts`);
       if (base === "session" && id in modules && !("chatConnection" in modules[id]))
         return { ...require("../apps/mobile/src/chat-connection.ts"), ...modules[id] };
+      if (base === "cached-chat") return load("cached-chat.ts", modules, "", cache);
       if (base === "use-reconnects" && !(id in modules))
         return modules["react-native"]?.AppState ? load("use-reconnects.ts", modules, "", cache) : { useReconnects: () => idleReconnects };
       if (base === "webview-revival" && !(id in modules))
@@ -3785,6 +3786,7 @@ function sessionHost(
     clientFactory,
     navigationStore,
     computerChatDisk,
+    computerState,
     permission = "ask",
     refreshLinks = async () => {},
   } = {},
@@ -3846,6 +3848,7 @@ function sessionHost(
       "@milagre/shared/chat-summary": require("@milagre/shared/chat-summary"),
       "@milagre/shared/model": {},
       "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {}, recallChatPage: () => {}, warmChatPages: async () => {} },
+      "./computers-native": { allComputers: { viewOf: () => ({ state: computerState, copies: new Map() }), subscribe: () => () => {} } },
       "./computer-chat-disk": {
         compactProject: (copy) => copy,
         usePhoneChatCache() {},
@@ -9302,12 +9305,13 @@ test("cached Chat switches commit before the network, survive route handoff and 
   let waiting = false;
   const copy = (path, title) => ({ ...snapshot(path), project: { path, state: { sessions: { 7: { id: 7, title } } } } });
   const client = { url: "mac", call: async () => [], snapshot: async (path) => (waiting ? update.promise : copy(path, "Cached")) };
-  const render = sessionHost(client);
+  const render = sessionHost(client, { computerState: "online" });
   await render().connect({ address: "mac", token: "token" });
   await render().open("/a");
   await render().open("/b");
   waiting = true;
   assert.equal(render().openCachedChat("/a", 7), client);
+  assert.equal(render().error, "", "opening a cached Chat on an online computer does not start a reconnect");
   assert.equal(render().snapshot.project.path, "/a", "the target is ready synchronously, before routing");
   assert.equal(render().snapshot.project.state.sessions[7].title, "Cached");
   assert.equal(render().isSelected(), true);
@@ -9315,6 +9319,27 @@ test("cached Chat switches commit before the network, survive route handoff and 
   update.resolve(copy("/a", "Updated"));
   await settle();
   assert.equal(render().snapshot.project.state.sessions[7].title, "Updated");
+});
+
+test("New Chat uses a listed Project before its online computer refreshes it", async () => {
+  for (const computerState of ["online", "checking", "offline"]) {
+    const update = deferred();
+    const client = { url: "mac", call: async () => [], snapshot: () => update.promise };
+    const render = sessionHost(client, { computerState });
+    await render().connect({ address: "mac", token: "token" });
+    const copy = snapshot("/listed");
+    copy.project.state.worktrees = { 1: { id: 1, path: "/listed" } };
+    render().seedPreview(client, "/listed", { ...copy, previewOnly: true });
+    const opened = render().openCachedChat("/listed", undefined);
+    if (computerState === "online") {
+      assert.equal(opened, client);
+      assert.equal(render().snapshot.project.path, "/listed");
+      assert.equal(render().error, "");
+    } else assert.equal(opened, null);
+    update.resolve(copy);
+    await settle();
+    assert.equal(render().error, "");
+  }
 });
 
 test("returning to the visible cached Chat cancels a cold open and restores its active selection", async () => {
@@ -11969,6 +11994,20 @@ test("a mobile follow-up keeps its drawer position when the host sends summaries
     ),
     [20, 7],
   );
+});
+
+test("a saved empty Chat shows the composer prompt while its first page refreshes", () => {
+  const { ChatTranscriptNotices } = load("chat-transcript-notices.tsx", {
+    "@milagre/shared/worktree-link": require("@milagre/shared/worktree-link"),
+    "@milagre/shared/routines": require("@milagre/shared/routines"),
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "./loading-logo": { LoadingLogo: "LoadingLogo" },
+    "./ui": { useStyles: () => ({}) },
+  });
+  const notices = (count) => ChatTranscriptNotices({ chat: { summary: { count } }, empty: true, loading: true });
+  assert.ok(find(notices(0), (node) => node.props.children === "What are we working on?"));
+  assert.ok(find(notices(1), (node) => node.type === "LoadingLogo"));
 });
 
 test("mobile opens a long Chat with its newest 40 messages and loads another page on request", () => {

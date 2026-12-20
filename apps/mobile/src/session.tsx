@@ -16,7 +16,8 @@ import { refreshLinks } from "./use-links";
 import { saveComputer } from "./save-computer";
 import { savedHiddenProjects, savedNavigation, savedProjectOrder } from "./hosts-native";
 import type { ChatLocation } from "./navigation-store";
-import { RECONNECTING } from "./chat-connection";
+import { allComputers } from "./computers-native";
+import { connectionError, RECONNECTING } from "./chat-connection";
 import { useReconnects } from "./use-reconnects";
 import type { SavedHost } from "./hosts-store";
 import type { AgentCliStatus, AgentModels, ModelProvider, NamedLinkDeleted } from "@milagre/shared/model";
@@ -24,8 +25,9 @@ import { isLinkScopeKey, scopeKey as keyOfScope } from "@milagre/shared/chat-sco
 import { isDeletedLinkState, isLinkGone } from "@milagre/shared/worktree-link";
 import { pendingChatSessionId, type PendingChat } from "@milagre/shared/chats";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { noteChatProjectOpening, prefetchChatPage, recallChatPage } from "./chat-pages";
-import { compactProject, computerChatDisk, usePhoneChatCache, type UnconfirmedProject } from "./computer-chat-disk";
+import { cachedSnapshot, canOpenCached, missingChat, openForChat, startCachedOpen, type OpenCachedChat } from "./cached-chat";
+import { prefetchChatPage, recallChatPage } from "./chat-pages";
+import { computerChatDisk, usePhoneChatCache, type UnconfirmedProject } from "./computer-chat-disk";
 import { applyHiddenProjects } from "./hidden-projects-store.ts";
 import { pullRequestSignals } from "./pr-status";
 import { designLibraryChanged } from "./design-library";
@@ -120,28 +122,18 @@ function readProjects(client: Client) {
   return work;
 }
 
-type OpenCachedChat = (projectPath: string, sessionId: number, host?: SavedHost, preview?: Snapshot | ProjectPreview, expectedTaskId?: string) => Client | null;
-
-function missingChat(state: Snapshot, chatId: number, expectedTaskId?: string) {
-  const chat = state.project.state.sessions[chatId];
-  return chat && !chat.archived && (!expectedTaskId || chat.orchestrator?.taskId === expectedTaskId)
-    ? ""
-    : "This Chat is no longer available on your computer.";
-}
-
-function openForChat(client: Client, path: string, chatId?: number) {
-  const opened = client.open(path);
-  if (chatId !== undefined) {
-    noteChatProjectOpening(client, path, opened);
-    prefetchChatPage(client, path, chatId);
-  }
-  return opened;
-}
-
 function watchAppActive(listener: (active: boolean) => void) {
   const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
   return () => subscription.remove();
 }
+
+function useConnectionError(client: Client | null, error: string) {
+  const checking = error === RECONNECTING && client;
+  return useSyncExternalStore(checking ? allComputers.subscribe : NO_SUBSCRIBE, () =>
+    checking ? connectionError(error, allComputers.viewOf(checking.url)?.state) : error,
+  );
+}
+
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -161,7 +153,8 @@ function useSessionState() {
     },
     [runsStore],
   );
-  const [error, setError] = useState("");
+  const [failure, setError] = useState("");
+  const error = useConnectionError(client, failure);
   const { reconnects, confirmed, openFailed, watchRetry } = useReconnects(error);
   const [models, setModels] = useState<AgentModels | null>(null);
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
@@ -300,13 +293,13 @@ function useSessionState() {
   const openCachedChat: OpenCachedChat = (projectPath, sessionId, host, preview, expectedTaskId) => {
     const next = host ? createClient(host, undefined, undefined, relayRuntime) : client;
     if (!next) return null;
+    const view = allComputers.viewOf(next.url);
     const sameProject = next === client && latest.current?.project.path === projectPath;
     const key = `${next.url}|${projectPath}`;
-    const copy = preview ?? listed.current.get(key);
-    const cached = sameProject ? latest.current : ((preview && !preview.previewOnly ? preview : seen.current.get(key)) ?? (copy ? compactProject(copy) : null));
-    if (!cached || cached.project.path !== projectPath || missingChat(cached, sessionId, expectedTaskId)) return null;
+    const cached = sameProject ? latest.current : cachedSnapshot(preview, seen.current.get(key), view?.copies.get(projectPath) ?? listed.current.get(key));
+    if (!canOpenCached(cached, projectPath, sessionId, view?.state, expectedTaskId)) return null;
     if (sameProject && selection.current?.client === next && selection.current.path === projectPath) {
-      if (cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
+      if (sessionId !== undefined && cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
       return next;
     }
     generation.current++;
@@ -317,9 +310,8 @@ function useSessionState() {
       putSnapshot(cached);
     }
     const selected = selection.current;
-    setError(RECONNECTING);
-    const opened = openForChat(next, projectPath, cached.project.state.messagesInChats ? sessionId : undefined);
-    const pending: UnconfirmedProject = { snapshot: cached, opening: opened, chatId: sessionId };
+    setError(connectionError(RECONNECTING, view?.state));
+    const { pending, opening: opened } = startCachedOpen(next, cached, sessionId);
     unconfirmed.current = pending;
     // The route handoff cancels pending navigation; this selection is already committed. Guard background reads by
     // selection instead, and don't replace a newer live snapshot with the answer to this earlier open.
