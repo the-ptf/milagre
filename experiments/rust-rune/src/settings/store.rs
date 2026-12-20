@@ -5,6 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use super::appearance::model::AppearanceState;
+use crate::logic::lists::chat_display::parse_chat_list;
 use crate::platform::updates::ReleaseChannel;
 
 /// `notificationSchedule`: quiet outside these hours.
@@ -50,8 +51,6 @@ pub struct SettingsStore {
     pub editor: String,
     pub chat_order: String,
     pub chat_list: String,
-    /// `appearance.sidebarRows` is `edge`: the Title first list.
-    pub title_first: bool,
     pub done_retention_hours: u32,
     pub snooze_minutes: u32,
     pub snooze_presets: Vec<super::snooze::Preset>,
@@ -98,7 +97,6 @@ impl Default for SettingsStore {
             editor: String::new(),
             chat_order: "created".into(),
             chat_list: "list".into(),
-            title_first: false,
             done_retention_hours: 24,
             snooze_minutes: 60,
             snooze_presets: super::snooze::defaults(),
@@ -151,8 +149,7 @@ impl SettingsStore {
         SettingsStore {
             editor: text("editorId", &d.editor),
             chat_order: text("chatOrder", &d.chat_order),
-            chat_list: text("chatList", &d.chat_list),
-            title_first: look("sidebarRows") == Some("edge"),
+            chat_list: parse_chat_list(settings.get("chatList").and_then(Value::as_str)).id().into(),
             done_retention_hours: number("doneRetentionHours", d.done_retention_hours),
             snooze_minutes: super::snooze::normalize_minutes(number("snoozeMinutes", d.snooze_minutes)),
             snooze_presets: super::snooze::read_presets(settings.get("snoozePresets")),
@@ -246,7 +243,6 @@ impl SettingsStore {
         }
         self.appearance.write(&mut out);
         if let Some(Value::Object(appearance)) = out.get_mut("appearance") {
-            appearance.insert("sidebarRows".into(), json!(if self.title_first { "edge" } else { "classic" }));
             appearance.insert("sidebarUsage".into(), json!(if self.compact_usage { "compact" } else { "expanded" }));
         }
         out
@@ -267,15 +263,5 @@ impl SettingsStore {
     pub fn set_sidebar_usage(&mut self, pick: &str) {
         self.compact_usage = pick == "compact";
         self.usage_in_sidebar = if pick == "compact" { "meters".into() } else { pick.into() };
-    }
-
-    /// The Chat list choice: one list, title first, by Project or tree.
-    pub fn chat_list_pick(&self) -> &str {
-        if self.chat_list == "list" && self.title_first { "title-first" } else { &self.chat_list }
-    }
-
-    pub fn set_chat_list(&mut self, pick: &str) {
-        self.title_first = pick == "title-first";
-        self.chat_list = if pick == "title-first" { "list".into() } else { pick.into() };
     }
 }

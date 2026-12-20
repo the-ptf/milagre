@@ -9,6 +9,63 @@ use crate::logic::copy::js::round as js_round;
 pub enum ChatOrder {
     Created,
     Recent,
+    /// The order this device's drags made; a Chat it never moved ranks by when it began.
+    Free,
+}
+
+impl ChatOrder {
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatOrder::Created => "created",
+            ChatOrder::Recent => "recent",
+            ChatOrder::Free => "free",
+        }
+    }
+
+    /// A saved choice; anything else is Newest Chat first.
+    pub fn parse(value: &str) -> ChatOrder {
+        match value {
+            "recent" => ChatOrder::Recent,
+            "free" => ChatOrder::Free,
+            _ => ChatOrder::Created,
+        }
+    }
+}
+
+/// `FreeOrder`: this device's rank for each Chat it moved, by chat key; higher shows first.
+pub type FreeOrder = std::collections::BTreeMap<String, f64>;
+
+/// Spacing between ranks when a Chat goes past either end of a list, or when a list is spread out again.
+pub const FREE_STEP: f64 = 1000.0;
+
+/// `freeRank`: a Chat's place in Free order. One never moved ranks by when it started, so Free begins as Newest
+/// Chat first and a new Chat still arrives on top; a Chat with no messages yet ranks as starting now.
+pub fn free_rank(saved: &FreeOrder, key: &str, first_at: Option<i64>, last_at: Option<i64>, now: i64) -> f64 {
+    saved.get(key).copied().unwrap_or_else(|| first_at.or(last_at).unwrap_or(now) as f64)
+}
+
+/// `freeDrop`: the ranks to save when a Chat is dropped at `index` of `list` (the shown order, without the dropped
+/// Chat): one rank between its new neighbours, or, when they leave no room, the whole list spread out again around it.
+pub fn free_drop(list: &[(String, f64)], index: usize, key: &str) -> Vec<(String, f64)> {
+    let above = index.checked_sub(1).and_then(|at| list.get(at)).map(|item| item.1);
+    let below = list.get(index).map(|item| item.1);
+    let rank = match (above, below) {
+        (None, None) => 0.0,
+        (None, Some(below)) => below + FREE_STEP,
+        (Some(above), None) => above - FREE_STEP,
+        (Some(above), Some(below)) => (above + below) / 2.0,
+    };
+    if above.is_none_or(|above| rank < above) && below.is_none_or(|below| rank > below) {
+        return vec![(key.to_owned(), rank)];
+    }
+    let index = index.min(list.len());
+    let top = list.first().map_or(0.0, |item| item.1);
+    let placed = list[..index]
+        .iter()
+        .map(|item| item.0.clone())
+        .chain(std::iter::once(key.to_owned()))
+        .chain(list[index..].iter().map(|item| item.0.clone()));
+    placed.enumerate().map(|(at, item)| (item, top - at as f64 * FREE_STEP)).collect()
 }
 
 /// What `orderChats` reads from a Chat: its pin, and the ids of its first and last message from its summary
@@ -55,6 +112,8 @@ pub enum DropIntent {
     Reorder,
     Pin,
     Unpin,
+    /// Free order: dropped among the unpinned Chats, it takes that place and leaves the pins.
+    Move,
     Link,
     None,
     Invalid(InvalidDrop),
@@ -69,7 +128,7 @@ pub struct DropChat<'a> {
 
 /// What dropping `source` at `zone` of `target` does. A `None` target is the empty Pinned section.
 /// `linked`: a Link already joins the two Chats' Worktrees.
-pub fn drop_intent(source: DropChat, target: Option<DropChat>, zone: DropZone, linked: bool) -> DropIntent {
+pub fn drop_intent(source: DropChat, target: Option<DropChat>, zone: DropZone, linked: bool, free: bool) -> DropIntent {
     let Some(target) = target else {
         return if source.pinned { DropIntent::None } else { DropIntent::Pin };
     };
@@ -82,6 +141,9 @@ pub fn drop_intent(source: DropChat, target: Option<DropChat>, zone: DropZone, l
     }
     if target.pinned {
         return if source.pinned { DropIntent::Reorder } else { DropIntent::Pin };
+    }
+    if free {
+        return DropIntent::Move;
     }
     if source.pinned { DropIntent::Unpin } else { DropIntent::None }
 }
@@ -215,20 +277,59 @@ mod tests {
         let pinned = DropChat { pinned: true, worktree: Some("/a") };
         let recent = DropChat { pinned: false, worktree: Some("/b") };
         let other = |worktree| DropChat { pinned: false, worktree: Some(worktree) };
-        assert_eq!(drop_intent(recent, None, DropZone::Before, false), DropIntent::Pin);
-        assert_eq!(drop_intent(pinned, None, DropZone::Before, false), DropIntent::None);
-        assert_eq!(drop_intent(recent, Some(pinned), DropZone::After, false), DropIntent::Pin);
+        assert_eq!(drop_intent(recent, None, DropZone::Before, false, false), DropIntent::Pin);
+        assert_eq!(drop_intent(pinned, None, DropZone::Before, false, false), DropIntent::None);
+        assert_eq!(drop_intent(recent, Some(pinned), DropZone::After, false, false), DropIntent::Pin);
         assert_eq!(
-            drop_intent(pinned, Some(DropChat { pinned: true, worktree: Some("/c") }), DropZone::Before, false),
+            drop_intent(pinned, Some(DropChat { pinned: true, worktree: Some("/c") }), DropZone::Before, false, false),
             DropIntent::Reorder
         );
-        assert_eq!(drop_intent(pinned, Some(recent), DropZone::Before, false), DropIntent::Unpin);
-        assert_eq!(drop_intent(recent, Some(other("/c")), DropZone::After, false), DropIntent::None);
-        assert_eq!(drop_intent(recent, Some(pinned), DropZone::On, false), DropIntent::Link);
-        assert_eq!(drop_intent(recent, Some(pinned), DropZone::On, true), DropIntent::Invalid(InvalidDrop::Linked));
-        assert_eq!(drop_intent(recent, Some(other("/b")), DropZone::On, false), DropIntent::Invalid(InvalidDrop::SameWorktree));
+        assert_eq!(drop_intent(pinned, Some(recent), DropZone::Before, false, false), DropIntent::Unpin);
+        assert_eq!(drop_intent(recent, Some(other("/c")), DropZone::After, false, false), DropIntent::None);
+        assert_eq!(drop_intent(recent, Some(pinned), DropZone::On, false, false), DropIntent::Link);
+        assert_eq!(drop_intent(recent, Some(pinned), DropZone::On, true, false), DropIntent::Invalid(InvalidDrop::Linked));
+        assert_eq!(drop_intent(recent, Some(other("/b")), DropZone::On, false, false), DropIntent::Invalid(InvalidDrop::SameWorktree));
         // No Worktree on the source never matches.
         let loose = DropChat::default();
-        assert_eq!(drop_intent(loose, Some(DropChat::default()), DropZone::On, false), DropIntent::Link);
+        assert_eq!(drop_intent(loose, Some(DropChat::default()), DropZone::On, false, false), DropIntent::Link);
+        assert_eq!(drop_intent(recent, Some(other("/c")), DropZone::After, false, true), DropIntent::Move);
+        assert_eq!(drop_intent(pinned, Some(recent), DropZone::Before, false, true), DropIntent::Move);
+        assert_eq!(drop_intent(recent, Some(pinned), DropZone::After, false, true), DropIntent::Pin);
+        assert_eq!(drop_intent(recent, Some(pinned), DropZone::On, false, true), DropIntent::Link);
+    }
+
+    fn ranked(items: &[(&str, f64)]) -> Vec<(String, f64)> {
+        items.iter().map(|(key, rank)| ((*key).to_owned(), *rank)).collect()
+    }
+
+    #[test]
+    fn a_chat_never_moved_ranks_by_when_it_began() {
+        let mut saved = FreeOrder::new();
+        assert_eq!(free_rank(&saved, "/p#9", Some(5), Some(9), 1000), 5.0);
+        assert_eq!(free_rank(&saved, "/p#9", None, Some(40), 1000), 40.0);
+        assert_eq!(free_rank(&saved, "/p#9", None, None, 77), 77.0);
+        saved.insert("/p#9".into(), 250.0);
+        assert_eq!(free_rank(&saved, "/p#9", Some(5), None, 1000), 250.0);
+        assert_eq!(free_rank(&saved, "/other#9", Some(5), None, 1000), 5.0, "a rank belongs to its own Chat");
+    }
+
+    #[test]
+    fn a_dropped_chat_ranks_between_its_neighbours_past_either_end_or_spreads_a_list_with_no_room() {
+        let list = ranked(&[("a", 300.0), ("b", 200.0), ("c", 100.0)]);
+        assert_eq!(free_drop(&list, 0, "x"), ranked(&[("x", 300.0 + FREE_STEP)]));
+        assert_eq!(free_drop(&list, 1, "x"), ranked(&[("x", 250.0)]));
+        assert_eq!(free_drop(&list, 3, "x"), ranked(&[("x", 100.0 - FREE_STEP)]));
+        assert_eq!(free_drop(&[], 0, "x"), ranked(&[("x", 0.0)]));
+        let tied = ranked(&[("a", 50.0), ("b", 50.0)]);
+        assert_eq!(free_drop(&tied, 1, "x"), ranked(&[("a", 50.0), ("x", 50.0 - FREE_STEP), ("b", 50.0 - 2.0 * FREE_STEP)]));
+    }
+
+    #[test]
+    fn the_free_rules_match_the_typescript_source() {
+        let Some(source) = crate::logic::copy::source::shared("../../../apps/desktop/app/src/lib/chat-list.ts") else { return };
+        assert!(source.contains("export const FREE_STEP = 1000;"));
+        assert!(source.contains("own ?? started?.firstAt ?? started?.lastAt ?? now"));
+        assert!(source.contains("(above + below) / 2"));
+        assert!(source.contains("{ id: \"free\", label: \"Free\" }"));
     }
 }

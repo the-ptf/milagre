@@ -412,6 +412,7 @@ fn chat_patch(patch: &ChatPatch) -> Value {
         ChatPatch::Title(title) => json!({ "title": title }),
         ChatPatch::Unread(unread) => json!({ "unread": unread }),
         ChatPatch::DoneAt(at) => json!({ "done": at.is_some() }),
+        ChatPatch::SnoozedUntil(until) => json!({ "snoozed_until": until.map_or(Value::Bool(false), Value::from) }),
         ChatPatch::Detach => Value::Null,
     }
 }

@@ -232,6 +232,8 @@ pub struct Chat {
     pub pin_order: Option<f64>,
     /// `done_at`: when the user marked it Done (host clock); it sits in the Done list until archived.
     pub done_at: Option<Millis>,
+    /// `snoozed_until`: when a Snoozed Chat wakes (host clock); it sits in the Snoozed list until then.
+    pub snoozed_until: Option<Millis>,
     /// Legacy handover (before in-place handoff), read only.
     pub handed_over_to: Option<ChatId>,
     pub handed_over_from: Option<ChatId>,
@@ -301,6 +303,7 @@ impl Chat {
             pinned: false,
             pin_order: None,
             done_at: None,
+            snoozed_until: None,
             handed_over_to: None,
             handed_over_from: None,
             handover_pending: false,

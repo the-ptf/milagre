@@ -264,6 +264,7 @@ pub fn chat(value: &Value, path: &str) -> Result<Chat> {
     chat.pinned = o.flag("pinned")?;
     chat.pin_order = o.opt_f64("pin_order")?;
     chat.done_at = o.opt_i64("done_at")?;
+    chat.snoozed_until = o.opt_i64("snoozed_until")?;
     chat.handed_over_to = o.opt_u64("handedOverTo")?;
     chat.handed_over_from = o.opt_u64("handedOverFrom")?;
     chat.handover_pending = o.flag("handoverPending")?;
