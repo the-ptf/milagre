@@ -1,5 +1,6 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
+const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { peerPolicy } = require("./peer-policy.cjs");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
@@ -186,7 +187,17 @@ function createFleetPolicy(access, pullRequests, notify) {
     const request = args[0] ?? {};
     const scope = method === "link:send" ? scopeKey({ kind: "link", linkId: request.linkId }) : request.projectPath;
     requireProject(scope);
-    return invoke(method, [{ ...request, ...(await attachments(request, permission, invoke, scope)) }, ...args.slice(1)]);
+    let checked;
+    try {
+      checked = await attachments(request, permission, invoke, scope);
+    } catch (error) {
+      if (method === "link:send" && error.status === 403 && typeof request.clientMessageId === "string" && request.clientMessageId) {
+        const saved = await invoke("chat:send-status", [scope, request.clientMessageId]);
+        if (saved) return saved;
+      }
+      throw error;
+    }
+    return invoke(method, [{ ...request, ...checked }, ...args.slice(1)]);
   }
   async function upload(request, invoke) {
     if (grant().access !== "full") refused();
@@ -269,7 +280,7 @@ function createFleetPolicy(access, pullRequests, notify) {
       requireProject(projectPath);
       return invoke(method, [{ projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue }]);
     }
-    if (method === "attachment:upload") return upload(args[0], invoke);
+    if (method === "attachment:upload" && args[0]?.projectPath !== ANGELO_UPLOAD_SCOPE) return upload(args[0], invoke);
     if (method === "media:read") return invoke(method, [{ ...args[0], path: await media(args[0]?.scope, args[0]?.path, invoke) }]);
     if (["browser:frame", "browser:status", "browser:close", "browser:input", "browser:control"].includes(method)) {
       const id = args[0]?.viewerId;
