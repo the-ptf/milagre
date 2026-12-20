@@ -17,7 +17,7 @@ type NativeActivity = {
   retainHostsAsync(hostIds: string[]): Promise<void>;
   endAsync(hostId: string): Promise<void>;
   writeWidgetsAsync(snapshot: string): Promise<void>;
-  writeAngeloAsync(look: string): Promise<void>;
+  writeAngeloAsync?(look: string): Promise<void>;
   takeWidgetRouteAsync(): Promise<string | null>;
 };
 export const nativeActivity = requireOptionalNativeModule<NativeActivity>("MilagreLiveActivity");
