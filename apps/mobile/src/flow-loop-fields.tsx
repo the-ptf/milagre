@@ -4,7 +4,7 @@ import { FLOW_LIMITS, flattenSteps, type FlowReadable } from "@milagre/shared/ro
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
 import { PullDown, Toggle, useStyles } from "./ui";
 import { space } from "./design-tokens";
-import { Card, ConditionCard, Label, NumberField, Row, shows } from "./flow-step-parts";
+import { Card, ConditionCard, Label, NumberField, Row } from "./flow-step-parts";
 
 export function LoopFields({
   step,
@@ -38,7 +38,6 @@ export function LoopFields({
             key="to"
             label="Return to"
             title="Return to"
-            nativeTrigger={shows(target)}
             sections={[{ items: targets.map((item) => ({ id: item.id, title: item.name || item.id, checked: item.id === step.to })) }]}
             onSelect={(to) => set({ to })}
           >

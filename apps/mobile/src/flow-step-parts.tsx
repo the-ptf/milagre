@@ -102,6 +102,7 @@ export function NumberField({
   }
   return (
     <Field
+      bare
       label={label}
       hideLabel
       keyboardType="number-pad"
@@ -179,6 +180,7 @@ export function ConditionCard({
       ) : (
         <Row icon={TextIcon} label="Value">
           <Field
+            bare
             label="Value"
             hideLabel
             placeholder="large"

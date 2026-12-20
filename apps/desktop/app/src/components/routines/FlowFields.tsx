@@ -103,7 +103,7 @@ export function ConditionFields({
     <>
       <Row label={fieldLabel}>
         <Select
-          label="Field"
+          label={fieldLabel}
           variant="text"
           value={step.field}
           options={fieldOptions}

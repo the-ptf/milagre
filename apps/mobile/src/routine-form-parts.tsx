@@ -47,7 +47,6 @@ export type FormContext = {
   colors: Colors;
   styles: ReturnType<typeof useStyles>;
   linearOptions: LinearOptions | null | undefined;
-  skills: { name: string; description?: string }[];
   targets: Targets | null | undefined;
   url: string;
   change: (patch: Partial<RoutineFormState>) => void;
@@ -386,24 +385,28 @@ export function WebhookAddress({ url, colors, styles, rotate }: FormContext) {
   );
 }
 
-export function skillCard({ form, flow, change }: FormContext) {
+export function skillCard({ form, flow, styles, change }: FormContext) {
   const name = form.skill.name;
   return (
-    <Card>
-      <FormRow icon={MagicWand01Icon} label="Skill">
-        <Field
-          bare
-          label="Skill"
-          hideLabel
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="New skill name"
-          value={name}
-          onChangeText={(next) => change({ skill: { name: next.trim() } })}
-        />
-      </FormRow>
-      <FormRow icon={MagicWand01Icon} label="Creates" value={`/${name || "name"} for this ${flow ? "flow" : "Routine"}`} readOnly />
-    </Card>
+    <>
+      <Card>
+        <FormRow icon={MagicWand01Icon} label="Skill">
+          <Field
+            bare
+            label="Skill"
+            hideLabel
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="New skill name"
+            value={name}
+            onChangeText={(next) => change({ skill: { name: next.trim() } })}
+          />
+        </FormRow>
+      </Card>
+      <Text style={[styles.footnote, { paddingHorizontal: 4 }]}>
+        {`Creates /${name || "name"} for this ${flow ? "flow" : "Routine"}. The name can't match a skill you already have. A Chat that uses it starts a Run.`}
+      </Text>
+    </>
   );
 }
 

@@ -323,7 +323,6 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
     colors,
     styles,
     linearOptions,
-    skills,
     targets,
     url: hookUrl || hook.data?.url || "",
     change,

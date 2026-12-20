@@ -590,7 +590,7 @@ export function stepSubtitle(step, { modelName } = {}) {
     case "if":
       return `Condition, reads ${step.field || "a field"}`;
     case "loop":
-      return `Returns to ${step.to || "an earlier step"} while the test holds, ${step.max == null ? "no limit" : `${step.max} times`}`;
+      return `Loop, reads ${step.field || "a field"}, ${step.max == null ? "no limit" : step.max === 1 ? "once at most" : `up to ${step.max} times`}`;
     case "ask":
       return `Approval, ${step.expiresInHours} h to answer, rejected or no answer ends the Run`;
     case "wait":

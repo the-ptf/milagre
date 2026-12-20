@@ -4,7 +4,7 @@ const { fillTemplate, flattenSteps, testCondition } = require("@milagre/shared/r
 function takeLoop(flow, step, state, vals) {
   const loops = state.loops ?? 0;
   const again = testCondition(step, vals);
-  if (!again) return { jump: false, loops, summary: "Continued" };
+  if (!again) return { jump: false, loops, summary: loops ? `Went back ${loops === 1 ? "once" : `${loops} times`}, then continued` : "Continued" };
   if (loops >= (step.max ?? (flow.dryRun ? 1 : Infinity))) return { jump: false, loops, summary: `Stopped after ${loops}` };
   const flat = flattenSteps(flow.steps);
   const from = flat.findIndex((entry) => entry.step.id === step.to);
