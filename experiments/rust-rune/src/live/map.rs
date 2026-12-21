@@ -163,7 +163,7 @@ pub fn open_project(body: &Value) -> Result<OpenProject> {
         image: None,
     };
     let state = o.get("state").map(|state| scope_state(state, "project.state")).transpose()?;
-    Ok(OpenProject { project, state, stamp: stamp(o.get("version"), o.get("epoch"), "project")? })
+    Ok(OpenProject { project, state: state.map(Into::into), stamp: stamp(o.get("version"), o.get("epoch"), "project")? })
 }
 
 /// A `{ version, epoch }` pair; either may be absent.
@@ -181,7 +181,7 @@ pub fn stamp(version: Option<&Value>, epoch: Option<&Value>, path: &str) -> Resu
 
 /// `state:read`'s `{ state, version, epoch }`.
 pub fn state_read(body: &Value) -> Result<StateRead> {
-    Ok(StateRead { state: scope_state(&body["state"], "state")?, stamp: stamp(body.get("version"), body.get("epoch"), "state")? })
+    Ok(StateRead { state: scope_state(&body["state"], "state")?.into(), stamp: stamp(body.get("version"), body.get("epoch"), "state")? })
 }
 
 /// `CoordinatorState`, lean.

@@ -3,8 +3,9 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::{PATH, lean_state, message_json, snapshot};
-use crate::data::MessagePage;
-use crate::live::store::{LiveStore, Reducer, SyncError};
+use crate::data::{MessagePage, StateRead, StateStamp};
+use crate::live::map;
+use crate::live::store::{LiveStore, Reducer, Remote, SyncError, WAKE_HIDDEN};
 use crate::live::windows::Window;
 
 fn reducer() -> Reducer {
@@ -230,4 +231,47 @@ fn a_burst_of_changes_wakes_the_window_once_then_once_more() {
     let wait = std::time::Duration::from_secs(10);
     assert!(rx.recv_timeout(wait).is_ok() && rx.recv_timeout(wait).is_ok());
     assert!(rx.try_recv().is_err(), "the burst is two wakes: the first change and everything after it");
+}
+
+#[test]
+fn a_window_nobody_sees_wakes_once_a_second() {
+    let store = LiveStore::new(reducer());
+    let (tx, rx) = std::sync::mpsc::channel();
+    store.set_waker(std::sync::Arc::new(move || {
+        let _ = tx.send(std::time::Instant::now());
+    }));
+    store.set_visible(false);
+    for _ in 0..200 {
+        store.update(Reducer::touch);
+    }
+    let wait = std::time::Duration::from_secs(10);
+    let (first, second) = (rx.recv_timeout(wait).unwrap(), rx.recv_timeout(wait).unwrap());
+    assert!(second - first > WAKE_HIDDEN / 2, "a covered window follows a busy daemon slowly");
+}
+
+#[test]
+fn a_refresh_keeps_the_states_it_did_not_read_for_projects_still_listed() {
+    let project = |path: &str| crate::data::Project { computer: "studio".into(), ..crate::data::Project::new(path, "p") };
+    let scope = |path: &str| crate::data::ScopeKey::project("studio", path).0.to_string();
+    let read = |version| StateRead { stamp: StateStamp { version: Some(version), epoch: None }, ..StateRead::default() };
+    let mut remote = Remote { projects: vec![project("/a"), project("/b")], ..Remote::default() };
+    remote.states.insert(scope("/b"), read(5));
+    remote.keep_states([(scope("/a"), read(1)), (scope("/b"), read(2)), (scope("/gone"), read(3))].into());
+    let versions: Vec<_> = remote.states.iter().map(|(scope, read)| (scope.clone(), read.stamp.version)).collect();
+    assert_eq!(versions, vec![(scope("/a"), Some(1)), (scope("/b"), Some(5))]);
+}
+
+#[test]
+fn a_paired_computers_status_shows_as_soon_as_it_is_pushed() {
+    let list = |state| map::computers(&json!({ "thisMac": "here", "computers": [{ "id": "studio", "name": "Studio", "state": state }] }));
+    let mut reducer = reducer();
+    reducer.computers_pushed(list("online"));
+    assert!(reducer.computers.computers.is_empty(), "a push never lists computers this window hasn't read");
+    reducer.computers = list("online");
+    let lists = reducer.lists;
+    reducer.computers_pushed(list("online"));
+    assert_eq!(reducer.lists, lists);
+    reducer.computers_pushed(list("offline"));
+    assert_eq!((reducer.computers.clone(), reducer.lists), (list("offline"), lists + 1));
+    assert_ne!(list("offline"), list("online"));
 }

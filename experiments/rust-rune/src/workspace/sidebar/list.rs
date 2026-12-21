@@ -29,7 +29,7 @@ use crate::logic::prs::blockers::{PrIcon, PrTone, pull_request_presentation, row
 #[derive(Clone, Debug)]
 pub struct ScopeData {
     pub project: Project,
-    pub state: ScopeState,
+    pub state: std::sync::Arc<ScopeState>,
     pub pull_requests: PullRequestSnapshot,
 }
 
@@ -82,7 +82,7 @@ impl SidebarData {
 
     pub fn chat_mut(&mut self, key: &str) -> Option<&mut Chat> {
         let (scope, id) = self.locate(key)?;
-        self.scopes[scope].state.sessions.get_mut(&id)
+        std::sync::Arc::make_mut(&mut self.scopes[scope].state).sessions.get_mut(&id)
     }
 }
 

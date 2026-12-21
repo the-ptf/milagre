@@ -487,7 +487,7 @@ impl FixtureData {
     }
 
     fn open(&self, fixture: &FixtureScope, with_state: bool) -> OpenProject {
-        OpenProject { project: fixture.project.clone(), state: with_state.then(|| fixture.state.clone()), stamp: stamp() }
+        OpenProject { project: fixture.project.clone(), state: with_state.then(|| fixture.state.clone().into()), stamp: stamp() }
     }
 
     /// Every message of one Chat, oldest first: alternating user and assistant, as many as its summary counts,
@@ -1046,7 +1046,11 @@ impl DataSource for FixtureSource {
 
     fn read_state(&self, scope: ScopeKey) -> DataFuture<StateRead> {
         let found = self.data.scope_at(&scope).map(|fixture| fixture.state.clone()).or_else(|| self.canvas.state(&scope));
-        ready(found.map(|state| StateRead { state, stamp: stamp() }).ok_or_else(|| anyhow!("Open the Project before reading its state.")))
+        ready(
+            found
+                .map(|state| StateRead { state: state.into(), stamp: stamp() })
+                .ok_or_else(|| anyhow!("Open the Project before reading its state.")),
+        )
     }
 
     fn chat_runs(&self, computer: ComputerId) -> DataFuture<ChatRuns> {

@@ -33,6 +33,9 @@ use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key
 
 /// How often the recent Projects, usage and paired computers are read again.
 pub const REFRESH_EVERY: Duration = Duration::from_secs(30);
+/// A refresh reads every paired computer's states again this often. The others read only the states not held yet, or a
+/// computer's that went away, since a paired computer pushes each change.
+pub const WHOLE_REFRESH_EVERY: u32 = 10;
 /// How many of a paired computer's Projects are read.
 pub const REMOTE_PROJECTS: usize = 12;
 /// How long a push waits for the ones after it before its read (a turn pushes many).
@@ -50,6 +53,7 @@ enum Command {
     Prepend(String, MessageId, Result<Window, String>),
     Refresh,
     Refreshed(Box<Refreshed>),
+    RefreshEnded,
     Follow(Follow),
     Followed(Follow, Option<Landed>),
     Stop,
@@ -86,7 +90,21 @@ struct Driver {
     windows: BTreeSet<String>,
     earlier: BTreeSet<String>,
     following: BTreeMap<Follow, bool>,
+    refreshing: Refreshing,
+    refresh_ticks: u32,
+    read_every_state: bool,
+    went_away: BTreeSet<String>,
 }
+
+#[derive(Default, PartialEq)]
+enum Refreshing {
+    #[default]
+    Idle,
+    Running,
+    AskedAgain,
+}
+
+type HeldScopes = BTreeMap<String, BTreeSet<String>>;
 
 impl Live {
     /// Connects to Milagre's daemon (`profile`: a throwaway data folder; `None`: the installed Milagre's) and starts
@@ -117,6 +135,10 @@ impl Live {
             windows: BTreeSet::new(),
             earlier: BTreeSet::new(),
             following: BTreeMap::new(),
+            refreshing: Refreshing::Idle,
+            refresh_ticks: 0,
+            read_every_state: true,
+            went_away: BTreeSet::new(),
         };
         if !wait {
             let _ = tx.send(Command::Sync);
@@ -239,10 +261,17 @@ impl Driver {
                 }
             }
             Command::Refresh => {
+                self.refresh_ticks += 1;
+                self.read_every_state |= self.refresh_ticks.is_multiple_of(WHOLE_REFRESH_EVERY);
                 self.spawn_refresh();
                 schedule(self.tx.clone(), REFRESH_EVERY, Command::Refresh);
             }
             Command::Refreshed(refreshed) => self.refreshed(*refreshed),
+            Command::RefreshEnded => {
+                if std::mem::take(&mut self.refreshing) == Refreshing::AskedAgain {
+                    self.spawn_refresh();
+                }
+            }
             Command::Follow(follow) => self.follow(follow),
             Command::Followed(follow, landed) => {
                 if let Some(landed) = landed {
@@ -292,6 +321,7 @@ impl Driver {
             return false;
         }
         self.patches = synced.patches;
+        self.read_every_state = true;
         self.backoff = None;
         self.store.update(|reducer| {
             reducer.notice = None;
@@ -344,6 +374,11 @@ impl Driver {
     fn notice(&mut self, notice: Notice) {
         match notice {
             Notice::Event { wire_seq, channel, payload, .. } => {
+                if channel == "computers:changed" {
+                    let computers = map::computers(&payload);
+                    self.went_away.extend(away(&computers));
+                    self.store.update(|reducer| reducer.computers_pushed(computers));
+                }
                 let result = self.store.update(|reducer| reducer.apply_event(wire_seq, &channel, payload));
                 if matches!(&result, Ok(effect) if effect.ignored) {
                     self.store.wake();
@@ -456,18 +491,35 @@ impl Driver {
         }
     }
 
-    fn spawn_refresh(&self) {
+    fn spawn_refresh(&mut self) {
+        if self.refreshing != Refreshing::Idle {
+            self.refreshing = Refreshing::AskedAgain;
+            return;
+        }
+        let held = if std::mem::take(&mut self.read_every_state) { HeldScopes::new() } else { self.held_scopes() };
         let (daemon, tx) = (self.daemon.clone(), self.tx.clone());
-        let _ = rune::task::spawn("milagre-live-refresh", move || {
-            for read in [refresh_recent, refresh_meters, refresh_computers] {
-                if tx.send(Command::Refreshed(Box::new(read(&daemon)))).is_err() {
-                    return;
-                }
-            }
+        let spawned = rune::task::spawn("milagre-live-refresh", move || {
+            let _ = tx.send(Command::Refreshed(Box::new(refresh_recent(&daemon))));
+            let _ = tx.send(Command::Refreshed(Box::new(refresh_meters(&daemon))));
+            let _ = tx.send(Command::Refreshed(Box::new(refresh_computers(&daemon, &held))));
+            let _ = tx.send(Command::RefreshEnded);
         });
+        if spawned.is_ok() {
+            self.refreshing = Refreshing::Running;
+        }
+    }
+
+    fn held_scopes(&self) -> HeldScopes {
+        self.store.read(|reducer| {
+            let here = reducer.remote.iter().filter(|(id, _)| !self.went_away.contains(*id));
+            here.map(|(id, remote)| (id.clone(), remote.states.keys().cloned().collect())).collect()
+        })
     }
 
     fn refreshed(&mut self, refreshed: Refreshed) {
+        for (id, _) in &refreshed.remote {
+            self.went_away.remove(id);
+        }
         self.store.update(|reducer| {
             let lists = refreshed.recent.is_some() || refreshed.computers.is_some() || !refreshed.remote.is_empty();
             if refreshed.asked_recent && !reducer.recent_read {
@@ -490,7 +542,10 @@ impl Driver {
                 reducer.remote.retain(|id, _| online.contains(id));
                 reducer.computers = computers;
             }
-            for (id, remote) in refreshed.remote {
+            for (id, mut remote) in refreshed.remote {
+                if let Some(held) = reducer.remote.remove(&id) {
+                    remote.keep_states(held.states);
+                }
                 reducer.remote.insert(id, remote);
             }
             reducer.touch();
@@ -537,7 +592,7 @@ fn refresh_meters(daemon: &Daemon) -> Refreshed {
 
 /// The paired computers, with each online computer's Projects, states and runs. A read that fails leaves what is
 /// held.
-fn refresh_computers(daemon: &Daemon) -> Refreshed {
+fn refresh_computers(daemon: &Daemon, held: &HeldScopes) -> Refreshed {
     let mut refreshed = Refreshed::default();
     let list = match block_on(daemon.vault_unlocked()) {
         Ok(true) => block_on(daemon.call("computers:list", json!([]))).ok(),
@@ -546,7 +601,7 @@ fn refresh_computers(daemon: &Daemon) -> Refreshed {
     let Some(list) = list else { return refreshed };
     let computers = map::computers(&list);
     for computer in computers.computers.iter().filter(|c| c.state == crate::data::ComputerState::Online) {
-        if let Ok(remote) = read_remote(daemon, &computer.id) {
+        if let Ok(remote) = read_remote(daemon, &computer.id, held.get(computer.id.as_ref())) {
             refreshed.remote.push((computer.id.to_string(), remote));
         }
     }
@@ -554,16 +609,25 @@ fn refresh_computers(daemon: &Daemon) -> Refreshed {
     refreshed
 }
 
-/// One online computer's Projects, states and runs through `computers:invoke`, keys qualified with its id.
-fn read_remote(daemon: &Daemon, id: &str) -> anyhow::Result<Remote> {
+fn away(computers: &crate::data::ComputersSnapshot) -> impl Iterator<Item = String> + '_ {
+    computers.computers.iter().filter(|c| c.state != crate::data::ComputerState::Online).map(|c| c.id.to_string())
+}
+
+/// One online computer's Projects, runs and the states not in `held`, through `computers:invoke`, keys qualified with
+/// its id.
+fn read_remote(daemon: &Daemon, id: &str, held: Option<&BTreeSet<String>>) -> anyhow::Result<Remote> {
     let recent = block_on(daemon.invoke(id, "project:recent", json!([])))?;
     let mut remote = Remote { projects: map::recent_projects(&recent, id), ..Remote::default() };
     remote.projects.truncate(REMOTE_PROJECTS);
     for project in remote.projects.iter().filter(|project| !project.hidden) {
+        let scope = ScopeKey::project(id, &project.path).0.to_string();
+        if held.is_some_and(|held| held.contains(&scope)) {
+            continue;
+        }
         if let Ok(read) = block_on(daemon.invoke(id, "state:read", json!([project.path.as_ref()])))
             && let Ok(state) = map::state_read(&read)
         {
-            remote.states.insert(ScopeKey::project(id, &project.path).0.to_string(), state);
+            remote.states.insert(scope, state);
         }
     }
     if let Ok(body) = block_on(daemon.invoke(id, "chat:runs", json!([])))

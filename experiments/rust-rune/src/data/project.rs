@@ -249,14 +249,14 @@ impl NewProject {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenProject {
     pub project: Project,
-    pub state: Option<ScopeState>,
+    pub state: Option<std::sync::Arc<ScopeState>>,
     pub stamp: StateStamp,
 }
 
 /// `state:read [scope]`: `{ state, version, epoch }`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StateRead {
-    pub state: ScopeState,
+    pub state: std::sync::Arc<ScopeState>,
     pub stamp: StateStamp,
 }
 

@@ -148,7 +148,10 @@ pub fn setup(s: &mut State, waker: Waker) {
 }
 
 /// `AppSpec::poll`: takes a rebuilt model.
-pub fn poll(s: &mut State) -> bool {
+pub fn poll(s: &mut State, tx: &rune::Tx) -> bool {
+    if let Some(shell) = &s.live {
+        shell.live().store.set_visible(s.boot.waiting || tx.window_visible());
+    }
     let booted = s.boot.waiting && s.live.as_ref().is_some_and(|shell| !shell.booting());
     let lists = s.live.as_mut().is_some_and(LiveShell::lists_moved);
     let models = s.live.as_mut().is_some_and(LiveShell::models_moved);

@@ -105,7 +105,7 @@ impl State {
             .iter()
             .find(|scope| scope.project.computer.as_ref() == LOCAL && scope.project.path == project.path)
             .map(|scope| &scope.state);
-        live.or(project.state.as_ref())
+        live.map(AsRef::as_ref).or(project.state.as_ref())
     }
 
     fn canvas_project_worktrees(&self, project: &CanvasProject, work: &LinkedWork) -> Vec<CanvasWorktree> {

@@ -295,7 +295,7 @@ impl Model {
 struct Scope {
     computer: ComputerId,
     project: Project,
-    state: ScopeState,
+    state: std::sync::Arc<ScopeState>,
 }
 
 impl ShellModel {
@@ -384,7 +384,7 @@ impl ShellModel {
     ) -> anyhow::Result<ShellModel> {
         let mut model = ShellModel::load(source, None)?;
         let project = Project::new(crate::data::link_scope(&opened.link.id), opened.link.name.as_str());
-        let scope = Scope { computer: ComputerId::from(crate::data::LOCAL), project, state: opened.state.clone() };
+        let scope = Scope { computer: ComputerId::from(crate::data::LOCAL), project, state: opened.state.clone().into() };
         let id = chat.filter(|id| opened.state.chat(*id).is_some());
         let runs = now(source.chat_runs(ComputerId::from(crate::data::LOCAL))).unwrap_or_default();
         let (chat, mut info, pull_requests) = match id {

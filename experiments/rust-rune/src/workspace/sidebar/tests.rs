@@ -132,7 +132,7 @@ impl Run {
                 .iter_mut()
                 .flat_map(|scope| {
                     let scope_key = scope.project.scope();
-                    scope.state.sessions.values_mut().filter(move |chat| scope_key.chat_key(chat.id) == key)
+                    std::sync::Arc::make_mut(&mut scope.state).sessions.values_mut().filter(move |chat| scope_key.chat_key(chat.id) == key)
                 })
                 .next()
                 .expect("a listed Chat");

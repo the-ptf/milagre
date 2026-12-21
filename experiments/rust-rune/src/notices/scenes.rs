@@ -74,7 +74,7 @@ pub fn toasts(s: &mut State) {
 
 pub fn save_failure(s: &mut State) {
     if let Some(scope) = s.sidebar.data.scopes.first_mut() {
-        scope.state.persistence =
+        std::sync::Arc::make_mut(&mut scope.state).persistence =
             Some(PersistenceFailure { error: "no space left on device".into(), code: Some("ENOSPC".into()), saving: false });
     }
 }

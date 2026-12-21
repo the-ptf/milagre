@@ -12,7 +12,7 @@
 //! ([`super::runs`]). What a change asks of the connection (a state to read again, windows to read) comes back in an
 //! [`Effect`] for the driver to do.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -100,6 +100,18 @@ pub struct Remote {
     pub projects: Vec<Project>,
     pub states: BTreeMap<String, StateRead>,
     pub runs: ChatRuns,
+}
+
+impl Remote {
+    /// Takes over the states `held` has for this computer's Projects that this read left out.
+    pub fn keep_states(&mut self, held: BTreeMap<String, StateRead>) {
+        let listed: BTreeSet<String> = self.projects.iter().map(|project| project.scope().0.to_string()).collect();
+        for (scope, state) in held {
+            if listed.contains(&scope) {
+                self.states.entry(scope).or_insert(state);
+            }
+        }
+    }
 }
 
 /// The project part of a Chat key `<scope>#<id>` (`projectOfKey`).
@@ -252,6 +264,15 @@ impl Reducer {
             }
         }
         out
+    }
+
+    /// `computers:changed` carried `computers`: shown at once when the list was already read.
+    pub fn computers_pushed(&mut self, computers: ComputersSnapshot) {
+        if !self.computers.computers.is_empty() && self.computers != computers {
+            self.computers = computers;
+            self.lists += 1;
+            self.touch();
+        }
     }
 
     /// A scope's state: this computer's by path, a paired computer's by its qualified key.
@@ -538,7 +559,7 @@ impl Reducer {
             let name = std::path::Path::new(scope).file_name().and_then(|name| name.to_str()).unwrap_or(scope).to_owned();
             OpenProject { project: Project::new(scope, name), state: None, stamp: StateStamp::default() }
         });
-        open.state = Some(decoded);
+        open.state = Some(decoded.into());
         open.stamp = stamp;
         Ok(Effect { states: vec![scope.to_owned()], ..Effect::default() })
     }
@@ -570,12 +591,15 @@ pub struct LiveStore {
 /// The shortest time between two wakes: a busy daemon pushes hundreds of events a second, and every wake polls the
 /// whole window.
 pub const WAKE_EVERY: Duration = Duration::from_millis(33);
+/// The same while the window is hidden, minimised or covered.
+pub const WAKE_HIDDEN: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct Wakes {
     waker: Option<rune::Waker>,
     last: Option<Instant>,
     pending: bool,
+    hidden: bool,
 }
 
 impl LiveStore {
@@ -618,6 +642,11 @@ impl LiveStore {
         self.waker.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Whether the window is on screen: one nobody sees follows the daemon every [`WAKE_HIDDEN`].
+    pub fn set_visible(&self, visible: bool) {
+        self.wakes().hidden = !visible;
+    }
+
     /// Wakes the window now, or once [`WAKE_EVERY`] has passed since the last wake; the wakes asked meanwhile are that
     /// one.
     pub fn wake(&self) {
@@ -626,7 +655,8 @@ impl LiveStore {
             if wakes.pending || wakes.waker.is_none() {
                 return;
             }
-            let wait = wakes.last.map_or(Duration::ZERO, |last| WAKE_EVERY.saturating_sub(last.elapsed()));
+            let every = if wakes.hidden { WAKE_HIDDEN } else { WAKE_EVERY };
+            let wait = wakes.last.map_or(Duration::ZERO, |last| every.saturating_sub(last.elapsed()));
             wakes.pending = !wait.is_zero();
             wait
         };
