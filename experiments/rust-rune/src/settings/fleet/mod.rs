@@ -16,6 +16,7 @@ pub mod machines;
 pub mod page;
 pub mod parts;
 pub mod scenes;
+pub mod sharing;
 
 #[cfg(test)]
 mod page_tests;

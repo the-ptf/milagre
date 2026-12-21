@@ -345,7 +345,8 @@ fn extras(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
     let devices = &s.settings.pages.devices;
     let simulators = crate::settings::devices::simulators::rows(look, s, layer);
     let status = devices.status.as_ref();
-    let mut out = vec![crate::settings::devices::phone::access(look, s)];
+    let mut out = super::sharing::groups(look, s);
+    out.push(crate::settings::devices::phone::access(look, s));
     if let Some(status) = status.filter(|status| status.enabled) {
         out.push(crate::settings::devices::phone::reset(look, s, status));
     }

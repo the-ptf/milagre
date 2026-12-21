@@ -97,6 +97,8 @@ pub struct Page {
     pub pending: Vec<Pending>,
     pub computers: Vec<FleetComputer>,
     pub devices: Vec<PairedDevice>,
+    pub review: Vec<String>,
+    pub sharing_error: String,
 }
 
 fn removal_of(machine: &Machine, me: Option<&crate::logic::fleet::Member>) -> Option<Removal> {

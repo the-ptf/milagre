@@ -133,3 +133,32 @@ fn search_finds_fleet_rows_only_while_fleet_is_on() {
     let found = super::entries(&state, crate::settings::search::entries("This Mac", &[], &[]));
     assert!(!found.iter().any(|e| e.page == Section::Fleet));
 }
+
+#[test]
+fn every_project_is_shared_by_default_and_unticking_one_sends_the_exclusion() {
+    let (mut rt, fixture) = page("member");
+    let projects = rt.state.settings_projects();
+    assert!(!projects.is_empty());
+    let first = projects[0].path.to_string();
+    assert!(rt.state.settings.pages.fleet.state.as_ref().unwrap().excluded.is_empty());
+    assert!(rt.find(&format!("settings/fleet/share/{first}")).is_some());
+    rt.state.fleet_share(&first, false);
+    let sent = fixture.settings_host().calls_of("fleet:command").into_iter().rev().find(|call| call.args[0]["op"] == "exclude").unwrap();
+    assert_eq!(sent.args[0]["excluded"], json!([first.clone()]));
+    assert_eq!(rt.state.settings.pages.fleet.state.as_ref().unwrap().excluded, vec![first.clone()]);
+    rt.state.fleet_share(&first, true);
+    let sent = fixture.settings_host().calls_of("fleet:command").into_iter().rev().find(|call| call.args[0]["op"] == "exclude").unwrap();
+    assert_eq!(sent.args[0]["excluded"], json!([]));
+}
+
+#[test]
+fn pairings_that_are_fleet_members_can_move_onto_fleet_access() {
+    let (mut rt, fixture) = page("member");
+    let devices = rt.state.settings.pages.fleet.page.devices.clone();
+    let keys: Vec<String> = devices.iter().map(|d| d.key.clone()).collect();
+    rt.state.settings.pages.fleet.page.review = keys.clone();
+    rt.state.fleet_migrate();
+    let sent = fixture.settings_host().calls_of("fleet:command").into_iter().rev().find(|call| call.args[0]["op"] == "migrate").unwrap();
+    assert_eq!(sent.args[0]["keys"], json!(keys));
+    assert!(rt.state.settings.pages.fleet.page.review.is_empty());
+}
