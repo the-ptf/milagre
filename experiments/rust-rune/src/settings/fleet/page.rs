@@ -41,9 +41,14 @@ impl State {
 
 fn chip(look: Look, me: &Member) -> El {
     let t = look.t;
-    row().key("settings/fleet/role").h(24.0).px(10.0).radius(99.0).fill(t.field).center().child(
-        text(format!("Fleet · {}", role_label(me.role))).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2).nowrap(),
-    )
+    row()
+        .key("settings/fleet/role")
+        .h(24.0)
+        .px(10.0)
+        .radius(99.0)
+        .fill(t.field)
+        .center()
+        .child(text(format!("Fleet · {}", role_label(me.role))).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2).nowrap())
 }
 
 fn header(look: Look, s: &State) -> El {
@@ -51,15 +56,21 @@ fn header(look: Look, s: &State) -> El {
     let membership = fleet.membership();
     let me = membership.member().map(|(_, me)| me);
     let actions = match me {
-        Some(me) if me.role != Role::Member => Some(
-            row().child(Button::new("settings/fleet/add", "Add device").on_press(|s: &mut State, _: &mut Tx| s.fleet_open(Dialog::Add)).build(look)),
-        ),
+        Some(me) if me.role != Role::Member => Some(row().child(
+            Button::new("settings/fleet/add", "Add device").on_press(|s: &mut State, _: &mut Tx| s.fleet_open(Dialog::Add)).build(look),
+        )),
         Some(_) => None,
         None => Some(
             row()
                 .gap(8.0)
-                .child(secondary("settings/fleet/join", "Join a fleet").on_press(|s: &mut State, _: &mut Tx| s.fleet_open(Dialog::Join)).build(look))
-                .child(Button::new("settings/fleet/create", "Create fleet").on_press(|s: &mut State, _: &mut Tx| s.fleet_create()).build(look)),
+                .child(
+                    secondary("settings/fleet/join", "Join a fleet")
+                        .on_press(|s: &mut State, _: &mut Tx| s.fleet_open(Dialog::Join))
+                        .build(look),
+                )
+                .child(
+                    Button::new("settings/fleet/create", "Create fleet").on_press(|s: &mut State, _: &mut Tx| s.fleet_create()).build(look),
+                ),
         ),
     };
     row()
@@ -70,7 +81,14 @@ fn header(look: Look, s: &State) -> El {
             col()
                 .min_w(0.0)
                 .gap(4.0)
-                .child(row().min_h(32.0).gap(10.0).center_y().child(page_title(look, Section::Fleet.title())).children(me.map(|me| chip(look, me))))
+                .child(
+                    row()
+                        .min_h(32.0)
+                        .gap(10.0)
+                        .center_y()
+                        .child(page_title(look, Section::Fleet.title()))
+                        .children(me.map(|me| chip(look, me))),
+                )
                 .child(text(if me.is_some() { INTRO_MEMBER } else { INTRO_OTHER }).body13(look).w_full().wrap()),
         )
         .children(actions)
@@ -94,9 +112,13 @@ pub fn details(look: Look, s: &State, machine: &Machine) -> El {
     let t = look.t;
     let now = s.settings_now();
     let line = |label: &str, value: String| {
-        row().w_full().justify_between().gap(10.0).py(6.0).child(text(label.to_string()).hint12(look)).child(
-            text(value).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink).truncate(),
-        )
+        row()
+            .w_full()
+            .justify_between()
+            .gap(10.0)
+            .py(6.0)
+            .child(text(label.to_string()).hint12(look))
+            .child(text(value).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink).truncate())
     };
     let last = match (machine.state, machine.last_seen) {
         (machines::MapState::Connecting, _) => "Reconnecting…".to_owned(),
@@ -141,8 +163,11 @@ pub fn details(look: Look, s: &State, machine: &Machine) -> El {
             })
             .build(look)
     };
-    let offline_computer = machine.state == machines::MapState::Offline && machine.direction != Direction::In && machine.computer_id.is_some();
-    let connectable = machine.member.as_ref().is_some_and(|m| m.identity.host.is_some()) && machine.direction != Direction::In && machine.computer_id.is_none();
+    let offline_computer =
+        machine.state == machines::MapState::Offline && machine.direction != Direction::In && machine.computer_id.is_some();
+    let connectable = machine.member.as_ref().is_some_and(|m| m.identity.host.is_some())
+        && machine.direction != Direction::In
+        && machine.computer_id.is_none();
     if machine.state == machines::MapState::Waiting {
         buttons = buttons.child(act("show-request", "Show request", Variant::Secondary, |s, m| s.fleet_show_request(m)));
     }
@@ -162,14 +187,21 @@ pub fn details(look: Look, s: &State, machine: &Machine) -> El {
     if s.fleet_can_remove(machine) {
         buttons = buttons.child(act("remove", "Remove", Variant::DangerGhost, |s, m| s.fleet_remove(m)));
     }
-    col().w(248.0).p(6.0).child(head).child(body).child(buttons)
+    col().w(248.0).padding(6.0).child(head).child(body).child(buttons)
 }
 
 fn device_row(look: Look, s: &State, machine: &Machine, layer: &mut Layer) -> El {
     let t = look.t;
     let key = format!("settings/fleet/device/{}", machine.id);
     let more = IconButton::new(format!("{key}/more"), &icons::MORE_HORIZONTAL, format!("More for {}", machine.name)).size(IconSide::S28);
-    let menu = popover(look, Spot::of(&s.settings.surfaces, &key, &machine.name), more.build(look), details(look, s, machine), crate::settings::rows::surfaces, layer);
+    let menu = popover(
+        look,
+        Spot::of(&s.settings.surfaces, &key, &machine.name),
+        more.build(look),
+        details(look, s, machine),
+        crate::settings::rows::surfaces,
+        layer,
+    );
     row()
         .key(key.clone())
         .role("group")
@@ -197,7 +229,8 @@ fn devices(look: Look, s: &State, layer: &mut Layer) -> El {
     let t = look.t;
     let mut machines = s.fleet_machines();
     machines.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    let frame = col().key("settings/fleet/devices").w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
+    let frame =
+        col().key("settings/fleet/devices").w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
     if machines.is_empty() {
         return frame.child(
             col()
@@ -205,7 +238,7 @@ fn devices(look: Look, s: &State, layer: &mut Layer) -> El {
                 .px(16.0)
                 .py(32.0)
                 .gap(4.0)
-                .center_x()
+                .center()
                 .child(text("No devices yet").medium13(look))
                 .child(text("Create a fleet, then add your phone and computers.").body12(look)),
         );
@@ -227,11 +260,20 @@ fn pending(look: Look, s: &State, until: i64, code: &str) -> El {
         .w_full()
         .py(20.0)
         .gap(12.0)
-        .center_x()
+        .center()
         .child(parts::code(look, code, true))
-        .child(text("Ask an admin to allow this computer. Their request shows this code.").font(look.ui(weight(crate::theme::typography::TEXT_13, crate::theme::typography::REGULAR))).color(look.t.ink2))
+        .child(
+            text("Ask an admin to allow this computer. Their request shows this code.")
+                .font(look.ui(weight(crate::theme::typography::TEXT_13, crate::theme::typography::REGULAR)))
+                .color(look.t.ink2),
+        )
         .child(text(said).key("settings/fleet/pending-left").hint12(look))
-        .child(Button::new("settings/fleet/cancel-request", "Cancel request").variant(Variant::Ghost).on_press(|s: &mut State, _: &mut Tx| s.fleet_forget()).build(look));
+        .child(
+            Button::new("settings/fleet/cancel-request", "Cancel request")
+                .variant(Variant::Ghost)
+                .on_press(|s: &mut State, _: &mut Tx| s.fleet_forget())
+                .build(look),
+        );
     group(look, s, Some("Waiting to join"), None, vec![body])
 }
 
@@ -315,14 +357,17 @@ fn extras(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     if !s.fleet_enabled() {
-        return col().w_full().child(page_title(look, Section::Fleet.title())).child(text(TURN_ON).key("settings/fleet/off").body13(look).mt(4.0).w_full().wrap());
+        return col()
+            .w_full()
+            .child(page_title(look, Section::Fleet.title()))
+            .child(text(TURN_ON).key("settings/fleet/off").body13(look).mt(4.0).w_full().wrap());
     }
     let fleet = &s.settings.pages.fleet;
     let membership = fleet.membership();
     let member = membership.member();
     let error = if fleet.page.action_error.is_empty() { fleet.error.clone() } else { fleet.page.action_error.clone() };
     let mut out = col().key(format!("settings/fleet/{}", membership.status())).w_full().child(header(look, s));
-    out = out.child(col().w_full().mt(if member.is_some() { 20.0 } else { 20.0 }).child(devices(look, s, layer)));
+    out = out.child(col().w_full().mt(20.0).child(devices(look, s, layer)));
     if !error.is_empty() {
         out = out.child(text(error).key("settings/fleet/error").error12(look).mt(12.0).role("alert").w_full().wrap());
     }

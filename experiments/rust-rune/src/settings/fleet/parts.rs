@@ -16,20 +16,22 @@ pub fn code(look: Look, digits: &str, big: bool) -> El {
     let t = look.t;
     let family = look.ap.mono_font.map_or(Family::SystemMono, Family::Named);
     let (w, h, radius, style, gap) = if big { (44.0, 56.0, RADIUS_CARD, TEXT_26, 6.0) } else { (36.0, 44.0, RADIUS_CONTROL, TEXT_22, 4.0) };
-    let mut boxes = row().key("settings/fleet/code").role("img").label(format!("Code {}", digits.chars().map(String::from).collect::<Vec<_>>().join(" "))).gap(gap).center();
+    let mut boxes = row()
+        .key("settings/fleet/code")
+        .role("img")
+        .label(format!("Code {}", digits.chars().map(String::from).collect::<Vec<_>>().join(" ")))
+        .gap(gap)
+        .center();
     for (i, digit) in digits.chars().enumerate() {
         if i == 3 {
             boxes = boxes.child(el().w(8.0).h(1.0).a11y_hidden());
         }
         boxes = boxes.child(
-            row()
-                .w(w)
-                .h(h)
-                .radius(radius)
-                .fill(t.field)
-                .center()
-                .a11y_hidden()
-                .child(text(digit.to_string()).font(look.ui(weight(style, SEMIBOLD)).family(family.clone()).features(crate::theme::typography::UI_TABULAR)).color(t.ink)),
+            row().w(w).h(h).radius(radius).fill(t.field).center().a11y_hidden().child(
+                text(digit.to_string())
+                    .font(look.ui(weight(style, SEMIBOLD)).family(family).features(crate::theme::typography::UI_TABULAR))
+                    .color(t.ink),
+            ),
         );
     }
     boxes
@@ -63,16 +65,24 @@ pub fn tile(look: Look, kind: Kind) -> El {
 /// A line of spinner and words: "Waiting for a device…".
 pub fn waiting(look: Look, words: &str) -> El {
     let t = look.t;
-    row().gap(6.0).center_y().child(spinner(&t, 14.0)).child(text(words.to_string()).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2))
+    row().gap(6.0).center_y().child(spinner(t, 14.0)).child(text(words.to_string()).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2))
 }
 
 /// A numbered step of Add a device.
 pub fn step(look: Look, n: usize, lead: &str, words: &str) -> El {
     let t = look.t;
     let said = if lead.is_empty() { text(words.to_string()).body13(look) } else { text(format!("{lead} {words}")).body13(look) };
-    row().gap(10.0).child(
-        row().size(20.0, 20.0).radius(10.0).fill(t.field).center().child(text(n.to_string()).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(t.ink2)),
-    ).child(col().grow(1.0).min_w(0.0).child(said.w_full().wrap()))
+    row()
+        .gap(10.0)
+        .child(
+            row()
+                .size(20.0, 20.0)
+                .radius(10.0)
+                .fill(t.field)
+                .center()
+                .child(text(n.to_string()).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(t.ink2)),
+        )
+        .child(col().grow(1.0).min_w(0.0).child(said.w_full().wrap()))
 }
 
 use crate::settings::styles::Styled;

@@ -241,6 +241,7 @@ impl State {
             Section::Worktrees => worktrees::load(self),
             Section::Devices => devices::load(self),
             Section::ThisMac | Section::Computer => computers::load(self),
+            Section::Fleet => fleet::load(self),
             Section::Project => projects::load(self),
             Section::Voice => voice::load(self),
             Section::Experimental => angelo::load(self),
@@ -355,7 +356,7 @@ impl State {
         let computers: Vec<(String, String)> = self.settings_computers().into_iter().map(|(id, name, _)| (id, name)).collect();
         let projects: Vec<(String, String)> =
             self.settings_projects().into_iter().map(|p| (p.path.to_string(), p.name.to_string())).collect();
-        search::search(&search::entries(&self.settings_this_mac(), &computers, &projects), query, search::LIMIT)
+        search::search(&fleet::entries(self, search::entries(&self.settings_this_mac(), &computers, &projects)), query, search::LIMIT)
     }
 
     /// The hit the arrow keys and Enter act on.
@@ -535,7 +536,9 @@ fn sidebar(look: Look, s: &State) -> El {
         hits(look, s)
     } else {
         let update_ready = s.host.updates.state().ready();
-        let list = nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready);
+        let fleet = nav::Fleet { on: s.fleet_enabled(), requests: s.fleet_request_count(), replaced: s.fleet_replaces_pairing() };
+        let list =
+            nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready, fleet);
         scroll_area(look, "settings/nav-scroll", list.pr(NAV_GUTTER), 0.0).grow(1.0)
     };
     col()
@@ -570,6 +573,7 @@ fn page_body(s: &State, look: Look, layer: &mut Layer) -> El {
         Section::Worktrees => worktrees::page(s, look, layer),
         Section::Devices => devices::page(s, look, layer),
         Section::ThisMac | Section::Computer => computers::page(s, look, layer),
+        Section::Fleet => fleet::page::page(s, look, layer),
         Section::Project => projects::page(s, look, layer),
         Section::Voice => voice::page(s, look, layer),
     }

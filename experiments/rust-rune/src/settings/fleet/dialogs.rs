@@ -34,7 +34,8 @@ pub const DONE_TITLE: &str = "You're in the fleet";
 pub const DONE_DESCRIPTION: &str = "An admin allowed this computer. Its shared computers are in your sidebar.";
 pub const LEAVE_TITLE: &str = "Leave the fleet?";
 pub const LEAVE_LAST_ADMIN: &str = "You're the only admin. Make another device an admin first, or the fleet can't be managed.";
-pub const LEAVE_DESCRIPTION: &str = "This computer stops sharing its Projects with the fleet and loses the computers it reaches through it.";
+pub const LEAVE_DESCRIPTION: &str =
+    "This computer stops sharing its Projects with the fleet and loses the computers it reaches through it.";
 pub const DENIED: &str = "The request was denied or expired. Ask an admin for a new link.";
 pub const ROLES: [(Role, &str, &str); 3] = [
     (Role::Member, "Member", "Uses the computers it reaches"),
@@ -61,7 +62,7 @@ fn code(look: Look, link: Option<&str>) -> El {
         .radius(RADIUS_CONTROL);
     match link.and_then(|link| qr::pixels_with(link, 4)) {
         Some(pixels) => frame.pixels(&pixels).image_filter(ImageFilter::Nearest),
-        None => frame.center().child(crate::ui::spinner(&t, 20.0)),
+        None => frame.center().child(crate::ui::spinner(t, 20.0)),
     }
 }
 
@@ -80,7 +81,7 @@ fn add(look: Look, s: &State) -> (El, Vec<El>) {
     let card = row()
         .w_full()
         .gap(24.0)
-        .p(18.0)
+        .padding(18.0)
         .center_y()
         .radius(RADIUS_CARD)
         .fill(t.inset)
@@ -104,7 +105,9 @@ fn add(look: Look, s: &State) -> (El, Vec<El>) {
     let body = col()
         .w_full()
         .child(card)
-        .children((!page.invite_error.is_empty()).then(|| text(page.invite_error.clone()).error12(look).role("alert").mt(12.0).w_full().wrap()))
+        .children(
+            (!page.invite_error.is_empty()).then(|| text(page.invite_error.clone()).error12(look).role("alert").mt(12.0).w_full().wrap()),
+        )
         .child(foot);
     (body, vec![cancel(look, "Done")])
 }
@@ -114,7 +117,8 @@ fn join_wait(look: Look, s: &State) -> (El, Vec<El>) {
         Membership::Pending { code, .. } => code.reveal().to_owned(),
         _ => String::new(),
     };
-    let body = col().w_full().gap(16.0).center_x().child(parts::code(look, &digits, true)).child(parts::waiting(look, "Waiting for approval…"));
+    let body =
+        col().w_full().gap(16.0).center().child(parts::code(look, &digits, true)).child(parts::waiting(look, "Waiting for approval…"));
     (body, vec![cancel(look, "Close")])
 }
 
@@ -220,11 +224,17 @@ fn access_form(look: Look, s: &State, id: &str, snapshot: &Snapshot, me: &Member
     let mut body = col()
         .w_full()
         .gap(16.0)
-        .child(col().gap(8.0).child(label("Access")).child(choose(look, "settings/fleet/access", &access_labels, access_at, move |s, i| {
-            if let (Some(form), Some(access)) = (s.settings.pages.fleet.page.form.as_mut(), kinds.get(i)) {
-                form.access = *access;
-            }
-        })))
+        .child(col().gap(8.0).child(label("Access")).child(choose(
+            look,
+            "settings/fleet/access",
+            &access_labels,
+            access_at,
+            move |s, i| {
+                if let (Some(form), Some(access)) = (s.settings.pages.fleet.page.form.as_mut(), kinds.get(i)) {
+                    form.access = *access;
+                }
+            },
+        )))
         .child(col().gap(8.0).child(label("Computers")).child(list));
     if me.role == Role::Admin {
         let labels: Vec<&str> = ROLES.iter().map(|(_, label, _)| *label).collect();
@@ -235,7 +245,10 @@ fn access_form(look: Look, s: &State, id: &str, snapshot: &Snapshot, me: &Member
             }
         })));
     }
-    body = body.children((!form.error.is_empty()).then(|| text(form.error.clone()).key("settings/fleet/access-error").error12(look).role("alert").w_full().wrap()));
+    body = body.children(
+        (!form.error.is_empty())
+            .then(|| text(form.error.clone()).key("settings/fleet/access-error").error12(look).role("alert").w_full().wrap()),
+    );
     let save = Button::new("settings/fleet/access-save", "Save")
         .disabled(form.busy || !can_allow(&form.computers))
         .on_press(|s: &mut State, _: &mut Tx| s.fleet_save_access());
@@ -244,8 +257,12 @@ fn access_form(look: Look, s: &State, id: &str, snapshot: &Snapshot, me: &Member
 
 fn leave(look: Look, s: &State) -> (El, Vec<El>) {
     let page = &s.settings.pages.fleet.page;
-    let body = col().w_full().children((!page.leave_error.is_empty()).then(|| text(page.leave_error.clone()).error12(look).role("alert").w_full().wrap()));
-    let go = Button::new("settings/fleet/leave-confirm", "Leave fleet").variant(Variant::Danger).on_press(|s: &mut State, _: &mut Tx| s.fleet_leave());
+    let body = col()
+        .w_full()
+        .children((!page.leave_error.is_empty()).then(|| text(page.leave_error.clone()).error12(look).role("alert").w_full().wrap()));
+    let go = Button::new("settings/fleet/leave-confirm", "Leave fleet")
+        .variant(Variant::Danger)
+        .on_press(|s: &mut State, _: &mut Tx| s.fleet_leave());
     (body, vec![cancel(look, "Cancel"), go.build(look)])
 }
 
@@ -262,7 +279,13 @@ fn last_admin(s: &State) -> bool {
 pub fn draw(look: Look, s: &State, layer: &mut Layer) {
     let Some(open) = s.settings.pages.fleet.page.dialog.clone() else { return };
     let page = &s.settings.pages.fleet.page;
-    let spec = |key: &'static str, title: &'static str, description: Option<&'static str>, width: f32| DialogSpec { key, title, description, width, bar: false };
+    let spec = |key: &'static str, title: &'static str, description: Option<&'static str>, width: f32| DialogSpec {
+        key,
+        title,
+        description,
+        width,
+        bar: false,
+    };
     match open {
         Dialog::Add => {
             let (body, buttons) = add(look, s);
@@ -272,7 +295,14 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
             let membership = s.settings.pages.fleet.membership();
             if membership.status() == "member" && page.joined {
                 let done = Button::new("settings/fleet/join-done", "Done").on_press(close).build(look);
-                dialog(look, spec("settings/fleet/join-dialog", DONE_TITLE, Some(DONE_DESCRIPTION), 480.0), col(), vec![done], close, layer);
+                dialog(
+                    look,
+                    spec("settings/fleet/join-dialog", DONE_TITLE, Some(DONE_DESCRIPTION), 480.0),
+                    col(),
+                    vec![done],
+                    close,
+                    layer,
+                );
             } else if membership.status() == "pending" {
                 let (body, buttons) = join_wait(look, s);
                 dialog(look, spec("settings/fleet/join-dialog", WAIT_TITLE, Some(WAIT_DESCRIPTION), 480.0), body, buttons, close, layer);

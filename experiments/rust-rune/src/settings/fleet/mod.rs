@@ -15,7 +15,10 @@ pub mod dialogs;
 pub mod machines;
 pub mod page;
 pub mod parts;
+pub mod scenes;
 
+#[cfg(test)]
+mod page_tests;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +31,7 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::fleet::rules::{Answer, Membership, answered_elsewhere};
 use crate::logic::fleet::{Command, FleetState, Request};
+use crate::settings::nav::Section;
 
 /// The push that carries the switch (`onFleetSetting`).
 pub const SETTING_PUSH: &str = "fleet:setting";
@@ -293,4 +297,52 @@ impl State {
 
 fn args(command: &Command) -> Value {
     json!([command.json()])
+}
+
+/// Opens the Devices page: the directory is read and watched closely, and the page's own data is read.
+pub fn load(s: &mut State) {
+    if !s.fleet_enabled() {
+        return;
+    }
+    s.fleet_page_load();
+    crate::settings::devices::load(s);
+}
+
+const FLEET_REPLACES: [Section; 2] = [Section::Devices, Section::ThisMac];
+const NOT_ON_DEVICES_PAGE: [&str; 6] =
+    ["Connect through", "Scan with the Milagre app", "Copy link", "Allow pairing again", "Add computer", "Show computers as"];
+
+/// `settingsEntryPage`: what search finds with Fleet on or off. Rows of the pages Devices replaces move onto it, the
+/// pairing rows it doesn't offer drop out, and Fleet's own appear only while it is on.
+pub fn entries(s: &State, found: Vec<crate::settings::search::Entry>) -> Vec<crate::settings::search::Entry> {
+    let (on, replaced) = (s.fleet_enabled(), s.fleet_replaces_pairing());
+    found
+        .into_iter()
+        .filter_map(|mut entry| {
+            if entry.page == Section::Fleet {
+                return on.then_some(entry);
+            }
+            if !replaced || !FLEET_REPLACES.contains(&entry.page) {
+                return Some(entry);
+            }
+            if entry.group.is_none() && entry.title == entry.page.title() || NOT_ON_DEVICES_PAGE.contains(&entry.title.as_str()) {
+                return None;
+            }
+            entry.page = Section::Fleet;
+            Some(entry)
+        })
+        .collect()
+}
+
+/// Church's Fleet row.
+pub fn switch(look: crate::theme::Look, s: &State) -> rune::El {
+    use crate::settings::styles::Styled;
+    let row =
+        crate::settings::rows::check(look, s, "Fleet", Some(SETTING_DESCRIPTION), s.fleet_enabled(), |s, on| s.fleet_save_enabled(on));
+    match &s.settings.pages.fleet.flag_error {
+        Some(error) => rune::col().w_full().child(row).child(
+            rune::text(error.clone()).key("settings/fleet/switch-error").error12(look).role("alert").px(16.0).pb(12.0).w_full().wrap(),
+        ),
+        None => row,
+    }
 }
