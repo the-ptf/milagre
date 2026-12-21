@@ -67,6 +67,8 @@ pub const SUGGESTIONS: [&str; 3] = ["What's running?", "Review today's PRs", "Pa
 #[derive(Default)]
 pub struct Angelo {
     pub open: bool,
+    /// Files hover the conversation, which takes them anywhere on it.
+    pub drop_over: bool,
     pub snapshot: Snapshot,
     /// The window asked once.
     pub asked: bool,

@@ -586,7 +586,7 @@ pub fn page(look: Look, s: &State, layer: &mut Layer) -> El {
         .child(text("Worktrees").font(look.ui(weight(TEXT_22, SEMIBOLD))).color(t.ink3))
         .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3))
         .child(page_title(look, ROW_TITLE).a11y_hidden());
-    let mut c = col().key("settings/babysit").w_full().child(row().gap(12.0).center_y().child(back).child(title));
+    let mut c = col().key("settings/babysit").w_full().child(crate::settings::rows::settings_title(title, Some(back), None, false, false));
     if let Some(error) = &page.error {
         c = c.child(text(error.clone()).error12(look).role("alert").mt(12.0).px(4.0).w_full().wrap());
     }

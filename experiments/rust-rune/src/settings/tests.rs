@@ -480,3 +480,18 @@ fn the_notification_schedule_row_keeps_main_s_roomier_padding() {
     assert_eq!(schedule[3], 62.0, "py-3 round a title, mt-1 and a description");
     assert_eq!(chime[3], 52.0);
 }
+
+#[test]
+fn every_settings_title_is_drawn_through_the_shared_title() {
+    for section in Section::FIXED {
+        let mut state = State::fixture();
+        super::scenes::open(&mut state, section);
+        let rt = draw(state, false);
+        assert!(rt.find("settings/title").is_some(), "{section:?} draws its title through settings_title");
+    }
+    for scene in [super::scenes::church as fn(&mut State), crate::settings::computers::scene_computer_use] {
+        let mut state = State::fixture();
+        scene(&mut state);
+        assert!(draw(state, false).find("settings/title").is_some());
+    }
+}

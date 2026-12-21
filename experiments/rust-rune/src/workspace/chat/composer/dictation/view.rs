@@ -249,7 +249,7 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
         return None;
     }
     let d = &s.dictation;
-    let control = match d.download() {
+    let control = match s.dictation_download() {
         Some((received, total)) => ring(look, received, total),
         None if d.dictating() => capsule(s, look),
         None => dictate(s, look),

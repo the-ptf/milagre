@@ -47,9 +47,26 @@ pub fn light(s: &State, title: &str, e: El) -> El {
     e.fill(glow).box_shadow(rune::Shadow { spread: 4.0, color: glow, ..rune::Shadow::default() })
 }
 
-/// The page's title, `text-22` semibold.
-pub fn page_title(look: Look, title: &str) -> El {
+/// The title's `text-22` semibold words, a heading of level 1.
+pub fn title_text(look: Look, title: &str) -> El {
     text(title).font(look.ui(weight(TEXT_22, SEMIBOLD))).color(look.t.ink).role("heading").level(1)
+}
+
+/// The shared `SettingsTitle`: `heading`, with a leading `back` control on a sub-page and an `action` at the right
+/// edge. `wide` keeps the action 48 in from the panel's right edge; `wrap` lets it drop below a narrow title.
+pub fn settings_title(heading: El, back: Option<El>, action: Option<El>, wide: bool, wrap: bool) -> El {
+    let lead = match back {
+        Some(back) => row().min_w(0.0).gap(12.0).center_y().child(back).child(heading),
+        None => row().min_w(0.0).center_y().child(heading),
+    };
+    let bar = row().key("settings/title").w_full().min_h(32.0).gap(16.0).center_y().justify_between().child(lead).children(action);
+    let bar = if wrap { bar.flex_wrap() } else { bar };
+    if wide { bar.pr(48.0) } else { bar }
+}
+
+/// The page's title: [`settings_title`] on its own.
+pub fn page_title(look: Look, title: &str) -> El {
+    settings_title(title_text(look, title), None, None, false, false)
 }
 
 /// A muted paragraph under a title or a group.

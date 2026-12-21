@@ -157,6 +157,20 @@ fn a_page_closed_outside_the_strip_brings_the_left_tab_forward_with_its_chat() {
 }
 
 #[test]
+fn a_page_closed_behind_a_new_chat_draft_leaves_the_draft_in_front() {
+    let mut rt = runtime(scenes::family);
+    key(&mut rt, cmd('9'));
+    let main = key_of(&rt.state, MAIN);
+    let id = rt.state.browser.tabs.chat(&main).tabs[0].id.clone();
+    rt.update(|s, _| s.composer_open_new_chat());
+    step(&mut rt);
+    rt.update(|s, _| s.browser.tabs.close_tab(&main, &id));
+    step(&mut rt);
+    step(&mut rt);
+    assert!(rt.state.composer.new_chat.is_some(), "the draft stays in front");
+}
+
+#[test]
 fn close_window_closes_the_page_in_front_first() {
     let mut rt = runtime(scenes::family);
     key(&mut rt, cmd('9'));

@@ -308,6 +308,19 @@ fn dropped_files_attach() {
 }
 
 #[test]
+fn files_dropped_anywhere_on_the_chat_attach_and_focus_the_prompt() {
+    let (mut rt, _) = runtime(|_| {});
+    let (card, _) = rt.presented("card").expect("the Chat");
+    let composer = rt.presented("composer").expect("the composer").0;
+    let (x, y) = (card[0] + card[2] / 2.0, card[1] + 40.0);
+    assert!(y < composer[1], "a point over the transcript");
+    rt.drop_files(vec![PathBuf::from("/tmp/design.pdf")], Some((x, y)));
+    rt.frame(0.0);
+    assert_eq!(rt.state.composer.attachments.len(), 1);
+    assert!(rt.state.composer.edit.focused);
+}
+
+#[test]
 fn the_context_meter_reads_the_window_and_its_card_explains_it() {
     let (mut rt, _) = runtime(|s| s.composer.context = Some((160_000.0, 200_000.0)));
     rt.frame(0.0);

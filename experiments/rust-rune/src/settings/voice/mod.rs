@@ -207,7 +207,7 @@ const PROGRESS_EVERY: f64 = 0.25;
 pub fn load(s: &mut State) {
     s.settings_request("voice/status", LOCAL, "app:dictation-status", json!([]), |s, answer| {
         s.settings.pages.voice = Model { states: answer.map(|answer| parse_states(&answer)).unwrap_or_default() };
-        if s.settings.open && s.settings.pages.voice.states.iter().any(|state| state.received.is_some()) {
+        if s.settings.pages.voice.states.iter().any(|state| state.received.is_some()) {
             s.timers.after("voice/progress", PROGRESS_EVERY, load);
         }
     });

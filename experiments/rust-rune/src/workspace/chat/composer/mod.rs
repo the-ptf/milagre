@@ -208,6 +208,8 @@ pub struct Composer {
     sends: u64,
     /// The open Chat's side question.
     pub btw: btw::Side,
+    /// Files hover the Chat, which takes them anywhere on it.
+    pub drop_over: bool,
 }
 
 impl Default for Composer {
@@ -255,6 +257,7 @@ impl Default for Composer {
             opening: None,
             sends: 0,
             btw: btw::Side::default(),
+            drop_over: false,
         }
     }
 }

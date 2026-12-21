@@ -50,7 +50,7 @@ fn title(look: Look, trail: &[&str], back: &str, press: fn(&mut State)) -> El {
     let back = IconButton::new("settings/church-back", &icons::ARROW_LEFT_01, back)
         .on_press(move |s: &mut State, _: &mut Tx| press(s))
         .build(look);
-    row().gap(12.0).center_y().child(back).child(heading)
+    crate::settings::rows::settings_title(heading, Some(back), None, false, false)
 }
 
 fn header(look: Look, s: &State) -> El {

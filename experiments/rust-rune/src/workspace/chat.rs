@@ -82,7 +82,13 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .pl(inset)
         .pr(crate::theme::appearance::COLUMN_PAD)
         .items_center()
-        .on_layout_tx(composer::Anchors::keep(|a| &mut a.chat));
+        .on_layout_tx(composer::Anchors::keep(|a| &mut a.chat))
+        .on_drop_files(|s: &mut State, paths, tx| {
+            s.composer.drop_over = false;
+            s.composer_attach(paths.to_vec());
+            tx.focus(composer::INPUT, true);
+        })
+        .on_drop_hover_within(|s: &mut State, over, _| s.composer.drop_over = over);
     let card = if s.composer.new_chat.is_some() {
         card.child(composer::new_chat_view(s, look, column, layer))
     } else {
@@ -91,10 +97,8 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         let body = transcript::load::view(s, look, foot).unwrap_or_else(|| transcript::transcript(s, column, foot, to_edge));
         card.child(body).child(dock(s, look, column, inset, layer))
     };
-    card.children(find::bar(s, look)).children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open)).children(pills::overlay(
-        s,
-        look,
-        column,
-        panel_bottom(s),
-    ))
+    card.children(crate::ui::drop_zone::overlay(look, "card/drop", s.composer.drop_over))
+        .children(find::bar(s, look))
+        .children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open))
+        .children(pills::overlay(s, look, column, panel_bottom(s)))
 }

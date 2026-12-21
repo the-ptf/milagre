@@ -97,7 +97,6 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .border(BORDER, border)
         .fill(fill)
         .on_layout_tx(super::Anchors::keep(|a| &mut a.card))
-        .on_drop_files(|s: &mut State, paths, _| s.composer_attach(paths.to_vec()))
         .children(question::header(s, look))
         .children(attachments::view(&c.attachments, look).filter(|_| question::asking(s).is_none()))
         .children(c.error.as_deref().map(|error| text(error).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap().px(8.0)))

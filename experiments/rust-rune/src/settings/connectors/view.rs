@@ -166,11 +166,13 @@ fn connectors_list(look: Look, s: &State) -> El {
         .icon(&icons::PLUS_SIGN)
         .on_press(|s: &mut State, _: &mut Tx| s.connectors_add(None))
         .build(look);
-    let head = row().w_full().justify_between().center_y().gap(16.0).child(page_title(look, TITLE)).child(light(
-        s,
-        ADD,
-        row().key(row_key(ADD)).radius(RADIUS_CHIP).child(add),
-    ));
+    let head = crate::settings::rows::settings_title(
+        crate::settings::rows::title_text(look, TITLE),
+        None,
+        Some(light(s, ADD, row().key(row_key(ADD)).radius(RADIUS_CHIP).child(add))),
+        false,
+        false,
+    );
     let mut body = col().w_full().mt(24.0).gap(24.0);
     if let Some(e) = &model.error {
         body = body.child(inline_error(look, e, 13.0));
