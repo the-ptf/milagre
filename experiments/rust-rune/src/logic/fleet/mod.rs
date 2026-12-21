@@ -5,6 +5,7 @@
 //! so a log line or a failed assertion never carries one; [`Secret::reveal`] is the only way to read it, and the views
 //! that draw a code or a QR are its only callers.
 
+pub mod pending;
 pub mod rules;
 
 #[cfg(test)]

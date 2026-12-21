@@ -483,6 +483,7 @@ impl State {
         if let Some(request) = &machine.request {
             let fleet = &mut self.settings.pages.fleet;
             fleet.flash = (request.member.id.clone(), fleet.flash.1 + 1);
+            self.fleet_cards_flash();
         }
     }
 }

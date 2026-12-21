@@ -47,3 +47,29 @@ fn the_switch_push_moves_its_topic_and_keeps_its_value() {
     assert_eq!(reducer.topics.version("fleet:setting"), 2);
     assert_eq!(reducer.topics.last("fleet:setting"), Some(json!(false)));
 }
+
+#[test]
+fn waiting_devices_are_read_and_answered_with_main_s_methods_and_their_push_is_kept() {
+    let fake = Fake::new();
+    for (method, args) in [
+        ("devices:pending", json!([])),
+        ("devices:allow", json!(["fixture-pending-phone"])),
+        ("devices:deny", json!(["fixture-pending-laptop"])),
+    ] {
+        drop(fake.request(SETTINGS, LOCAL, method, args));
+    }
+    let sent = fake.sent();
+    assert_eq!(
+        sent.iter().map(|(_, _, method, args)| (method.as_str(), args.clone())).collect::<Vec<_>>(),
+        [
+            ("devices:pending", json!([])),
+            ("devices:allow", json!(["fixture-pending-phone"])),
+            ("devices:deny", json!(["fixture-pending-laptop"])),
+        ]
+    );
+    let mut reducer = Reducer::default().with_clock(std::sync::Arc::new(|| 42));
+    reducer.apply_snapshot(&snapshot(10, lean_state(&[(1, "Parser fix")])), 10).unwrap();
+    reducer.apply_event(11, "devices:pending", json!({ "requests": [{ "key": "fixture-pending-phone" }] })).unwrap();
+    assert_eq!(reducer.topics.version("devices:pending"), 1);
+    assert_eq!(reducer.topics.last("devices:pending"), Some(json!({ "requests": [{ "key": "fixture-pending-phone" }] })));
+}

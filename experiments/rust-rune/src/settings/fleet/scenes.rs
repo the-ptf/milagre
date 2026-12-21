@@ -57,3 +57,24 @@ pub fn leave(s: &mut State) {
     open(s, "member");
     s.fleet_open(Dialog::Leave);
 }
+
+pub fn direct(s: &mut State) {
+    open(s, "member");
+    let _ = s.settings_call(LOCAL, "fixture:devices-pending", json!(["both"]));
+    s.settings.pages.fleet.cards.started = false;
+    s.fleet_pending_follow();
+}
+
+pub fn prompt(s: &mut State) {
+    let _ = s.settings_call(LOCAL, "fixture:devices-pending", json!(["phone"]));
+    s.fleet_pending_follow();
+}
+
+pub fn answered(s: &mut State) {
+    open(s, "requests");
+    let request = s.settings.pages.fleet.membership().member().map(|(snapshot, _)| snapshot.requests[0].clone());
+    if let Some(request) = request {
+        let _ = s.settings_call(LOCAL, "fleet:command", json!([{ "op": "deny", "id": request.member.id, "code": request.code.reveal() }]));
+        s.fleet_refresh();
+    }
+}

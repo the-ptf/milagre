@@ -17,7 +17,7 @@ const ME: &str = "fixture-member-mac";
 const FLEET: &str = "fixture-fleet-id";
 const JOIN_CODE: &str = "123456";
 
-const METHODS: [&str; 3] = ["fleet:setting", "fleet:command", "fleet:connect"];
+const METHODS: [&str; 6] = ["fleet:setting", "fleet:command", "fleet:connect", "devices:pending", "devices:allow", "devices:deny"];
 
 fn identity(id: &str, name: &str, kind: &str, key: &str, host: Option<&str>, last_seen: Option<i64>) -> Map<String, Value> {
     let mut member = Map::new();
@@ -90,6 +90,17 @@ fn requests() -> Vec<Value> {
     ]
 }
 
+fn pending_devices(which: &str) -> Vec<Value> {
+    let phone = json!({ "key": "fixture-pending-phone", "name": "Test phone", "kind": "phone", "code": "246810", "at": NOW });
+    let laptop = json!({ "key": "fixture-pending-laptop", "name": "Test laptop", "kind": "computer", "code": "135790", "at": NOW });
+    match which {
+        "none" => vec![],
+        "phone" => vec![phone],
+        "computer" => vec![laptop],
+        _ => vec![phone, laptop],
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Host {
     enabled: bool,
@@ -99,6 +110,7 @@ pub struct Host {
     excluded: Vec<String>,
     migrated: Vec<String>,
     invites: u32,
+    pending: Vec<Value>,
     fail: HashSet<String>,
 }
 
@@ -241,6 +253,10 @@ impl Handler for Host {
                 self.seed(args.get(0).and_then(Value::as_str).unwrap_or("member"));
                 Some(Ok(Value::Null))
             }
+            "fixture:devices-pending" => {
+                self.pending = pending_devices(args.get(0).and_then(Value::as_str).unwrap_or("both"));
+                Some(Ok(Value::Null))
+            }
             "fixture:fail-fleet" => {
                 self.fail.extend(args.get(0).and_then(Value::as_str).map(str::to_owned));
                 Some(Ok(Value::Null))
@@ -251,6 +267,12 @@ impl Handler for Host {
                     self.enabled = enabled;
                 }
                 Some(Ok(json!(self.enabled)))
+            }
+            "devices:pending" => Some(Ok(Value::Array(self.pending.clone()))),
+            "devices:allow" | "devices:deny" => {
+                let key = args.get(0).and_then(Value::as_str).unwrap_or_default();
+                self.pending.retain(|device| device["key"] != key);
+                Some(Ok(Value::Array(self.pending.clone())))
             }
             "fleet:connect" => Some(if args.get(0).and_then(Value::as_str) == Some("fixture-member-atlas") {
                 Err(anyhow!("atlas isn't reachable right now."))

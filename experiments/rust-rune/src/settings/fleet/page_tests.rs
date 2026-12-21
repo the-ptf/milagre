@@ -65,7 +65,6 @@ fn add_device_asks_the_host_for_an_invitation_and_draws_its_code_and_closes_when
     for _ in 0..3 {
         rt.frame(1.0);
     }
-    assert!(rt.state.fleet_arrived());
     assert_eq!(rt.state.settings.pages.fleet.page.dialog, None);
 }
 
@@ -161,4 +160,68 @@ fn pairings_that_are_fleet_members_can_move_onto_fleet_access() {
     let sent = fixture.settings_host().calls_of("fleet:command").into_iter().rev().find(|call| call.args[0]["op"] == "migrate").unwrap();
     assert_eq!(sent.args[0]["keys"], json!(keys));
     assert!(rt.state.settings.pages.fleet.page.review.is_empty());
+}
+
+#[test]
+fn the_cards_arm_after_half_a_second_and_allow_sends_the_chosen_access() {
+    let (mut rt, fixture) = page("requests");
+    let items = rt.state.fleet_items();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].id, "fleet:fixture-request-pad");
+    redraw(&mut rt);
+    assert!(rt.find("settings/fleet/card/fleet:fixture-request-pad").is_some());
+    rt.frame(0.6);
+    assert!(rt.state.settings.pages.fleet.cards_armed());
+    redraw(&mut rt);
+    for key in ["settings/fleet/card/fleet:fixture-request-pad/access/full", "settings/fleet/allow"] {
+        let (x, y) = rt.find(key).expect("drawn");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+        redraw(&mut rt);
+        assert!(rt.state.settings.open, "a press on a card leaves Settings open");
+    }
+    let allow = fixture.settings_host().calls_of("fleet:command").into_iter().find(|call| call.args[0]["op"] == "allow").unwrap();
+    assert_eq!(allow.args[0]["id"], "fixture-request-pad");
+    assert_eq!(allow.args[0]["access"], "full");
+    assert_eq!(allow.args[0]["role"], "member");
+    assert_eq!(rt.state.fleet_items().len(), 1);
+}
+
+#[test]
+fn later_puts_a_card_away_until_the_page_asks_for_it() {
+    let (mut rt, _) = page("requests");
+    rt.state.fleet_later("fleet:fixture-request-pad");
+    assert_eq!(rt.state.fleet_items().len(), 1);
+    let machine = rt.state.fleet_machines().into_iter().find(|m| m.id == "request:fixture-request-pad").unwrap();
+    rt.state.fleet_show_request(&machine);
+    assert_eq!(rt.state.fleet_items()[0].id, "fleet:fixture-request-pad");
+}
+
+#[test]
+fn phones_waiting_for_allow_get_cards_and_a_dialog_while_fleet_is_off() {
+    let (mut rt, fixture) = page("member");
+    fixture.settings_host().call(LOCAL, "fixture:devices-pending", json!(["both"])).unwrap();
+    rt.state.settings.pages.fleet.cards.started = false;
+    rt.state.fleet_pending_follow();
+    for _ in 0..3 {
+        rt.frame(1.0);
+    }
+    assert_eq!(rt.state.fleet_items().len(), 2);
+    rt.frame(0.6);
+    let direct = rt.state.fleet_items()[0].clone();
+    rt.state.fleet_card_answer_for_test(&direct, true);
+    assert_eq!(fixture.settings_host().calls_of("devices:allow")[0].args, json!(["fixture-pending-phone"]));
+    assert_eq!(rt.state.fleet_items().len(), 1);
+
+    let off = FixtureSource::new();
+    off.settings_host().call(LOCAL, "fixture:devices-pending", json!(["phone"])).unwrap();
+    let mut state = State::on_fixture(off.clone());
+    state.fleet_pending_follow();
+    let mut rt = draw(state, true);
+    for _ in 0..3 {
+        rt.frame(1.0);
+    }
+    assert!(rt.find("settings/fleet/prompt").is_some());
+    assert!(rt.find("settings/fleet/prompt-code").is_some());
 }

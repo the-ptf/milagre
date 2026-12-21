@@ -633,11 +633,13 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
         .clip_rounded(RADIUS_WINDOW)
         .child(row().w_full().h_full().min_h(0.0).child(sidebar(look, s)).child(body))
         .child(close)
+        .children(fleet::requests::in_settings(s, look, dw))
         .on_key(on_key);
     let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.close_settings());
     let scrim = el().key("settings-scrim").absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden();
     let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
     all.append(&mut layer);
+    fleet::requests::settings_prompt(s, look, &mut all);
     crate::palette::overlay(s, look, &mut all);
     overlay::mount(base, all, surfaces)
 }

@@ -15,6 +15,7 @@ pub mod dialogs;
 pub mod machines;
 pub mod page;
 pub mod parts;
+pub mod requests;
 pub mod scenes;
 pub mod sharing;
 
@@ -76,9 +77,15 @@ pub struct Model {
     /// A request the Devices page asked to show (`flashFleetRequest`), counted.
     pub flash: (String, u32),
     pub page: actions::Page,
+    pub cards: requests::Cards,
 }
 
 impl Model {
+    #[cfg(test)]
+    pub fn cards_armed(&self) -> bool {
+        self.cards.armed
+    }
+
     pub fn membership(&self) -> Membership {
         self.membership.clone().unwrap_or(Membership::None)
     }
@@ -201,6 +208,9 @@ impl State {
         }
         fleet.membership = Some(membership);
         fleet.state = Some(state);
+        self.fleet_cards_flash();
+        self.fleet_cards_sync();
+        self.fleet_arrived();
     }
 
     /// `runFleet`: sends `command`, keeps the directory it answers and hands the outcome to `then`.
