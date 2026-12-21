@@ -478,7 +478,7 @@ test("a JSON body travels as UTF-8 bytes", async () => {
   transport.close();
 });
 
-test("a body sealed apart from the channel is opened once every part is in, and what else arrives meanwhile still counts", async () => {
+test("a body sealed apart from the channel is opened once every part is in, and the channel goes on after it", async () => {
   const fake = relay(() => "never");
   const opened: { key: string; sealed: number[] }[] = [];
   const { transport } = transportFor(fake, {
@@ -503,16 +503,31 @@ test("a body sealed apart from the channel is opened once every part is in, and 
   socket.say({ t: "res", id: 2, status: 201, headers: { etag: "v1" }, sealed: { key, size: 40 }, more: false, z: 1 });
   socket.toPhone(sealedPart(99, sealed));
   socket.toPhone(sealedPart(2, sealed.subarray(0, 30)));
-  socket.say({ t: "live", id: 1, data: "between" });
   await settle();
-  assert.deepEqual(seen, ["between"]);
   assert.equal(opened.length, 0);
   socket.toPhone(sealedPart(2, sealed.subarray(30)));
+  socket.say({ t: "live", id: 1, data: "after" });
   const response = await pending;
   assert.deepEqual(opened, [{ key, sealed: [...sealed] }]);
   assert.equal(response.status, 201);
   assert.deepEqual(response.headers, { etag: "v1" });
   assert.equal(decoder.decode(response.body), '{"big":true}');
+  assert.deepEqual(seen, ["after"]);
+  transport.close();
+});
+
+test("a sealed body missing a part ends the connection at the next frame instead of waiting for it", async () => {
+  const fake = relay(() => "never");
+  const { transport } = transportFor(fake, { openBody: async () => new Uint8Array() });
+  const pending = GET(transport);
+  await settle();
+  await settle();
+  const socket = fake.sockets[0]!;
+  socket.say({ t: "res", id: 1, status: 200, headers: {}, sealed: { key: "K".repeat(42) + "A", size: 40 }, more: false });
+  socket.toPhone(sealedPart(1, new Uint8Array(30)));
+  socket.say({ t: "pong" });
+  await assert.rejects(pending, { message: LOST });
+  assert.equal(socket.open, false);
   transport.close();
 });
 

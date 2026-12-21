@@ -466,10 +466,13 @@ function createTurns(atOnce: number): InTurn {
 
 const PR_IMAGE = "pr:image";
 type PullRequestImage = Uint8Array | { ok: true; dataUrl: string } | { ok: false; message: string };
-const imageHeader = (body: unknown): Record<string, string> =>
-  (body as { method?: string } | undefined)?.method === PR_IMAGE ? { "X-Milagre-Image": "bytes" } : {};
+const isFixedPullRequestImage = (body: unknown) => {
+  const { method, args } = (body ?? {}) as { method?: string; args?: { url: string }[] };
+  return method === PR_IMAGE && githubImageFixed(args?.[0]?.url ?? "");
+};
+const imageHeader = (body: unknown): Record<string, string> => (isFixedPullRequestImage(body) ? { "X-Milagre-Image": "bytes" } : {});
 
-/** An image in a PR, read with the computer's GitHub login. One that can't change stays in the cache folder. */
+/** An image in a PR, read with the computer's GitHub login. One that can't change comes as bytes and stays in the cache folder. */
 function pullRequestImages(
   url: string,
   request: (route: string, body: unknown, deadlineMs: number) => Promise<unknown>,

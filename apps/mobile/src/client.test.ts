@@ -577,10 +577,14 @@ test("a PR image comes as bytes, and one that can't change is read once and kept
   assert.deepEqual(JSON.parse(String(relay.sent[0]?.body)), { v: 1, method: "pr:image", args: [{ cwd: "/p", url: fixed }] });
   assert.deepEqual(await client.pullRequestImage("/another-worktree", fixed), { uri });
   assert.equal(relay.sent.length, 1);
+  const dataUrl = "data:image/png;base64,AQID";
+  const changing = fakeRelay(() => reply({ v: 1, result: { ok: true, dataUrl } }));
   const branch = "https://github.com/acme/app/blob/main/shot.png";
-  await client.pullRequestImage("/p", branch);
-  await client.pullRequestImage("/p", branch);
-  assert.equal(relay.sent.length, 3, "a branch's file can change, so it is read again");
+  const another = createClient(relayHost, fetch, 30000, changing.runtime);
+  assert.deepEqual([await another.pullRequestImage("/p", branch), await another.pullRequestImage("/p", branch)], [{ uri: dataUrl }, { uri: dataUrl }]);
+  assert.equal(changing.sent.length, 2, "a branch's file can change, so it is read again");
+  assert.equal(changing.sent[0]?.headers["X-Milagre-Image"], undefined);
+  assert.equal(changing.written.size, 0);
 });
 
 test("a PR image from an older computer, over HTTP or refused reads as before", async () => {

@@ -171,7 +171,8 @@ type Conn = {
   pending: Map<number, Pending>;
   lives: Map<number, LiveState>;
   assembler: ReturnType<typeof createAssembler>;
-  sealed: Map<number, SealedBody>;
+  /** The reply whose parts are arriving. The computer sends them back to back, so any other frame before the last one means some were lost. */
+  sealed: SealedBody | null;
   ping: unknown;
   silence: unknown;
   frames: number;
@@ -334,6 +335,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         hooks.heard(c);
         try {
           if (bytes[0] === SEALED_PART) hooks.sealedPart(c, bytes);
+          else if (c.sealed) end(fail("lost"));
           else hooks.dispatch(c, decodeMessage(c.channel, bytes));
         } catch {
           end(fail("lost"));
@@ -367,7 +369,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         pending: new Map(),
         lives: new Map(),
         assembler: createAssembler(),
-        sealed: new Map(),
+        sealed: null,
         ping: undefined,
         silence: undefined,
         frames: 0,
@@ -413,12 +415,12 @@ function answer(c: Conn, id: number, { status, headers, body, z }: RelayResponse
 
 function takeSealedPart(c: Conn, frame: Uint8Array, openBody: RelayTransportOptions["openBody"], timers: RelayTimers) {
   const { id, bytes } = readSealedPart(frame);
-  const sealed = c.sealed.get(id);
-  if (!sealed || !openBody) return;
+  const sealed = c.sealed;
+  if (sealed?.part.id !== id || !openBody) return;
   sealed.bytes.set(bytes, sealed.filled);
   sealed.filled += bytes.length;
   if (sealed.filled < sealed.bytes.length) return;
-  c.sealed.delete(id);
+  c.sealed = null;
   openBody(sealed.key, sealed.bytes).then(
     (body) => answer(c, id, { ...sealed.part, body }, timers),
     () => c.end(fail("lost")),
@@ -601,7 +603,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
     timers.clearTimeout(c.silence);
     const pending = [...c.pending.values()];
     c.pending.clear();
-    c.sealed.clear();
+    c.sealed = null;
     for (const live of Array.from(c.lives.values())) down(live, c, true);
     for (const request of pending) {
       timers.clearTimeout(request.timeout);
@@ -619,7 +621,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
       case "res": {
         const request = c.pending.get(message.id);
         if (!request) return;
-        if (message.sealed) return void c.sealed.set(message.id, sealedBody(message, message.sealed));
+        if (message.sealed) return void (c.sealed = sealedBody(message, message.sealed));
         try {
           const done = c.assembler.add(message);
           if (done.done) answer(c, message.id, done, timers);
