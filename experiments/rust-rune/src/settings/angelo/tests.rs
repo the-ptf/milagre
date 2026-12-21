@@ -262,3 +262,59 @@ fn the_memory_page_ticks_deletes_and_forgets_notes() {
     press(&mut rt, "settings/church-back");
     assert!(rt.state.settings.angelo && rt.state.settings.pages.angelo.page.is_none(), "Back goes to Angelo, not Church");
 }
+
+#[test]
+fn stepping_hands_sidebar_chats_to_angelo_and_take_over_follows_it() {
+    let mut rt = on_page(Page::Stepping);
+    rt.state.babysit_read();
+    rt.frame(0.0);
+    let shown = tree(&rt);
+    assert!(shown.contains(super::babysit::SIDEBAR_TITLE) && shown.contains("Take over"), "{shown}");
+    assert!(rt.find("settings/angelo-take-over-value").is_some());
+    press(&mut rt, &row_key(super::babysit::SIDEBAR_TITLE));
+    assert!(rt.state.settings.pages.angelo.flag("babysitSidebarChats"));
+    press(&mut rt, "settings/angelo-take-over-value");
+    press(&mut rt, "settings/angelo-take-over/2");
+    assert_eq!(rt.state.settings.pages.angelo.str("babysitTakeOver"), "now");
+    assert!(tree(&rt).contains("Take over: Right away"));
+}
+
+#[test]
+fn the_babysitting_page_saves_its_four_switches_and_the_row_says_on_or_off() {
+    let mut rt = on_page(Page::Babysitting);
+    let shown = tree(&rt);
+    for words in ["Babysit PRs from Angelo's tasks", "Use my memory", "Learn from babysitting", "Tell me when a PR is ready"] {
+        assert!(shown.contains(words), "{words}");
+    }
+    assert!(shown.contains("Level, interval and stop rules come from Settings \u{203a} Babysit PRs."));
+    press(&mut rt, &row_key("Learn from babysitting"));
+    assert!(rt.state.settings.pages.angelo.flag("babysitLearn"));
+    press(&mut rt, &row_key("Babysit PRs from Angelo's tasks"));
+    assert!(!rt.state.settings.pages.angelo.flag("babysitTasks"));
+    assert_eq!(Page::Babysitting.status(&rt.state).as_deref(), Some("Off"));
+}
+
+#[test]
+fn the_babysit_copy_is_mains() {
+    let Ok(tsx) = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/desktop/app/src/components/settings/OrchestratorBabysitSettings.tsx"),
+    ) else {
+        return;
+    };
+    let Some(shared) = crate::logic::copy::source::shared("angelo-babysit.mjs") else { return };
+    assert!(shared.contains(super::babysit::SIDEBAR_DESCRIPTION));
+    for words in [
+        super::babysit::TAKE_OVER_HINT,
+        super::babysit::TASKS_HINT,
+        super::babysit::MEMORY_HINT,
+        super::babysit::LEARN_HINT,
+        super::babysit::READY_HINT,
+        "When the Chat is idle",
+        "Ask once per PR",
+        "Right away",
+        "Level, interval and stop rules come from Settings \u{203a} Babysit PRs.",
+    ] {
+        assert!(tsx.contains(words), "{words}");
+    }
+}

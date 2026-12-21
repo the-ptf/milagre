@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { insertStep } from "./routine-flows.mjs";
-import { layoutFlow, runPath } from "./routine-flow-graph.mjs";
+import { layoutFlow, loopLine, runPath } from "./routine-flow-graph.mjs";
 
 const agent = (id, output = []) => ({
   id,
@@ -109,4 +109,32 @@ test("runPath follows the side each If took and stops at the step under way", ()
   });
   assert.ok(done.reached.has("merge:small") && done.reached.has("review") && !done.reached.has("implement"));
   assert.ok(done.reached.has("collapsed:small:otherwise") && !done.reached.has("collapsed:small:yes"));
+});
+
+const loop = (id, to) => ({ id, name: id, kind: "loop", to, field: "plan.size", test: "is", value: "small", max: 3 });
+
+test("a Loop's line runs left of every step it goes back over, and the bounds hold it", () => {
+  const graph = layoutFlow([...flow(), loop("again", "plan")]);
+  const line = graph.edges.find((edge) => edge.kind === "loop");
+  assert.ok(graph.nodes.every((node) => line.side < node.x));
+  assert.ok(line.side >= graph.bounds.x);
+  assert.match(loopLine(line, 10, 20), new RegExp(`^M${line.from.x + 10} ${line.from.y + 20} .* L${line.to.x + 10} ${line.to.y + 20}$`));
+});
+
+test("a Loop around another draws its line further out", () => {
+  const graph = layoutFlow([ask("a"), ask("b"), loop("inner", "b"), loop("outer", "a")]);
+  const side = (id) => graph.edges.find((edge) => edge.kind === "loop" && edge.from.id === id).side;
+  assert.ok(side("outer") < side("inner"));
+});
+
+test("a Loop with no step to return to, or one folded away, has no line", () => {
+  const lines = (steps, options) => layoutFlow(steps, options).edges.filter((edge) => edge.kind === "loop").length;
+  assert.equal(lines([ask("a"), loop("again", "")]), 0);
+  assert.equal(lines([...flow(), loop("again", "implement")], { collapsed: new Set(["small:yes"]) }), 0);
+});
+
+test("a Run marks a Loop that went back while its steps run again", () => {
+  const steps = [ask("a"), loop("again", "a")];
+  assert.deepEqual([...runPath(steps, { a: { status: "waiting" }, again: { status: "pending", loops: 1 } }).wentBack], ["again"]);
+  assert.deepEqual([...runPath(steps, { a: { status: "done" }, again: { status: "done", loops: 0 } }).wentBack], []);
 });

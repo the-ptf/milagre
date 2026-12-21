@@ -150,8 +150,8 @@ test("the agent's note names the files undone, and says so for a Redo", () => {
   assert.match(agentRestoreNote({ restored: 1, redo: true }), /redid this Chat's changes to 1 file with Redo/);
 });
 
-test("Claude starts its task while the checkpoint is captured; a provider that can't hold tool calls starts after it", async (t) => {
-  for (const provider of ["claude", "codex"]) {
+test("Claude and Codex start their task while the checkpoint is captured; a provider that can't hold tool calls starts after it", async (t) => {
+  for (const provider of ["claude", "codex", "kiro"]) {
     const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-gate-")));
     const project = path.join(dir, "project");
     await fs.mkdir(project);
@@ -168,7 +168,8 @@ test("Claude starts its task while the checkpoint is captured; a provider that c
         const session = {
           turnActive: false,
           async startTurn(request) {
-            starts.push({ toolGate: request.toolGate, captured: (await runtime.invoke("checkpoint:list", [{ chatId }])).length });
+            const pending = new Promise((resolve) => setImmediate(() => resolve(false)));
+            starts.push({ toolGate: request.toolGate, captured: await Promise.race([request.toolGate.then(() => true), pending]) });
             session.turnActive = true;
             options.emit({ type: "turn-started", turnId: "turn" });
             return { turnId: "turn" };
@@ -189,7 +190,7 @@ test("Claude starts its task while the checkpoint is captured; a provider that c
     await runtime.invoke("chat:send", [{ projectPath: project, sessionId: id, body: "edit", provider, model: "test", permissionMode: "full" }]);
     await waitUntil(() => starts.length === 1);
     assert.ok(starts[0].toolGate instanceof Promise, provider);
-    if (provider === "codex") assert.equal(starts[0].captured, 1);
+    if (provider === "kiro") assert.equal(starts[0].captured, true);
     await starts[0].toolGate;
     assert.equal((await runtime.invoke("checkpoint:list", [{ chatId }])).length, 1, provider);
   }

@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { hasRemoteEnd } = require("@milagre/shared/chat-links");
 const { originId } = require("@milagre/shared/project-origin");
 const { realpathSync, existsSync } = require("node:fs");
 const { withDetails, loadSubagent } = require("../project-content.cjs");
@@ -78,6 +79,7 @@ function registerCanvas({
   pruneLinks,
   readProject,
   recentProjects,
+  remote,
   states,
   git,
   routines,
@@ -89,7 +91,8 @@ function registerCanvas({
   commands.handle("canvas:snapshot", async () => {
     await projectRegistry().list();
     await pruneLinks(await canvasActiveWorktrees());
-    const registry = await projectRegistry().snapshot();
+    const { links, ...registry } = await projectRegistry().snapshot();
+    registry.links = links.filter((link) => !hasRemoteEnd(link));
     const recent = await withHidden(await recentProjects().list());
     const sidebarPaths = new Set(recent.filter((p) => !p.hidden).map((p) => p.path));
     const linkedIds = new Set();
@@ -104,7 +107,12 @@ function registerCanvas({
     const statesByPath = await Promise.all(registry.projects.map(async (project) => ({ path: project.path, state: (await readProject(project.path)).state })));
     return { ...registry, links: await canvasChatModes.describe(registry.links), states: statesByPath };
   });
+  const assertFleet = (...ends) => {
+    for (const end of ends)
+      if (end?.host !== undefined && !remote?.list().some((computer) => computer.hostId === end.host)) throw new Error("That computer isn't in your Fleet.");
+  };
   async function addLink(a, b) {
+    assertFleet(a, b);
     const active = await canvasActiveWorktrees();
     const before = new Set((await projectRegistry().snapshot()).links.map((link) => link.id));
     await projectRegistry().addLink(a, b, active);
@@ -139,6 +147,7 @@ function registerCanvas({
   });
   commands.handle("canvas:chat-mode", (_event, id, mode) => canvasChatModes.change(id, mode));
   commands.handle("canvas:link-restore", async (_event, link) => {
+    assertFleet(link?.a, link?.b);
     await projectRegistry().restoreLink(link, await canvasActiveWorktrees());
     return linksChanged();
   });
@@ -364,6 +373,7 @@ function registerProjects({
     pruneLinks,
     readProject,
     recentProjects,
+    remote: options.remoteComputers,
     states,
     git,
     routines,

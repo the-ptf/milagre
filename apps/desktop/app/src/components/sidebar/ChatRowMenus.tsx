@@ -176,7 +176,7 @@ function folderEntries(
 }
 
 function deleteEntries({ item, actions, run }: MenuContext, deletionPlan: ArchivePlan): MenuEntry[] {
-  if (!item.doneAt && actions.onDone) return [];
+  if (!item.doneAt && actions.onDone && !actions.allowDeleteBeforeDone) return [];
   return [
     {
       key: "archive",
@@ -242,6 +242,7 @@ export function ChatMenu({
   }, []);
 
   const subRef = useRef<HTMLDivElement>(null);
+  const [anchor] = useState(() => document.elementFromPoint(position.x, position.y));
   const [sub, setSub] = useState<{ key: string; top: number; focus: boolean } | null>(null);
   useLayoutEffect(() => {
     if (sub?.focus) subRef.current?.querySelector<HTMLElement>("[data-menu-row]")?.focus();
@@ -251,7 +252,13 @@ export function ChatMenu({
     setSub((current) => (current?.key === key && !focus ? current : { key, top, focus }));
   };
 
-  useDismiss(true, onClose, (target) => !!(menuRef.current?.contains(target) || subRef.current?.contains(target) || trigger.current?.contains(target)));
+  useDismiss(
+    true,
+    onClose,
+    (target) => !!(menuRef.current?.contains(target) || subRef.current?.contains(target) || trigger.current?.contains(target)),
+    undefined,
+    () => anchor,
+  );
 
   const run = (action: () => void) => () => {
     onClose();

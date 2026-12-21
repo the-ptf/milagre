@@ -2,7 +2,9 @@ import type { MenuSection } from "./primitives/menu.ts";
 
 const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
-/** Desktop's Angelo menu (AngeloPill): who Angelo is, the views with Chat checked, then its Chat and settings. */
+export const brainItem = { id: "assistant", title: "Brain", systemImage: "brain" } as const;
+
+/** Desktop's Angelo menu (AngeloPill): who Angelo is, the views with Chat checked, then Brain and settings. */
 export function peelSections({ name, needs, projects, board }: { name: string; needs: number; projects: number | null; board: boolean }): MenuSection[] {
   const about = [projects === null ? null : plural(projects, "Project"), needs > 0 ? `${needs} waiting for you` : null].filter(Boolean).join(" · ");
   return [
@@ -22,10 +24,7 @@ export function peelSections({ name, needs, projects, board }: { name: string; n
       ],
     },
     {
-      items: [
-        { id: "assistant", title: `Open ${name}'s Chat`, systemImage: "bubble.left.and.text.bubble.right" },
-        { id: "settings", title: `${name} settings`, systemImage: "gearshape" },
-      ],
+      items: [brainItem, { id: "settings", title: `${name} settings`, systemImage: "gearshape" }],
     },
   ];
 }

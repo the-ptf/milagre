@@ -88,15 +88,58 @@ pub fn running_queue(s: &mut State) {
     c.edit.clear();
 }
 
-pub fn picker(s: &mut State) {
+fn open_picker(s: &mut State) {
     s.composer.running = false;
     s.surfaces.open(MODEL_CHIP);
+    s.picker_load();
+}
+
+pub fn picker(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.active = Some("claude:claude-sonnet-5-5".into());
 }
 
 pub fn picker_pi(s: &mut State) {
-    s.composer.running = false;
+    open_picker(s);
     s.composer.picker.provider = Some("pi");
-    s.surfaces.open(MODEL_CHIP);
+}
+
+pub fn picker_favorites(s: &mut State) {
+    open_picker(s);
+    let pins = ["claude:claude-opus-5-5", "codex:gpt-6-sol", "kiro:kiro:claude-sonnet-5.5"];
+    s.composer.picker.pins = pins.map(String::from).to_vec();
+    s.composer.picker.favorites = true;
+    s.composer.picker.active = Some("codex:gpt-6-sol".into());
+}
+
+pub fn picker_pinned(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.pins = vec!["claude:claude-sonnet-5-5".into()];
+}
+
+pub fn picker_search(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.search = rune::TextEdit::new("sonnet");
+}
+
+pub fn picker_notice(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.provider = Some("antigravity");
+    s.composer.picker.cli = Some(super::picker::cli_fixture(&[
+        ("antigravity", "outdated", Some("Antigravity needs 1.4.0 or later. Run `agy update` or update it from the Antigravity menu.")),
+        ("pi", "missing", None),
+    ]));
+}
+
+pub fn picker_signed_out(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.cli = Some(super::picker::cli_fixture(&[("claude", "logged-out", None), ("pi", "missing", None)]));
+}
+
+pub fn picker_install(s: &mut State) {
+    open_picker(s);
+    s.composer.picker.cli = Some(super::picker::cli_fixture(&[("pi", "missing", None)]));
+    s.composer.picker.adding = true;
 }
 
 pub fn context_card(s: &mut State) {
@@ -144,4 +187,38 @@ pub fn question(s: &mut State) {
 
 pub fn new_chat(s: &mut State) {
     s.composer_open_new_chat();
+}
+
+/// `@` open in the New Chat card: the suggestions float over the ledge and its computer selector.
+pub fn new_chat_menu(s: &mut State) {
+    s.composer_open_new_chat();
+    write(s, "Compare @src/");
+}
+
+pub fn babysit_waiting(s: &mut State) {
+    super::babysit::scene(s, "waiting", false);
+}
+
+pub fn babysit_open(s: &mut State) {
+    super::babysit::scene(s, "waiting", true);
+}
+
+pub fn babysit_question(s: &mut State) {
+    super::babysit::scene(s, "needs-you", true);
+}
+
+pub fn babysit_approval(s: &mut State) {
+    super::babysit::scene(s, "needs-you-approval", true);
+}
+
+pub fn babysit_ready(s: &mut State) {
+    super::babysit::scene(s, "ready", false);
+}
+
+pub fn babysit_asking(s: &mut State) {
+    super::babysit::scene(s, "asking", true);
+}
+
+pub fn babysit_merged(s: &mut State) {
+    super::babysit::scene(s, "merged", true);
 }

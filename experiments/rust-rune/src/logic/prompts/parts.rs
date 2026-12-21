@@ -524,7 +524,7 @@ impl PromptPart {
     }
 }
 
-/// `promptParts`'s options. `files`, `chats`, `computers` and `projects` say which mentions exist; `images` which
+/// `promptParts`'s options. `files`, `chats`, `computers` (with the token's end) and `projects` say which mentions exist; `images` which
 /// `[Image #N]` tokens have an image behind them.
 #[derive(Clone, Copy)]
 pub struct PromptPartsOptions<'a> {
@@ -532,14 +532,14 @@ pub struct PromptPartsOptions<'a> {
     pub files: &'a dyn Fn(&str) -> bool,
     pub images: Images<'a>,
     pub chats: &'a dyn Fn(u64) -> bool,
-    pub computers: &'a dyn Fn(&str) -> bool,
+    pub computers: &'a dyn Fn(&str, usize) -> bool,
     pub projects: &'a dyn Fn(&str) -> bool,
 }
 
 impl<'a> PromptPartsOptions<'a> {
     /// Skills and files only, no images, Chats, computers or Projects (the TypeScript defaults).
     pub fn new(skills: &'a [&'a str], files: &'a dyn Fn(&str) -> bool) -> Self {
-        Self { skills, files, images: Images::Count(0), chats: &|_| false, computers: &|_| false, projects: &|_| false }
+        Self { skills, files, images: Images::Count(0), chats: &|_| false, computers: &|_, _| false, projects: &|_| false }
     }
 }
 
@@ -563,7 +563,7 @@ struct Mark {
 /// `sentPromptParts`: [`prompt_parts`] for a sent prompt or a typed answer, where every computer and Project mention
 /// shows as a chip even when the viewer can't resolve its name.
 pub fn sent_prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<PromptPart> {
-    prompt_parts(prompt, &PromptPartsOptions { computers: &|_| true, projects: &|_| true, ..*options })
+    prompt_parts(prompt, &PromptPartsOptions { computers: &|_, _| true, projects: &|_| true, ..*options })
 }
 
 /// `promptParts`: split a prompt into text, skill, Chat, computer, Project, file and image parts. Skills win over
@@ -585,7 +585,7 @@ pub fn prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<Promp
         }
     }
     for token in computer_mention_tokens(prompt) {
-        if (options.computers)(&token.name) && !overlaps(&marks, token.start, token.end) {
+        if (options.computers)(&token.name, token.end) && !overlaps(&marks, token.start, token.end) {
             marks.push(Mark { start: token.start, end: token.end, kind: MarkKind::Computer(token.name) });
         }
     }

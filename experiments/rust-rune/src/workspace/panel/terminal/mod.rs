@@ -37,9 +37,7 @@ use std::sync::mpsc::Receiver;
 use rune::Tx;
 use serde_json::{Map, Value};
 
-pub use view::{drawer, full_stage};
-
-use crate::workspace::tabs::stage::terminal_stage;
+pub use view::drawer;
 
 use self::client::{Session, call, landed};
 use self::emulator::Size;
@@ -237,27 +235,13 @@ pub fn show_or_open(s: &mut State) {
     }
 }
 
-pub fn stage(s: &mut State, id: &str) {
-    let Some(chat) = (*s.open).clone() else { return };
-    let focused = s.terminals.focused;
-    let entry = s.terminals.chats.entry(chat).or_default();
-    let id: Arc<str> = id.into();
-    if entry.active.as_ref() != Some(&id) || !focused {
-        entry.active = Some(id.clone());
-        s.terminals.focus_next = Some(id);
-    }
-}
-
 fn visible(s: &State) -> bool {
-    terminal_stage(s).is_some() || (*s.terminal_open && !crate::workspace::tabs::sync::strip_shown(s))
+    *s.terminal_open
 }
 
 /// Shows Terminal `id` and gives it the keyboard.
 pub fn show(s: &mut State, id: &Arc<str>) {
     let Some(chat) = (*s.open).clone() else { return };
-    if s.tabs_open_terminal(&chat, id) {
-        return;
-    }
     let entry = s.terminals.chats.entry(chat).or_default();
     entry.active = Some(id.clone());
     entry.open = true;
@@ -354,8 +338,6 @@ fn apply_list(s: &mut State, chat: &str, terminals: Vec<TerminalInfo>) {
     if current && was && !entry.open {
         *s.terminal_open = false;
     }
-    let ids = entry.ids.clone();
-    s.tabs_keep_terminals(chat, |id| ids.iter().any(|known| known.as_ref() == id));
 }
 
 fn add(s: &mut State, info: TerminalInfo) {
@@ -365,9 +347,6 @@ fn add(s: &mut State, info: TerminalInfo) {
     let entry = s.terminals.chats.entry(chat.clone()).or_default();
     if !entry.ids.contains(&id) {
         entry.ids.push(id.clone());
-    }
-    if s.tabs_open_terminal(&chat, &id) {
-        return;
     }
     let entry = s.terminals.chats.entry(chat.clone()).or_default();
     entry.active = Some(id.clone());
@@ -392,7 +371,6 @@ fn remove(s: &mut State, chat: &str, id: &Arc<str>) {
     if s.open.as_deref() == Some(chat) {
         *s.terminal_open = entry.open;
     }
-    s.tabs_keep_terminals(chat, |known| known != id.as_ref());
 }
 
 fn land_opening(s: &mut State) -> bool {

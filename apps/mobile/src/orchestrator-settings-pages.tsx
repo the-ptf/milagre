@@ -90,7 +90,8 @@ export function AngeloSettings({ children }: { children: (context: AngeloContext
   const styles = useStyles();
   const { models } = useSession();
   const { client, recent } = useOrchestratorClient();
-  const { snapshot, error, unavailable, store } = useOrchestrator(client);
+  const { snapshot, error: readError, todaySaveError, unavailable, store } = useOrchestrator(client);
+  const error = readError || todaySaveError;
   const projects = useOrchestratorProjects(client);
   const computers = useOrchestratorComputers(client);
   if (!client) return <Text style={styles.muted}>Connect to a computer to change Angelo.</Text>;

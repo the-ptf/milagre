@@ -310,6 +310,8 @@ pub struct Opt {
     pub group: Option<&'static str>,
     pub lead: Option<El>,
     pub disabled: bool,
+    /// Shown after the label in the trigger only, behind a dot (the default model's effort).
+    pub suffix: Option<String>,
 }
 
 impl Opt {
@@ -350,11 +352,15 @@ pub fn select_opts(
 ) -> El {
     let t = look.t;
     let value = options.get(selected).map(|o| o.label.clone()).unwrap_or_default();
+    let suffix = options.get(selected).and_then(|o| o.suffix.clone());
     let trigger = move |open: bool| {
         let trigger = row()
             .key(format!("{key}-value"))
             .role("button")
-            .label(format!("{label}: {value}"))
+            .label(match &suffix {
+                Some(suffix) => format!("{label}: {value} \u{b7} {suffix}"),
+                None => format!("{label}: {value}"),
+            })
             .focusable(true)
             .h(CONTROL_MD)
             .pl(12.0)
@@ -363,7 +369,15 @@ pub fn select_opts(
             .center_y()
             .radius(RADIUS_CONTROL)
             .no_window_drag()
-            .child(text(value).medium13(look).min_w(0.0).truncate())
+            .child(
+                row()
+                    .min_w(0.0)
+                    .gap(4.0)
+                    .items_center()
+                    .child(text(value).medium13(look).min_w(0.0).truncate())
+                    .children(suffix.as_ref().map(|_| text("\u{b7}").medium13(look).color(t.ink3)))
+                    .children(suffix.map(|suffix| text(suffix).medium13(look).nowrap())),
+            )
             .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
         let trigger = if open { trigger.fill(t.hover2) } else { trigger.fill(t.surface).hover(t.hover) };
         with_shadows(trigger, shadow_btn(t))

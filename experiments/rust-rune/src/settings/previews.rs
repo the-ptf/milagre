@@ -12,8 +12,7 @@ use crate::theme::typography::{REGULAR, TEXT_10, weight};
 /// Which sketch a card draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preview {
-    OneList,
-    TitleFirst,
+    List,
     Grouped,
     Tree,
     Folded,
@@ -27,8 +26,7 @@ pub fn frame(look: Look, preview: Preview) -> El {
     let body = col().w_full().h(112.0).padding(12.0).gap(8.0).radius(RADIUS_CONTROL).fill(look.t.inset).clip_rounded(RADIUS_CONTROL);
     let body = body.a11y_hidden();
     match preview {
-        Preview::OneList => body.children((0..3).map(|i| one_list_row(look, i))),
-        Preview::TitleFirst => body.children((0..3).map(|i| title_first_row(look, i))),
+        Preview::List => body.children((0..3).map(|i| list_row(look, i))),
         Preview::Grouped => body.child(grouped(look)),
         Preview::Tree => body.child(tree(look)),
         Preview::Folded => answer(look, body.child(line(look, &icons::AI_BRAIN_01, "Thought for 12s", Some(&icons::ARROW_RIGHT_01))), 4),
@@ -62,18 +60,7 @@ fn dot(fill: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(fill)
 }
 
-fn one_list_row(look: Look, i: usize) -> El {
-    let (project, title, meta) = ROWS[i];
-    col()
-        .w_full()
-        .gap(3.0)
-        .pb(4.0)
-        .child(row().w_full().gap(4.0).center_y().child(avatar(i, 5.0)).child(bar(look, project, true, true)))
-        .child(bar(look, title, false, false))
-        .child(bar(look, meta, true, true))
-}
-
-fn title_first_row(look: Look, i: usize) -> El {
+fn list_row(look: Look, i: usize) -> El {
     let t = look.t;
     let (project, title, _) = ROWS[i];
     let state = [t.orange, t.line_strong, t.green][i];

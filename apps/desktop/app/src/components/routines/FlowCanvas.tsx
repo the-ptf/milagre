@@ -4,7 +4,7 @@ import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { ReactFlow, ReactFlowProvider, Panel, ViewportPortal, useOptionsStore, useReactFlow, useViewport, useViewportStore, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { FlowStep } from "@milagre/shared/model";
-import { layoutFlow, runPath, type FlowGraph, type FlowGraphEdge, type FlowGraphPoint } from "@milagre/shared/routine-flow-graph";
+import { layoutFlow, loopLine, runPath, type FlowGraph, type FlowGraphEdge, type FlowGraphPoint } from "@milagre/shared/routine-flow-graph";
 import { flattenSteps, stepReads } from "@milagre/shared/routine-flows";
 import { ZoomBar } from "../primitives/ZoomBar";
 import { AddButton, CanvasContext, ConditionNode, PathNode, StepNode, TriggerNode, type CanvasHandlers } from "./FlowCanvasNodes";
@@ -23,6 +23,7 @@ export type FlowCanvasProps = Omit<CanvasHandlers, "lit" | "badRefs" | "toggleFo
 
 function route(edge: FlowGraphEdge): string {
   const { from: a, to: b } = edge;
+  if (edge.kind === "loop") return loopLine(edge);
   if (Math.abs(a.x - b.x) < 1) return `M${a.x} ${a.y} L${b.x} ${b.y}`;
   const d = b.x > a.x ? CORNER : -CORNER;
   const turn = edge.kind === "merge" ? b.y : edge.kind === "path" ? a.y + 18 : b.y - 18;
@@ -87,7 +88,7 @@ function Lines({
           ))}
         </defs>
         {graph.edges.map((edge) => {
-          const on = run && reached(edge.from.id) && reached(edge.to.id);
+          const on = run && (edge.kind === "loop" ? Boolean(path?.wentBack.has(edge.from.id)) : reached(edge.from.id) && reached(edge.to.id));
           const live = run && on && runState?.[edge.to.id]?.status === "running";
           const off = run && !on;
           return (

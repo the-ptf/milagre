@@ -35,10 +35,10 @@ pub const REOPEN_TOP: f32 = 4.0;
 /// The countdown's tip.
 pub const COUNTDOWN_TIP: &str = "Time left before it is archived";
 
-fn toggle(look: Look, open: bool, count: usize) -> El {
+pub(super) fn toggle(look: Look, key: &'static str, title: &'static str, open: bool, count: usize, press: fn(&mut State)) -> El {
     let t = look.t;
     row()
-        .key("sidebar/done")
+        .key(key)
         .h(DONE_TOGGLE)
         .w_full()
         .px(DONE_PAD_X)
@@ -48,16 +48,16 @@ fn toggle(look: Look, open: bool, count: usize) -> El {
         .hover(t.hover2)
         .hover_group_pointer()
         .role("button")
-        .label(format!("Done, {count}"))
+        .label(format!("{title}, {count}"))
         .expanded(open)
-        .on_press(|s: &mut State| s.sidebar_toggle_done())
+        .on_press(move |s: &mut State| press(s))
         .child(
             rune::icon(if open { &icons::ARROW_DOWN_01 } else { &icons::ARROW_RIGHT_01 }, 14.0)
                 .icon_stroke_scale(2.0 / 1.8)
                 .color(t.ink3)
                 .group_color(t.ink2),
         )
-        .child(text("Done").font(look.sidebar(weight(resize(TEXT_13, -0.5), MEDIUM))).color(t.ink2))
+        .child(text(title).font(look.sidebar(weight(resize(TEXT_13, -0.5), MEDIUM))).color(t.ink2))
         .child(text(count.to_string()).font(look.sidebar(weight(TEXT_12, REGULAR))).color(t.ink3).group_color(t.ink2))
 }
 
@@ -76,7 +76,7 @@ fn countdown(look: Look, r: &Row, now: i64) -> Option<El> {
     )
 }
 
-fn computer_line(look: Look, r: &Row) -> El {
+pub(super) fn computer_line(look: Look, r: &Row) -> El {
     let ink = if r.offline { look.t.orange_ink } else { look.t.ink4 };
     let label = if r.offline { format!("{}, offline", r.computer) } else { r.computer.clone() };
     row()
@@ -88,12 +88,21 @@ fn computer_line(look: Look, r: &Row) -> El {
         .child(text(label).font(look.sidebar(weight(TEXT_11, REGULAR))).color(ink).truncate().shrink())
 }
 
-fn reopen(look: Look, r: &Row, with_computer: bool) -> El {
+/// The one action a section row offers on hover, an icon in the time's place (`AsideRow`'s `action`).
+pub(super) struct AsideAction {
+    pub key: String,
+    pub label: String,
+    pub help: &'static str,
+    pub icon: &'static rune::Icon,
+    pub run: Box<dyn Fn(&mut State)>,
+}
+
+fn aside_action(look: Look, action: AsideAction, with_computer: bool) -> El {
     let t = look.t;
-    let key = r.key.clone();
     let top = if with_computer { REOPEN_TOP } else { (DONE_ROW - REOPEN) / 2.0 };
+    let run = action.run;
     row()
-        .key(format!("sidebar/reopen/{}", r.key))
+        .key(action.key)
         .pin(None, Some(top), Some(REOPEN_RIGHT), None)
         .size(REOPEN, REOPEN)
         .justify_center()
@@ -102,13 +111,13 @@ fn reopen(look: Look, r: &Row, with_computer: bool) -> El {
         .group_opacity(0.0, 1.0)
         .hover_alone()
         .role("button")
-        .label(format!("Reopen {}", r.title))
-        .help("Reopen")
-        .on_press(move |s: &mut State| s.sidebar_reopen(&key))
-        .child(rune::icon(&icons::UNDO_02, 14.0).icon_stroke_scale(2.0 / 1.8).color(t.ink2).hover(t.ink))
+        .label(action.label)
+        .help(action.help)
+        .on_press(move |s: &mut State| run(s))
+        .child(rune::icon(action.icon, 14.0).icon_stroke_scale(2.0 / 1.8).color(t.ink2).hover(t.ink))
 }
 
-fn done_row(look: Look, r: &Row, with_computer: bool, now: i64) -> El {
+pub(super) fn aside_row(look: Look, r: &Row, with_computer: bool, time: Option<El>, action: AsideAction) -> El {
     let t = look.t;
     let (open_key, menu_key) = (r.key.clone(), r.key.clone());
     let title = text(r.title.clone())
@@ -121,8 +130,8 @@ fn done_row(look: Look, r: &Row, with_computer: bool, now: i64) -> El {
         .shrink()
         .min_w(0.0);
     let mut line = row().w_full().min_w(0.0).gap(8.0).items_center().child(title);
-    if let Some(left) = countdown(look, r, now) {
-        line = line.child(left);
+    if let Some(time) = time {
+        line = line.child(time);
     }
     let mut button = col()
         .key(r.key.clone())
@@ -144,7 +153,37 @@ fn done_row(look: Look, r: &Row, with_computer: bool, now: i64) -> El {
     if with_computer {
         button = button.child(computer_line(look, r));
     }
-    button.child(reopen(look, r, with_computer))
+    button.child(aside_action(look, action, with_computer))
+}
+
+fn done_row(look: Look, r: &Row, with_computer: bool, now: i64) -> El {
+    let key = r.key.clone();
+    let action = AsideAction {
+        key: format!("sidebar/reopen/{}", r.key),
+        label: format!("Reopen {}", r.title),
+        help: "Reopen",
+        icon: &icons::UNDO_02,
+        run: Box::new(move |s| s.sidebar_reopen(&key)),
+    };
+    aside_row(look, r, with_computer, countdown(look, r, now), action)
+}
+
+/// A section's box: its margins, its toggle and, open, its scrolling list of `rows`.
+pub(super) fn aside_section(key: &'static str, title: &'static str, toggle: El, open: bool, rows: Vec<El>) -> El {
+    let mut out = col().key(key).role("region").label(title).mx(DONE_INSET).mt(DONE_TOP).pt(DONE_PAD_TOP).child(toggle);
+    if open {
+        out = out.child(
+            col()
+                .key(key.replace("-section", "-list"))
+                .role("list")
+                .label(title)
+                .w_full()
+                .max_h(DONE_LIST)
+                .scroll(ScrollSpec::default())
+                .child(col().w_full().gap(DONE_ROW_GAP).pb(DONE_LIST_FOOT).children(rows)),
+        );
+    }
+    out
 }
 
 /// The Done section, or nothing while no Chat is Done.
@@ -154,20 +193,9 @@ pub fn section(s: &State, look: Look) -> Option<El> {
         return None;
     }
     let open = s.sidebar.done_open;
-    let mut out =
-        col().key("sidebar/done-section").role("region").label("Done").mx(DONE_INSET).mt(DONE_TOP).pt(DONE_PAD_TOP).child(toggle(
-            look,
-            open,
-            rows.len(),
-        ));
-    if open {
-        let with_computer = s.sidebar.data.computers.ids().len() > 1;
-        let now = s.sidebar.now;
-        out = out.child(
-            col().key("sidebar/done-list").role("list").label("Done").w_full().max_h(DONE_LIST).scroll(ScrollSpec::default()).child(
-                col().w_full().gap(DONE_ROW_GAP).pb(DONE_LIST_FOOT).children(rows.iter().map(|r| done_row(look, r, with_computer, now))),
-            ),
-        );
-    }
-    Some(out)
+    let head = toggle(look, "sidebar/done", "Done", open, rows.len(), State::sidebar_toggle_done);
+    let with_computer = s.sidebar.data.computers.ids().len() > 1;
+    let now = s.sidebar.now;
+    let items = if open { rows.iter().map(|r| done_row(look, r, with_computer, now)).collect() } else { Vec::new() };
+    Some(aside_section("sidebar/done-section", "Done", head, open, items))
 }

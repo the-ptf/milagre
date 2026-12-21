@@ -18,6 +18,7 @@ use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weigh
 use crate::ui::button::{Button, IconButton, IconSide, Size, Toggle, Variant};
 use crate::ui::field::entry;
 use crate::ui::motion::Press;
+use crate::ui::overlay::Layer;
 use crate::workspace::dock::{PanelKind, cards};
 use crate::workspace::{GUTTER, dock_room, shortcut};
 
@@ -40,13 +41,14 @@ pub fn tab_name(tab: &BrowserTab) -> String {
 
 /// The card's header and body for the open Chat. `drawn` is false for the dock's card while the maximized one draws
 /// over it: it stays empty, so only one card places the page.
-pub fn content(s: &State, look: Look, drawn: bool) -> (Option<El>, El) {
+pub fn content(s: &State, look: Look, drawn: bool, layer: &mut Layer) -> (Option<El>, El) {
     if !drawn {
         return (Some(el().h(ROW_HEIGHT)), el());
     }
     let key = (*s.open).clone().unwrap_or_default();
     let tab = s.browser_tab().cloned().unwrap_or_else(blank_tab);
-    let body = col().key("browser/body").w_full().grow(1.0).min_h(0.0).child(toolbar(s, look, &tab)).child(page(s, look, &key, &tab));
+    let body =
+        col().key("browser/body").w_full().grow(1.0).min_h(0.0).child(toolbar(s, look, &tab, layer)).child(page(s, look, &key, &tab));
     if s.browser.staged.is_some() {
         return (Some(el()), body);
     }
@@ -54,7 +56,7 @@ pub fn content(s: &State, look: Look, drawn: bool) -> (Option<El>, El) {
 }
 
 /// Maximize browser: the card over the Chat and the cards left of it, up to its own right edge.
-pub fn expanded_card(s: &State, look: Look) -> Option<El> {
+pub fn expanded_card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
     if !s.browser.expanded || !s.dock.is_open(PanelKind::Browser) {
         return None;
     }
@@ -68,7 +70,7 @@ pub fn expanded_card(s: &State, look: Look) -> Option<El> {
         }
     }
     let height = (s.window()[1] - crate::workspace::CHROME_HEIGHT - GUTTER).max(0.0);
-    let card = cards::card_with(look, PanelKind::Browser, right, content(s, look, true), |s: &mut State| &mut s.dock);
+    let card = cards::card_with(look, PanelKind::Browser, right, content(s, look, true, layer), |s: &mut State| &mut s.dock);
     Some(el().key("browser/expanded").absolute(0.0, 0.0).w(right).h(height).child(card))
 }
 
@@ -259,7 +261,7 @@ fn address_keys(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn toolbar(s: &State, look: Look, tab: &BrowserTab) -> El {
+fn toolbar(s: &State, look: Look, tab: &BrowserTab, layer: &mut Layer) -> El {
     let t = look.t;
     let blank = tab.blank();
     let loading = tab.loading && tab.error.is_none();
@@ -320,13 +322,7 @@ fn toolbar(s: &State, look: Look, tab: &BrowserTab) -> El {
         )
         .child(reload)
         .child(field)
-        .child(IconButton::new("browser/comment", &icons::COMMENT_ADD_01, "Comment on this page").disabled(true).build(look))
-        .child(
-            IconButton::new("browser/external", &icons::LINK_SQUARE_02, "Open in your default browser")
-                .disabled(blank)
-                .on_press(|s: &mut State, tx| s.browser_open_external(tx))
-                .build(look),
-        )
+        .children(super::comments::controls(s, look, tab, layer))
 }
 
 fn page(s: &State, look: Look, key: &str, tab: &BrowserTab) -> El {

@@ -149,6 +149,7 @@ function answer(state, entry, byRepo, stats, chatsFor = () => []) {
     repos,
     items: [...items.values()],
     errors: entry.errors,
+    ...(entry.refreshFailed ? { refreshFailed: true } : {}),
     ...(state !== "open" ? { pages, ...(hasMore ? { hasMore } : {}) } : {}),
   };
 }
@@ -158,7 +159,10 @@ function carryPage(entry, q, query, source) {
   const into = entry?.queries.get(q);
   if (!into || into === query) return;
   for (const [url, node] of query.rows) if (!into.rows.has(url)) into.rows.set(url, node);
-  into.sources = into.sources.map((old) => (old.owner === source.owner && old.name === source.name && source.pages > old.pages ? source : old));
+  into.sources = into.sources.map((current) => {
+    if (current.owner !== source.owner || current.name !== source.name || current.pages >= source.pages) return current;
+    return "oldest" in current ? { ...source, recent: current.recent ?? current } : source;
+  });
 }
 
 /** Calls `forget` when gh signs in as someone else, or out, before anything answers from what it read before. */
@@ -215,11 +219,22 @@ function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
       if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
       byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
     }
-    return byRepo;
+    const unresolved = [...repoOf].some(([origin, repo]) => !repo && githubRepo(origin));
+    return { byRepo, unresolved };
   };
 }
 
-const fingerprint = (entry) => JSON.stringify([entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
+const fingerprint = (entry) =>
+  JSON.stringify([Boolean(entry?.refreshFailed), entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
+
+function needsFreshWindow(entry, at) {
+  return (
+    entry.refreshFailed !== false ||
+    entry.errors.length > 0 ||
+    at - entry.at >= LIST_TTL_MS ||
+    [...entry.queries.values()].some((query) => query.sources.some((source) => !("oldest" in source)))
+  );
+}
 
 function createPullRequestList({
   exec = defaultExec,
@@ -231,6 +246,7 @@ function createPullRequestList({
   onChange = () => {},
   onRead = () => {},
   sweepEvery = 0,
+  canSweep = () => true,
   signature,
 } = {}) {
   const run = scheduled(exec);
@@ -296,12 +312,13 @@ function createPullRequestList({
     if (running) return running;
     const work = (async () => {
       const generation = life.generation;
-      const repos = [...(await repositories(projects)).values()].map((entry) => entry.repo);
+      const repos = [...(await repositories(projects)).byRepo.values()].map((entry) => entry.repo);
       const before = lists.get(state);
       const queries = new Map();
       const errors = [];
       let viewer = null;
       let incomplete = false;
+      let refreshFailed = false;
       await Promise.all(
         searchQueries(repos, state).map(async (q) => {
           const previous = before?.queries.get(q);
@@ -310,6 +327,7 @@ function createPullRequestList({
             viewer ??= read.viewer;
             queries.set(q, { at: read.at, rows: read.rows, sources: read.sources });
           } catch (error) {
+            refreshFailed = true;
             if (!previous) {
               if (error.partial) {
                 const { viewer: seen, ...query } = error.partial;
@@ -328,13 +346,13 @@ function createPullRequestList({
       );
       if (life.closed) throw new Error("The pull request list closed.");
       if (!live(generation)) return refresh(state, projects);
-      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, ...(incomplete ? { incomplete } : {}) };
+      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, refreshFailed, ...(incomplete ? { incomplete } : {}) };
       lists.set(state, entry);
       persist();
       if (fingerprint(before) !== fingerprint(entry)) onChange(state);
       void size(state, entry);
       void repositories(projects).then(
-        (byRepo) => onRead(state, answer(state, entry, byRepo, stats)),
+        ({ byRepo }) => onRead(state, answer(state, entry, byRepo, stats)),
         () => {},
       );
       return entry;
@@ -368,7 +386,7 @@ function createPullRequestList({
       );
       if (!live(generation)) return;
       const current = lists.get(state) ?? entry;
-      current.errors = [...new Set([...current.errors, ...failed])];
+      if (current === entry && failed.length) entry.errors = [...new Set([...entry.errors, ...failed])];
       persist();
       void size(state, current);
     })().finally(() => loadingMore.get(state) === work && loadingMore.delete(state));
@@ -376,25 +394,43 @@ function createPullRequestList({
     return work;
   }
 
+  async function coverMerged(entry, updatedSince) {
+    if (entry.refreshFailed || entry.errors.length || entry.incomplete) return false;
+    const before = fingerprint(entry);
+    const results = await Promise.all(
+      [...entry.queries].flatMap(([q, query]) => query.sources.map((source) => pages.readSince(q, query.rows, source, updatedSince).catch(() => false))),
+    );
+    if (entry !== lists.get("merged")) return false;
+    persist();
+    if (before !== fingerprint(entry)) onChange("merged");
+    return results.every(Boolean);
+  }
+
   /**
    * The list for `state`, at once from the last read when there is one (read again behind it when stale or missing a
-   * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all.
+   * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all. A merged date window
+   * waits for a fresh first page and every continuation needed to cover it.
    */
-  async function list({ projects, state = "open", force = false, more = false, chatsFor = () => [] }) {
+  async function list({ projects, state = "open", force = false, more = false, updatedSince, chatsFor = () => [] }) {
     const key = state in STATE_QUALIFIER ? state : "open";
     watched.set(key, { at: now(), projects });
     await sameAccount();
+    const recent = key === "merged" && Number.isFinite(updatedSince);
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
-    else if (force || !entry) entry = await refresh(key, projects);
-    const byRepo = await repositories(projects, !force);
+    if (!entry || (force && !more) || (recent && needsFreshWindow(entry, now()))) entry = await refresh(key, projects);
+    const covered = recent && (await coverMerged(entry, updatedSince)) ? entry : null;
+    const { byRepo, unresolved } = await repositories(projects, !force && !recent);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
     if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
-    return answer(key, entry, byRepo, stats, chatsFor);
+    const result = answer(key, entry, byRepo, stats, chatsFor);
+    if (recent) result.coveredSince = covered === entry && !missing && !unresolved ? updatedSince : null;
+    return result;
   }
 
   function sweep() {
+    if (!canSweep()) return;
     for (const [key, { at, projects }] of watched) {
       if (now() - at >= WATCHED_MS) watched.delete(key);
       else void background(() => refresh(key, projects)).catch(() => {});
@@ -483,10 +519,14 @@ function pullRequestTools({ read, act, host, scope, inProjectScope, caller }) {
         const list = await host.pullRequests({ state });
         const active = scope();
         const items = list.items
-          .map((item) => ({ ...item, projects: item.projects.filter((project) => inProjectScope(active, project.path)) }))
+          .map((item) => ({
+            ...item,
+            projects: item.projects.filter((project) => inProjectScope(active, project.path)),
+            chats: (item.chats ?? []).filter((chat) => inProjectScope(active, chat.projectPath)),
+          }))
           .filter((item) => item.projects.length)
           .toSorted((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
-        return { ...list, items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };
+        return { ...(active.projectPaths === "*" ? list : {}), items: items.slice(0, limit), ...(items.length > limit ? { more: items.length - limit } : {}) };
       },
     ),
     act(

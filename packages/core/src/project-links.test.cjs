@@ -72,3 +72,26 @@ test("restoreLink brings a removed Link back with its id, and refuses one that c
   assert.throws(() => restoreLink([], { ...link, a: worktree("a", "/a/gone") }, projects, active), /cannot be linked/);
   assert.throws(() => restoreLink([], { ...link, id: "" }, projects, active), /no longer valid/);
 });
+
+test("an end on another computer is checked by its shape, never against this computer's Projects, and reached as a remote side", () => {
+  const studio = { host: "studio-host", project_id: "a", worktree_path: "/a/one" };
+  assert.equal(canLink(worktree("a", "/a/one"), studio, projects, active), true, "the same Project and path on another computer");
+  assert.equal(canLink(worktree("a", "/a/one"), { host: "studio-host", project_id: "x" }, projects, active), true);
+  assert.equal(canLink(project("a"), { host: "studio-host", project_id: "a" }, projects, active), true);
+  assert.equal(canLink(studio, { host: "desk-host", project_id: "b" }, projects, active), false, "both ends on other computers");
+  assert.equal(canLink(worktree("a", "/a/one"), { host: "", project_id: "x" }, projects, active), false);
+  assert.equal(canLink(worktree("a", "/a/one"), { host: "studio-host", project_id: "x", worktree_path: "" }, projects, active), false);
+  const link = createLink([], worktree("a", "/a/one"), { ...studio, extra: true }, projects, active);
+  assert.deepEqual(link.b, studio);
+  assert.throws(() => createLink([link], studio, worktree("a", "/a/one"), projects, active), /already exists/);
+  assert.deepEqual(createLink([link], worktree("a", "/a/one"), worktree("a", "/a/two"), projects, active).b, worktree("a", "/a/two"));
+  assert.deepEqual(restoreLink([], link, projects, active), link);
+  assert.deepEqual(pruneLinks([link], projects, active), [link]);
+  assert.deepEqual(pruneLinks([link], projects, { ...active, a: ["/a/two"] }), [], "its end on this computer still counts");
+  const whole = createLink([link], project("a"), { host: "studio-host", project_id: "web" }, projects, active);
+  assert.deepEqual(linkedWorktrees(worktree("a", "/a/one"), [link, whole], active), [
+    { host: "studio-host", project_id: "a", worktree_path: "/a/one", remote: true, link_id: link.id, link_ids: [link.id] },
+    { host: "studio-host", project_id: "web", remote: true, link_id: whole.id, link_ids: [whole.id] },
+  ]);
+  assert.deepEqual(linkedWorktrees(worktree("a", "/a/two"), [link], active), [], "a remote end is never a source");
+});

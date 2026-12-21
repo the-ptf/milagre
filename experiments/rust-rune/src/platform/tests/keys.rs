@@ -166,11 +166,11 @@ fn panel_keys_open_and_close_their_card() {
     assert_eq!(read(&mut rt, |s| s.dock.open_panels()), vec![PanelKind::Changes]);
     let terminals =
         |rt: &mut Runtime<State>| read(rt, |s| s.terminals.chat(s.open.as_deref()).map(|entry| entry.ids.len()).unwrap_or_default());
-    let shown = |rt: &mut Runtime<State>| read(rt, |s| crate::workspace::tabs::stage::terminal_stage(s).is_some());
+    let shown = |rt: &mut Runtime<State>| read(rt, |s| *s.terminal_open);
     press(&mut rt, cmd('j'));
-    assert!(shown(&mut rt), "⌘J brings a Terminal's tab forward");
+    assert!(shown(&mut rt), "⌘J opens the Terminal drawer");
     assert_eq!(terminals(&mut rt), 1);
     press(&mut rt, cmd('j'));
-    assert!(shown(&mut rt), "again, it keeps that Terminal in front, as main's");
+    assert!(shown(&mut rt), "again, it keeps the drawer open, as main's");
     assert_eq!(terminals(&mut rt), 1, "and starts no other");
 }

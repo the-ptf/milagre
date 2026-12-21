@@ -150,13 +150,88 @@ test("pull-requests:list reads every recent Project's repository with its origin
   await runtime.openProject(project);
   assert.equal((await runtime.invoke("project:recent"))[0].origin, undefined);
   execFileSync("git", ["-C", project, "remote", "add", "origin", "git@github.com:Acme/Web.git"], { stdio: "ignore" });
-  const answer = await runtime.invoke("pull-requests:list", [{ state: "merged", force: true }]);
+  await assert.rejects(runtime.invoke("pull-requests:list", [{ state: "merged", updatedSince: 0 }]), /26 hours/);
+  const updatedSince = Date.now() - 25 * 60 * 60_000;
+  const answer = await runtime.invoke("pull-requests:list", [{ state: "merged", force: true, updatedSince }]);
+  assert.equal(calls[0].updatedSince, updatedSince);
   assert.deepEqual(answer.chats, []);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].state, "merged");
   assert.equal(calls[0].force, true);
   assert.deepEqual(calls[0].projects, [{ path: project, name: "project", origin: "github.com/acme/web" }]);
   assert.deepEqual(await runtime.invoke("pull-requests:checks", [{ repo: "acme/web", number: 3 }]), [{ repo: "acme/web", number: 3 }]);
+});
+
+test("scoped PR reads search only shared repositories and exclude private Projects and linked Chats", async (t) => {
+  const { registerPullRequests } = require("./runtime/pull-requests.cjs");
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-scoped-list-"));
+  const projects = [
+    { path: "/shared", name: "Shared", origin: "github.com/example/project" },
+    { path: "/other", name: "Other", origin: "github.com/example/project" },
+    { path: "/private", name: "Private", origin: "github.com/example/private" },
+  ];
+  const commands = new Map([["project:recent", () => projects]]);
+  commands.handle = commands.set;
+  const states = {
+    projects: () => projects.map((project) => project.path),
+    loaded: (title) => ({ sessions: { 1: { id: 1, title, summary: { pullRequests: [pr.url] } } } }),
+  };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const queries = [];
+  const pullRequestListExec = async (_, args) => {
+    if (args[0] === "auth") return { stdout: "token" };
+    queries.push(args.join(" "));
+    if (args.some((arg) => arg.startsWith("q="))) {
+      started.resolve();
+      await release.promise;
+    }
+    const data = args.some((arg) => arg.startsWith("q="))
+      ? { search: { nodes: [{ ...pr, state: "MERGED", repository: { nameWithOwner: "example/project" } }] } }
+      : { r0: { nameWithOwner: "example/project" } };
+    return { stdout: JSON.stringify({ data }) };
+  };
+  let granted = true;
+  const broadcasts = [];
+  const changes = [];
+  const fleetPullRequests = {
+    active: (paths) => granted && paths.has("/shared"),
+    changed: (paths, state) => changes.push([[...paths], state]),
+  };
+  const service = registerPullRequests({
+    commands,
+    states,
+    emit: (channel) => broadcasts.push(channel),
+    options: { dataDir, pullRequestListExec, fleetPullRequests, readPullRequest: async () => null },
+  });
+  t.after(async () => {
+    service.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const pending = commands.get("pull-requests:list")({}, { projectPaths: ["/shared"], state: "merged", updatedSince: Date.now() });
+  await started.promise;
+  const other = commands.get("pull-requests:list")({}, { projectPaths: [], state: "merged" });
+  release.resolve();
+  const [result, empty] = await Promise.all([pending, other]);
+  assert.deepEqual(result.repos, ["example/project"]);
+  assert.deepEqual(
+    result.items[0].projects.map((project) => project.path),
+    ["/shared"],
+  );
+  assert.deepEqual(result.items[0].chats, [{ projectPath: "/shared", chatId: 1, title: "/shared" }]);
+  assert.ok(queries.every((query) => !query.includes("private")));
+  assert.deepEqual(empty.items, []);
+  const searches = () => queries.filter((query) => query.includes(" q=repo:")).length;
+  assert.equal(searches(), 1);
+  t.mock.timers.tick(60_000);
+  await waitUntil(() => searches() === 2);
+  assert.ok(changes.some(([paths, state]) => paths.includes("/shared") && state === "merged"));
+  assert.ok(!broadcasts.includes("pull-requests:list-changed"));
+  granted = false;
+  t.mock.timers.tick(60_000);
+  await new Promise(setImmediate);
+  assert.equal(searches(), 2);
 });
 
 test("the review agent's reports go through the runtime: off until switched on, then read back and triaged", async (t) => {

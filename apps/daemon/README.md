@@ -20,6 +20,8 @@ npm install --global milagre
 milagre --version
 ```
 
+The [`milagre` npm package](https://www.npmjs.com/package/milagre) is published with every stable desktop release and carries the same version. Update with `npm install --global milagre@latest`.
+
 ## Quick start
 
 1. Start the server. It stays in the foreground and prints a pairing link, plus a QR code in an interactive terminal.

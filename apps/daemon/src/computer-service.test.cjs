@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { startDaemon } = require("./server.cjs");
+const { createComputerService } = require("./computer-service.cjs");
 const { connect } = require("./client.cjs");
 const { startTestMac, until } = require("./relay-test-kit.cjs");
 
@@ -107,4 +108,32 @@ test("a headless daemon pairs over the relay, drives a remote computer and recon
   } finally {
     owner.close();
   }
+});
+
+test("the paired computers' hosts reach the runtime once read and after a removal, and a removal is heard when its cache can't be cleared", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-paired-hosts-"));
+  const dataDir = path.join(root, "profile");
+  const studio = { id: "studio-id", hostId: "s".repeat(22), name: "studio", relay: "wss://relay.milagre.cloud", fleet: true };
+  const laptop = { id: "laptop-id", hostId: "l".repeat(22), name: "laptop", relay: "wss://relay.milagre.cloud" };
+  await fs.mkdir(path.join(dataDir, "computers", studio.id, "held"), { recursive: true });
+  await fs.writeFile(path.join(dataDir, "computers.json"), JSON.stringify([studio, laptop]));
+  await fs.chmod(path.join(dataDir, "computers", studio.id), 0o500);
+  const paired = [];
+  const removed = [];
+  const service = createComputerService({
+    dataDir,
+    fleetEnabled: () => true,
+    onPaired: (hosts) => paired.push([...hosts].sort()),
+    onRemoved: (id, hostId) => removed.push([id, hostId]),
+  });
+  t.after(async () => {
+    await service.close();
+    await fs.chmod(path.join(dataDir, "computers", studio.id), 0o700).catch(() => {});
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await until(() => paired.length === 1, "the hosts are heard once computers.json is read");
+  assert.deepEqual(paired[0], [laptop.hostId, studio.hostId].sort(), "a Fleet computer the Fleet hides is still paired");
+  await assert.rejects(service.syncFleet([]));
+  assert.deepEqual(removed, [[studio.id, studio.hostId]]);
+  assert.deepEqual(paired.at(-1), [laptop.hostId]);
 });

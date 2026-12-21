@@ -746,7 +746,7 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
-test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls", async (t) => {
+test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls, steering included", async (t) => {
   const captures = [];
   const capture = new Promise(() => {});
   const h = harness({
@@ -764,9 +764,13 @@ test("a new task starts its turn before its undo capture ends, and hands the cap
     starts.push(request);
     return start(request);
   };
-  await h.host.send(message(ALPHA, "fix the bug"));
+  const chat = await h.host.send(message(ALPHA, "fix the bug"));
   await waitUntil(() => starts.length === 1);
   assert.equal(starts[0].toolGate, capture);
+  assert.deepEqual(captures, ["fix the bug"]);
+  await h.host.send(message(ALPHA, "and the test", { sessionId: chat.sessionId }));
+  await waitUntil(() => starts.length === 2);
+  assert.equal(starts[1].toolGate, capture);
   assert.deepEqual(captures, ["fix the bug"]);
 });
 
@@ -1099,6 +1103,16 @@ test("a note for an idle chat is published immediately and saved by flush", asyn
 
   assert.equal(saved.get(BETA).messages.at(-1).body, "Pushed to origin");
   assert.equal(broadcasts.at(-1).state.messages.at(-1).body, "Pushed to origin");
+});
+
+test("a Worktree's empty Chat is reused for a new Chat, unless it was archived", async () => {
+  const { host } = harness({ failStart: "no agent" });
+  const first = await host.emptyChat(ALPHA, 1);
+  assert.equal(await host.emptyChat(ALPHA, 1), first);
+  await host.states.update(ALPHA, (state) => ({ ...state, sessions: { ...state.sessions, [first]: { ...state.sessions[first], archived: true } } }));
+  const next = await host.emptyChat(ALPHA, 1, { operationId: "op" });
+  assert.notEqual(next, first);
+  assert.equal((await host.states.get(ALPHA)).sessions[next].archived, undefined);
 });
 
 test("a Delegation's Chat in the same Project becomes a subchat once, never across Projects or in a loop", async () => {
@@ -1940,6 +1954,14 @@ test("recovering multiple legacy handoffs preserves old and untouched sessions",
   assert.equal(after.sessions[9], before.sessions[9]);
   await host.recoverHandoffs(ALPHA, after);
   assert.equal(await states.get(ALPHA), after, "recovery without changes keeps the snapshot");
+});
+
+test("a turn carries what was typed in it, unless a Routine sent it", async () => {
+  const { turnMessage } = require("./handover.cjs");
+  const context = { kind: "routine-run", routineId: "r1", runId: "run-1", name: "Ship", at: NOW };
+  const issue = { kind: "linear-issue", routine: { routineId: "r1", runId: "run-1", name: "Ship", at: NOW } };
+  assert.deepEqual(turnMessage(4, "/ship it", {}), { messageId: 4, typed: "/ship it" });
+  for (const request of [{ context }, { context: issue }, { notTyped: true }]) assert.deepEqual(turnMessage(4, "/ship it", request), { messageId: 4 });
 });
 
 test("a quit saves no resume for a Routine's turn, which the scheduler owns; a user's turn still resumes", async (t) => {
@@ -3065,6 +3087,25 @@ test("a message for a running turn that can't be steered is queued, then starts 
     chatMessages(saved.get(ALPHA), chat.sessionId).map((item) => item.body),
     ["build it", "Building.", "then add tests", "The agent finished without a reply.", "and docs", "The agent finished without a reply."],
   );
+});
+
+test("a queued message that nobody typed still isn't typed when its turn starts", async (t) => {
+  const { host, session, chat } = await runningAgyChat(t);
+  const typed = [];
+  const startTurn = host.startTurn;
+  host.startTurn = (request) => {
+    typed.push(request.typed);
+    return startTurn(request);
+  };
+  await host.send(queuedOnly(ALPHA, "/ship it", { sessionId: chat.sessionId, notTyped: true }));
+  await host.send(queuedOnly(ALPHA, "/ship again", { sessionId: chat.sessionId }));
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => typed.length === 1);
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  session(ALPHA).emit({ type: "turn-started", turnId: "t2" });
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => typed.length === 2);
+  assert.deepEqual(typed, [undefined, "/ship again"]);
 });
 
 test("a resend of a message still in the queue is not queued twice, and it runs once", async (t) => {

@@ -130,7 +130,14 @@ pub enum ChatContext {
     /// `{ kind: "routine-run" }`: the divider a Routine's Run leaves; `quiet` once the reply was a "(pass)".
     RoutineRun { routine_id: Arc<str>, run_id: Arc<str>, name: Arc<str>, at: Millis, label: Option<Arc<str>>, quiet: bool },
     /// `{ kind: "limit" }`: a reply the plan's usage limit stopped.
-    Limit { provider: Provider, account_id: Option<Arc<str>>, window: Option<Arc<str>>, resets_at: Option<Arc<str>> },
+    /// `notice` is the provider's own limit message, saved at the end of the reply body.
+    Limit {
+        provider: Provider,
+        account_id: Option<Arc<str>>,
+        window: Option<Arc<str>>,
+        resets_at: Option<Arc<str>>,
+        notice: Option<Arc<str>>,
+    },
     /// `{ kind: "account-switch" }`: the message that continued on another account.
     AccountSwitch { provider: Provider, label: Arc<str> },
     /// `{ kind: "limit-reset" }`.

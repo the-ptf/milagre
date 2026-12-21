@@ -88,6 +88,7 @@ pub struct Host {
     imported: bool,
     messages: Vec<Value>,
     tasks: Vec<Value>,
+    suggestions: Vec<Value>,
     next_id: usize,
     assistant: Option<(String, u64)>,
 }
@@ -133,6 +134,7 @@ impl Default for Host {
             imported: true,
             messages: Vec::new(),
             tasks: waiting_tasks(),
+            suggestions: Vec::new(),
             next_id: 1,
             assistant: None,
         }
@@ -174,7 +176,10 @@ impl Host {
     }
 
     fn snapshot(&self) -> Value {
-        json!({ "settings": self.settings, "tasks": self.tasks, "memory": self.memory(), "messages": self.messages })
+        json!({
+            "settings": self.settings, "tasks": self.tasks, "memory": self.memory(), "messages": self.messages,
+            "suggestions": self.suggestions, "canResolveSuggestions": true,
+        })
     }
 
     /// `orchestrator:send [text, options]`: the message joins the thread waiting for Angelo, with its images and the
@@ -256,6 +261,47 @@ impl Host {
             }),
             _ => return None,
         })
+    }
+
+    /// The fixture's own call to have Angelo offer a separate task in a Chat: `[chatId, title, brief, permissionMode]`.
+    fn offer_suggestion(&mut self, args: &Value) -> Value {
+        self.settings.insert("suggestSeparateWorkInChats".into(), json!(true));
+        let serial = self.next_id;
+        self.next_id += 1;
+        self.suggestions.push(json!({
+            "id": format!("suggestion-{serial}"), "chatId": args[0], "title": args[1], "brief": args[2],
+            "permissionMode": args[3], "automated": false, "status": "pending",
+        }));
+        Value::Null
+    }
+
+    /// `orchestrator:suggestion:resolve [id, action]`: Accept starts a task of the suggestion's id, Not now drops it,
+    /// Undo takes the task back while it hasn't started.
+    fn resolve_suggestion(&mut self, args: &Value) -> anyhow::Result<Value> {
+        let id = args.get(0).and_then(Value::as_str).unwrap_or_default().to_string();
+        let action = args.get(1).and_then(Value::as_str).unwrap_or_default().to_string();
+        let item = self
+            .suggestions
+            .iter_mut()
+            .find(|item| item["id"] == id.as_str())
+            .ok_or_else(|| anyhow::anyhow!("This suggestion is no longer here."))?;
+        match action.as_str() {
+            "accept" | "accept-brief" => {
+                item["status"] = json!("accepted");
+                let task = json!({
+                    "id": id, "prompt": item["brief"], "title": item["title"], "state": "routing", "createdAt": NOW,
+                    "permissionMode": item["permissionMode"], "answered": [],
+                });
+                self.tasks.push(task);
+            }
+            "dismiss" => item["status"] = json!("dismissed"),
+            "undo" => {
+                item["status"] = json!("pending");
+                self.tasks.retain(|task| task["id"] != id.as_str());
+            }
+            other => anyhow::bail!("There is no {other} for a suggestion."),
+        }
+        Ok(Value::Null)
     }
 
     /// `orchestrator:idea:resolve [messageId, action]`: the owner's answer to an idea, or Undo.
@@ -361,6 +407,8 @@ impl Handler for Host {
             "orchestrator:message:images" => self.images(args),
             "orchestrator:message:stop" => self.stop_message(args),
             "orchestrator:idea:resolve" => return Some(self.resolve_idea(args)),
+            "orchestrator:suggestion:offer" => self.offer_suggestion(args),
+            "orchestrator:suggestion:resolve" => return Some(self.resolve_suggestion(args)),
             "orchestrator:settings:save" => self.save(args),
             "orchestrator:projects" => Value::Array(self.projects.clone()),
             "orchestrator:computers" => computers(),

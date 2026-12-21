@@ -336,7 +336,7 @@ test("mobile fingerprint check watches the native inputs, needs the approval lab
   assert.ok(steps.find((step) => step.name === "Compare").run.includes("Could not read a fingerprint hash"));
 });
 
-test("phone builds and OTA updates run only from main or a native release branch, and every OTA is signed", () => {
+test("phone builds and OTA updates, Milagre Dev's included, run only from main or a native release branch, and every OTA is signed", () => {
   const guard = "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')";
   for (const [name, job] of [
     ["mobile-release.yml", "release"],
@@ -354,19 +354,25 @@ test("phone builds and OTA updates run only from main or a native release branch
   assert.match(steps.find((step) => step.name === "Check fingerprint.json is current").run, /git diff --quiet -- fingerprint.json/);
   const publish = steps.find((step) => step.name === "Publish");
   assert.equal(publish.env.HOT_UPDATER_BUNDLE_SIGNING_KEY, "${{ secrets.HOT_UPDATER_BUNDLE_SIGNING_KEY }}");
-  assert.match(publish.run, /hot-updater deploy --platform "\$PLATFORM" --channel testflight/);
+  assert.match(publish.run, /hot-updater deploy --platform "\$PLATFORM" --channel "\$CHANNEL"/);
+  const ota = read("mobile-ota.yml");
+  assert.deepEqual(ota.on.workflow_dispatch.inputs.channel.options, ["testflight", "dev"], "dev reaches only Milagre Dev");
+  assert.equal(ota.jobs.update.env.CHANNEL, "${{ inputs.channel }}");
+  const release = read("mobile-release.yml");
+  assert.deepEqual(release.on.workflow_dispatch.inputs.app.options, ["Milagre", "Milagre Dev"]);
+  assert.equal(release.jobs.release.env.APP_VARIANT, "${{ inputs.app == 'Milagre Dev' && 'dev' || '' }}");
   assert.match(publish.run, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
   for (const step of steps.filter((step) => step !== credentials && step !== publish)) {
     assert.equal(step.env?.HOT_UPDATER_BUNDLE_SIGNING_KEY, undefined, `${step.name ?? step.uses ?? step.run} never sees the signing key`);
   }
 });
 
-test("the MBP builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
-  const workflow = read("mobile-release-local.yml");
+test("a build computer builds a phone release only for a Hot Updater branch with a current fingerprint", () => {
+  const workflow = read("mobile-release.yml");
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"], "it only runs by hand");
-  assert.deepEqual(workflow.concurrency, { group: "mobile-mbp", "cancel-in-progress": false }, "it never overlaps another MBP run");
+  assert.deepEqual(workflow.concurrency, { group: "mobile-release", "cancel-in-progress": false }, "two releases never pick the same build number");
   const job = workflow.jobs.release;
-  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "mbp"]);
+  assert.deepEqual(job["runs-on"], ["self-hosted", "macOS", "milagre-build"], "any Mac that ran npm run runner:join takes it");
   assert.equal(job.environment, "mobile-release");
   const [first] = job.steps;
   assert.equal(first.if, "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')");
@@ -406,7 +412,7 @@ test("the MBP builds a phone release only for a Hot Updater branch with a curren
   assert.match(
     attach,
     /Milagre-\$\{tag#v\}-\$\(\[ "\$abi" = arm64-v8a \] && echo android \|\| echo "\$abi"\)\$beta\.apk/,
-    "the same names Mobile release uses",
+    "only the arm64-v8a APK carries the name /download/android serves",
   );
   assert.doesNotMatch(all, /vars\.ANDROID_KEYSTORE_PATH/, "the keystore comes from a secret, not a file on the runner");
   const keystore = job.steps.find((step) => step.name === "Write the Android keystore");

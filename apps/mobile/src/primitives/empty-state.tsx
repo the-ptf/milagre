@@ -49,12 +49,14 @@ function PreviewRows({ icons, tone }: { icons: IconData[]; tone: Tone }) {
 
 export function EmptyState({
   icon,
+  illustration,
   title,
   children,
   action,
   preview,
 }: {
   icon?: IconData;
+  illustration?: React.ReactNode;
   title: string;
   children?: React.ReactNode;
   action?: { title: string; onPress: () => void; icon?: IconData; variant?: "primary" | "secondary" };
@@ -63,6 +65,7 @@ export function EmptyState({
   const { colors } = useTheme();
   return (
     <View style={{ alignItems: "center", paddingVertical: 40, paddingHorizontal: 24, gap: 4 }}>
+      {illustration}
       {preview ? <PreviewRows {...preview} /> : icon ? <Icon icon={icon} tone="ink4" size={24} /> : null}
       <Text
         style={{

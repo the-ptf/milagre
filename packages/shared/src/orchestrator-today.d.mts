@@ -1,7 +1,7 @@
 import type { LinearIssuesResult } from "./linear.ts";
 import type { OrchestratorTask } from "./orchestrator.mjs";
 import type { PendingAsk } from "./subchat-states.ts";
-import type { PullRequestListItem } from "./pull-request-list.d.mts";
+import type { PullRequestList, PullRequestListItem } from "./pull-request-list.d.mts";
 
 /** `text` is the row's title. `whole`: it shows everything an approval allows, so the row can offer Allow; otherwise it opens the request. */
 export type TodayAsk =
@@ -22,7 +22,7 @@ export type TodayTask = {
   doneAt?: number | null;
 };
 
-export type TodayLinearIssue = { key: string; title: string; url: string; priority?: number };
+export type TodayLinearIssue = { projectName?: string; key: string; title: string; url: string; priority?: number };
 export type TodayGithubIssue = { projectPath: string; projectName: string; number: number; title: string; url: string };
 
 /** A Routine as `routines:list` returns it, Angelo's PR watches (`trigger.kind: "pull-request"`, `angelo: true`) included. */
@@ -45,6 +45,8 @@ export type TodayAction =
   | { kind: "give"; label: string; url: string; prompt: string };
 
 export type TodayItem = {
+  projectName?: string;
+  pr?: PullRequestListItem;
   key: string;
   projectPath: string | null;
   title: string;
@@ -58,7 +60,16 @@ export type TodayItem = {
   idle?: boolean;
 };
 
-export type TodayDone = { key: string; projectPath: string | null; title: string; taskId?: string; url?: string; at: number };
+export type TodayDone = {
+  projectName?: string;
+  pr?: PullRequestListItem;
+  key: string;
+  projectPath: string | null;
+  title: string;
+  taskId?: string;
+  url?: string;
+  at: number;
+};
 
 export type TodaySections = { needs: TodayItem[]; queue: TodayItem[]; working: TodayItem[]; done: TodayDone[] };
 
@@ -79,8 +90,39 @@ export function todaySections(input: {
 }): TodaySections;
 export function readTodayLinear(
   read: (workspace?: string) => LinearIssuesResult | null | Promise<LinearIssuesResult | null>,
-): Promise<TodayLinearIssue[] | null>;
+): Promise<TodayFeed<TodayLinearIssue> | null>;
 export function todayGithub(
   result: { issues?: { number: number; title: string; url: string; state?: string }[] } | { error: string } | null | undefined,
   project: { path: string; name?: string },
 ): TodayGithubIssue[];
+
+export function todayDestination(
+  item: TodayItem | TodayDone,
+  openOnGithub: boolean,
+): { kind: "task"; id: string } | { kind: "pr"; pr: PullRequestListItem } | { kind: "browser"; url: string } | { kind: "external"; url: string } | null;
+export function todayIsClear(
+  sections: TodaySections,
+  loading: Record<keyof TodaySections, boolean>,
+  unavailable: Record<keyof TodaySections, boolean>,
+): boolean;
+export const todayEmpty: Record<keyof TodaySections | "unavailable" | "title" | "detail", string>;
+export const todaySky: { clouds: string; stars: string; dots: string };
+export function todayLoading(feeds: {
+  pullRequests: boolean;
+  github: boolean;
+  linear: boolean;
+  routines: boolean;
+  openOnly?: boolean;
+}): Record<keyof TodaySections, boolean>;
+
+export type TodayFeed<T> = { items: T[]; complete: boolean; failure?: "read" | "workspace" | "open" };
+export function todayFeed<T>(previous: TodayFeed<T> | undefined, result: TodayFeed<T> | null): TodayFeed<T>;
+export function todayActivity(
+  done: TodayDone[],
+  linearCount: number | null,
+  unavailable?: { pullRequests?: boolean; linear?: boolean; openOnly?: boolean },
+): { label: string; count: number | null; percent: number }[];
+export function readTodayPullRequests(
+  read: (request: { state: "open" | "merged"; updatedSince?: number }) => Promise<PullRequestList>,
+  now: number,
+): Promise<TodayFeed<PullRequestListItem>>;

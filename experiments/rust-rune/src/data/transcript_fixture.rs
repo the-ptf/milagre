@@ -278,6 +278,7 @@ fn cards(script: &mut Script) {
         account_id: Some("claude-default".into()),
         window: Some("five_hour".into()),
         resets_at: None,
+        notice: None,
     });
     let switch = script.user("Write the changelog entry.");
     switch.context = Some(ChatContext::AccountSwitch { provider: Provider::Claude, label: "Work".into() });

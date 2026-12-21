@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextRunText, todayActionKey, readTodayLinear, todayAgo, todayAsk, todayGithub, todaySections } from "./orchestrator-today.mjs";
+import {
+  todayActivity,
+  todayDestination,
+  todayLoading,
+  todayIsClear,
+  nextRunText,
+  todayActionKey,
+  readTodayLinear,
+  readTodayPullRequests,
+  todayFeed,
+  todayAgo,
+  todayAsk,
+  todayGithub,
+  todaySections,
+} from "./orchestrator-today.mjs";
 
 const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const NOW = at(15, 10);
@@ -181,8 +195,8 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
   const issue = (key, type, priority) => ({ key, title: key, url: `https://linear.app/${key}`, priority, state: { type } });
   const workspaces = [{ id: "one" }, { id: "two" }, { id: "three" }];
   const lists = {
-    one: { workspace: "one", workspaces, issues: [issue("A-1", "started", 1), issue("A-2", "completed", 2)] },
-    two: { workspace: "two", workspaces, issues: [issue("B-1", "unstarted", 0), issue("B-2", "canceled", 1)] },
+    one: { today: true, workspace: "one", workspaces, issues: [issue("A-1", "started", 1), issue("A-2", "completed", 2)] },
+    two: { today: true, workspace: "two", workspaces, issues: [issue("B-1", "unstarted", 0), issue("B-2", "canceled", 1)] },
   };
   const asked = [];
   const read = async (workspace) => {
@@ -190,15 +204,40 @@ test("assigned Linear issues come from every workspace, open ones only, and a wo
     if (workspace === "three") throw new Error("signed out");
     return lists[workspace ?? "one"];
   };
-  assert.deepEqual(await readTodayLinear(read), [
+  const partial = await readTodayLinear(read);
+  assert.equal(partial.complete, false);
+  assert.deepEqual(partial.items, [
     { key: "A-1", title: "A-1", url: "https://linear.app/A-1", priority: 1 },
     { key: "B-1", title: "B-1", url: "https://linear.app/B-1" },
   ]);
   assert.deepEqual(asked, [undefined, "two", "three"]);
-  assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear is off", notConnected: true })), []);
+  assert.deepEqual(await readTodayLinear(async () => ({ error: "Linear is off", notConnected: true })), { items: [], complete: true });
+  const complete = await readTodayLinear((id) => ({ ...lists[id ?? "one"], workspaces: workspaces.slice(0, 2) }));
+  assert.equal(complete.complete, true);
+  assert.deepEqual(complete.items, partial.items);
+  assert.equal((await readTodayLinear(() => ({ issues: [] }))).complete, false, "an older host has no coverage marker");
+  const unavailable = await readTodayLinear((id) => (id ? null : lists.one));
+  const mismatched = await readTodayLinear(() => lists.one);
+  for (const result of [unavailable, mismatched]) {
+    assert.deepEqual(todayFeed({ items: [], complete: true }, result), { items: [], complete: false });
+    const current = todayFeed(complete, result);
+    assert.equal(current.complete, false);
+    assert.deepEqual(
+      current.items.map(({ key }) => key),
+      ["A-1"],
+    );
+  }
+  const firstFailed = await readTodayLinear((workspace) =>
+    workspace ? lists[workspace] : { error: "continuation failed", workspace: "one", workspaces: workspaces.slice(0, 2) },
+  );
+  assert.equal(firstFailed.complete, false);
+  assert.deepEqual(
+    todayFeed(complete, firstFailed).items.map(({ key }) => key),
+    ["B-1"],
+  );
   lists.one = { error: "Linear access was revoked", notConnected: true, workspace: "one", workspaces };
   assert.deepEqual(
-    (await readTodayLinear(read)).map(({ key }) => key),
+    (await readTodayLinear(read)).items.map(({ key }) => key),
     ["B-1"],
     "a revoked workspace doesn't hide the others",
   );
@@ -313,4 +352,153 @@ test("an action's key tells one action from another in the same row", () => {
   const merge = { kind: "merge", label: "Merge", url: pr(1).url, number: 1, cwd: "/p", head: "a" };
   assert.notEqual(todayActionKey(merge), todayActionKey({ ...merge, head: "b" }));
   assert.notEqual(todayActionKey(merge), todayActionKey({ kind: "open-pr", label: "Open", url: pr(1).url, number: 1, cwd: "/p" }));
+});
+
+test("Today keeps Project names and routes links in every section, including merged and watched PRs", () => {
+  const watched = pr(3);
+  const issue = { projectPath: GYM.path, projectName: GYM.name, number: 4, url: "https://github.com/x/y/issues/4", title: "Issue" };
+  const linear = { key: "A-1", title: "Ticket", url: "https://linear.app/x/issue/A-1", projectName: "Website" };
+  const today = todaySections({
+    now: NOW,
+    github: [issue],
+    linear: [linear],
+    pullRequests: [pr(1), pr(2, { authored: false, reviewRequested: true }), watched, pr(4, { state: "MERGED", mergedAt: new Date(NOW).toISOString() })],
+    routines: [{ id: "r", trigger: { kind: "pull-request", url: watched.url, number: 3 }, angelo: true }],
+  });
+  for (const row of [today.needs[0], today.queue[2], today.working[0], today.done[0]]) {
+    assert.equal(row.projectName, "milagre");
+    assert.equal(todayDestination(row, false).pr.url, row.url);
+    assert.deepEqual(todayDestination(row, true), { kind: "external", url: row.url });
+  }
+  assert.equal(today.queue[0].projectName, "Website");
+  assert.equal(today.queue[1].projectName, "happiergym");
+  assert.equal(todayDestination(today.queue[0], true).kind, "browser");
+  assert.equal(todayDestination(today.queue[1], false).kind, "browser");
+  assert.equal(todayDestination(today.queue[1], true).kind, "external");
+  assert.deepEqual(todayDestination({ taskId: "ask" }, false), { kind: "task", id: "ask" });
+  assert.deepEqual(todayLoading({ pullRequests: false, github: false, linear: false, routines: true }), {
+    needs: true,
+    queue: false,
+    working: true,
+    done: false,
+  });
+  assert.deepEqual(todayLoading({ pullRequests: false, github: true, linear: false, routines: false }), {
+    needs: false,
+    queue: true,
+    working: false,
+    done: false,
+  });
+});
+
+test("Today compares all open Linear assignments with only the owner's merges today", () => {
+  const linear = Array.from({ length: 1200 }, (_, i) => ({ url: `https://linear.app/a/issue/A-${i}`, key: `A-${i}`, title: "Task" }));
+  const today = todaySections({
+    now: NOW,
+    linear,
+    requests: [linear[0].url],
+    tasks: [task("done", { column: "done", doneAt: NOW })],
+    pullRequests: [pr(1, { state: "MERGED", mergedAt: new Date(NOW).toISOString() })],
+  });
+  assert.equal(today.queue.length, 1199);
+  const bars = todayActivity(today.done, linear.length);
+  assert.deepEqual(
+    bars.map((bar) => bar.count),
+    [1, 1200],
+  );
+  assert.equal(bars[1].percent, 100);
+  assert.equal(todayActivity(today.done, null).length, 1);
+  assert.deepEqual(
+    todayActivity([], 0).map((bar) => bar.percent),
+    [0, 0],
+  );
+});
+
+test("a shared repository counts once and uses the selected Project for the icon and PR actions", () => {
+  const projects = [MILAGRE, GYM];
+  const pullRequests = [pr(1, { projects }), pr(2, { projects, state: "MERGED", mergedAt: new Date(NOW).toISOString() })];
+  for (const project of [null, MILAGRE, GYM]) {
+    const { needs, done } = todaySections({ now: NOW, pullRequests, project: project?.path });
+    assert.equal(todayActivity(done, null)[0].count, 1);
+    assert.equal(done[0].projectName, (project ?? MILAGRE).name);
+    assert.equal(needs[0].action.cwd, (project ?? MILAGRE).cwd);
+    assert.equal(needs[0].pr.projects[0].path, (project ?? MILAGRE).path);
+  }
+  assert.deepEqual(projects, [MILAGRE, GYM]);
+});
+
+test("legacy hosts can refresh Today rows without certifying totals", async () => {
+  const linear = (key) => readTodayLinear(() => ({ issues: [{ key }] }));
+  const issues = todayFeed(await linear("A-1"), await linear("A-2"));
+  assert.equal(issues.complete, false);
+  assert.equal(issues.items[0].key, "A-2");
+  const pulls = (n) => readTodayPullRequests(({ state }) => ({ items: state === "open" ? [pr(n)] : [] }), NOW);
+  const updated = todayFeed(await pulls(1), await pulls(2));
+  assert.equal(updated.complete, false);
+  assert.deepEqual(updated.items, [pr(2)]);
+});
+
+test("a failed refresh keeps a successful empty Today feed empty", async () => {
+  const empty = { items: [], complete: true };
+  const partial = await readTodayPullRequests(({ state }) => (state === "open" ? { items: [pr(1)] } : { items: [], coveredSince: null }), NOW);
+  assert.deepEqual(todayFeed(empty, partial), { items: [], complete: false });
+  assert.deepEqual(todayFeed(undefined, partial).items, [pr(1)]);
+});
+
+test("a quiet open PR failure retains open rows and still updates the covered merge count", async () => {
+  const previous = { items: [pr(1), pr(2)], complete: true };
+  const merged = pr(2, { state: "MERGED", mergedAt: new Date(NOW).toISOString() });
+  const read = (refreshFailed) =>
+    readTodayPullRequests(
+      ({ state, updatedSince }) => (state === "open" ? { items: [], errors: [], refreshFailed } : { items: [merged], coveredSince: updatedSince }),
+      NOW,
+    );
+  const quiet = await read(true);
+  const feed = todayFeed(previous, quiet);
+  const offline = todayFeed(undefined, null);
+  const partial = todayFeed(offline, { ...quiet, items: [pr(3), merged] });
+  assert.deepEqual(partial.items, [pr(3), merged]);
+  assert.deepEqual(todayFeed(undefined, { ...quiet, items: [pr(2), merged] }).items, [merged]);
+  assert.equal(feed.complete, false);
+  assert.equal(feed.failure, "open");
+  assert.deepEqual(feed.items, [pr(1), merged]);
+  const failed = { pullRequests: true, openOnly: true, github: false, linear: false, routines: false };
+  assert.deepEqual(todayLoading(failed), { needs: true, queue: true, working: true, done: false });
+  assert.equal(todayActivity([{ pr: merged }], null, failed)[0].count, 1);
+  assert.deepEqual(todayFeed(feed, await read(false)), { items: [merged], complete: true });
+});
+
+test("Today shows a single all-clear only once every list is empty and available", () => {
+  const lists = todaySections({});
+  const settled = { needs: false, queue: false, working: false, done: false };
+  assert.equal(todayIsClear(lists, settled, settled), true);
+  for (const key of Object.keys(lists)) {
+    const pending = { ...settled, [key]: true };
+    assert.equal(todayIsClear(lists, pending, settled), false);
+    assert.equal(todayIsClear(lists, settled, pending), false);
+    assert.equal(todayIsClear({ ...lists, [key]: [{}] }, settled, settled), false);
+  }
+});
+
+test("Today never treats failed, incomplete or unsupported PR reads as an exact total", async () => {
+  const failed = await readTodayPullRequests(async () => {
+    throw new Error("offline");
+  }, NOW);
+  assert.deepEqual(failed, { items: [], complete: false, failure: "read" });
+  const old = await readTodayPullRequests(() => ({ items: [] }), NOW);
+  assert.equal(old.complete, false);
+  const read = (errors) =>
+    readTodayPullRequests(({ state, updatedSince }) => (state === "open" ? { items: [] } : { items: [pr(1)], coveredSince: updatedSince, errors }), NOW);
+  assert.equal((await read(["page unavailable"])).complete, false);
+  const loaded = await read([]);
+  assert.equal(loaded.complete, true);
+  assert.deepEqual(todayFeed(loaded, failed), { items: loaded.items, complete: false });
+  assert.deepEqual(todayFeed(undefined, null), { items: [], complete: false, failure: "read" });
+  assert.deepEqual(todayFeed(failed, loaded), loaded);
+  assert.deepEqual(
+    todayActivity([], 2, { pullRequests: true, linear: true }).map(({ count, percent }) => [count, percent]),
+    [
+      [null, 0],
+      [null, 0],
+    ],
+  );
 });

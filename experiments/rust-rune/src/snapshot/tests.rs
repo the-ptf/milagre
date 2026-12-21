@@ -15,7 +15,7 @@ fn every_scene_draws_the_shell() {
             let keys: &[&str] = if name.starts_with("panel-diff") {
                 &["top-row", "diff-card"]
             } else if *name == "workspace-tabs-terminal" {
-                &["top-row", "terminal/stage"]
+                &["top-row", "terminal/section"]
             } else if *name == "workspace-tabs-paradise" {
                 &["top-row", "designs/expanded"]
             } else if *name == "workspace-tabs-worktree-chat" {

@@ -1,7 +1,7 @@
 //! The `@` and `/` menu's panel (`composer/PromptMenu.tsx`, `PromptMenuFrame` and `.prompt-menu-frame` in
 //! `styles.css`): a tray behind the composer, 20 in from its sides, its top corners at the window
 //! radius and its foot tucked 14 under the card, which turns solid while it shows. In an open Chat it docks over the
-//! card; in the new-Chat tray it sits in the flow above the tray and pushes it down. One line per row (name, muted
+//! card; in the new-Chat tray it floats over the ledge, its foot on the card's top edge, rounded at the card radius. One line per row (name, muted
 //! description, source) and one highlight on the selected row (`data-prompt-menu-highlight`).
 
 use rune::{Color, El, Icon, Tx, col, el, row, text};
@@ -14,7 +14,7 @@ use crate::logic::files::file_kinds::file_kind;
 use crate::theme::Look;
 use crate::theme::colors::color;
 use crate::theme::elevation::{shadow_raised, with_shadows};
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_WINDOW};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 
 /// The list's key, which the selection scrolls inside.
@@ -43,7 +43,7 @@ const MENTION_ICON: f32 = 16.0;
 pub enum Tray {
     /// Over the open Chat's card, tucked under its top edge.
     Docked,
-    /// In the flow above the new-Chat tray.
+    /// Over the new-Chat ledge, resting on the card's top edge (`anchor(top)` of `[data-promptbar]`).
     Centered,
 }
 
@@ -161,16 +161,12 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
         }
         list = list.child(items);
     }
-    let panel = col()
-        .key("composer/menu")
-        .role("group")
-        .label(label)
-        .px(PANEL_PAD)
-        .pt(PANEL_PAD)
-        .pb(PANEL_FOOT)
-        .corners([RADIUS_WINDOW, RADIUS_WINDOW, 0.0, 0.0])
-        .fill(t.surface)
-        .child(list);
+    let panel = col().key("composer/menu").role("group").label(label).px(PANEL_PAD).pt(PANEL_PAD).fill(t.surface).child(list);
+    let panel = if tray == Tray::Docked {
+        panel.pb(PANEL_FOOT).corners([RADIUS_WINDOW, RADIUS_WINDOW, 0.0, 0.0])
+    } else {
+        panel.pb(PANEL_PAD).radius(RADIUS_CARD)
+    };
     Some(with_shadows(panel, shadow_raised(t)))
 }
 
@@ -182,6 +178,8 @@ pub fn tray(s: &State, look: Look, tray: Tray) -> Option<El> {
         Tray::Docked => {
             col().key("composer/menu/slot").w_full().h(0.0).child(panel.pin(Some(TRAY_INSET), None, Some(TRAY_INSET), Some(-RADIUS_WINDOW)))
         }
-        Tray::Centered => panel.mx(TRAY_INSET).mb(-RADIUS_WINDOW),
+        Tray::Centered => {
+            col().key("composer/menu/slot").w_full().h(0.0).child(panel.pin(Some(TRAY_INSET), None, Some(TRAY_INSET), Some(0.0)))
+        }
     })
 }

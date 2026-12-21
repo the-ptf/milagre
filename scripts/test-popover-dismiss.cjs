@@ -179,7 +179,7 @@ async function browserChecks() {
     await waitFor(`${tabs} === "Codex,Claude,Antigravity,Kiro,Grok,OpenCode,Pi" && !document.querySelector('[data-add-provider]')`);
     await click("[data-picker-panel] input");
     assert.equal(await panels(), 1, "Pressing inside the picker keeps it open");
-    await click("[data-prompt-editor]");
+    await click("[data-prompt-editor]", { inset: 24 });
     assert.equal(await panels(), 0, "Pressing the prompt field closes the model picker");
     assert.equal(await evaluate(`document.activeElement?.hasAttribute("data-prompt-editor")`), true, "The press still lands in the prompt field");
     await screenshot("model-picker-closed");
@@ -223,7 +223,7 @@ async function browserChecks() {
     await window.setSize(980, 640);
     await delay(200);
     assert.equal(await panels(), 1, "Resizing keeps the picker open");
-    await click("[data-prompt-editor]");
+    await click("[data-prompt-editor]", { inset: 24 });
     assert.equal(await panels(), 0);
     assert.equal(await evaluate(`document.documentElement.hasAttribute('data-popover-open')`), false, "The drag region returns when nothing is open");
 

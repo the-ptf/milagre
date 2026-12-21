@@ -22,7 +22,7 @@ use crate::ui::motion::Press;
 
 const OPTIONS_MAX: f32 = 320.0;
 
-fn draft_key(request: &str, question: &str) -> String {
+pub(super) fn draft_key(request: &str, question: &str) -> String {
     format!("{request}/{question}")
 }
 
@@ -79,6 +79,7 @@ fn send(s: &mut State, request_id: &Arc<str>, answers: Option<Vec<QuestionAnswer
     s.record_answer(request_id, if answers.is_some() { SentAnswer::Answered } else { SentAnswer::Dismissed });
     s.chat_column.question_tab = 0;
     let chat = s.model.chat.key.clone();
+    s.chat_column.remembered.save(&chat, request_id, None);
     act(s, ChatAction::AnswerQuestion { chat, request_id: request_id.clone(), answers }, Then::Nothing);
 }
 
@@ -97,6 +98,7 @@ pub fn pick(s: &mut State, label: &str) {
         if !set.remove(label) {
             set.insert(label.to_owned());
         }
+        super::question_memory::remember(s);
         return;
     }
     set.clear();
@@ -106,8 +108,15 @@ pub fn pick(s: &mut State, label: &str) {
         let answers = draft_answers(s, &request);
         send(s, &request.request_id, answers);
     } else if ix + 1 < request.questions.len() {
-        s.chat_column.question_tab = ix + 1;
+        set_tab(s, ix + 1);
+    } else {
+        super::question_memory::remember(s);
     }
+}
+
+fn set_tab(s: &mut State, tab: usize) {
+    s.chat_column.question_tab = tab;
+    super::question_memory::remember(s);
 }
 
 /// Send: the next question, or the answers once every one has one.
@@ -116,7 +125,7 @@ pub fn advance(s: &mut State) {
     let ix = active(s, &request);
     if ix + 1 < request.questions.len() {
         if answered(s, &request, &request.questions[ix]) {
-            s.chat_column.question_tab = ix + 1;
+            set_tab(s, ix + 1);
         }
         return;
     }
@@ -196,7 +205,7 @@ fn tabs(s: &State, look: Look, key: &str, request: &QuestionRequest, ix: usize) 
             .hover(t.hover)
             .role("tab")
             .label(label.clone())
-            .on_press(move |s: &mut State| s.chat_column.question_tab = i)
+            .on_press(move |s: &mut State| set_tab(s, i))
             .children(answered(s, request, question).then(|| icons::glyph(&icons::TICK_02, IconSize::S12, t.ink2)))
             .child(text(label).font(look.ui(weight(TEXT_12, MEDIUM))).color(if on { t.ink } else { t.ink2 }).nowrap())
     }))
@@ -217,7 +226,7 @@ fn banner(s: &State, look: Look, key: &str, request: &QuestionRequest, waiting: 
         crate::ui::button::IconButton::new(format!("{key}/{k}"), glyph, label)
             .size(crate::ui::button::IconSide::S24)
             .disabled(disabled)
-            .on_press(move |s: &mut State, _| s.chat_column.question_tab = to)
+            .on_press(move |s: &mut State, _| set_tab(s, to))
             .build(look)
     };
     let mut top = row().w_full().min_h(28.0).gap(4.0).items_center();
@@ -325,6 +334,7 @@ pub fn answer_input(s: &State, look: Look, font: TextStyle) -> Option<El> {
                 let wrote = s.chat_column.typed.get(&on_change).is_some_and(|edit| !edit.text.trim().is_empty());
                 if wrote && !multi {
                     s.chat_column.picks.remove(&on_change);
+                    super::question_memory::remember(s);
                 }
             })
             .on_input_key(answer_key),

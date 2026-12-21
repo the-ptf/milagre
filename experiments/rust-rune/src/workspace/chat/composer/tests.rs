@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use rune::{ClipboardContent, ClipboardImage, Key, KeyEvent, Mods, Runtime};
 
-use super::bar::MODEL_CHIP;
 use super::editor::INPUT;
 use super::picker::SEARCH;
 use super::*;
@@ -309,99 +308,6 @@ fn dropped_files_attach() {
 }
 
 #[test]
-fn the_model_picker_switches_provider_and_model() {
-    let (mut rt, _) = runtime(|_| {});
-    click(&mut rt, "composer/model-chip");
-    assert!(rt.state.surfaces.is_open(MODEL_CHIP));
-    assert!(rt.find("composer/model-content").is_some());
-    for provider in catalog::PROVIDERS {
-        assert!(rt.find(&format!("composer/picker/provider/{provider}")).is_some(), "{provider}");
-    }
-    click(&mut rt, "composer/picker/provider/grok");
-    assert!(rt.find("composer/picker/model/3").is_some(), "Grok's four models");
-    click(&mut rt, "composer/picker/model/0");
-    let c = &rt.state.composer;
-    assert_eq!((c.provider, c.model, c.effort), ("grok", "grok:grok-4.7", Some("high")));
-    assert!(!rt.state.surfaces.is_open(MODEL_CHIP), "a choice closes the picker");
-    assert!(rt.find("composer/model-content").is_none());
-}
-
-#[test]
-fn the_picker_lists_opencode_and_pi_and_keeps_effort_where_it_can() {
-    let (mut rt, _) = runtime(|_| {});
-    rt.update(|s, _| s.composer.effort = Some("max"));
-    click(&mut rt, "composer/model-chip");
-    click(&mut rt, "composer/picker/provider/opencode");
-    click(&mut rt, "composer/picker/model/1");
-    let c = &rt.state.composer;
-    assert_eq!((c.provider, c.model, c.effort), ("opencode", "opencode:opencode/deepseek-v4.1-flash-free", Some("max")));
-    click(&mut rt, "composer/model-chip");
-    click(&mut rt, "composer/picker/provider/pi");
-    click(&mut rt, "composer/picker/model/0");
-    let c = &rt.state.composer;
-    assert_eq!((c.provider, c.model, c.effort), ("pi", "pi:ollama/qwen3-coder:30b", Some("high")));
-}
-
-#[test]
-fn the_picker_search_filters_and_enter_takes_the_highlight() {
-    let (mut rt, _) = runtime(|_| {});
-    click(&mut rt, "composer/model-chip");
-    focus(&mut rt, SEARCH);
-    type_text(&mut rt, "5.5");
-    let shown: Vec<&str> = picker::shown_models(&rt.state.composer).iter().map(|model| model.id).collect();
-    assert_eq!(shown, ["claude-opus-5-5", "claude-sonnet-5-5"]);
-    assert_eq!(rt.state.composer.picker.active, None, "no row is highlighted until an arrow key moves");
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.composer.model, "claude-sonnet-5-5");
-    assert!(!rt.state.surfaces.is_open(MODEL_CHIP));
-}
-
-#[test]
-fn enter_in_the_picker_search_takes_the_first_row() {
-    let (mut rt, _) = runtime(|_| {});
-    click(&mut rt, "composer/model-chip");
-    focus(&mut rt, SEARCH);
-    type_text(&mut rt, "fable");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.composer.model, "claude-fable-5-1");
-}
-
-#[test]
-fn the_picker_sits_over_the_chip_and_stays_inside_the_chat_card() {
-    let s = State::on_fixture(FixtureSource::new());
-    let mut anchors = Anchors {
-        chat: [305.0, 46.0, 810.0, 854.0],
-        card: [442.0, 757.0, 536.0, 124.0],
-        model_chip: [750.0, 842.0, 115.0, 28.0],
-        ..Anchors::default()
-    };
-    assert_eq!(
-        super::picker::place(&s.composer, &anchors),
-        Some((527.0, 365.0, 380.0)),
-        "too wide for the composer: kept 8 inside the Chat card"
-    );
-    anchors.card = [250.0, 757.0, 760.0, 124.0];
-    assert_eq!(super::picker::place(&s.composer, &anchors), Some((285.0, 365.0, 380.0)), "right-aligned to the chip over a wide composer");
-    anchors.card[1] = 300.0;
-    assert_eq!(super::picker::place(&s.composer, &anchors), Some((285.0, 48.0, 240.0)), "shortened to stay 48 below the window's top");
-}
-
-#[test]
-fn the_picker_offers_fast_mode_and_ultracode_where_the_model_has_them() {
-    let (mut rt, _) = runtime(|_| {});
-    click(&mut rt, "composer/model-chip");
-    assert!(rt.find("composer/picker/effort").is_some());
-    assert!(rt.find("composer/picker/ultracode").is_some(), "Opus 5.5 has Ultracode");
-    click(&mut rt, "composer/picker/ultracode");
-    assert!(rt.state.composer.ultracode);
-    click(&mut rt, "composer/picker/provider/codex");
-    click(&mut rt, "composer/picker/model/0");
-    assert!(!rt.state.composer.ultracode, "GPT models have no Ultracode");
-}
-
-#[test]
 fn the_context_meter_reads_the_window_and_its_card_explains_it() {
     let (mut rt, _) = runtime(|s| s.composer.context = Some((160_000.0, 200_000.0)));
     rt.frame(0.0);
@@ -412,20 +318,6 @@ fn the_context_meter_reads_the_window_and_its_card_explains_it() {
     rt.frame(0.0);
     assert!(rt.find("composer/context-body").is_some());
     assert!(rt.find("composer/compact-now").is_some());
-}
-
-#[test]
-fn the_picker_footer_switches_the_permission_mode() {
-    let (mut rt, _) = runtime(|s| s.composer.running = false);
-    assert!(rt.find("composer/permission-chip").is_none(), "the bar has no permission chip");
-    click(&mut rt, "composer/model-chip");
-    click(&mut rt, "composer/picker/permissions-value");
-    assert!(rt.state.composer.picker.permissions);
-    click(&mut rt, "composer/picker/permissions/2");
-    assert_eq!(rt.state.composer.permission, PermissionMode::Full);
-    assert!(!rt.state.composer.picker.permissions, "a choice closes the menu");
-    let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("Agent permissions: Full permissions"), "the footer names the mode");
 }
 
 #[test]
@@ -472,6 +364,16 @@ fn typed_mentions_become_chips_as_they_are_typed() {
     type_text(&mut rt, "now");
     assert_eq!(rt.state.composer.edit.pills().count(), 2);
     assert_eq!(rt.state.composer.prompt(), "see @src/app.rs and /tldr now");
+}
+
+#[test]
+fn a_computer_mention_this_window_does_not_list_becomes_a_chip_once_something_follows() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "Send to @computer:Elsewhere");
+    assert_eq!(rt.state.composer.edit.pills().count(), 0, "the name being typed at the end stays text");
+    type_text(&mut rt, " now");
+    assert_eq!(rt.state.composer.edit.pills().count(), 1, "{:?}", rt.state.composer.edit.text);
+    assert_eq!(rt.state.composer.prompt(), "Send to @computer:Elsewhere now");
 }
 
 fn blocked_pr() -> crate::data::PullRequest {

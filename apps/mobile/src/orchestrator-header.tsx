@@ -10,19 +10,19 @@ import { PullDown, pressStyle, type MenuSection } from "./ui";
 import { HEADER_MORE_ICON } from "./primitives/header-action-group";
 import { openSettingsPage } from "./tab-navigation";
 import { AngeloPeel, type PeelProps } from "./orchestrator-peel";
+import { brainItem } from "./orchestrator-peel-menu";
 
-const menu = (name: string) =>
-  [
-    { id: "assistant", title: `Open ${name}'s Chat`, systemImage: "bubble.left.and.text.bubble.right" },
-    { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
-    { id: "settings", title: "Settings", systemImage: "gearshape" },
-    { id: "today", title: "Today", systemImage: "sun.max" },
-    { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
-    { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath" },
-  ] as const;
+const menu = [
+  brainItem,
+  { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
+  { id: "settings", title: "Settings", systemImage: "gearshape" },
+  { id: "today", title: "Today", systemImage: "sun.max" },
+  { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
+  { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath" },
+] as const;
 
 function choose(id: string, onAssistant: () => Promise<void>) {
-  if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open the Chat", error.message));
+  if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open Brain", error.message));
   else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");
   else if (id === "today") router.push("/orchestrator-today");
@@ -109,8 +109,8 @@ function Capsule({ name, color, needs }: { name: string; color: string; needs: n
   );
 }
 
-function MoreMenu({ name, board, onAssistant }: { name: string; board: boolean; onAssistant: () => Promise<void> }) {
-  const items = menu(name).filter((item) => board || item.id !== "board");
+function MoreMenu({ board, onAssistant }: { board: boolean; onAssistant: () => Promise<void> }) {
+  const items = menu.filter((item) => board || item.id !== "board");
   const sections: MenuSection[] = [{ items: items.map((item) => ({ ...item })) }];
   return (
     <>
@@ -179,7 +179,7 @@ export function OrchestratorHeader({
   return (
     <>
       <Stack.Screen options={options} />
-      {shown && !phone ? <MoreMenu name={name} board={board} onAssistant={onAssistant} /> : null}
+      {shown && !phone ? <MoreMenu board={board} onAssistant={onAssistant} /> : null}
     </>
   );
 }

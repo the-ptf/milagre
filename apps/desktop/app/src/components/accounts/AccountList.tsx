@@ -4,8 +4,7 @@ import { accountRows, accountStatus, accountTitle, listedTerminalRows, rowKey } 
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { Icon } from "../primitives/Icon";
-import { ProviderLogo } from "../ProviderLogo";
-import { DefaultChip, ProviderTile, StatusLine } from "./account-parts";
+import { ProviderTile, StatusLine } from "./account-parts";
 
 export type AccountPick = { kind: "account"; key: string } | { kind: "terminal"; provider: string } | { kind: "limits" };
 
@@ -56,24 +55,17 @@ export function AccountList({
               onClick={() => onPick({ kind: "account", key })}
               className={`${ROW} min-h-14 py-2`}
             >
-              <ProviderTile provider={provider} />
+              <ProviderTile provider={provider} isDefault={isDefault} />
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-13 font-medium text-ink">{accountTitle(provider, account)}</span>
-                  {isDefault && <DefaultChip />}
+                <span className="truncate text-13 font-medium text-ink">
+                  {accountTitle(provider, account)}
+                  {isDefault && <span className="sr-only">, Default</span>}
                 </span>
                 <StatusLine tone={status.tone} label={status.label} />
               </span>
             </button>
           );
         })}
-        <button type="button" data-add-account-row onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
-          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
-            <Icon icon={Add01Icon} size={16} />
-          </span>
-          Add account
-        </button>
-        {terminal.length > 0 && <Heading>Signed in from a terminal</Heading>}
         {terminal.map((row) => (
           <button
             key={row.provider}
@@ -81,15 +73,21 @@ export function AccountList({
             data-terminal-row={row.provider}
             aria-current={pick?.kind === "terminal" && pick.provider === row.provider}
             onClick={() => onPick({ kind: "terminal", provider: row.provider })}
-            className={`${ROW} min-h-10 py-2`}
+            className={`${ROW} min-h-14 py-2`}
           >
-            <ProviderLogo provider={row.provider} size={18} />
-            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-              <span className="shrink-0 text-13 font-medium text-ink">{providerName(row.provider)}</span>
-              <span className="truncate text-12 text-ink-3">{row.detail}</span>
+            <ProviderTile provider={row.provider} />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="truncate text-13 font-medium text-ink">{providerName(row.provider)}</span>
+              <StatusLine tone={row.tone} label={row.detail} />
             </span>
           </button>
         ))}
+        <button type="button" data-add-account-row onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
+          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
+            <Icon icon={Add01Icon} size={16} />
+          </span>
+          Add account
+        </button>
         <Heading>Rules</Heading>
         <button
           type="button"

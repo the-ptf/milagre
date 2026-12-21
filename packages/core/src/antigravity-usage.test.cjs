@@ -95,7 +95,7 @@ test("refreshes the token, asks for the quota and maps every group to windows, G
   });
   assert.equal(quota.url, "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary");
   assert.equal(quota.init.headers.Authorization, "Bearer access-token-VALUE-1");
-  assert.equal(quota.init.headers["User-Agent"], "antigravity/hub/2.9.1 darwin/arm64");
+  assert.equal(quota.init.headers["User-Agent"], "antigravity/hub/2.29.0 darwin/arm64");
   assert.deepEqual(JSON.parse(quota.init.body), { project: "aicode-consumers" });
 });
 

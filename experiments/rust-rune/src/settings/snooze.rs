@@ -363,20 +363,42 @@ fn option_row(look: Look, s: &State, index: usize, preset: &Preset, line: &Line,
     )
 }
 
-/// The Snooze options group.
-pub fn group(look: Look, s: &State, layer: &mut Layer) -> El {
-    let presets = &s.settings.store.snooze_presets;
-    let zone = SystemZone;
+/// Runs `f` with the clock the Snooze options read: the settings clock and zone when a test or scene sets them.
+pub fn with_clock<R>(s: &State, f: impl FnOnce(&Clock) -> R) -> R {
+    with_clock_at(s, s.settings.clock.unwrap_or_else(now_ms), f)
+}
+
+/// [`with_clock`] at `now`, for the sidebar, whose clock is the window's.
+pub fn with_clock_at<R>(s: &State, now: i64, f: impl FnOnce(&Clock) -> R) -> R {
+    let system = SystemZone;
     let fixed;
     let zone: &dyn Zone = match s.settings.zone {
         Some(offset) => {
             fixed = FixedZone(offset);
             &fixed
         }
-        None => &zone,
+        None => &system,
     };
-    let clock = Clock { now: s.settings.clock.unwrap_or_else(now_ms), zone };
-    let lines = lines(presets, &clock);
+    f(&Clock { now, zone })
+}
+
+/// The Snooze menu's choices now, each with when it wakes (`snoozeChoices`, `snoozeTimeLabel`).
+pub fn menu_choices(s: &State, now: i64) -> Vec<(Choice, String)> {
+    with_clock_at(s, now, |clock| {
+        choices(&s.settings.store.snooze_presets, clock)
+            .into_iter()
+            .map(|c| {
+                let when = time_of(c.until, clock);
+                (c, when)
+            })
+            .collect()
+    })
+}
+
+/// The Snooze options group.
+pub fn group(look: Look, s: &State, layer: &mut Layer) -> El {
+    let presets = &s.settings.store.snooze_presets;
+    let lines = with_clock(s, |clock| lines(presets, clock));
     let all_times = times();
     let mut rows: Vec<El> =
         presets.iter().zip(&lines).enumerate().map(|(i, (preset, line))| option_row(look, s, i, preset, line, &all_times, layer)).collect();
@@ -402,6 +424,6 @@ pub fn group(look: Look, s: &State, layer: &mut Layer) -> El {
             .on_press(|s: &mut State, _: &mut Tx| s.save_presets(defaults()))
             .build(look)
     });
-    let footer = footer(presets, &clock);
+    let footer = with_clock(s, |clock| footer(presets, clock));
     group_with(look, s, Some("Snooze options"), reset, Some(&footer), rows)
 }

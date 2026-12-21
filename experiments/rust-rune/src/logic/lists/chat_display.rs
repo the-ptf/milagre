@@ -87,12 +87,14 @@ pub fn parse_tool_call_display(value: Option<&str>, murilo: Option<bool>) -> Too
     }
 }
 
-/// How the sidebar lists Chats: one list shows every Chat of every Project in a single list; Grouped by Project
-/// keeps a fold per Project.
+/// How the sidebar lists Chats: List shows every Chat of every Project in a single list, title first; By Project
+/// keeps a fold per Project; Tree keeps that fold too, with each Project's Chats by Worktree and each Named Link's
+/// member Projects under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatList {
     List,
     Grouped,
+    Tree,
 }
 
 impl ChatList {
@@ -100,14 +102,16 @@ impl ChatList {
         match self {
             ChatList::List => "list",
             ChatList::Grouped => "grouped",
+            ChatList::Tree => "tree",
         }
     }
 }
 
 /// `CHAT_LIST_MODES`: id, label, description.
-pub const CHAT_LIST_MODES: [(ChatList, &str, &str); 2] = [
-    (ChatList::List, "One list", "Every Chat of every Project in one list, with its Project on the second line."),
-    (ChatList::Grouped, "Grouped by Project", "A group per Project that folds."),
+pub const CHAT_LIST_MODES: [(ChatList, &str, &str); 3] = [
+    (ChatList::List, "List", "Every Chat of every Project, title first, with its state at the row's edge and its Project under the title."),
+    (ChatList::Grouped, "By Project", "A group per Project that folds."),
+    (ChatList::Tree, "Tree", "A group per Project with its Worktrees, and each Link with its Projects under it."),
 ];
 
 pub const CHAT_LIST_TITLE: &str = "Chat list";
@@ -115,12 +119,16 @@ pub const CHAT_LIST_HINT: &str = "How the sidebar lists your Chats.";
 
 /// The label of a Chat list value.
 pub fn chat_list_label(value: ChatList) -> &'static str {
-    CHAT_LIST_MODES.iter().find(|(mode, ..)| *mode == value).map_or("One list", |(_, label, _)| label)
+    CHAT_LIST_MODES.iter().find(|(mode, ..)| *mode == value).map_or("List", |(_, label, _)| label)
 }
 
-/// A saved choice; anything else is One list.
+/// A saved choice; anything else is List.
 pub fn parse_chat_list(value: Option<&str>) -> ChatList {
-    if value == Some("grouped") { ChatList::Grouped } else { ChatList::List }
+    match value {
+        Some("grouped") => ChatList::Grouped,
+        Some("tree") => ChatList::Tree,
+        _ => ChatList::List,
+    }
 }
 
 #[cfg(test)]
@@ -175,13 +183,34 @@ mod tests {
     }
 
     #[test]
-    fn chat_list_reads_a_saved_choice_and_falls_back_to_one_list() {
+    fn chat_list_reads_a_saved_choice_and_falls_back_to_list() {
         assert_eq!(parse_chat_list(Some("grouped")), ChatList::Grouped);
+        assert_eq!(parse_chat_list(Some("tree")), ChatList::Tree);
         assert_eq!(parse_chat_list(Some("list")), ChatList::List);
         assert_eq!(parse_chat_list(None), ChatList::List);
         assert_eq!(parse_chat_list(Some("tabs")), ChatList::List);
-        assert_eq!(CHAT_LIST_MODES.map(|(mode, ..)| mode.id()), ["list", "grouped"]);
-        assert_eq!(chat_list_label(ChatList::List), "One list");
-        assert_eq!(chat_list_label(ChatList::Grouped), "Grouped by Project");
+        assert_eq!(parse_chat_list(Some("classic")), ChatList::List);
+        assert_eq!(CHAT_LIST_MODES.map(|(mode, ..)| mode.id()), ["list", "grouped", "tree"]);
+        assert_eq!(chat_list_label(ChatList::List), "List");
+    }
+
+    #[test]
+    fn chat_list_modes_match_the_typescript_source() {
+        let Some(source) = crate::logic::copy::source::shared("chat-display.ts") else { return };
+        let body = source.split("export const CHAT_LIST_MODES").nth(1).expect("CHAT_LIST_MODES");
+        let body = body.split("];").next().unwrap_or_default();
+        let found: Vec<(String, String, String)> = body
+            .lines()
+            .filter_map(|line| {
+                let field = |name: &str| {
+                    let rest = line.split(&format!("{name}: \"")).nth(1)?;
+                    Some(rest.split('"').next()?.to_owned())
+                };
+                Some((field("id")?, field("label")?, field("description")?))
+            })
+            .collect();
+        let ported: Vec<(String, String, String)> =
+            CHAT_LIST_MODES.iter().map(|(mode, label, hint)| (mode.id().to_owned(), (*label).to_owned(), (*hint).to_owned())).collect();
+        assert_eq!(found, ported);
     }
 }

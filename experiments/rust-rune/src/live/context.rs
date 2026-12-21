@@ -10,6 +10,9 @@ use super::writes::{Context, Style};
 use crate::data::{ChatId, MemorySettings, PermissionMode, ScopeState, WorktreeId};
 use crate::logic::identity::scopes::{computer_of_key, unqualify_key};
 
+/// `ASSISTANT_TASK_ID`: the task id of Angelo's own assistant Chat, which no send is checked against.
+pub const ASSISTANT_TASK_ID: &str = "orchestrator-assistant";
+
 /// The live window's [`Context`].
 pub struct LiveContext<'a> {
     pub store: &'a LiveStore,
@@ -68,6 +71,11 @@ impl Context for LiveContext<'_> {
     fn model(&self, scope: &str, chat: ChatId) -> (Arc<str>, Arc<str>) {
         let provider = self.with_state(scope, |state| state.chat(chat).and_then(|chat| chat.provider_id.clone()));
         (provider.unwrap_or_else(|| "claude".into()), "".into())
+    }
+
+    fn task_of(&self, scope: &str, chat: ChatId) -> Option<Arc<str>> {
+        let task = self.with_state(scope, |state| state.chat(chat).and_then(|chat| chat.orchestrator.as_ref()?.task_id.clone()))?;
+        (task.as_ref() != ASSISTANT_TASK_ID).then_some(task)
     }
 
     fn permission(&self) -> PermissionMode {

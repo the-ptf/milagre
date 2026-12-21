@@ -1,4 +1,4 @@
-const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
+const { computerOfKey, isLinkScopeKey, LOCAL_COMPUTER, scopeKey } = require("@milagre/shared/chat-scopes");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { z } = require("zod");
@@ -16,6 +16,7 @@ function linkedStatus(session, run) {
 const { NEGOTIATION_ROUNDS } = require("@milagre/shared/limits");
 const { createGit } = require("./git/client.cjs");
 const { buildLinkedSummary } = require("./linked-summary.cjs");
+const { remoteCovers, remoteKey, remoteName, remoteRefusal } = require("./linked-sides.cjs");
 
 const git = createGit({ analysisOnly: true }).read;
 const MAX_OUTPUT = 40_000;
@@ -133,8 +134,10 @@ function createLinkedReads(view) {
     view.messages ?? (async (projectPath, chatIds) => (await view.state(projectPath)).messages.filter((message) => chatIds.includes(message.session_id)));
   const bodiesOf = view.bodies ?? messagesOf;
   async function side(chatId, worktreePath) {
-    const found = (await view.sides(chatId)).find((item) => item.worktree_path === worktreePath);
+    const all = await view.sides(chatId);
+    const found = all.find((item) => !item.remote && item.worktree_path === worktreePath) ?? all.find((item) => remoteCovers(item, worktreePath));
     if (!found) throw new Error("That Worktree isn't linked to this Chat. Use linked_overview to see the ones that are.");
+    if (found.remote) throw new Error(remoteRefusal(found));
     return found;
   }
 
@@ -142,6 +145,7 @@ function createLinkedReads(view) {
     const runs = view.runs();
     const sides = await Promise.all(
       (await view.sides(chatId)).map(async (item) => {
+        if (item.remote) return { remote: true, project: remoteName(item), computer: item.computerName, worktree: remoteKey(item), chats: [] };
         const state = await view.state(item.projectPath);
         const worktree = Object.values(state.worktrees).find((entry) => entry.path === item.worktree_path);
         const listed = Object.values(state.sessions).filter((session) => session.worktree_id === worktree?.id && hasMessages(state, session));
@@ -207,6 +211,8 @@ function createLinkedReads(view) {
     const projectPath = projectOfKey(String(chat));
     const sessionId = sessionIdFromKey(String(chat));
     const visible = await view.sides(chatId);
+    const away = computerOfKey(projectPath) !== LOCAL_COMPUTER && visible.find((item) => item.remote && item.computerId === computerOfKey(projectPath));
+    if (away) throw new Error(remoteRefusal(away));
     let sides, state;
     if (isLinkScopeKey(projectPath)) {
       const id = projectPath.slice("milagre-link:".length);

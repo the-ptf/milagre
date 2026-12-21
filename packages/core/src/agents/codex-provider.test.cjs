@@ -248,6 +248,22 @@ test("interrupts a running turn", async (t) => {
   assert.deepEqual(events.at(-1), { type: "turn-cancelled" });
 });
 
+test("starts Codex's turn only once its undo checkpoint is captured", async (t) => {
+  const { session, events } = codex(t);
+  let capture;
+  const toolGate = new Promise((resolve) => (capture = resolve));
+  const pending = session.startTurn({ ...TURN, toolGate });
+  await waitUntil(() => events.some((event) => event.type === "session-started"));
+  assert.equal(
+    (await received(session)).some((message) => message.method === "turn/start"),
+    false,
+  );
+  capture();
+  await pending;
+  await ended(events);
+  assert.deepEqual(events.at(-1), { type: "turn-completed" });
+});
+
 test("cancels before Codex has started the turn", async (t) => {
   const { session, events } = codex(t);
   const pending = session.startTurn(TURN);

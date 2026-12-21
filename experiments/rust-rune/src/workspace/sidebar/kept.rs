@@ -1,6 +1,6 @@
 //! The sidebar choices this device keeps across launches, as main keeps them in its preferences store:
 //! `milagre.chatPins`, `milagre.hiddenComputers`, `milagre.chatRowShow`, `milagre.subchatsOpen`,
-//! `milagre.sidebarClosedScopes` and `milagre.sidebarDoneOpen`, read and saved through
+//! `milagre.sidebarClosedScopes`, `milagre.sidebarSnoozedOpen`, `milagre.chatFreeOrder` and `milagre.sidebarDoneOpen`, read and saved through
 //! [`crate::data::DataSource::sidebar_prefs`].
 
 use serde_json::{Map, Value, json};
@@ -44,6 +44,8 @@ pub fn encode(sidebar: &SidebarState) -> Value {
         "subchatsOpen": sorted(&sidebar.prefs.open_families),
         "closedScopes": sorted(&sidebar.prefs.folded),
         "doneOpen": sidebar.done_open,
+        "snoozedOpen": sidebar.snoozed_open,
+        "freeOrder": sidebar.prefs.free,
     })
 }
 
@@ -67,6 +69,16 @@ pub fn apply(sidebar: &mut SidebarState, saved: &Value) {
     }
     if let Some(open) = saved["doneOpen"].as_bool() {
         sidebar.done_open = open;
+    }
+    if let Some(ranks) = saved["freeOrder"].as_object() {
+        sidebar.prefs.free = ranks
+            .iter()
+            .filter(|(key, _)| key.rsplit_once('#').is_some_and(|(_, id)| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit())))
+            .filter_map(|(key, rank)| Some((key.clone(), rank.as_f64().filter(|rank| rank.is_finite())?)))
+            .collect();
+    }
+    if let Some(open) = saved["snoozedOpen"].as_bool() {
+        sidebar.snoozed_open = open;
     }
 }
 

@@ -24,7 +24,6 @@ import { setChoicePresenter } from "../choice-store";
 import { setPromptPresenter } from "../text-prompt";
 import { setChatPageDisk } from "../chat-pages";
 import { chatPageDisk } from "../chat-page-disk";
-import { setLinkPresenter } from "../link-chat-store";
 import { SplitProvider } from "../split-context";
 import { HardwareShortcuts, SplitShell } from "../split-layout";
 import { FrameShell } from "../safe-frame";
@@ -38,7 +37,6 @@ setConfirmPresenter(() => router.push("/confirm-sheet"));
 setChoicePresenter((presentation) => router.push({ pathname: "/choice-sheet", params: presentation ? { presentation } : {} }));
 setPromptPresenter(() => router.push("/prompt-sheet"));
 setChatPageDisk(chatPageDisk);
-setLinkPresenter(() => router.push("/link-chat"));
 
 export const unstable_settings = { anchor: "index" };
 
@@ -171,7 +169,6 @@ export default function Layout() {
                                   <Stack.Screen name="flow-add-step" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                                   <Stack.Screen name="flow-publish" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                                   <Stack.Screen name="link-projects" options={{ ...fullSheet, ...titled }} />
-                                  <Stack.Screen name="link-chat" options={{ ...fullSheet, ...titled }} />
                                   <Stack.Screen
                                     name="choose-projects"
                                     options={{ ...sheet, ...titled, sheetAllowedDetents: [0.6, 1], sheetInitialDetentIndex: 0 }}

@@ -12,7 +12,6 @@ pub enum Tab {
     Chat { chat: ChatId },
     Browser { chat: ChatId, page: String },
     Designs { chat: ChatId, page: String },
-    Terminal { chat: ChatId, terminal: String },
     Diff,
     Pr { number: u64 },
 }
@@ -64,7 +63,6 @@ impl Tab {
             Tab::Chat { chat } => format!("chat:{chat}"),
             Tab::Browser { chat, page } => format!("browser:{chat}:{page}"),
             Tab::Designs { chat, page } => format!("designs:{chat}:{page}"),
-            Tab::Terminal { chat, terminal } => format!("terminal:{chat}:{terminal}"),
             Tab::Diff => "diff".into(),
             Tab::Pr { number } => format!("pr:{number}"),
         }
@@ -73,14 +71,14 @@ impl Tab {
     /// The Chat a tab belongs to, when it belongs to one.
     pub fn chat(&self) -> Option<ChatId> {
         match self {
-            Tab::Chat { chat } | Tab::Browser { chat, .. } | Tab::Designs { chat, .. } | Tab::Terminal { chat, .. } => Some(*chat),
+            Tab::Chat { chat } | Tab::Browser { chat, .. } | Tab::Designs { chat, .. } => Some(*chat),
             Tab::New { .. } | Tab::Diff | Tab::Pr { .. } => None,
         }
     }
 
     /// A page that can show beside its Chat.
     pub fn is_page(&self) -> bool {
-        matches!(self, Tab::Browser { .. } | Tab::Designs { .. } | Tab::Terminal { .. })
+        matches!(self, Tab::Browser { .. } | Tab::Designs { .. })
     }
 
     fn to_json(&self) -> Value {
@@ -89,7 +87,6 @@ impl Tab {
             Tab::Chat { chat } => json!({"kind": "chat", "chatId": chat}),
             Tab::Browser { chat, page } => json!({"kind": "browser", "chatId": chat, "pageId": page}),
             Tab::Designs { chat, page } => json!({"kind": "designs", "chatId": chat, "page": page}),
-            Tab::Terminal { chat, terminal } => json!({"kind": "terminal", "chatId": chat, "terminalId": terminal}),
             Tab::Diff => json!({"kind": "diff"}),
             Tab::Pr { number } => json!({"kind": "pr", "number": number}),
         }
@@ -103,7 +100,6 @@ impl Tab {
             "chat" => Tab::Chat { chat: chat? },
             "browser" => Tab::Browser { chat: chat?, page: text("pageId")? },
             "designs" => Tab::Designs { chat: chat?, page: text("page")? },
-            "terminal" => Tab::Terminal { chat: chat?, terminal: text("terminalId")? },
             "diff" => Tab::Diff,
             "pr" => Tab::Pr { number: value.get("number")?.as_u64()? },
             _ => return None,

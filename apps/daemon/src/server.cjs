@@ -26,6 +26,7 @@ const { lanAddresses } = require("./lan-addresses.cjs");
 const { createMobilePush, reportedByAngelo } = require("./mobile-push.cjs");
 const { createLiveActivity } = require("./live-activity.cjs");
 const { createExpoPush } = require("./expo-push.cjs");
+const { createFleetPolicy, createFleetPullRequests } = require("./fleet-policy.cjs");
 const { peerPolicy } = require("./peer-policy.cjs");
 const { attentionContext } = require("@milagre/shared/attention");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -234,6 +235,10 @@ function subscribe(set, listener) {
   return () => set.delete(listener);
 }
 
+function remoteListenerSets() {
+  return { event: new Set(), online: new Set(), removed: new Set(), paired: { set: new Set(), hosts: null } };
+}
+
 /** Other computers as the runtime sees them, plus this computer's vault key for its secrets. */
 function remoteComputersPort(computers, listeners, thisMac) {
   return {
@@ -243,6 +248,10 @@ function remoteComputersPort(computers, listeners, thisMac) {
     onEvent: (listener) => subscribe(listeners.event, listener),
     onOnline: (listener) => subscribe(listeners.online, listener),
     onRemoved: (listener) => subscribe(listeners.removed, listener),
+    onPaired: (listener) => {
+      if (listeners.paired.hosts) listener(listeners.paired.hosts);
+      return subscribe(listeners.paired.set, listener);
+    },
     masterKey: () => computers().masterKey(),
   };
 }
@@ -276,8 +285,12 @@ function daemonComputers(dataDir, computerOptions, broadcast, remoteListeners) {
     onOnline: (id) => {
       for (const listener of remoteListeners.online) listener(id);
     },
-    onRemoved: (id) => {
-      for (const listener of remoteListeners.removed) listener(id);
+    onRemoved: (id, hostId) => {
+      for (const listener of remoteListeners.removed) listener(id, hostId);
+    },
+    onPaired: (hosts) => {
+      remoteListeners.paired.hosts = hosts;
+      for (const listener of remoteListeners.paired.set) listener(hosts);
     },
   });
 }
@@ -324,8 +337,37 @@ function fleetComputers({ dataDir, computerOptions, fleetOptions, broadcast, rem
     phone,
     computers,
     projects: () => runtime.invoke("project:registry", []),
+    chatsHome: () => runtime.invoke("chats:home", []),
   });
   return { computers, fleet };
+}
+
+function daemonPhone({ dataDir, broadcast, fleetPullRequests, fleet, acceptConnection, prEvent, runtime, phoneOptions }) {
+  return createPhone({
+    dataDir,
+    onChange: (status) => broadcast("phone:status", status),
+    onPaired: (info) => broadcast("phone:paired", info),
+    onPending: (requests) => broadcast("devices:pending", { requests }),
+    fleetPullRequests,
+    fleetAccess: (key, kind) => fleet().access(key, kind),
+    fleetMigrated: (key) => fleet().migrated(key),
+    openPeer: (carrier) =>
+      acceptConnection({
+        ...carrier,
+        policy: carrier.fleet
+          ? createFleetPolicy(
+              () => fleet().access(carrier.peerKey, "computer"),
+              fleetPullRequests,
+              (state) => {
+                const frame = prEvent(state);
+                carrier.send(null, frame.json, frame.bytes);
+              },
+            )
+          : peerPolicy,
+      }),
+    hooks: relayHooksFor(runtime),
+    ...phoneOptions,
+  });
 }
 
 async function startDaemon({
@@ -370,18 +412,16 @@ async function startDaemon({
     onError,
     runtime: () => runtime,
   });
-  const remoteListeners = {
-    event: new Set(),
-    online: new Set(),
-    removed: new Set(),
-  };
+  const remoteListeners = remoteListenerSets();
   let macName;
   const remoteComputers = remoteComputersPort(
     () => computers,
     remoteListeners,
     () => (macName ??= computerName()),
   );
+  const fleetPullRequests = createFleetPullRequests();
   const runtime = createRuntime({
+    fleetPullRequests,
     hookRelayUrl: phoneOptions.relayUrl ?? RELAY_URL,
     remoteComputers,
     hostNetwork: () => ({ name: (macName ??= computerName()), addresses: lanAddresses() }),
@@ -468,20 +508,15 @@ async function startDaemon({
       broadcast(link ? "link:state" : "project:state", link ? { linkId: scopeFromKey(owner).linkId, state } : { path: owner, state });
     return answer(sentStates.get(owner));
   }
-  const phone = createPhone({
+  const phone = daemonPhone({
     dataDir,
-    onChange: (status) => broadcast("phone:status", status),
-    onPaired: (info) => broadcast("phone:paired", info),
-    onPending: (requests) => broadcast("devices:pending", { requests }),
-    fleetAccess: (key, kind) => fleet.access(key, kind),
-    fleetMigrated: (key) => fleet.migrated(key),
-    openPeer: (carrier) =>
-      acceptConnection({
-        ...carrier,
-        policy: carrier.fleet ? require("./fleet-policy.cjs").createFleetPolicy(() => fleet.access(carrier.peerKey, "computer")) : peerPolicy,
-      }),
-    hooks: relayHooksFor(runtime),
-    ...phoneOptions,
+    broadcast,
+    fleetPullRequests,
+    fleet: () => fleet,
+    acceptConnection: (carrier) => acceptConnection(carrier),
+    prEvent: (state) => eventFrame("pull-requests:list-changed", { state }, ++eventSeq, inlineLimit),
+    runtime,
+    phoneOptions,
   });
   const { computers, fleet } = fleetComputers({ dataDir, computerOptions, fleetOptions, broadcast, remoteListeners, phone, runtime });
   const { browserSignIns, browserPages } = createBrowserServices(desktopCommands, computers);

@@ -137,7 +137,8 @@ impl Known<'_> {
         let skills: Vec<&str> = self.skills.iter().map(String::as_str).collect();
         let files = |path: &str| self.files.iter().any(|file| &**file == path);
         let chats = |id: u64| self.chats.iter().any(|chat| chat.id == id);
-        let computers = |name: &str| self.computers.iter().any(|computer| computer.name.eq_ignore_ascii_case(name));
+        let computers =
+            |name: &str, end: usize| end < prompt.len() || self.computers.iter().any(|computer| computer.name.eq_ignore_ascii_case(name));
         prompt_parts(
             prompt,
             &PromptPartsOptions {

@@ -301,6 +301,7 @@ impl State {
     pub fn apply_settings(&mut self) {
         self.settings.store.appearance.apply(&mut self.ap);
         self.host.updates.set_auto(self.settings.store.auto_update);
+        self.sidebar_follow_settings();
     }
 
     /// Changes the store, saves what changed and applies it at once. A failed save keeps the change on screen and

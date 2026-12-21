@@ -17,7 +17,6 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   LinkSquare02Icon,
-  Loading03Icon,
   MinusSignCircleIcon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
@@ -51,10 +50,9 @@ import type { PullRequestReview } from "./usePullRequest";
 
 export type { PrSource };
 
-const CHECK_ICON: Record<PullRequestCheck["outcome"], { icon: IconSvgElement; className: string }> = {
+const CHECK_ICON: Record<Exclude<PullRequestCheck["outcome"], "running">, { icon: IconSvgElement; className: string }> = {
   pass: { icon: CheckmarkCircle02Icon, className: "text-green-ink" },
   fail: { icon: CancelCircleIcon, className: "text-red-ink" },
-  running: { icon: Loading03Icon, className: "text-orange-ink animate-spin" },
   skipped: { icon: MinusSignCircleIcon, className: "text-ink-3" },
   neutral: { icon: CircleIcon, className: "text-ink-3" },
 };
@@ -461,7 +459,11 @@ function Summary({
                 rel="noopener noreferrer"
                 className="flex h-6 items-center gap-2 rounded-chip px-1 text-12 text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink"
               >
-                <span className={`flex shrink-0 ${CHECK_ICON[check.outcome].className}`}>{icon(CHECK_ICON[check.outcome].icon, 13)}</span>
+                {check.outcome === "running" ? (
+                  <SpinnerRing size={13} color="var(--orange)" />
+                ) : (
+                  <span className={`flex shrink-0 ${CHECK_ICON[check.outcome].className}`}>{icon(CHECK_ICON[check.outcome].icon, 13)}</span>
+                )}
                 <span className="min-w-0 flex-1 truncate">
                   {check.workflow && <span className="text-ink-3">{check.workflow} / </span>}
                   {check.name}

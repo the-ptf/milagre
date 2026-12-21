@@ -29,6 +29,7 @@ pub const SEPARATE_WORK_HINT: &str =
 pub enum Page {
     Starting,
     Stepping,
+    Babysitting,
     Ideas,
     Routing,
     Autopilot,
@@ -43,7 +44,7 @@ pub enum Page {
 
 /// The rows of the main page, in main's three groups.
 pub const GROUPS: [&[Page]; 3] = [
-    &[Page::Starting, Page::Stepping, Page::Ideas, Page::Routing, Page::Autopilot, Page::Roles],
+    &[Page::Starting, Page::Stepping, Page::Babysitting, Page::Ideas, Page::Routing, Page::Autopilot, Page::Roles],
     &[Page::Projects, Page::Memory, Page::Computers],
     &[Page::Voice, Page::Sidebar, Page::Look],
 ];
@@ -53,6 +54,7 @@ impl Page {
         match self {
             Page::Starting => "Starting tasks",
             Page::Stepping => "Stepping into Chats",
+            Page::Babysitting => "Babysitting",
             Page::Ideas => "Ideas",
             Page::Routing => "Routing",
             Page::Autopilot => "Autopilot",
@@ -70,6 +72,7 @@ impl Page {
         match self {
             Page::Starting => "starting-tasks",
             Page::Stepping => "stepping-into-chats",
+            Page::Babysitting => "babysitting",
             Page::Ideas => "ideas",
             Page::Routing => "routing",
             Page::Autopilot => "autopilot",
@@ -98,7 +101,8 @@ impl Page {
         let on_off = |on: bool| Some(if on { "On" } else { "Off" }.to_string());
         match self {
             Page::Starting => Some(if angelo.flag("autoStart") { "On their own" } else { "Wait for you" }.into()),
-            Page::Stepping => on_off(angelo.flag("suggestSeparateWorkInChats")),
+            Page::Stepping => on_off(angelo.flag("suggestSeparateWorkInChats") || angelo.flag("babysitSidebarChats")),
+            Page::Babysitting => on_off(angelo.flag("babysitTasks")),
             Page::Ideas => on_off(angelo.flag("ideasFollowUps") || angelo.flag("ideasScout")),
             Page::Routing => {
                 let (_, model) = angelo.route("router");
@@ -146,7 +150,12 @@ fn nav_row(look: Look, s: &State, page: Page) -> El {
         .no_window_drag()
         .child(text(page.title()).medium13(look))
         .child(value.child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3)))
-        .on_press(move |s: &mut State| s.settings.pages.angelo.page = Some(page))
+        .on_press(move |s: &mut State| {
+            s.settings.pages.angelo.page = Some(page);
+            if page == Page::Stepping {
+                s.babysit_read();
+            }
+        })
 }
 
 /// The navigation groups under the header.
@@ -294,6 +303,8 @@ pub fn stepping(look: Look, s: &State, layer: &mut Layer) -> El {
                 save(s, json!({ "suggestSeparateWorkInChats": on }))
             }),
             setting(look, s, "Which Chats", None, scope),
+            super::babysit::sidebar_check(look, s),
+            super::babysit::take_over(look, s, layer),
         ],
     )
 }
@@ -303,6 +314,7 @@ pub fn body(look: Look, s: &State, page: Page, layer: &mut Layer) -> El {
     match page {
         Page::Starting => super::starting(look, s, layer),
         Page::Stepping => stepping(look, s, layer),
+        Page::Babysitting => super::babysit::group_el(look, s),
         Page::Ideas => ideas(look, s, layer),
         Page::Routing => super::routing(look, s, layer),
         Page::Autopilot => super::autopilot(look, s, layer),

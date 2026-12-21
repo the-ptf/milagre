@@ -24,6 +24,19 @@ async function until(read, description) {
   throw new Error(`Timed out: ${description}: ${last?.message ?? ""}`);
 }
 
+function devToolsPort(child) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      output += chunk;
+      const port = output.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//)?.[1];
+      if (port) resolve(Number(port));
+    });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => reject(new Error(`Chrome stopped before DevTools started (${code ?? signal}): ${output}`)));
+  });
+}
+
 test("browser tools give refs to same-origin iframe controls", async (t) => {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "scout-browser-iframe-"));
   const chrome = [
@@ -46,7 +59,7 @@ test("browser tools give refs to same-origin iframe controls", async (t) => {
       "--disable-background-networking",
       "about:blank",
     ],
-    { stdio: "ignore", detached: true },
+    { stdio: ["ignore", "ignore", "pipe"], detached: true },
   );
   let session;
   t.after(async () => {
@@ -61,8 +74,7 @@ test("browser tools give refs to same-origin iframe controls", async (t) => {
     ]);
     await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
-  const active = await until(async () => (await fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8")).split("\n"), "DevTools port");
-  const port = Number(active[0]);
+  const port = await devToolsPort(child);
   const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((p) => p.type === "page"), "page");
   session = await createBrowserAdapter().session({ host: "127.0.0.1", port }, target.id);
   await session.send("Page.enable");

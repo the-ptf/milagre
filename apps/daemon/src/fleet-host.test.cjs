@@ -170,8 +170,9 @@ test("a fresh member shares every Project and publishes its route without choosi
   const sent = [];
   const turnedOn = [];
   const list = [{ path: "/a" }, { path: "/b" }];
-  const { fleet } = await host(t, { enabled: true, request: directory(sent), state: hostless, list, enablePhone: turnedOn });
-  await waitFor(() => sent.some((c) => c.op === "host" && c.host?.hostId === "h"));
+  const { fleet, synced } = await host(t, { enabled: true, request: directory(sent), state: hostless, list, enablePhone: turnedOn });
+  await waitFor(() => synced.includes("sync"));
+  assert.ok(sent.some((c) => c.op === "host" && c.host?.hostId === "h"));
   assert.deepEqual(turnedOn, ["on"], "Phone & sharing turns on by itself");
   await waitFor(() => fleet.access(phoneKey, "phone"));
   assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/a", "/b"]);
@@ -181,7 +182,9 @@ test("excluding a Project removes it from the grant, and Projects created later 
   const sent = [];
   const { fleet, list } = await host(t, { enabled: true, request: directory(sent), list: [{ path: "/a" }, { path: "/b" }] });
   await waitFor(() => fleet.access(phoneKey, "phone")?.projects.length === 2);
+  assert.equal(fleet.access(phoneKey, "phone").allProjects, true);
   await fleet.command({ op: "exclude", excluded: ["/b"] });
+  assert.equal(fleet.access(phoneKey, "phone").allProjects, false);
   assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/a"]);
   list.push({ path: "/c" });
   await fleet.setting(false);
@@ -222,7 +225,7 @@ test("an exclusion leaves the grant at once, even when the Project registry can'
 
 test("a Phone & sharing that failed to start is started again when the computer shares Projects", async (t) => {
   const turnedOn = [];
-  await host(t, { enabled: true, request: directory([]), state: hostless, list: [{ path: "/a" }], enablePhone: turnedOn, phoneError: true });
-  await waitFor(() => turnedOn.length > 0);
+  const { synced } = await host(t, { enabled: true, request: directory([]), state: hostless, list: [{ path: "/a" }], enablePhone: turnedOn, phoneError: true });
+  await waitFor(() => synced.includes("sync"));
   assert.deepEqual(turnedOn, ["on"]);
 });

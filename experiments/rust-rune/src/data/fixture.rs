@@ -820,6 +820,7 @@ pub struct FixtureSource {
     canvas: Arc<super::canvas_fixture::CanvasFixture>,
     /// The sidebar choices kept for the next window on this source.
     sidebar_prefs: Arc<Mutex<serde_json::Value>>,
+    model_pins: Arc<Mutex<serde_json::Value>>,
     /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
     /// leaves them out.
     resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
@@ -858,6 +859,7 @@ impl FixtureSource {
             routines: Arc::default(),
             canvas,
             sidebar_prefs: Arc::default(),
+            model_pins: Arc::default(),
             resolved: Arc::default(),
             models: Arc::new(Mutex::new((fixture_models(), None))),
             skills_held: Arc::default(),
@@ -1251,6 +1253,16 @@ impl DataSource for FixtureSource {
     fn save_sidebar_prefs(&self, prefs: serde_json::Value) {
         if let Ok(mut kept) = self.sidebar_prefs.lock() {
             *kept = prefs;
+        }
+    }
+
+    fn model_pins(&self) -> serde_json::Value {
+        self.model_pins.lock().map(|pins| pins.clone()).unwrap_or_default()
+    }
+
+    fn save_model_pins(&self, pins: serde_json::Value) {
+        if let Ok(mut kept) = self.model_pins.lock() {
+            *kept = pins;
         }
     }
 

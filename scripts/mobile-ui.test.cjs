@@ -2931,6 +2931,8 @@ function markdownHost({
       "@hugeicons/core-free-icons": { Copy01Icon: "copy", Tick02Icon: "tick" },
       "./icons": { Icon: "Icon" },
       "expo-haptics": { selectionAsync: async () => haptic() },
+      "./selection-document": require("../apps/mobile/src/selection-document.ts"),
+      "./message-actions": { MessageActions: (props) => jsx("CellSelection", { ...props, children: messageActionsStub(props) }) },
       "./markdown-table": require("../apps/mobile/src/markdown-table.ts"),
       "./markdown-list": require("../apps/mobile/src/markdown-list.ts"),
       "./theme": { useTheme: () => ({ ...themeHooks.useTheme(), textPx, codeSize }) },
@@ -2959,9 +2961,9 @@ function markdownHost({
     return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
   }
   return {
-    render(text, streaming = false) {
+    render(text, streaming = false, selectable = true) {
       react.begin();
-      return expand(Markdown({ text, streaming, media, remote, basePath }));
+      return expand(Markdown({ text, streaming, media, remote, basePath, selectable }));
     },
     routes,
     links,
@@ -3141,6 +3143,21 @@ test("Markdown tables align header/body columns, fill short tables and preserve 
     link.props.onPress();
     await Promise.resolve();
     assert.deepEqual(screen.links, ["https://example.org"]);
+    assert.equal(
+      find(scroll, (node) => node.type === "CellSelection"),
+      undefined,
+    );
+    const ios = screen.render(source, false, false);
+    const selected = allNodes(ios, (node) => node.type === "CellSelection");
+    assert.deepEqual(
+      selected.map((cell) => cell.props.text),
+      ["Name", "Value", "bold", "short", "code", "final"],
+    );
+    const spans = selected.map((cell) => cell.props.selectionParagraphs()[0].spans[0]);
+    assert.equal(spans[0].bold, true);
+    assert.equal(spans[2].bold, true);
+    assert.equal(spans[3].link, true);
+    assert.equal(spans[4].code, true);
     screen.unmount();
   }
 });
@@ -5717,6 +5734,21 @@ function navigationHost(
     "./live": require("../apps/mobile/src/live.ts"),
     "./use-links": { useLinks: () => links },
     "./chat-links": chatLinks(),
+    "./links-store": {
+      ensureLinks: async () => {},
+      fleetComputersOf: () => [],
+      linksOf: () => null,
+      readFleetComputers: async () => [],
+      refreshLinks: async () => {},
+    },
+    "./use-link-names": {
+      useLinkNames: ({ links: current, copyOf, currentHostId }) =>
+        chatLinks().endNamer(
+          current.projects,
+          (projectPath, worktreePath) =>
+            Object.values(copyOf(currentHostId ?? "", projectPath)?.project.state.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.name,
+        ),
+    },
     "./link-actions": {
       linkWithChat: (request) => linkRequests.push(["link-with", request]),
       removeLinkFromChat: async (request) => linkRequests.push(["link-remove", request]),
@@ -6698,7 +6730,7 @@ function withTwoWorktrees(nav) {
 // Values made in a loaded module's own realm compare as JSON.
 const same = (actual, expected) => assert.equal(JSON.stringify(actual), JSON.stringify(expected));
 
-test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", () => {
+test("a linked Chat shows the Link icon, and its ⋯ menu links with another Chat or removes a Link", async () => {
   const links = linksState({
     projects: [
       { id: "w", path: "/last", name: "web" },
@@ -6720,6 +6752,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   same(ids(login), [["pin", "done", "snooze-for", "snooze-until"], ["rename", "link-with", "link-remove", "design-library"], ["copy"]]);
   same(ids(nav.row("chat", 0))[1], ["rename", "link-with", "design-library"]);
   nav.more(login).props.onSelect("link-with");
+  await settle();
   const [action, request] = nav.linkRequests[0];
   assert.equal(action, "link-with");
   same(
@@ -6747,7 +6780,7 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
   );
 });
 
-test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", () => {
+test("the phone list and its Link picker leave out a running hidden Run Chat, and show it while it waits on an approval", async () => {
   const links = linksState({ projects: [{ id: "w", path: "/last", name: "web" }], links: [] });
   const setUp = (approvals) => {
     const nav = withTwoWorktrees(navigationHost(deferred().promise, { links }));
@@ -6760,16 +6793,17 @@ test("the phone list and its Link picker leave out a running hidden Run Chat, an
       .rows()
       .props.data.filter((row) => row.kind === "chat")
       .map((row) => row.chat.id);
-  const picker = (nav) => {
+  const picker = async (nav) => {
     nav.more(nav.row("chat", 0)).props.onSelect("link-with");
+    await settle();
     return nav.linkRequests.at(-1)[1].chats.map((chat) => chat.chatId);
   };
   const running = setUp([]);
   same(chats(running), [4, 3]);
-  same(picker(running), [4, 3]);
+  same(await picker(running), [4, 3]);
   const waiting = setUp([{ requestId: "a1" }]);
   same(chats(waiting), [5, 4, 3]);
-  same(picker(waiting), [5, 4, 3]);
+  same(await picker(waiting), [5, 4, 3]);
 });
 
 test("Choose projects opens as a sheet over the sidebar instead of closing it", () => {
@@ -11024,7 +11058,7 @@ test("simulator sheet preserves its native header and bounds chooser/viewer cont
   }
 });
 
-function browserHost(client) {
+function browserHost(client, other) {
   const sheets = [];
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
@@ -11067,6 +11101,7 @@ function browserHost(client) {
   const source = load(
     "browser.tsx",
     {
+      "./all-computers": { allComputers: { clientFor: (host) => (host === other?.url ? other : null) } },
       "./confirm-store": { confirmSheet: (...args) => sheets.push(args) },
       react,
       "./comment-activity": require("../apps/mobile/src/comment-activity.ts"),
@@ -11126,6 +11161,17 @@ function browserHost(client) {
 }
 const WEBVIEW_PROPS = { loopbackOnly: new Set(), onControls() {}, onLoaded() {}, onPin() {}, onPositions() {}, picking: false, pins: [] };
 const BROWSER_PAGE = { id: "browser-1:" + "A".repeat(32), title: "Login", url: "https://example.com/login", browser: "Chrome 141", source: "agent" };
+
+test("Today opens the browser on Angelo's computer without changing the current Chat session", (t) => {
+  const home = { url: "home", call: async () => [] };
+  const h = browserHost({ url: "current" }, home);
+  t.after(() => h.cleanup());
+  const render = () => h.render("BrowserSheet", { hostId: "home", chatId: "angelo:today", url: "https://github.com/acme/web/issues/1" });
+  const page = find(render(), (node) => node.type?.name === "BrowserWebView");
+  assert.equal(page.props.client, home);
+  page.props.onLoaded(true);
+  assert.ok(!find(render(), (node) => node.props?.label === "Comment on the page"));
+});
 
 test("mobile browser link loads on the device without opening a desktop page", async (t) => {
   const calls = [];
@@ -11510,21 +11556,31 @@ test("mobile Accounts lists accounts, terminal logins and the Usage limits rule,
     const rows = findAll(tree, (n) => n.type === "ListRow");
     assert.deepEqual(
       rows.map((row) => row.props.title),
-      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Kiro", "Usage limits"],
-      "Codex, a terminal provider that is not installed, stays out of the list",
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Kiro", "Usage limits"],
+      "Codex and Antigravity, not installed, stay out of the list",
     );
     const terminal = rows[0].props;
-    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
+    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", undefined]);
+    assert.deepEqual(
+      rows.slice(0, 3).map((row) => row.props.leading.props.isDefault),
+      [true, false, false],
+      "the default account carries the badge on its logo instead of a Default value",
+    );
+    assert.equal(terminal.accessibilityLabel, "Claude · Terminal. Default. CLI login · Max");
     assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
-    assert.equal(rows[2].props.subtitle, "Not signed in");
-    assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
-    assert.equal(rows[4].props.subtitle, "kiro@example.test");
-    assert.equal(rows[5].props.value, "Auto-switch on");
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
-    assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
+    assert.equal(rows[2].props.subtitle, "Not signed in", "an added account whose sign-in expired stays to re-authenticate");
+    assert.equal(rows[3].props.subtitle, "kiro@example.test");
+    assert.equal(rows[4].props.value, "Auto-switch on");
+    const accountsGroup = find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini.");
+    assert.deepEqual(
+      findAll(accountsGroup, (n) => n.type === "ListRow").map((row) => row.props.title),
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Kiro"],
+      "the terminal login sits in the Accounts group, not under Rules",
+    );
+    assert.ok(!find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"), "terminal logins sit in the one account list");
     rows[1].props.onPress();
+    rows[3].props.onPress();
     rows[4].props.onPress();
-    rows[5].props.onPress();
     assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
       { pathname: "/account", params: { provider: "claude", id: "work" } },
       { pathname: "/account", params: { provider: "kiro", id: "default" } },
@@ -15004,6 +15060,7 @@ test("the phone's loader shows the running calls and opens them in the activity 
   const routes = [];
   let run;
   let display = "compact";
+  let expandReasoning = false;
   const { RunIndicator } = load("run-indicator.tsx", {
     react: { useMemo: (compute) => compute() },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
@@ -15013,7 +15070,7 @@ test("the phone's loader shows the running calls and opens them in the activity 
     "@milagre/shared/reply-parts": require("@milagre/shared/reply-parts"),
     "@milagre/shared/tool-activity": require("@milagre/shared/tool-activity"),
     "./activity-item": { ActivityTitle: "ActivityTitle" },
-    "./chat-display-setting": { useToolCallDisplay: () => [display, () => {}] },
+    "./chat-display-setting": { useExpandReasoning: () => [expandReasoning, () => {}], useToolCallDisplay: () => [display, () => {}] },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./running-logo": { ThinkingIndicator: "ThinkingIndicator" },
     "./session": { useRun: () => run },
@@ -15052,6 +15109,13 @@ test("the phone's loader shows the running calls and opens them in the activity 
   display = "full";
   assert.equal(draw().props.detail, undefined, "Full detail keeps every call inline");
   display = "compact";
+  const thinking = { id: "loader-thought", kind: "thinking", title: "Thinking", status: "done", detail: "Checking the config first.", offset: 9 };
+  run = { ...run, steps: [thinking, { ...command, id: "loader-after-thought" }] };
+  const thoughtLine = () => find(draw(), (node) => node.type === "Text" && node.props.children === "Checking the config first.");
+  assert.ok(!thoughtLine(), "Folded reasoning keeps the latest thought in its row");
+  expandReasoning = true;
+  assert.ok(thoughtLine(), "Expanded reasoning shows it above the running call");
+  expandReasoning = false;
   const phase = draw({ phase: "Running Worktree setup" });
   assert.equal(phase.props.showLabel, true);
   assert.equal(phase.props.label, "Running Worktree setup");
@@ -20635,7 +20699,7 @@ test("the phone New Routine validates each step, keeps choices on Back, and show
   heading("Start", 1);
   assert.deepEqual(
     allNodes(tree, (node) => node.props?.accessibilityRole === "radio").map((node) => node.props.accessibilityLabel),
-    ["Single prompt. One turn on a prompt", "Flow. Steps, checks and approvals", "On a schedule", "Linear event", "Webhook"],
+    ["Single prompt. One turn on a prompt", "Flow. Steps, checks and approvals", "On a schedule", "Linear event", "Webhook", "Skill"],
   );
   const input = find(tree, (node) => node.type === "Field" && node.props.label === "Name");
   assert.equal(input.props.placeholder, "Name this Routine");
@@ -25626,6 +25690,39 @@ test("an iPad dictation shortcut reaches one focused composer and ignores unavai
   assert.equal(calls.length, 2, "a route that lost focus no longer receives shortcuts");
 });
 
+test("the Angelo widget writes its look only on clients that support it", async () => {
+  const react = hookHost();
+  const settings = { name: "Angelo", mascotAvatar: "pebble", mascotColor: "#ffffff" };
+  const nativeActivity = {};
+  const { AngeloWidgetLook } = load("angelo-widget-look.tsx", {
+    react,
+    "react/jsx-runtime": { jsx },
+    "react-native": { View: "View" },
+    "react-native-svg": { SvgXml: "SvgXml" },
+    "open-bot-avatar": { renderAvatarSvg: () => "<svg/>" },
+    "@milagre/shared/mascot-avatars": { mascotDefinition: () => ({}) },
+    "./live-activity-native": { nativeActivity },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: { settings } }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => ({ client: {} }) },
+  });
+  const render = () => {
+    react.begin();
+    const look = AngeloWidgetLook();
+    if (!look) return null;
+    const view = look.type(look.props);
+    view.props.children.props.ref.current = { toDataURL: (write) => write("image") };
+    view.props.onLayout();
+    return view;
+  };
+  assert.equal(render(), null, "an older client skips rendering the widget image");
+  const writes = [];
+  nativeActivity.writeAngeloAsync = async (look) => writes.push(JSON.parse(look));
+  render();
+  await new Promise(setImmediate);
+  assert.deepEqual(writes, [{ name: "Angelo", color: "#ffffff", ink: "#111418", backed: true, image: "image" }]);
+  assert.equal(render(), null, "a successful write is not repeated");
+});
+
 test("a widget's call starts once on Angelo's page, and a link to the page never starts one", async () => {
   const react = hookHost();
   const waiting = load("call-when-ready.ts", { react, "expo-router": { useFocusEffect: react.effect } });
@@ -27580,12 +27677,18 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
   };
   const home = { client, hostId: "mac", hostName: "Mac", recent: [] };
   const actions = load("use-today-actions.ts", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "./browser-link": { openBrowserLink: (...args) => opened.push(args) },
     react,
     "react-native": { Linking: { openURL: async () => {} } },
     "expo-router": { router: { push: (route) => pushed.push(route) } },
     "./orchestrator-actions": { openBoardItem: async () => {}, taskClient: () => client },
     "./orchestrator-answers": require("../apps/mobile/src/orchestrator-answers.ts"),
-    "./pr-nav": { openPullRequest() {} },
+    "./pr-nav": {
+      openPullRequest(route) {
+        opened.push(route);
+      },
+    },
     "./pr-store": {
       writePr: async (...args) => {
         written.push(args);
@@ -27594,7 +27697,14 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     },
     "./session": { useSession: () => ({ client }) },
   });
+  const opened = [];
   const { OrchestratorTodayScreen } = load("orchestrator-today-view.tsx", {
+    "@milagre/shared/orchestrator-today": require("@milagre/shared/orchestrator-today"),
+    "react-native-svg": { default: "Svg", Ellipse: "Ellipse", Path: "Path" },
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./icon-data": {},
+    "./running-logo": { ShimmerText: "ShimmerText" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Platform: { OS: "ios" }, View: "View", Text: "Text" },
@@ -27605,7 +27715,9 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     "./orchestrator-today-rows": { TodayRow: "TodayRow", DoneRow: "DoneRow" },
     "./orchestrator-today.ts": require("../apps/mobile/src/orchestrator-today.ts"),
     "./use-orchestrator-lists": { useOrchestratorProjects: () => null, routableProjects: (_list, recent) => recent },
-    "./use-orchestrator-today": { useOrchestratorToday: () => ({ today, items: [], home, store, refresh() {} }) },
+    "./use-orchestrator-today": {
+      useOrchestratorToday: () => ({ today, activity: [], items: [], home, store, loading: {}, unavailable: {}, openOnGithub: false, refresh() {} }),
+    },
     "./use-today-actions": actions,
     "./theme": themeHooks,
     "./ui": { ...uiHooks, PageScroll: "PageScroll" },
@@ -27617,7 +27729,23 @@ test("Angelo's Today stacks its four sections; Give to Angelo sends the issue, S
     sections.map((node) => node.props.title),
     ["Needs you", "Your queue", "Angelo is on it", "Done today"],
   );
+  const working = sections[2];
+  const emptyWorking = (state) => working.type({ ...working.props, children: null, count: 0, ...state });
+  assert.match(texts(emptyWorking({})), /No tasks in progress/);
+  assert.match(texts(emptyWorking({ unavailable: true })), /Temporarily unavailable/);
+  assert.doesNotMatch(texts(emptyWorking({ loading: true })), /No tasks in progress/);
+  for (const key of Object.keys(today)) today[key] = [];
+  react.begin();
+  const clear = find(OrchestratorTodayScreen(), (node) => node.type?.name === "ClearDay");
+  const message = clear.type(clear.props);
+  assert.equal(message.props.title, "You’re all caught up");
+  assert.equal(message.props.preview, undefined);
+  assert.ok(find(message.props.illustration, (node) => node.type === "Mascot"));
   const queue = find(tree, (node) => node.type === "TodayRow" && node.props.item.action?.kind === "give");
+  queue.props.onOpen({ ...queue.props.item, url: give.url });
+  const pr = { url: "https://github.com/x/y/pull/3", number: 3, projects: [{ cwd: "/p/y" }] };
+  find(tree, (node) => node.type === "DoneRow").props.onOpen({ pr, url: pr.url });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [["mac", "angelo:today", give.url], { host: "mac", cwd: "/p/y", number: "3" }]);
   await queue.props.perform(queue.props.item.action);
   assert.deepEqual(sent.find(([method]) => method === "orchestrator:send")?.[1]?.[0], give.prompt);
   for (const kind of ["start", "answer"]) {
@@ -27638,12 +27766,12 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   const issue = (key) => ({ key, title: `Fix ${key}`, url: `https://linear.app/x/issue/${key}`, state: { type: "started" } });
   const forever = new Promise(() => {});
   const clientFor = (answers) => ({
-    call: (method) => (method in answers ? answers[method]() : Promise.resolve({ items: [] })),
+    call: (method, args) => (method in answers ? answers[method](args) : Promise.resolve({ items: [] })),
     live: () => ({ close() {} }),
   });
   const home = { client: null, hostId: "mac", recent: [] };
   let listChanged = () => {};
-  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], workspace: "w", workspaces: [] });
+  let linear = () => Promise.resolve({ issues: [issue("MAG-1")], today: true, workspace: "w", workspaces: [] });
   const first = clientFor({ "github:issues": () => forever, "linear:issues": () => linear(), "routines:list": () => Promise.resolve({ routines: [] }) });
   home.client = first;
   const { useOrchestratorToday } = load("use-orchestrator-today.ts", {
@@ -27671,11 +27799,36 @@ test("Angelo's Today shows each feed as it arrives, keeps a feed's last good rea
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a GitHub read that never ends holds nothing back");
+  react.begin();
+  assert.deepEqual(
+    useOrchestratorToday().activity.map((bar) => bar.count),
+    [null, 1],
+  );
   linear = () => Promise.reject(new Error("offline"));
   listChanged();
   react.begin();
   useOrchestratorToday();
   assert.deepEqual(await render(), ["Fix MAG-1"], "a failed read keeps the last good issues");
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
+  const requests = [];
+  home.client = clientFor({
+    "github:issues": () => forever,
+    "linear:issues": async ([request]) => {
+      requests.push(request);
+      if (request.today) throw Object.assign(new Error("Outside Fleet access"), { status: 403 });
+      return { issues: [issue("MAG-2")] };
+    },
+  });
+  react.begin();
+  useOrchestratorToday();
+  assert.deepEqual(await render(), ["Fix MAG-2"]);
+  assert.deepEqual(
+    requests.map((request) => request.today),
+    [true, undefined],
+  );
+  react.begin();
+  assert.equal(useOrchestratorToday().activity[1].count, null);
   home.client = clientFor({ "github:issues": () => forever, "linear:issues": () => forever });
   react.begin();
   assert.deepEqual(useOrchestratorToday().today.queue, [], "the old computer's rows are gone at once");

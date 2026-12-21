@@ -55,6 +55,22 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-flow-action="delete"]')`);
     await click('[data-flow-action="delete"]');
     await waitFor(`!window.current().flow.draft && document.querySelectorAll('[data-flow-node][data-flow-kind="wait"]').length === 1`);
+    await click('[data-flow-add-here="top::2"]');
+    await waitFor(`!!document.querySelector('[data-flow-add="loop"]')`);
+    await click('[data-flow-add="loop"]');
+    await waitFor(`window.current().flow.draft?.steps[2]?.kind === "loop"`);
+    assert.equal(await evaluate(`document.querySelector('[aria-label="Maximum repeats"]').value`), "3");
+    await click('[aria-label="No limit"]');
+    await waitFor(`window.current().flow.draft.steps[2].max === null && !document.querySelector('[aria-label="Maximum repeats"]')`);
+    await click('[aria-label="Return to"]');
+    await waitFor(`!!document.querySelector('[role="option"]')`);
+    await evaluate(`[...document.querySelectorAll('[role="option"]')].find((option) => option.textContent.includes("Classify")).click()`);
+    await waitFor(`!!document.querySelector('[data-flow-line$="->classify:loop"]')`);
+    await shot("flow-loop");
+    await click("[data-flow-toolbar-step] [data-flow-step-more]");
+    await waitFor(`!!document.querySelector('[data-flow-action="delete"]')`);
+    await click('[data-flow-action="delete"]');
+    await waitFor(`!window.current().flow.draft && !document.querySelector('[data-flow-node][data-flow-kind="loop"]')`);
     await click('[data-flow-path-label="if:yes"]');
     await waitFor(`!!document.querySelector('[data-flow-collapsed="if:yes"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-flow-collapsed="if:yes"]').textContent.trim()`), "1 step");
@@ -99,10 +115,10 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-flow-add-here="top::0"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-flow-test]').hasAttribute('aria-disabled')`), true);
     await click('[data-flow-add-here="top::0"]');
-    await waitFor(`document.querySelectorAll('[data-flow-add]').length === 6`);
+    await waitFor(`document.querySelectorAll('[data-flow-add]').length === 7`);
     await shot("flow-empty");
     console.log(
-      "PASS: canvas layout, wires, add and delete on the canvas, folding, serialized autosave and publish, immutable Run revision, Run route, approval, narrow layout and empty flow",
+      "PASS: canvas layout, wires, add and delete on the canvas, a Loop and its line, folding, serialized autosave and publish, immutable Run revision, Run route, approval, narrow layout and empty flow",
     );
   } catch (error) {
     failed = true;

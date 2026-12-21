@@ -247,9 +247,7 @@ pub fn hairline(look: Look) -> El {
 
 /// `SpinnerRing` in `color`.
 pub fn spinner_ring(look: Look, size: f32, color: Color) -> El {
-    el().size(size, size)
-        .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(look.t.line_strong).absolute(0.0, 0.0))
-        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(color).absolute(0.0, 0.0))
+    crate::ui::spinner_in(look.t, size, color)
 }
 
 /// `PopoverButton`: `trigger` opening `content` (a `PickerPanel`, `width` wide, 4 padding) under it, at its start or
