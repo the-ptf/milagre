@@ -3,12 +3,13 @@ use crate::{
     pages::Pages,
     profile::assert_same_user,
     protocol::{read_frame_with, safe_integer, valid_id_with},
-    DataDirEndpoint, DisconnectDiagnostics, DisconnectReason, IsolatedProfile, RpcError, RpcResult,
-    MAX_FRAME_BYTES, MAX_PENDING, VERSION,
+    state_form::{message_changes, Form},
+    state_patch, DataDirEndpoint, DisconnectDiagnostics, DisconnectReason, IsolatedProfile,
+    RpcError, RpcResult, MAX_FRAME_BYTES, MAX_PENDING, VERSION,
 };
 use hmac::{Hmac, Mac};
 use rand::{rngs::OsRng, RngCore};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha2::Sha256;
 use std::{
     collections::HashMap,
@@ -154,6 +155,12 @@ pub trait Handler: Send + Sync + 'static {
     fn shutdown_after_launcher_loss(&self) -> Result<(), ShutdownError> {
         self.shutdown_attempt()
     }
+    /// The epoch this owner's state numbers belong to. An owner that publishes numbered states
+    /// ([`Publication::emit_state`]) returns it, and its clients may ask for changes instead of whole states
+    /// (`daemon:state-patches`, `state-patches-v1`).
+    fn state_epoch(&self) -> Option<String> {
+        None
+    }
     /// Notification only. Must not block, publish events or reenter the server. Resource owners must drain in shutdown.
     fn disconnected(&self, _client_id: u64) {}
 }
@@ -180,14 +187,89 @@ impl EventSink {
         update(&Publication { inner: &inner })
     }
 }
+/// The number of a state being published, and the numbered state it follows (server.cjs `sentStates`).
+pub struct StateNumber<'a> {
+    pub version: u64,
+    pub epoch: &'a str,
+    pub previous: Option<(u64, &'a Value)>,
+}
+
 pub struct Publication<'a> {
     inner: &'a Inner,
 }
 impl Publication<'_> {
-    pub fn emit(&self, channel: &str, mut payload: Value) -> Result<u64, RpcError> {
+    pub fn emit(&self, channel: &str, payload: Value) -> Result<u64, RpcError> {
+        self.publish(channel, payload, None)
+    }
+    /// Publishes a payload whose `state` has a number: a client that asked for numbered states gets what changed since
+    /// the state before it, the others get `payload` as [`Self::emit`] sends it.
+    pub fn emit_state(
+        &self,
+        channel: &str,
+        payload: Value,
+        number: StateNumber<'_>,
+    ) -> Result<u64, RpcError> {
+        self.publish(channel, payload, Some(number))
+    }
+    fn publish(
+        &self,
+        channel: &str,
+        payload: Value,
+        number: Option<StateNumber<'_>>,
+    ) -> Result<u64, RpcError> {
         if channel.is_empty() || channel.len() > 128 {
             return Err(RpcError::new("INVALID_EVENT", "Invalid event channel"));
         }
+        let mut clients: Vec<_> = self
+            .inner
+            .clients
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|client| client.authenticated.load(Ordering::Acquire))
+            .map(|client| (client.clone(), *client.form.lock().unwrap()))
+            .collect();
+        let leaner = |form: &Option<Form>| {
+            form.filter(|_| {
+                number.is_some() || (channel == "agent:event" && payload.get("state").is_none())
+            })
+        };
+        for (_, form) in &mut clients {
+            *form = leaner(form);
+        }
+        let seq = self.inner.sequence.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut frames: Vec<(Option<Form>, Arc<[u8]>)> = Vec::new();
+        if clients.is_empty() || clients.iter().any(|(_, form)| form.is_none()) {
+            let whole = self.whole_frame(channel, payload.clone(), seq)?;
+            frames.push((None, whole.into()));
+        }
+        for form in clients.iter().filter_map(|(_, form)| *form) {
+            if frames.iter().any(|(made, _)| *made == Some(form)) {
+                continue;
+            }
+            let frame = match &number {
+                Some(number) => self.numbered_frame(channel, &payload, number, form, seq)?,
+                None => {
+                    let mut taken = payload.clone();
+                    form.agent_event(&mut taken);
+                    self.whole_frame(channel, taken, seq)?
+                }
+            };
+            frames.push((Some(form), frame.into()));
+        }
+        for (client, form) in clients {
+            if let Some((_, frame)) = frames.iter().find(|(made, _)| *made == form) {
+                let _ = client.enqueue(frame.to_vec());
+            }
+        }
+        Ok(seq)
+    }
+    fn whole_frame(
+        &self,
+        channel: &str,
+        mut payload: Value,
+        seq: u64,
+    ) -> Result<Vec<u8>, RpcError> {
         if let Some(object) = payload.as_object_mut() {
             let state_too_large = object
                 .get("state")
@@ -199,9 +281,64 @@ impl Publication<'_> {
                 object.insert("stateTooLarge".into(), Value::Bool(true));
             }
         }
-        let seq = self.inner.sequence.fetch_add(1, Ordering::AcqRel) + 1;
+        self.frame(channel, &payload, seq)
+    }
+    /// server.cjs `statePatchOf`: the change since the numbered state before, or `resync` when there is none or it is
+    /// too large to send with an event.
+    fn numbered_frame(
+        &self,
+        channel: &str,
+        payload: &Value,
+        number: &StateNumber<'_>,
+        form: Form,
+        seq: u64,
+    ) -> Result<Vec<u8>, RpcError> {
+        let state = payload
+            .get("state")
+            .ok_or_else(|| RpcError::new("INVALID_EVENT", "A numbered event needs a state"))?;
+        let mut rest: Map<String, Value> = payload
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| !matches!(key.as_str(), "state" | "version" | "epoch"))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if let Some((base, previous)) = number.previous {
+            let limits = state_patch::Limits {
+                input_nodes: 1_048_576,
+                input_bytes: 128 * 1024 * 1024,
+                output_bytes: self.inner.config.max_frame_bytes / 4,
+                ..Default::default()
+            };
+            let patch = state_patch::diff(&form.state(previous), &form.state(state), limits);
+            if let Ok(patch) = patch {
+                let mut body = rest.clone();
+                if let Some(patch) = patch {
+                    body.insert("patch".into(), patch);
+                }
+                if !form.messages {
+                    body.insert("messages".into(), message_changes(previous, state));
+                }
+                body.insert("base".into(), json!(base));
+                body.insert("version".into(), json!(number.version));
+                body.insert("epoch".into(), json!(number.epoch));
+                let frame = self.frame(channel, &Value::Object(body), seq);
+                if let Some(frame) = frame
+                    .ok()
+                    .filter(|frame| frame.len() <= self.inner.config.max_frame_bytes / 4)
+                {
+                    return Ok(frame);
+                }
+            }
+        }
+        rest.insert("resync".into(), json!(true));
+        rest.insert("version".into(), json!(number.version));
+        rest.insert("epoch".into(), json!(number.epoch));
+        self.frame(channel, &Value::Object(rest), seq)
+    }
+    fn frame(&self, channel: &str, payload: &Value, seq: u64) -> Result<Vec<u8>, RpcError> {
         // Keep v/event first: production client's events:false fast path depends on this byte prefix.
-        let payload = self.inner.handler.encode_result(&payload)?;
+        let payload = self.inner.handler.encode_result(payload)?;
         if payload.contains(['\n', '\r']) {
             return Err(RpcError::new(
                 "INVALID_RESPONSE",
@@ -215,20 +352,7 @@ impl Publication<'_> {
                 "Event exceeds the local daemon size limit",
             ));
         }
-        let clients: Vec<_> = self
-            .inner
-            .clients
-            .lock()
-            .unwrap()
-            .values()
-            .cloned()
-            .collect();
-        for client in clients {
-            if client.authenticated.load(Ordering::Acquire) {
-                let _ = client.enqueue(frame.clone());
-            }
-        }
-        Ok(seq)
+        Ok(frame)
     }
 }
 
@@ -694,6 +818,7 @@ struct Client {
     error_reply_failed: AtomicBool,
     authenticated: AtomicBool,
     view: Mutex<ClientView>,
+    form: Mutex<Option<Form>>,
     inflight: Mutex<HashMap<String, u64>>,
     next_request: AtomicU64,
     pages: Mutex<Pages>,
@@ -717,6 +842,7 @@ impl Client {
             error_reply_failed: AtomicBool::new(false),
             authenticated: AtomicBool::new(!inner.config.require_authentication),
             view: Mutex::new(ClientView::default()),
+            form: Mutex::new(None),
             inflight: Mutex::new(HashMap::new()),
             next_request: AtomicU64::new(0),
             pages: Mutex::new(Pages::new(
@@ -1112,13 +1238,22 @@ impl Client {
                     ]
                     .map(str::to_string),
                 );
+                let mut capabilities = vec!["snapshot-pages-v1", "result-pages-v1"];
+                if inner.handler.state_epoch().is_some() {
+                    methods.push("daemon:state-patches".into());
+                    capabilities.extend([
+                        "state-patches-v1",
+                        "subagent-tails-v1",
+                        "archived-subagent-summaries-v1",
+                    ]);
+                }
                 methods.sort();
                 methods.dedup();
                 match &inner.profile {
                     Endpoint::Isolated(profile) => {
                         json!({"pid":std::process::id(),"version":"rust-owner-wire-isolated-0.1.0","protocolVersion":VERSION,
                             "dataDir":profile.path(),"socketPath":profile.socket_path(),"closing":inner.closing.load(Ordering::Acquire),
-                            "capabilities":["snapshot-pages-v1","result-pages-v1"],"methods":methods,
+                            "capabilities":capabilities,"methods":methods,
                             "diagnostics":{"wire":inner.diagnostics.snapshot().value()}})
                     }
                     // The Node daemon's shape (server.cjs): no diagnostics; they stay readable through
@@ -1126,7 +1261,7 @@ impl Client {
                     Endpoint::DataDir(endpoint) => {
                         json!({"pid":std::process::id(),"version":endpoint.version(),"protocolVersion":VERSION,
                             "dataDir":endpoint.path(),"socketPath":endpoint.socket_path(),"closing":inner.closing.load(Ordering::Acquire),
-                            "capabilities":["snapshot-pages-v1","result-pages-v1"],"methods":methods})
+                            "capabilities":capabilities,"methods":methods})
                     }
                 }
             }
@@ -1143,7 +1278,7 @@ impl Client {
                         .pages
                         .lock()
                         .unwrap()
-                        .capture(inner.handler.encode_result(&snapshot)?)?;
+                        .capture(inner.handler.encode_result(&self.as_taken(snapshot))?)?;
                     json!({"snapshotId":manifest["pageId"],"pageCount":manifest["pageCount"],"eventSeq":seq})
                 } else {
                     snapshot
@@ -1153,6 +1288,10 @@ impl Client {
                 args.first().unwrap_or(&Value::Null),
                 args.get(1).unwrap_or(&Value::Null),
             )?,
+            "daemon:state-patches" if inner.handler.state_epoch().is_some() => {
+                *self.form.lock().unwrap() = Some(Form::of(args.first()));
+                json!({"epoch": inner.handler.state_epoch()})
+            }
             "daemon:focus" => {
                 let focused = args
                     .first()
@@ -1216,6 +1355,13 @@ impl Client {
         }
         Ok(result)
     }
+    /// server.cjs `leanResult`: the states a reply carries, in the form this client asked for.
+    fn as_taken(&self, result: Value) -> Value {
+        match *self.form.lock().unwrap() {
+            Some(form) => form.result(result),
+            None => result,
+        }
+    }
     fn reply(&self, request: &Value, result: Value) -> Result<(), RpcError> {
         let inner = self
             .inner
@@ -1226,6 +1372,7 @@ impl Client {
         if matches!(method, "daemon:result-page" | "daemon:snapshot-page") {
             return self.send(&json!({"v":VERSION,"id":request["id"],"result":result}));
         }
+        let result = self.as_taken(result);
         let text = inner.handler.encode_result(&result)?;
         if text.contains(['\n', '\r']) {
             return Err(RpcError::new(
@@ -1679,6 +1826,7 @@ mod tests {
                 error_reply_failed: AtomicBool::new(false),
                 authenticated: AtomicBool::new(true),
                 view: Mutex::new(ClientView::default()),
+                form: Mutex::new(None),
                 inflight: Mutex::new(HashMap::new()),
                 next_request: AtomicU64::new(0),
                 pages: Mutex::new(Pages::new(

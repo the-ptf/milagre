@@ -11,6 +11,7 @@ mod pages;
 mod profile;
 mod protocol;
 mod server;
+pub mod state_form;
 pub mod state_patch;
 
 pub use data_dir::{node_realpath, socket_path_for, DataDirEndpoint};
@@ -19,4 +20,5 @@ pub use profile::{IsolatedProfile, ProfileLease};
 pub use protocol::{RpcError, RpcResult, MAX_FRAME_BYTES, MAX_PENDING, VERSION};
 pub use server::{
     ClientContext, ClientView, Config, EventSink, Handler, Publication, Server, ShutdownError,
+    StateNumber,
 };

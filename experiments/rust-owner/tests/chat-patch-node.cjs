@@ -41,6 +41,7 @@ vm.runInNewContext(code, {
   archiveChat: async () => {
     throw Error("The chat:patch oracle never archives");
   },
+  familyAskedSince: () => false,
   wakeSnoozedChat: async () => false,
   commands: {
     handle: (_name, fn) => {

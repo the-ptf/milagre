@@ -159,6 +159,11 @@ impl SidebarState {
         state
     }
 
+    /// A row's change is on its way to the host: a read now would show the row as it was.
+    pub fn is_writing(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Draws the lists again from the data and the choices.
     pub fn refresh(&mut self) {
         let mut drawn = lists(&self.data, &self.prefs, self.now);
@@ -276,7 +281,11 @@ impl State {
         if let Some(future) = sidebar.loading.take() {
             match poll_once(future) {
                 Polled::Ready(result) => {
+                    let links = std::mem::take(&mut sidebar.data.links);
                     sidebar.data = result.unwrap_or_default();
+                    if sidebar.data.links.is_empty() {
+                        sidebar.data.links = links;
+                    }
                     sidebar.refresh();
                     changed = true;
                 }

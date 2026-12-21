@@ -122,6 +122,15 @@ impl HeldStates {
         self.held.remove(scope);
     }
 
+    /// Starts the first read of a scope the daemon had not loaded; `false` when one is already running.
+    pub fn first_read(&mut self, scope: &str) -> bool {
+        if self.is_reading(scope) {
+            return false;
+        }
+        self.reading.insert(scope.to_owned(), Reading::default());
+        true
+    }
+
     /// `stateFor`: a `project:state` (or `link:state`) event's numbered part.
     pub fn state_for(&mut self, scope: &str, payload: Numbered) -> Step {
         if let Some(reading) = self.reading.get_mut(scope) {

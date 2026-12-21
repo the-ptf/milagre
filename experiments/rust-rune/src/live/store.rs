@@ -162,7 +162,8 @@ pub struct Reducer {
     pub cached: BTreeMap<String, (std::time::Instant, Value)>,
     /// `project:recent` on this computer answered (or failed) once: with the snapshot, the window can leave its splash.
     pub recent_read: bool,
-    /// Moves when the Projects or computers the sidebar lists change: a snapshot, the recent list, paired computers.
+    /// Moves when what the sidebar lists changes: a snapshot, the recent list, paired computers, a Project's state, or
+    /// a run that starts, ends, waits or asks. Streaming text never moves it.
     pub lists: u64,
 }
 
@@ -386,8 +387,22 @@ impl Reducer {
         error
     }
 
+    pub fn has_no_project(&self) -> bool {
+        self.projects.values().all(|open| open.state.is_none())
+    }
+
+    /// This computer's listed Projects without a state, whose reads start now: the daemon loads a Project on its first
+    /// `project:read`, so on a daemon that just started its snapshot is empty.
+    pub fn read_unopened(&mut self) -> Vec<String> {
+        let listed: Vec<String> = self.recent.iter().filter(|project| !project.hidden).map(|project| project.path.to_string()).collect();
+        listed.into_iter().filter(|path| self.state_of(path).is_none() && self.held.first_read(path)).collect()
+    }
+
     /// A `state:read` of `scope` finished.
     pub fn finish_read(&mut self, scope: &str, read: Result<Value, String>) -> Result<Effect, SyncError> {
+        let opened = read.as_ref().ok().filter(|body| body["path"] == scope && !self.projects.contains_key(scope)).and_then(|body| {
+            map::open_project(&serde_json::json!({ "path": scope, "name": body["name"], "git": body["git"], "kind": body["kind"] })).ok()
+        });
         let parsed = read.and_then(|body| {
             let version = body["version"].as_u64().ok_or("state:read: no version")?;
             let epoch = body["epoch"].as_str().ok_or("state:read: no epoch")?.to_owned();
@@ -398,6 +413,9 @@ impl Reducer {
             Finish::Stale => return Ok(effect),
             Finish::Again => effect.reads.push(scope.to_owned()),
             Finish::Done { state, lean, events, version, epoch } => {
+                if let Some(opened) = opened {
+                    self.projects.insert(scope.to_owned(), opened);
+                }
                 let stamp = StateStamp { version: Some(version), epoch: Some(epoch.into()) };
                 effect.merge(self.replace(scope, &state, stamp).map_err(|e| self.latch(e))?);
                 if lean {
@@ -536,12 +554,21 @@ impl Reducer {
         }
         let last_model = self.last_model(&event.chat);
         let now = (self.clock)();
+        let marked = self.run_mark(&event.chat);
         let folded = runs::fold(
             &mut self.runs,
             RunEvent { chat: &event.chat, event: &event.event, seq: event.seq, last_model: &last_model, now },
             self.bounds,
         )?;
+        if self.run_mark(&event.chat) != marked {
+            self.lists += 1;
+        }
         Ok(Effect { runs: if folded.changed { vec![event.chat] } else { Vec::new() }, ..Effect::default() })
+    }
+
+    /// What a Chat's row shows of its run: whether there is one, and whether it waits or asks.
+    fn run_mark(&self, chat: &str) -> Option<(bool, bool)> {
+        self.runs.get(chat).map(|run| (run.waiting(), run.asking()))
     }
 
     fn last_model(&self, chat: &str) -> String {
@@ -561,6 +588,7 @@ impl Reducer {
         });
         open.state = Some(decoded.into());
         open.stamp = stamp;
+        self.lists += 1;
         Ok(Effect { states: vec![scope.to_owned()], ..Effect::default() })
     }
 

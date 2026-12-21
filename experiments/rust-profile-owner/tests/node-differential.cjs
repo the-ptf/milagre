@@ -267,6 +267,19 @@ async function record(client) {
   await add("state:read", [""]);
   await add("chat:messages", [path.join(root, "projects"), 1, {}]);
   await add("nope:nothing", []);
+  // Opening: a subfolder of a Git Project opens the Project; the folder opened goes first in both lists. The last
+  // opens put the lists back in the order this recording started from, so every run starts alike.
+  const nested = path.join(beta, "src", "deep");
+  fs.mkdirSync(nested, { recursive: true });
+  for (const requested of [nested, beta, path.join(root, "projects", "missing"), "relative", "", null, alpha, beta, gamma, delta]) {
+    await add("project:open", [requested]);
+    await add("project:known", []);
+    await add("project:recent", []);
+  }
+  await add("project:open", []);
+  await add("project:current", []);
+  await add("project:set-hidden", [beta, true]);
+  await add("project:recent", []);
   const snapshot = await client.call("daemon:snapshot", []);
   // The paged form a desktop reads: the same body in pages.
   const manifest = await client.call("daemon:snapshot", [{ paged: true }]);
@@ -282,14 +295,22 @@ async function record(client) {
 // Only what legitimately differs between two owners (or two runs of one): each host numbers its states in its own
 // epoch, and its event sequence counts its own events.
 const NORMALIZED = [
-  "project:read / project:snapshot / state:read: `epoch` (a random id per host run) and `version` (the number of the state that host last sent)",
+  "project:read / project:open / project:current / project:snapshot / state:read: `epoch` (a random id per host run) and `version` (the number of the state that host last sent)",
+  "project:known / project:recent: `openedAt` (when that host opened the Project)",
   "daemon:snapshot: `eventSeq` (events that host published)",
 ];
 function normalize(cases) {
+  const opened = (list) =>
+    list.map((entry) => {
+      assert.match(entry.openedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      return { ...entry, openedAt: "<openedAt>" };
+    });
   return cases.map((item) => {
+    if (["project:known", "project:recent", "project:set-hidden"].includes(item.method) && Array.isArray(item.result))
+      return { ...item, result: opened(item.result) };
     if (!item.result || typeof item.result !== "object" || Array.isArray(item.result)) return item;
     const result = { ...item.result };
-    if (["project:read", "project:snapshot", "state:read"].includes(item.method)) {
+    if (["project:read", "project:snapshot", "state:read", "project:open", "project:current"].includes(item.method)) {
       assert.equal(typeof result.epoch, "string", `${item.method} epoch`);
       assert.ok(Number.isSafeInteger(result.version) && result.version >= 1, `${item.method} version`);
       result.epoch = "<epoch>";
@@ -355,7 +376,7 @@ async function main() {
     assert.equal(status.protocolVersion, 1);
     assert.equal(status.dataDir, fs.realpathSync(layout.dataDir));
     assert.equal(status.closing, false);
-    assert.deepEqual(status.capabilities, ["snapshot-pages-v1", "result-pages-v1"]);
+    assert.deepEqual(status.capabilities, ["snapshot-pages-v1", "result-pages-v1", "state-patches-v1", "subagent-tails-v1", "archived-subagent-summaries-v1"]);
     assert.deepEqual(
       status.methods,
       [
@@ -367,9 +388,12 @@ async function main() {
         "daemon:result-page",
         "daemon:snapshot",
         "daemon:snapshot-page",
+        "daemon:state-patches",
         "daemon:status",
         "daemon:stop",
+        "project:current",
         "project:known",
+        "project:open",
         "project:read",
         "project:recent",
         "project:snapshot",

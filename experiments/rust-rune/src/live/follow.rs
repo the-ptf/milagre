@@ -70,7 +70,9 @@ pub fn land(reducer: &mut Reducer, landed: Landed) {
             }
         }
         Landed::PullRequests(scope, snapshot) => {
-            reducer.pull_requests.insert(scope, snapshot);
+            if reducer.pull_requests.insert(scope, snapshot.clone()).as_ref() != Some(&snapshot) {
+                reducer.lists += 1;
+            }
         }
         Landed::Cached(key, value) => {
             reducer.cached.insert(key, (std::time::Instant::now(), value));

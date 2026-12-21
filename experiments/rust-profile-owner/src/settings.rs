@@ -36,7 +36,7 @@ pub const METHODS: &[&str] = &[
 pub fn failed(message: impl Into<String>) -> RpcError {
     RpcError::new("COMMAND_FAILED", message)
 }
-fn io(error: std::io::Error, op: &'static str, path: &Path) -> RpcError {
+pub fn io(error: std::io::Error, op: &'static str, path: &Path) -> RpcError {
     let e = StoreError::io(error, op, path);
     RpcError::new(e.code().unwrap_or("COMMAND_FAILED"), e.to_string())
 }

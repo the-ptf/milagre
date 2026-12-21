@@ -76,7 +76,7 @@ impl LiveShell {
         self.live().store.read(super::store::Reducer::booting)
     }
 
-    /// True once when the Projects or computers the sidebar lists moved since it last read them.
+    /// True once when what the sidebar lists moved since it last read it.
     pub fn lists_moved(&mut self) -> bool {
         let lists = self.live().store.read(|reducer| reducer.lists);
         std::mem::replace(&mut self.lists, lists) != lists
@@ -153,7 +153,8 @@ pub fn poll(s: &mut State, tx: &rune::Tx) -> bool {
         shell.live().store.set_visible(s.boot.waiting || tx.window_visible());
     }
     let booted = s.boot.waiting && s.live.as_ref().is_some_and(|shell| !shell.booting());
-    let lists = s.live.as_mut().is_some_and(LiveShell::lists_moved);
+    let writing = s.sidebar.is_writing();
+    let lists = !writing && s.live.as_mut().is_some_and(LiveShell::lists_moved);
     let models = s.live.as_mut().is_some_and(LiveShell::models_moved);
     if booted {
         let first = s.live.as_mut().map(LiveShell::first_model).unwrap_or_default();
@@ -183,5 +184,9 @@ fn land(s: &mut State, model: ShellModel) -> bool {
     if let Some(shell) = s.live.as_mut() {
         shell.open = shown;
     }
-    s.model.set(model) | moved
+    let changed = s.model.set(model);
+    if changed && !moved {
+        s.composer_follow();
+    }
+    changed | moved
 }

@@ -112,3 +112,39 @@ fn a_refused_new_chat_brings_the_tray_back() {
     assert_eq!(c.edit.text, "Start");
     assert_eq!(c.error.as_deref(), Some("Could not create the worktree: No base branch."));
 }
+
+#[test]
+fn the_composer_follows_the_open_chat_and_keeps_the_draft() {
+    let (mut rt, _) = runtime();
+    rt.update(|s, _| {
+        s.composer.unanswered = 1;
+        s.composer.running = true;
+        s.composer.queued.clear();
+        s.model.edit_chat(|chat| chat.running = false);
+        s.composer_follow();
+        assert!(s.composer.running, "an unanswered send still shows its turn");
+        s.composer.unanswered = 0;
+        s.composer.edit.text = "Half a thought".into();
+        s.composer_follow();
+        assert!(!s.composer.running, "the turn ended");
+        s.model.edit_chat(|chat| chat.running = true);
+        s.composer_follow();
+        assert!(s.composer.running, "a turn another device started");
+        assert_eq!(s.composer.edit.text, "Half a thought");
+    });
+}
+
+#[test]
+fn a_turn_that_ends_before_its_send_is_answered_leaves_the_composer_ready() {
+    let (mut rt, _) = runtime();
+    rt.update(|s, _| {
+        s.composer.running = true;
+        s.composer.unanswered = 1;
+        s.model.edit_chat(|chat| chat.running = false);
+        s.composer_follow();
+        assert!(s.composer.running);
+        let chat = s.composer.chat.as_ref().map(|chat| chat.key.clone());
+        s.composer_answered(super::sent::Unsent { chat, ..Default::default() }, Ok(None));
+        assert!(!s.composer.running);
+    });
+}

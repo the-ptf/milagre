@@ -206,6 +206,10 @@ pub struct Composer {
     pub opening: Option<String>,
     /// Sends made here, each waiting on its own slot.
     sends: u64,
+    /// Sends the host hasn't answered: until then the composer shows what they will do.
+    unanswered: usize,
+    /// The Chat changed while a send was unanswered.
+    behind: bool,
     /// The open Chat's side question.
     pub btw: btw::Side,
     /// Files hover the Chat, which takes them anywhere on it.
@@ -258,6 +262,8 @@ impl Default for Composer {
             next_queued: 0,
             opening: None,
             sends: 0,
+            unanswered: 0,
+            behind: false,
             btw: btw::Side::default(),
             drop_over: false,
             grown: false,
@@ -289,6 +295,7 @@ impl Composer {
         let state = ready_now(source.read_state(chat.scope.clone())).and_then(Result::ok).map(|read| read.state);
         if let Some(state) = &state {
             if let Some(session) = state.chat(chat.id) {
+                composer.read_chat(source, &chat.scope, state, session);
                 composer.provider = catalog::provider_id(session.provider_id.as_deref());
                 let last = session.summary.as_ref().and_then(|summary| summary.last_model.clone());
                 let models = composer.models.clone();
@@ -297,26 +304,8 @@ impl Composer {
                 composer.model = model.id;
                 composer.effort = catalog::effort_for(model, None);
                 composer.permission = session.permission_mode.unwrap_or_default();
-                composer.context = session.context_usage.map(|usage| (usage.used, usage.size));
-                composer.queued = session.queued.clone();
-                composer.queue_held = session.queue_held;
-                composer.suggestion = session.suggestion.as_ref().map(|suggestion| suggestion.text.to_string());
-                composer.block = Block::of(session);
-                composer.prs = chat_prs(source, &chat.scope, state, session);
             }
-            composer.chats = state
-                .sessions
-                .values()
-                .filter(|other| !other.archived)
-                .map(|other| MentionChat {
-                    id: other.id,
-                    title: other.display_title(&[]),
-                    branch: state.worktree_of(other).map(|worktree| worktree.name.to_string()).unwrap_or_default(),
-                    at: other.summary.as_ref().and_then(|summary| summary.first_at).unwrap_or(0),
-                    last_at: other.summary.as_ref().and_then(|summary| summary.last_at),
-                    available: true,
-                })
-                .collect();
+            composer.read_mentions(state);
         }
         if let Some(Ok(snapshot)) = ready_now(source.computers()) {
             composer.computers = std::iter::once(MentionComputer { name: snapshot.this_mac.to_string(), is_self: true, online: true })
@@ -334,6 +323,54 @@ impl Composer {
             composer.edit = prompt::edit_from(&draft, composer.known());
         }
         composer
+    }
+
+    /// What the host keeps for the Chat and changes under an open composer: its queue, context use, suggestion, limit
+    /// and PRs.
+    fn read_chat(&mut self, source: &dyn DataSource, scope: &ScopeKey, state: &crate::data::ScopeState, session: &crate::data::Chat) {
+        self.context = session.context_usage.map(|usage| (usage.used, usage.size));
+        self.queued = session.queued.clone();
+        self.queue_held = session.queue_held;
+        self.suggestion = session.suggestion.as_ref().map(|suggestion| suggestion.text.to_string());
+        self.block = Block::of(session);
+        self.prs = chat_prs(source, scope, state, session);
+    }
+
+    fn read_mentions(&mut self, state: &crate::data::ScopeState) {
+        self.chats = state
+            .sessions
+            .values()
+            .filter(|other| !other.archived)
+            .map(|other| MentionChat {
+                id: other.id,
+                title: other.display_title(&[]),
+                branch: state.worktree_of(other).map(|worktree| worktree.name.to_string()).unwrap_or_default(),
+                at: other.summary.as_ref().and_then(|summary| summary.first_at).unwrap_or(0),
+                last_at: other.summary.as_ref().and_then(|summary| summary.last_at),
+                available: true,
+            })
+            .collect();
+    }
+
+    /// The open Chat changed on the host: reads what it changes under the composer, never the draft or the picker's
+    /// choices. An unanswered send keeps what it shows until its answer.
+    pub fn follow(&mut self, source: &dyn DataSource, running: bool) {
+        if self.unanswered > 0 {
+            self.behind = true;
+            return;
+        }
+        self.behind = false;
+        let Some(chat) = self.chat.clone() else { return };
+        self.running = running;
+        self.compacting &= running;
+        let Some(state) = ready_now(source.read_state(chat.scope.clone())).and_then(Result::ok).map(|read| read.state) else { return };
+        if let Some(session) = state.chat(chat.id) {
+            self.read_chat(source, &chat.scope, &state, session);
+            let waiting = self.queued.iter().find(|message| message.compaction).map(|message| message.id.clone());
+            self.compact_queued = waiting.is_some();
+            self.compact_id = waiting;
+        }
+        self.read_mentions(&state);
     }
 
     /// The `@` files and `/` skills of `scope`, as far as the source holds them yet.

@@ -143,6 +143,42 @@ fn agent_events_fold_into_runs_and_wait_behind_a_read() {
 }
 
 #[test]
+fn the_sidebar_reads_again_for_a_chat_or_a_run_mark_but_not_for_text() {
+    let mut reducer = reducer();
+    let mut before = reducer.lists;
+    let mut moved = |reducer: &Reducer| std::mem::replace(&mut before, reducer.lists) != reducer.lists;
+    reducer.apply_event(11, "agent:event", agent(1, json!({ "type": "message-sent", "model": "m" }), 1)).unwrap();
+    assert!(moved(&reducer), "a run started");
+    reducer.apply_event(12, "agent:event", agent(1, json!({ "type": "text-delta", "text": "hi" }), 2)).unwrap();
+    assert!(!moved(&reducer), "streaming text leaves the list alone");
+    reducer.apply_event(13, "agent:event", agent(1, json!({ "type": "turn-completed" }), 3)).unwrap();
+    assert!(moved(&reducer), "the run ended");
+    reducer.apply_event(14, "project:state", json!({ "path": PATH, "state": lean_state(&[(1, "Parser fix"), (2, "New")]) })).unwrap();
+    assert!(moved(&reducer), "a new Chat");
+}
+
+#[test]
+fn listed_projects_the_daemon_has_not_opened_are_read_once_each() {
+    let mut reducer = reducer();
+    let project = |path: &str, hidden| crate::data::Project { hidden, ..crate::data::Project::new(path, "p") };
+    reducer.recent = vec![project(PATH, false), project("/work/shop", false), project("/work/hidden", true)];
+    assert_eq!(reducer.read_unopened(), ["/work/shop"]);
+    assert!(reducer.read_unopened().is_empty(), "its read is on its way");
+    let mut body = read_body(lean_state(&[(4, "Checkout")]), 1);
+    body["path"] = json!("/work/shop");
+    body["name"] = json!("Shop");
+    body["git"] = json!(false);
+    reducer.finish_read("/work/shop", Ok(body)).unwrap();
+    let shop = reducer.local_projects().into_iter().find(|project| project.path.as_ref() == "/work/shop").expect("the Project");
+    assert_eq!((shop.name.as_ref(), shop.git), ("Shop", false));
+    assert!(reducer.state_of("/work/shop").is_some());
+    reducer.recent.push(project("/work/gone", false));
+    assert_eq!(reducer.read_unopened(), ["/work/gone"]);
+    reducer.finish_read("/work/gone", Err("no such folder".into())).unwrap();
+    assert_eq!(reducer.read_unopened(), ["/work/gone"], "a failed one is tried with the next list");
+}
+
+#[test]
 fn a_bad_payload_latches_until_the_next_snapshot() {
     let mut reducer = reducer();
     let error = reducer.apply_event(11, "agent:event", json!({ "chatId": 3 })).unwrap_err();

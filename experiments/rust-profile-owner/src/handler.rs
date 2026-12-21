@@ -30,6 +30,8 @@ use std::{
 pub const METHODS: &[&str] = &[
     "project:known",
     "project:recent",
+    "project:open",
+    "project:current",
     "project:read",
     "project:snapshot",
     "state:read",
@@ -38,8 +40,7 @@ pub const METHODS: &[&str] = &[
     "chat:runs",
 ];
 
-/// The state number every reply carries. Nothing here changes a state after it is read, so the first state of a scope
-/// is the only one ever sent (server.cjs `replyNumber`/`sentNumber` number from 1).
+/// The number of a scope whose state was never sent (server.cjs `sentNumber`).
 const STATE_VERSION: u64 = 1;
 
 const SETTINGS_LIMIT: u64 = 4 * 1024 * 1024;
@@ -124,7 +125,7 @@ pub(crate) struct Core {
     views: HashMap<u64, ClientContext>,
     notices: std::collections::VecDeque<milagre_owner_store::chat_host::Notice>,
     state_events: std::collections::VecDeque<milagre_owner_store::states::Event>,
-    versions: HashMap<PathBuf, (Value, u64)>,
+    versions: HashMap<PathBuf, (Arc<Value>, u64)>,
     loaded: HashMap<PathBuf, Loaded>,
     /// The Projects in the order they were opened (the snapshot's order).
     order: Vec<PathBuf>,
@@ -157,6 +158,7 @@ pub struct Profile {
     registry: Registry,
     epoch: String,
     app_version: String,
+    cwd: Option<PathBuf>,
     data_lock: DataLock,
     core: Mutex<Core>,
     origins: crate::origin::Origins,
@@ -181,6 +183,7 @@ impl Profile {
         chats_home: PathBuf,
         data_lock: DataLock,
         app_version: String,
+        cwd: Option<PathBuf>,
     ) -> Result<Self, String> {
         let active_lock = data_lock.clone();
         let active: milagre_registry::Active = Arc::new(move || {
@@ -237,6 +240,7 @@ impl Profile {
                 defaults,
             ))),
             app_version,
+            cwd,
             images,
             origins: Default::default(),
             runtime,
@@ -565,7 +569,7 @@ impl Profile {
         let path = value["path"].as_str().unwrap_or_default().to_owned();
         let version = value
             .get("state")
-            .map(|state| Self::chat_version(core, Path::new(&path), state))
+            .map(|state| Self::numbered(core, Path::new(&path), state).version)
             .unwrap_or_else(|| {
                 core.versions
                     .get(Path::new(&path))
@@ -872,10 +876,14 @@ impl Handler for Profile {
                     .chain(checkpoint_handler::METHODS)
                     .chain(agent_tools::METHODS)
                     .chain(answers::METHODS)
+                    .chain(chat_edits::METHODS)
                     .map(|s| s.to_string()),
             );
         }
         methods
+    }
+    fn state_epoch(&self) -> Option<String> {
+        Some(self.epoch.clone())
     }
     fn view_changed(&self, context: &ClientContext) -> RpcResult {
         context.events.transaction(|_| {
@@ -1082,6 +1090,9 @@ impl Profile {
                 }
             }
         }
+        if core.chats_enabled && chat_edits::METHODS.contains(&method) {
+            return self.edit_command(core, method, args, publication);
+        }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
         }
@@ -1158,6 +1169,10 @@ impl Profile {
             }
             "project:known" => self.known(),
             "project:recent" => self.recent_projects(),
+            "project:open" => {
+                self.project_open(core, args.first().unwrap_or(&Value::Null), publication)
+            }
+            "project:current" => self.project_current(core, publication),
             "project:read" => self.project_read(core, args, publication),
             "project:snapshot" => {
                 let path = args.first().and_then(Value::as_str).unwrap_or_default();
@@ -1226,6 +1241,8 @@ impl Profile {
 mod agent_tools;
 #[path = "answers.rs"]
 mod answers;
+#[path = "chat_edits.rs"]
+mod chat_edits;
 #[path = "chat_handler.rs"]
 mod chat_handler;
 #[path = "checkpoint_handler.rs"]
@@ -1236,6 +1253,8 @@ mod diffs;
 mod lifecycle;
 #[path = "limits.rs"]
 mod limits;
+#[path = "opening.rs"]
+mod opening;
 #[path = "titles.rs"]
 mod titles;
 pub use titles::{TitleModel, TitleSignal};

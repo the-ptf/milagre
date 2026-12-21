@@ -12,7 +12,14 @@ account limits and pins, agent tools up to main's contract, steering notes, tool
 and typed answers, Done with Subchats, phones recorded as seen on their first message. Removed with main: TLDR
 writing, the QA agent, Device notes. What main has and Rust doesn't is listed under "Not ported from main yet" in
 [rust-profile-owner/README.md](../rust-profile-owner/README.md). The desktop app is Rune now, not GPUI: it
-calls 315 commands, of which the profile owner serves about 35.
+calls 315 commands, of which the profile owner serves about 40.
+
+**Rune runs on the profile owner (2026-12-21), pretend agents only:** `MILAGRE_RUNE_PROFILE=<data dir>` points Rune
+at it. It opens saved Projects, starts and continues Chats, streams replies and keeps the sidebar current. Added for
+it: `project:open`, `project:current`, `daemon:state-patches`, `chat:patch`, `chat:archive-subagent`, `chat:git-note`
+and `agent:answer-question`, each compared with Node except the patches, which `rust-owner-wire/tests` checks.
+`rust-rune/tests/live_daemon.rs` runs the same check on either host (`RUNE_LIVE_HOST`). Next: Git, Worktrees,
+terminals and pull requests, then real agents on a copy of a real profile.
 
 ## Owner takeover plan (2026-11-12, branch `milagre/chat-brbl`)
 

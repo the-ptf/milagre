@@ -740,10 +740,17 @@ impl Provider for MockProvider {
         answers: &RawJson,
     ) -> std::result::Result<(), ProviderError> {
         let mut state = self.state.lock().unwrap();
-        state
-            .answers
-            .push(json!({ "chat": chat, "requestId": request_id, "answers": answers.0 }));
+        let given = json!({ "chat": chat, "requestId": request_id, "answers": answers.0 });
+        let again = state.answers.iter().any(|earlier| {
+            earlier.get("answers").is_some()
+                && earlier["chat"] == given["chat"]
+                && earlier["requestId"] == given["requestId"]
+        });
+        state.answers.push(given);
+        let refused = state.refuse_answers;
+        state.refuse_answers |= again;
         state.settle(chat, answer);
+        state.refuse_answers = refused;
         Ok(())
     }
     fn set_mode(

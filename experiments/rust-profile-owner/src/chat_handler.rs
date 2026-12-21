@@ -5,7 +5,26 @@ use milagre_owner_store::{
     agent_runs::project_of_key,
     chat_host::{Notice, Provider},
 };
-use milagre_owner_wire::{EventSink, Publication};
+use milagre_owner_wire::{EventSink, Publication, StateNumber};
+
+/// A state's number, and the numbered state before it.
+pub(super) struct Numbered {
+    pub(super) version: u64,
+    previous: Option<(u64, Arc<Value>)>,
+}
+
+impl Numbered {
+    pub(super) fn published<'a>(&'a self, epoch: &'a str) -> StateNumber<'a> {
+        StateNumber {
+            version: self.version,
+            epoch,
+            previous: self
+                .previous
+                .as_ref()
+                .map(|(base, state)| (*base, &**state)),
+        }
+    }
+}
 
 impl Profile {
     pub(super) fn refresh_chat_views(core: &mut Core) {
@@ -183,26 +202,28 @@ impl Profile {
         core: &mut Core,
         publication: &Publication<'_>,
     ) -> Result<(), RpcError> {
-        self.publish_chat_notices_with(core, |channel, payload| {
-            publication.emit(channel, payload)
-        })?;
+        let emit = |channel: &str, payload, numbered: Option<&Numbered>| match numbered {
+            Some(numbered) => {
+                publication.emit_state(channel, payload, numbered.published(&self.epoch))
+            }
+            None => publication.emit(channel, payload),
+        };
+        self.publish_chat_notices_with(core, emit)?;
         if core.limits.observing() {
             self.observe_limits(core);
-            self.publish_chat_notices_with(core, |channel, payload| {
-                publication.emit(channel, payload)
-            })?;
+            self.publish_chat_notices_with(core, emit)?;
         }
         if core.naming.is_empty() {
             return Ok(());
         }
         self.name_chats(core);
-        self.publish_chat_notices_with(core, |channel, payload| publication.emit(channel, payload))
+        self.publish_chat_notices_with(core, emit)
     }
 
     fn publish_chat_notices_with(
         &self,
         core: &mut Core,
-        mut emit: impl FnMut(&str, Value) -> Result<u64, RpcError>,
+        mut emit: impl FnMut(&str, Value, Option<&Numbered>) -> Result<u64, RpcError>,
     ) -> Result<(), RpcError> {
         core.notices.extend(core.host.take_notices());
         core.state_events.extend(core.host.states.take_events());
@@ -230,10 +251,13 @@ impl Profile {
                     if let Some(seq) = seq {
                         payload["seq"] = json!(seq);
                     }
+                    let mut numbered = None;
                     if with_state {
-                        payload["state"] = core.host.states.whole_state(path).map_err(store)?;
+                        let state = core.host.states.whole_state(path).map_err(store)?;
+                        numbered = Some(Self::numbered(core, path, &state));
+                        payload["state"] = state;
                     }
-                    emit("agent:event", payload)?;
+                    emit("agent:event", payload, numbered.as_ref())?;
                     if let Some(seq) = seq {
                         core.run_seq = core.run_seq.max(seq);
                     }
@@ -245,10 +269,11 @@ impl Profile {
                         continue;
                     }
                     let state = core.host.states.whole_state(&project).map_err(store)?;
-                    let version = Self::chat_version(core, &project, &state);
+                    let numbered = Self::numbered(core, &project, &state);
                     emit(
                         "project:state",
-                        json!({"path":project,"state":state,"version":version,"epoch":self.epoch}),
+                        json!({"path":project,"state":state,"version":numbered.version,"epoch":self.epoch}),
+                        Some(&numbered),
                     )?;
                 }
                 Notice::Failed { error, .. } | Notice::Gap { what: error, .. } => {
@@ -274,10 +299,11 @@ impl Profile {
                         continue;
                     }
                     let state = core.host.states.whole_state(&project).map_err(store)?;
-                    let version = Self::chat_version(core, &project, &state);
+                    let numbered = Self::numbered(core, &project, &state);
                     emit(
                         "project:state",
-                        json!({"path":project,"state":state,"version":version,"epoch":self.epoch}),
+                        json!({"path":project,"state":state,"version":numbered.version,"epoch":self.epoch}),
+                        Some(&numbered),
                     )?;
                 }
                 Event::Saved { .. } | Event::SaveFailed { .. } => {}
@@ -287,16 +313,25 @@ impl Profile {
         Ok(())
     }
 
-    pub(super) fn chat_version(core: &mut Core, path: &Path, state: &Value) -> u64 {
-        let (old, version) = core
-            .versions
-            .entry(path.to_owned())
-            .or_insert_with(|| (state.clone(), 1));
-        if old != state {
-            *old = state.clone();
+    /// `state`'s number: the next one when it differs from the state last numbered.
+    pub(super) fn numbered(core: &mut Core, path: &Path, state: &Value) -> Numbered {
+        let Some((held, version)) = core.versions.get_mut(path) else {
+            core.versions
+                .insert(path.to_owned(), (Arc::new(state.clone()), 1));
+            return Numbered {
+                version: 1,
+                previous: None,
+            };
+        };
+        let previous = Some((*version, held.clone()));
+        if **held != *state {
+            *held = Arc::new(state.clone());
             *version += 1;
         }
-        *version
+        Numbered {
+            version: *version,
+            previous,
+        }
     }
 
     pub(crate) fn watch_chats(self: &Arc<Self>, events: EventSink) {
@@ -373,6 +408,7 @@ mod tests {
             root.join("chats"),
             Arc::new(Mutex::new(Some(guard))),
             "test".into(),
+            None,
         )
         .unwrap();
         {
@@ -418,7 +454,7 @@ mod tests {
             });
         }
         profile
-            .publish_chat_notices_with(&mut core, |_, _| Ok(1))
+            .publish_chat_notices_with(&mut core, |_, _, _| Ok(1))
             .unwrap();
         drop(core);
         let key = chat.clone();
@@ -451,7 +487,7 @@ mod tests {
             });
         }
         let error = profile
-            .publish_chat_notices_with(&mut core, |_, _| {
+            .publish_chat_notices_with(&mut core, |_, _, _| {
                 Err(RpcError::new("FRAME_TOO_LARGE", "injected"))
             })
             .unwrap_err();
@@ -460,7 +496,7 @@ mod tests {
         assert_eq!(core.run_seq, 0);
         let mut seen = Vec::new();
         profile
-            .publish_chat_notices_with(&mut core, |channel, payload| {
+            .publish_chat_notices_with(&mut core, |channel, payload, _| {
                 seen.push((channel.to_owned(), payload));
                 Ok(1)
             })

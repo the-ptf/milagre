@@ -4,7 +4,11 @@
 use super::*;
 use milagre_owner_store::chat_host::{AnswerResult, AnswerTicket, ModeResult, ModeTicket};
 
-pub(super) const METHODS: &[&str] = &["agent:respond-permission", "agent:set-permission-mode"];
+pub(super) const METHODS: &[&str] = &[
+    "agent:respond-permission",
+    "agent:set-permission-mode",
+    "agent:answer-question",
+];
 
 const USER_DECISIONS: [&str; 3] = ["allow", "allow-for-chat", "deny"];
 

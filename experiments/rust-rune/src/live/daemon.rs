@@ -12,7 +12,8 @@
 //!   ([`COMPUTERS`]), Settings' calls ([`SETTINGS`]), terminal commands ([`TERMINALS`]) and each terminal's long-poll
 //!   `terminal:read` ([`terminal_reads`]), so a slow computer or a held read never holds the window's reads. All go
 //!   through the client's preload allowlist (`InstalledProject::call`).
-//! - Never `project:open` and never `load_view`: nothing is loaded, registered or written.
+//! - Listed Projects the snapshot lacks are loaded with `project:read` on a connection of their own ([`OPENING`]), as
+//!   main's sidebar does at launch. Never `project:open` here and never `load_view`: nothing is registered or written.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -85,6 +86,8 @@ struct Held {
 pub const READS: &str = "reads";
 /// `chat:messages`, so an opening Chat never waits behind another read.
 pub const MESSAGES: &str = "messages";
+/// The first `project:read` of each Project, which may wait for its Git.
+const OPENING: &str = "opening";
 /// Paired computers' reads (`computers:invoke`), so a slow computer never holds the window's reads.
 pub const COMPUTERS: &str = "computers";
 /// Settings pages' calls, which can take as long as main lets them.
@@ -250,11 +253,11 @@ impl Daemon {
             return Err(anyhow::Error::new(error).context("daemon:state-patches"));
         }
         let conn = (client, installed);
-        let old = self.lock().lanes.insert(lane.to_owned(), conn.clone());
-        if let Some((client, _)) = old {
-            client.disconnect();
+        let held = self.lock().lanes.entry(lane.to_owned()).or_insert_with(|| conn.clone()).clone();
+        if !Arc::ptr_eq(&held.1, &conn.1) {
+            conn.0.disconnect();
         }
-        Ok(conn)
+        Ok(held)
     }
 
     /// One of the window's reads (the client's preload allowlist) on the reads' connection.
@@ -305,6 +308,11 @@ impl Daemon {
     /// `state:read [scope]`.
     pub async fn read_state(&self, scope: &str) -> Result<Value> {
         self.call("state:read", json!([scope])).await
+    }
+
+    /// `project:read [path]`: loads a Project the daemon has not opened this run, and answers its numbered state.
+    pub async fn read_project(&self, path: &str) -> Result<Value> {
+        self.call_on(OPENING, "project:read", json!([path])).await
     }
 
     /// `chat:messages [scope, chat, page]` for this computer's scope.

@@ -2,7 +2,9 @@
 //! root and a Git repo, all temporary): the first sync, the shell model, a Chat's window, numbered patches after a
 //! change, a new Chat, and the off-thread rebuild. No provider is ever started; the only writes go to the
 //! throwaway daemon, through a separate client. With `RUNE_LIVE_SNAPS=<folder>` it also renders the shell on that
-//! daemon to `<folder>/rune-live-{dark,light}.png`.
+//! daemon to `<folder>/rune-live-{dark,light}.png`. `RUNE_LIVE_HOST=<profile-owner binary>` runs it on the Rust host,
+//! with `RUNE_LIVE_LAUNCH=<launch.json>` naming its stand-in agents; then it also holds a two-turn conversation with the
+//! stand-in Codex, which answers "Hello".
 #![cfg(feature = "live")]
 
 use std::io::{BufRead, BufReader};
@@ -11,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use milagre_daemon_client::{ClientOptions, InstalledOwner};
-use milagre_rune::data::{DataSource, LOCAL, ScopeKey, now};
+use milagre_rune::data::{DataSource, Delivery, Isolation, LOCAL, NewChatRequest, OutgoingMessage, PermissionMode, ScopeKey, now};
 use milagre_rune::live::shell::{LiveShell, now_ms};
 use milagre_rune::live::{Live, LiveSource, block_on};
 use milagre_rune::workspace::ShellModel;
@@ -86,7 +88,11 @@ fn profile() -> Profile {
     let root = std::env::temp_dir().join(format!("rune-live-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    let [data, home, chats, worktrees, project] = ["data", "home", "chats", "worktrees", "app"].map(|name| root.join(name));
+    let copy = root.join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::write(copy.join("MILAGRE-ISOLATED-COPY"), "").unwrap();
+    let home = root.join("home");
+    let [data, chats, worktrees, project] = ["data", "chats", "worktrees", "app"].map(|name| copy.join(name));
     for dir in [&data, &home, &chats, &worktrees, &project] {
         std::fs::create_dir(dir).unwrap();
     }
@@ -127,19 +133,28 @@ require(store).saveProjectState(project, {
     Profile { root, data, home, chats, worktrees, project }
 }
 
+fn host(profile: &Profile) -> Command {
+    let Some(rust) = std::env::var_os("RUNE_LIVE_HOST") else {
+        let mut node = command("node", &profile.home);
+        node.arg(repo().join("apps/daemon/src/cli.cjs"));
+        return node;
+    };
+    command(rust.to_str().expect("a UTF-8 path"), &profile.home)
+}
+
 fn start(profile: &Profile) -> Daemon {
-    let mut serve = command("node", &profile.home);
+    let mut serve = host(profile);
     serve
-        .arg(repo().join("apps/daemon/src/cli.cjs"))
         .args(["serve", "--data-dir"])
         .arg(&profile.data)
         .args(["--app-version", VERSION, "--cwd", "/", "--chats-home"])
         .arg(&profile.chats)
         .arg("--worktree-root")
         .arg(&profile.worktrees)
-        .stdin(Stdio::null())
+        .args(std::env::var("RUNE_LIVE_LAUNCH").iter().flat_map(|file| ["--provider-launch", file]))
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::inherit());
     let mut child = serve.spawn().expect("node daemon starts");
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -160,6 +175,42 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 fn title(source: &LiveSource, path: &str, chat: u64) -> Option<String> {
     let read = now(source.read_state(ScopeKey::project(LOCAL, path))).ok()?;
     read.state.sessions.get(&chat)?.title.as_deref().map(str::to_owned)
+}
+
+fn a_conversation(live: &std::sync::Arc<Live>, path: &str) {
+    let source = LiveSource::new(live.clone());
+    let message = |body: &str| OutgoingMessage {
+        body: body.into(),
+        files: Vec::new(),
+        images: Vec::new(),
+        provider: "codex".into(),
+        model: "gpt-6-astra".into(),
+        effort: None,
+        fast_mode: false,
+        ultracode: false,
+        permission: PermissionMode::Ask,
+        delivery: Delivery::Now,
+    };
+    let started = block_on(source.start_chat(NewChatRequest {
+        computer: LOCAL.into(),
+        project: path.into(),
+        isolation: Isolation::Local,
+        message: message("Rename the tokenizer"),
+        github_issue: None,
+        checkout: None,
+    }));
+    let key = started.expect("the new Chat starts").expect("the host names it");
+    let chat = key.rsplit('#').next().unwrap().parse().unwrap();
+    let turns = |count: usize| {
+        wait_for("the reply", || {
+            let model = ShellModel::load_at(&source, Some(&key), now_ms()).unwrap();
+            let replies = model.chat.items.iter().filter(|item| matches!(item, TranscriptItem::Assistant(body) if body == "Hello")).count();
+            model.rows.iter().any(|row| row.key == key) && replies == count && !model.chat.running
+        });
+    };
+    turns(1);
+    block_on(source.send_message(ScopeKey::project(LOCAL, path), chat, message("And the tests"))).expect("a second message");
+    turns(2);
 }
 
 fn snap(profile: &Profile, folder: &Path) {
@@ -193,6 +244,29 @@ fn the_live_source_follows_this_checkouts_node_daemon() {
     let (writer, _, notifications) = block_on(project.connect(ClientOptions::default())).expect("connect");
     notifications.discard();
     block_on(project.call(&writer, "project:open", json!([path]))).expect("register the throwaway Project");
+    writer.disconnect();
+    daemon.stop();
+
+    let daemon = start(&profile);
+    let (fresh, first) = LiveShell::connect(Some(profile.data.clone()));
+    assert!(first.rows.iter().any(|row| row.title == "Parser fix"), "a daemon that just started has its Projects opened");
+    assert!(!first.chat.items.is_empty(), "the first frame's Chat has its messages");
+    let live = fresh.live().clone();
+    let together: Vec<_> = (0..4)
+        .map(|_| {
+            let live = live.clone();
+            std::thread::spawn(move || block_on(live.request("together", LOCAL, "project:recent", json!([]))).map(drop))
+        })
+        .collect();
+    for call in together {
+        call.join().unwrap().expect("calls that open one lane together all answer");
+    }
+    live.stop();
+
+    let owner = block_on(InstalledOwner::adopt_profile(&profile.data)).expect("adopt again");
+    let project = owner.project(&path).unwrap();
+    let (writer, _, notifications) = block_on(project.connect(ClientOptions::default())).expect("connect again");
+    notifications.discard();
 
     let live = Live::connect(Some(profile.data.clone()));
     let source = LiveSource::new(live.clone());
@@ -242,6 +316,10 @@ fn the_live_source_follows_this_checkouts_node_daemon() {
         rebuilt = shell.poll(Some(&open)).filter(|model| model.rows.iter().any(|row| row.title == "Zebra parser, rebuilt"));
         rebuilt.is_some()
     });
+
+    if std::env::var_os("RUNE_LIVE_LAUNCH").is_some() {
+        a_conversation(shell.live(), &path);
+    }
 
     if let Some(folder) = std::env::var_os("RUNE_LIVE_SNAPS") {
         snap(&profile, Path::new(&folder));

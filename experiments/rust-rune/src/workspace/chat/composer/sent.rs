@@ -28,15 +28,18 @@ impl State {
     /// Waits on a send's answer without blocking the window.
     pub(super) fn composer_await(&mut self, unsent: Unsent, answer: DataFuture<Option<String>>) {
         self.composer.sends += 1;
+        self.composer.unanswered += 1;
         let slot = format!("composer/send/{}", self.composer.sends);
         self.settings_await(slot, answer, move |s, answer| s.composer_answered(unsent, answer));
     }
 
-    fn composer_answered(&mut self, unsent: Unsent, answer: anyhow::Result<Option<String>>) {
+    pub(super) fn composer_answered(&mut self, unsent: Unsent, answer: anyhow::Result<Option<String>>) {
         let shown = self.composer.chat.as_ref().map(|chat| chat.key.clone());
         let here = shown == unsent.chat && self.composer.new_chat.is_none();
+        self.composer.unanswered = self.composer.unanswered.saturating_sub(1);
         match answer {
             Ok(Some(key)) if here => self.composer_open_started(key),
+            Ok(_) if self.composer.behind => self.composer_follow(),
             Ok(_) => {}
             Err(error) if !here => {
                 let words = error.to_string();
@@ -62,6 +65,16 @@ impl State {
                 self.composer_changed();
                 self.composer.error = error;
             }
+        }
+    }
+
+    /// The open Chat's model landed again: the composer reads what changed in the Chat it shows.
+    pub(crate) fn composer_follow(&mut self) {
+        let open = &self.model.chat;
+        if self.composer.new_chat.is_none() && self.composer.chat.as_ref().is_some_and(|chat| chat.key == open.key) {
+            let running = open.running;
+            let source = self.source.clone();
+            self.composer.follow(source.as_ref(), running);
         }
     }
 

@@ -253,6 +253,7 @@ fn follow(s: &mut State) -> bool {
     link.opened = opened;
     if let Ok(model) = ShellModel::load_link(s.source.as_ref(), &link.opened, link.session) {
         s.model.set(model);
+        s.composer_follow();
     }
     true
 }

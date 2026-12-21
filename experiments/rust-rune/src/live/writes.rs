@@ -91,7 +91,11 @@ pub const NO_WORKTREE: &str = "Could not create the worktree";
 
 /// `what`, then the host's own words (`ipcErrorMessage`).
 pub fn failed(what: &str, error: &anyhow::Error) -> anyhow::Error {
-    anyhow::anyhow!("{what}: {}", crate::logic::activity::send_retry::ipc_error_message(&error.to_string()))
+    let said = match error.downcast_ref::<milagre_daemon_client::Error>() {
+        Some(milagre_daemon_client::Error::Remote { message, .. }) => message.clone(),
+        _ => error.root_cause().to_string(),
+    };
+    anyhow::anyhow!("{what}: {}", crate::logic::activity::send_retry::ipc_error_message(&said))
 }
 
 /// `future` with a failure in `executeSend`'s words.

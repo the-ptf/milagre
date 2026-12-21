@@ -123,6 +123,23 @@ fn wait(child: &mut Child) -> std::process::ExitStatus {
     }
 }
 
+/// A file's bytes; in the two Project lists each `openedAt` is blanked, because opening a Project saves the time.
+fn content(path: &Path) -> Vec<u8> {
+    let bytes = std::fs::read(path).unwrap();
+    let lists = ["project-registry.json", "recent-projects.json"];
+    if !lists.iter().any(|name| path.ends_with(name)) {
+        return bytes;
+    }
+    let text = String::from_utf8(bytes).unwrap();
+    let mut parts = text.split("\"openedAt\": \"");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (time, rest) = part.split_once('"').expect("a closed openedAt");
+        out += &format!("\"openedAt\": \"<{}>\"{rest}", time.len());
+    }
+    out.into_bytes()
+}
+
 /// Every entry under `root`: type, mode, and a content hash for files. Never follows a link.
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, String> {
     let mut out = BTreeMap::new();
@@ -139,7 +156,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, String> {
             }
             format!("dir {mode:o}")
         } else if meta.is_file() {
-            let digest = hex::encode(Sha256::digest(std::fs::read(&path).unwrap()));
+            let digest = hex::encode(Sha256::digest(content(&path)));
             format!("file {mode:o} {} {digest}", meta.len())
         } else {
             format!("other {mode:o}")
@@ -350,7 +367,7 @@ fn node_differential_adoption_exclusion_and_rollback() {
         changed.join("\n")
     );
     println!(
-        "rust run left {} entries byte-identical; its only write left behind: {}",
+        "rust run left {} entries byte-identical (open times aside); its only new entry: {}",
         before.len(),
         changed[0]
     );

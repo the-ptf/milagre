@@ -1211,7 +1211,8 @@ impl State {
             .as_f64()
             .filter(|id| id.fract() == 0.0 && *id >= 1.0 && *id <= 9_007_199_254_740_991.0)
             .ok_or_else(invalid)? as i64;
-        let patch = crate::configured_chat_patch::Patch::parse(&args[2], self.host.states.now())?;
+        let patch = milagre_owner_store::chat_patch::Patch::parse(&args[2], self.host.states.now())
+            .map_err(|_| RpcError::new("INVALID_CHAT_PATCH", "Supported Chat edits: unread, title, done, archived:false, kept:true, legacy pinned/pin_order"))?;
         if !self.host.states.current(&self.project).is_some_and(|s| {
             s.sessions()
                 .is_some_and(|sessions| sessions.contains_key(&session.to_string()))
@@ -1245,28 +1246,7 @@ impl State {
             .host
             .states
             .update(&self.project, Some(&[]), true, |current| {
-                let sessions = current.sessions()?;
-                let session_of = |id: i64| sessions.get(&id.to_string())?.as_object();
-                let chat = (edit.chat, patch.apply(&edit, session_of(edit.chat)?));
-                let below = edit
-                    .below
-                    .iter()
-                    .filter_map(|id| Some((*id, patch.apply_below(&edit, session_of(*id)?))));
-                std::iter::once(chat)
-                    .chain(below)
-                    .filter(|(id, next)| {
-                        session_of(*id).is_some_and(|old| {
-                            jsjson::to_string(&Value::Object(next.clone()))
-                                != jsjson::to_string(&Value::Object(old.clone()))
-                        })
-                    })
-                    .fold(None, |state, (id, next)| {
-                        Some(agent_runs::with_session(
-                            state.as_ref().unwrap_or(current),
-                            id,
-                            next,
-                        ))
-                    })
+                patch.update(current, &edit)
             })
             .map_err(convert)?;
         // Even an unchanged retry must flush the prior dirty save before success.

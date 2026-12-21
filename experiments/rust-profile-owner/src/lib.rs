@@ -405,6 +405,7 @@ fn start_titled(
             chats_home,
             data_lock.clone(),
             options.app_version.clone(),
+            options.cwd.clone(),
         )?);
         let drains = profile.drains();
         if let Some(titles) = titles {

@@ -54,6 +54,7 @@ enum Command {
     Refresh,
     Refreshed(Box<Refreshed>),
     RefreshEnded,
+    Opened,
     Follow(Follow),
     Followed(Follow, Option<Landed>),
     Stop,
@@ -145,6 +146,13 @@ impl Live {
         } else if driver.sync() {
             driver.refreshed(refresh_recent(&daemon));
             driver.refreshed(refresh_meters(&daemon));
+            while driver.store.read(Reducer::booting)
+                && let Ok(command) = rx.recv()
+            {
+                if driver.handle(command).is_break() {
+                    break;
+                }
+            }
             driver.spawn_refresh();
         }
         let live = Arc::new(Live { store, daemon, tx: Mutex::new(tx.clone()) });
@@ -267,6 +275,10 @@ impl Driver {
                 schedule(self.tx.clone(), REFRESH_EVERY, Command::Refresh);
             }
             Command::Refreshed(refreshed) => self.refreshed(*refreshed),
+            Command::Opened => self.store.update(|reducer| {
+                reducer.recent_read = true;
+                reducer.touch();
+            }),
             Command::RefreshEnded => {
                 if std::mem::take(&mut self.refreshing) == Refreshing::AskedAgain {
                     self.spawn_refresh();
@@ -516,15 +528,40 @@ impl Driver {
         })
     }
 
+    /// Loads the listed Projects the daemon has not opened, the most recent first; the window's first frame waits for
+    /// that one alone, and only while no Project is open.
+    fn open_listed(&mut self) {
+        let unopened = self.store.update(Reducer::read_unopened);
+        if unopened.is_empty() || !self.store.read(Reducer::has_no_project) {
+            let _ = self.tx.send(Command::Opened);
+        }
+        if unopened.is_empty() {
+            return;
+        }
+        let (daemon, tx) = (self.daemon.clone(), self.tx.clone());
+        let scopes = unopened.clone();
+        let spawned = rune::task::spawn("milagre-live-open", move || {
+            for scope in scopes {
+                let result = block_on(daemon.read_project(&scope)).map_err(|error| format!("{error:#}"));
+                let _ = tx.send(Command::Read(scope, result));
+                let _ = tx.send(Command::Opened);
+            }
+        });
+        if spawned.is_err() {
+            for scope in unopened {
+                let _ = self.tx.send(Command::Read(scope, Err("no thread to read it on".into())));
+            }
+            let _ = self.tx.send(Command::Opened);
+        }
+    }
+
     fn refreshed(&mut self, refreshed: Refreshed) {
+        let asked_recent = refreshed.asked_recent;
         for (id, _) in &refreshed.remote {
             self.went_away.remove(id);
         }
         self.store.update(|reducer| {
             let lists = refreshed.recent.is_some() || refreshed.computers.is_some() || !refreshed.remote.is_empty();
-            if refreshed.asked_recent && !reducer.recent_read {
-                reducer.recent_read = true;
-            }
             if lists {
                 reducer.lists += 1;
             }
@@ -550,6 +587,9 @@ impl Driver {
             }
             reducer.touch();
         });
+        if asked_recent {
+            self.open_listed();
+        }
     }
 }
 

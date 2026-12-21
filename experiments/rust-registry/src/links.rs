@@ -18,7 +18,7 @@ pub(crate) fn elsewhere(endpoint: &Value) -> bool {
     endpoint.get("host").is_some()
 }
 /// project-registry.cjs remoteLink: saved under `remoteLinks`, which an older Milagre never reads.
-pub(crate) fn remote_link(link: &Value) -> bool {
+pub fn remote_link(link: &Value) -> bool {
     elsewhere(&link["a"]) || elsewhere(&link["b"])
 }
 /// project-links.cjs validRemote.
@@ -29,7 +29,7 @@ fn remote_shape(endpoint: &Value) -> bool {
         && endpoint.get("worktree_path").is_none_or(filled)
 }
 /// project-links.cjs endKept: an end on another computer can't be checked here, so it stays.
-pub(crate) fn end_kept(endpoint: &Value, ids: &[Value]) -> bool {
+pub fn end_kept(endpoint: &Value, ids: &[Value]) -> bool {
     elsewhere(endpoint) || ids.contains(&endpoint["project_id"])
 }
 /// Syntactically meaningful endpoints can be preserved without being admitted.

@@ -42,7 +42,16 @@ function seed(project) {
     next_id: 50,
     worktrees: { 1: { id: 1, path: project, name: "alpha" } },
     sessions: {
-      1: { id: 1, worktree_id: 1, title: "Main", provider: "claude", model: "m", suggestion: "Try the tests", suggestionTurnId: "t-1", plan: { steps: ["one"] } },
+      1: {
+        id: 1,
+        worktree_id: 1,
+        title: "Main",
+        provider: "claude",
+        model: "m",
+        suggestion: "Try the tests",
+        suggestionTurnId: "t-1",
+        plan: { steps: ["one"] },
+      },
       2: { id: 2, worktree_id: 1, title: "Subchat", provider: "claude", parent: 1 },
       3: {
         id: 3,
@@ -143,8 +152,15 @@ const now = () => Date.now() + shift;
 // shows something, or the clock moving forward.
 function scenario(alpha) {
   const chat = (id) => `${alpha}#${id}`;
-  const send = (session, body, id) => ["chat:send", [{ projectPath: alpha, sessionId: session, provider: "claude", model: "m", body, prompt: body, images: [], files: [], clientMessageId: id }]];
-  const limited = () => ({ type: "turn-failed", message: "Usage limit reached", limit: { provider: "claude", accountId: A, resetsAt: new Date(now() + HOUR).toISOString() } });
+  const send = (session, body, id) => [
+    "chat:send",
+    [{ projectPath: alpha, sessionId: session, provider: "claude", model: "m", body, prompt: body, images: [], files: [], clientMessageId: id }],
+  ];
+  const limited = () => ({
+    type: "turn-failed",
+    message: "Usage limit reached",
+    limit: { provider: "claude", accountId: A, resetsAt: new Date(now() + HOUR).toISOString() },
+  });
   const pending = (state) => Boolean(state.sessions[11]?.limitResume);
   const lastKind = (state) => state.messages.filter((message) => message.session_id === 11).at(-1)?.context?.kind;
   return [
@@ -259,6 +275,51 @@ function scenario(alpha) {
     { idle: true },
     { call: ["chat:limit-resume", [alpha, 11, { $source: 11 }]] },
     { state: true },
+    { call: send(6, "Ask me", "cm-send-6b"), quiet: true },
+    { emit: [6, { type: "question-request", requestId: "q-1", questions: [{ id: "0", question: "Which one?", options: [{ label: "A" }, { label: "B" }] }] }] },
+    { until: (_state, runs) => JSON.stringify(runs).includes("q-1") },
+    { call: ["agent:answer-question", [{ chatId: chat(6), requestId: "q-none", answers: { 0: ["A"] }, summary: "A" }]] },
+    { call: ["agent:answer-question", [{ chatId: chat(99), requestId: "q-1", answers: { 0: ["A"] }, summary: "A" }]] },
+    { call: ["agent:answer-question", [{ chatId: chat(6), requestId: "q-1", answers: { 0: ["A"] }, summary: "A" }]] },
+    { call: ["agent:answer-question", [{ chatId: chat(6), requestId: "q-1", answers: { 0: ["B"] }, summary: "B" }]] },
+    { state: true },
+    { call: ["chat:git-note", [chat(6), "Pushed the branch"]] },
+    { state: true },
+    { emit: [6, { type: "turn-completed" }] },
+    { idle: true },
+    { call: ["chat:git-note", [chat(1), "Created a pull request"]] },
+    { call: ["chat:git-note", [chat(99), "Nobody reads this"]] },
+    { call: ["chat:git-note", [chat(1), 7]] },
+    { call: ["chat:git-note", [`${path.join(alpha, "nope")}#1`, "Elsewhere"]] },
+    { state: true },
+    { call: ["chat:archive-subagent", [alpha, 4, "sa-done", true]] },
+    { call: ["chat:archive-subagent", [alpha, 4, "sa-done", true]] },
+    { call: ["chat:archive-subagent", [alpha, 4, "sa-run", "yes"]] },
+    { call: ["chat:archive-subagent", [alpha, 4, "missing", true]] },
+    { call: ["chat:archive-subagent", [alpha, 1, "sa-done", true]] },
+    { call: ["chat:archive-subagent", [alpha, 99, "sa-done", true]] },
+    { call: ["chat:archive-subagent", [path.join(alpha, "nope"), 4, "sa-done", true]] },
+    { state: true },
+    { call: ["chat:archive-subagent", [alpha, 4, "sa-done", false]] },
+    { call: ["chat:patch", [alpha, 1, { title: "Renamed" }]] },
+    { call: ["chat:patch", [alpha, 1, { title: "Renamed" }]] },
+    { call: ["chat:patch", [alpha, 1, { unread: true }]] },
+    { call: ["chat:patch", [alpha, 1, { kept: true }]] },
+    { call: ["chat:patch", [alpha, 1, { suggestion: null, nonsense: 1 }]] },
+    { call: ["chat:patch", [alpha, 1, {}]] },
+    { call: ["chat:patch", [alpha, 1, null]] },
+    { call: ["chat:patch", [alpha, 99, { title: "Nobody" }]] },
+    { call: ["chat:patch", [path.join(alpha, "nope"), 1, { title: "Elsewhere" }]] },
+    { state: true },
+    { call: ["chat:patch", [alpha, 2, { done: true }]] },
+    { state: true },
+    { call: ["chat:patch", [alpha, 2, { done: false }]] },
+    { call: ["chat:patch", [alpha, 7, { archived: false }]] },
+    { state: true },
+    { call: send(6, "Run then archive", "cm-send-6c"), quiet: true },
+    { call: ["chat:patch", [alpha, 6, { archived: true }]], quiet: true },
+    { idle: true },
+    { state: true },
   ];
 }
 
@@ -267,8 +328,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TIME = /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 function normalize(value, key) {
   if (Array.isArray(value)) return value.map((item) => normalize(item, key === "clientMessageIds" ? "clientMessageId" : undefined));
-  if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
   if (typeof value === "number" && value > 1.7e12 && value < 4.2e12) return "<ms>";
   if (typeof value === "string" && TIME.test(value) && !value.startsWith("2099")) return "<time>";
   if (key === "turnId" && value != null) return "<turn>";
@@ -304,7 +364,7 @@ async function run(layout, client, emit, clock) {
     }
     if (step.until) {
       const until = Date.now() + 10000;
-      while (!step.until((await client.call("state:read", [layout.alpha])).state)) {
+      while (!step.until((await client.call("state:read", [layout.alpha])).state, (await client.call("chat:runs", [])).runs)) {
         assert(Date.now() < until, `the state never showed ${step.until}`);
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
@@ -350,6 +410,7 @@ async function nodeRun(layout, out) {
   const ticks = [];
   let started = 0;
   const createSession = (provider, options) => {
+    const answered = new Set();
     const session = {
       provider,
       options,
@@ -366,6 +427,11 @@ async function nodeRun(layout, out) {
         options.emit({ type: "turn-cancelled" });
       },
       async setPermissionMode() {},
+      async answerQuestion(requestId) {
+        if (answered.has(requestId)) return false;
+        answered.add(requestId);
+        return true;
+      },
       async close() {
         session.closed = true;
       },
@@ -399,19 +465,24 @@ async function nodeRun(layout, out) {
   });
   const client = await connect({ dataDir: layout.dataDir });
   try {
-    const cases = await run(layout, client, async (chatId, event) => {
-      const live = () => sessions.findLast((item) => !item.closed && item.turnActive && item.options.env?.[OWNER_VARIABLE] === browserOwnerToken(chatId));
-      const until = Date.now() + 10000;
-      while (!live()) {
-        assert(Date.now() < until, `no running agent session for ${chatId}`);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      const session = live();
-      if (/^turn-(completed|failed|cancelled)$/.test(event.type)) session.turnActive = false;
-      session.options.emit(event);
-    }, async () => {
-      for (const tick of ticks) tick();
-    });
+    const cases = await run(
+      layout,
+      client,
+      async (chatId, event) => {
+        const live = () => sessions.findLast((item) => !item.closed && item.turnActive && item.options.env?.[OWNER_VARIABLE] === browserOwnerToken(chatId));
+        const until = Date.now() + 10000;
+        while (!live()) {
+          assert(Date.now() < until, `no running agent session for ${chatId}`);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        const session = live();
+        if (/^turn-(completed|failed|cancelled)$/.test(event.type)) session.turnActive = false;
+        session.options.emit(event);
+      },
+      async () => {
+        for (const tick of ticks) tick();
+      },
+    );
     fs.writeFileSync(out, JSON.stringify(cases, null, 2));
   } finally {
     client.close();
@@ -460,21 +531,45 @@ function compare(aFile, bFile) {
     console.error(JSON.stringify(differences, null, 2));
     process.exitCode = 1;
   }
-  console.log(JSON.stringify({ cases: a.length, calls: a.filter((item) => item.method).length, states: a.filter((item) => item.state).length, events, differences: differences.length }));
+  console.log(
+    JSON.stringify({
+      cases: a.length,
+      calls: a.filter((item) => item.method).length,
+      states: a.filter((item) => item.state).length,
+      events,
+      differences: differences.length,
+    }),
+  );
 }
 
 async function rollback(layout, out) {
   const env = { PATH: process.env.PATH, HOME: layout.home, GIT_CONFIG_NOSYSTEM: "1" };
   const child = spawn(
     process.execPath,
-    [path.join(repo, "apps/daemon/src/cli.cjs"), "serve", "--data-dir", layout.dataDir, "--app-version", "cp4b-rollback", "--cwd", "/", "--chats-home", layout.chatsHome, "--worktree-root", layout.worktreeRoot],
+    [
+      path.join(repo, "apps/daemon/src/cli.cjs"),
+      "serve",
+      "--data-dir",
+      layout.dataDir,
+      "--app-version",
+      "cp4b-rollback",
+      "--cwd",
+      "/",
+      "--chats-home",
+      layout.chatsHome,
+      "--worktree-root",
+      layout.worktreeRoot,
+    ],
     { env, stdio: ["ignore", "pipe", "pipe"] },
   );
   const exited = once(child, "exit");
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr = (stderr + chunk).slice(-8192)));
   const lines = readline.createInterface({ input: child.stdout });
-  const ready = await Promise.race([once(lines, "line").then(([line]) => JSON.parse(line)), exited.then(([code]) => Promise.reject(new Error(`Node exited ${code}: ${stderr}`)))]);
+  const ready = await Promise.race([
+    once(lines, "line").then(([line]) => JSON.parse(line)),
+    exited.then(([code]) => Promise.reject(new Error(`Node exited ${code}: ${stderr}`))),
+  ]);
   assert.equal(ready.status, "ready");
   const { connect } = require(path.join(repo, "apps/daemon/src/client.cjs"));
   const client = await connect({ dataDir: layout.dataDir });

@@ -95,7 +95,7 @@ async function stop(row) {
   await edit({ pinned: false, pin_order: 0 });
   // Actual Node handler oracle, including host-stamped done_at and hidden-Run semantics.
   const { spawnSync } = require("node:child_process");
-  const oracle = spawnSync(process.execPath, [path.join(__dirname, "../fixtures/chat-patch-node.cjs")], {
+  const oracle = spawnSync(process.execPath, [path.join(__dirname, "../../rust-owner/tests/chat-patch-node.cjs")], {
     input: JSON.stringify({ scope: row.project, state: original, operations }),
     encoding: "utf8",
   });

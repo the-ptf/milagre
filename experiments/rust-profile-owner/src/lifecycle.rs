@@ -426,10 +426,11 @@ impl Profile {
         });
         self.publish_chat_notices(core, publication)?;
         let state = core.host.states.whole_state(path).map_err(store)?;
-        let version = Self::chat_version(core, path, &state);
-        publication.emit(
+        let numbered = Self::numbered(core, path, &state);
+        publication.emit_state(
             "project:state",
-            json!({"path": path, "state": state, "version": version, "epoch": self.epoch}),
+            json!({"path": path, "state": state, "version": numbered.version, "epoch": self.epoch}),
+            numbered.published(&self.epoch),
         )?;
         Ok(())
     }
