@@ -184,14 +184,22 @@ impl GitReader {
             ),
             None => 0,
         };
-        let gh_message = if origin && branch.is_some() && !on_base {
-            Some(GITHUB_UNAVAILABLE)
-        } else {
-            None
-        };
-        Ok(
-            json!({"isRepo":true,"branch":branch,"base":resolved.name,"hasChanges":!files.is_empty(),"files":files,"unpushed":unpushed,"ahead":ahead,
-            "hasOrigin":origin,"remotes":remotes.len(),"prRepo":null,"onBase":on_base,"commitBlocked":blocked,"ghReady":false,"ghMessage":gh_message,"pr":null}),
-        )
+        let mut changes = json!({"isRepo":true,"branch":branch,"base":resolved.name,"files":files,"hasChanges":!files.is_empty(),"unpushed":unpushed,"ahead":ahead,
+            "hasOrigin":origin,"remotes":remotes.len(),"prRepo":null,"onBase":on_base,"commitBlocked":blocked,"ghReady":false,"ghMessage":null,"pr":null});
+        if origin && branch.is_some() && !on_base {
+            match &self.github {
+                None => changes["ghMessage"] = json!(GITHUB_UNAVAILABLE),
+                Some(program) => {
+                    let found = self.pull_request(program, cwd).await;
+                    if found["ghReady"] == true && remotes.len() > 1 {
+                        changes["prRepo"] = json!(self.default_repository(program, cwd).await);
+                    }
+                    let fields = changes.as_object_mut().unwrap();
+                    fields.shift_remove("pr");
+                    fields.extend(found);
+                }
+            }
+        }
+        Ok(changes)
     }
 }

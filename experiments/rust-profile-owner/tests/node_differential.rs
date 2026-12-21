@@ -52,8 +52,19 @@ fn node(args: &[&str]) -> String {
 }
 
 fn owner_command(layout: &Layout) -> Command {
+    let home = layout.root.parent().unwrap().join("home");
+    std::fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(OWNER);
+    for name in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_CONFIG_DIR",
+        "XDG_CONFIG_HOME",
+    ] {
+        command.env_remove(name);
+    }
     command
+        .env("HOME", home)
         .args(["serve", "--data-dir"])
         .arg(&layout.data_dir)
         .args(["--app-version", "0.0.0-test", "--cwd", "/", "--chats-home"])

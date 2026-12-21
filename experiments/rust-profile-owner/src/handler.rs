@@ -169,6 +169,7 @@ pub struct Profile {
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
     checkpoints: Arc<crate::checkpoint_queue::Queue>,
     diffs: diffs::Diffs,
+    git_readers: git_reads::Readers,
     agent_models: std::sync::OnceLock<AgentModels>,
     advisor_records: crate::settings::Files,
 }
@@ -233,6 +234,7 @@ impl Profile {
         Ok(Self {
             titles: Default::default(),
             diffs: Default::default(),
+            git_readers: Default::default(),
             agent_models: Default::default(),
             advisor_records,
             checkpoints: checkpoint_handler::new_store(&data_dir),
@@ -855,6 +857,7 @@ impl Handler for Profile {
             .iter()
             .chain(crate::settings::METHODS)
             .chain(crate::keybindings::METHODS)
+            .chain(git_reads::METHODS)
             .chain(&[
                 "app:version",
                 "project:set-hidden",
@@ -921,6 +924,9 @@ impl Handler for Profile {
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
         if let Some(models) = self.agent_models.get().filter(|_| method == "agent:models") {
             return self.list_agent_models(models.clone(), args.first());
+        }
+        if git_reads::METHODS.contains(&method) {
+            return self.git_read(method, args);
         }
         let chats = locked(&self.core).chats_enabled;
         if chats && method == "worktree:refresh-diffs" {
@@ -1249,6 +1255,8 @@ mod chat_handler;
 mod checkpoint_handler;
 #[path = "diffs.rs"]
 mod diffs;
+#[path = "git_reads.rs"]
+mod git_reads;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "limits.rs"]

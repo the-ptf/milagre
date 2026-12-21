@@ -2,6 +2,7 @@
 //! Roots are explicit Worktree admissions, not a general filesystem capability.
 mod changes;
 mod diff;
+mod github;
 mod history;
 #[cfg(unix)]
 pub mod isolated;
@@ -41,6 +42,7 @@ const PATHSPEC: &[&str] = &["--", ".", ":(exclude).milagre"];
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 pub struct GitReader {
+    github: Option<PathBuf>,
     roots: Vec<PathBuf>,
     git: Runner,
     catalogs: AsyncMutex<VecDeque<Catalog>>,
@@ -140,6 +142,7 @@ impl GitReader {
             }
         }
         Ok(Self {
+            github: None,
             roots: canonical,
             git: Runner::default(),
             catalogs: AsyncMutex::new(VecDeque::new()),

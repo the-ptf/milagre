@@ -247,7 +247,7 @@ impl GitReader {
             files.extend(extra);
         }
         files.truncate(FILE_LIMIT);
-        let mut result = json!({"isRepo":true,"base":resolved.name,"files":files});
+        let mut result = json!({"isRepo":true,"base":resolved.name});
         if let Some(commit) = args.get("commit").filter(|v| !v.is_null()) {
             result["commit"] = commit.clone();
             result["commitParent"] = json!(resolved.parent);
@@ -255,6 +255,7 @@ impl GitReader {
         if truncated {
             result["truncated"] = json!(true);
         }
+        result["files"] = json!(files);
         Ok(result)
     }
 

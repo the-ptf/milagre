@@ -21,6 +21,7 @@ milagre-owner-store = { path = "../rust-owner" }
 milagre-tools = { path = "../rust-tools" }
 milagre-owner-wire = { path = "../rust-owner-wire" }
 milagre-registry = { path = "../rust-registry" }
+milagre-git-read = { path = "../rust-git" }
 milagre-rust-runtime = { path = "../rust-runtime", features = ["profile-providers"], optional = true }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"

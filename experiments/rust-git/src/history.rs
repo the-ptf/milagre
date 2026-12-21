@@ -163,9 +163,9 @@ impl GitReader {
             "the project default"
         });
         let mut result = json!({"isRepo":true,"branch":branch,"head":head,"base":resolved.name,"comparisonRef":resolved.reference,
-            "branchesVersion":catalog.version,"baseMissing":!base_exists,"automatic":automatic_value,"projectDefault":project_default.value(),"suggested":suggested,"commits":[],"hasMore":false,"total":0});
-        if string(args, "branchesVersion") != Some(catalog.version.as_str()) {
-            result["branches"] = json!(catalog.branches);
+            "branches":catalog.branches,"branchesVersion":catalog.version,"baseMissing":!base_exists,"automatic":automatic_value,"projectDefault":project_default.value(),"suggested":suggested,"commits":[],"hasMore":false,"total":0});
+        if string(args, "branchesVersion") == Some(catalog.version.as_str()) {
+            result.as_object_mut().unwrap().shift_remove("branches");
         }
         if head.is_none() {
             return Ok(result);

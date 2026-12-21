@@ -34,7 +34,15 @@ async fn production_node_conformance_in_disposable_repositories() {
         })
         .collect();
     let cases = fixture["cases"].as_array().unwrap();
+    let mut reordered = Vec::new();
     for case in cases {
+        let github = case["gh"].as_str().unwrap_or("/nonexistent/gh");
+        let asking = GitReader::new(roots.clone()).unwrap().with_github(github);
+        let reader = if case["method"] == "git:changes" {
+            &asking
+        } else {
+            &reader
+        };
         let result = reader
             .call(case["method"].as_str().unwrap(), case["args"].clone())
             .await;
@@ -45,14 +53,19 @@ async fn production_node_conformance_in_disposable_repositories() {
                 assert_eq!(actual.message, error.as_str().unwrap(), "{}", case["name"]);
             }
         } else {
-            assert_eq!(
-                result.unwrap_or_else(|error| panic!("{}: {error}", case["name"])),
-                case["expected"],
-                "{}",
-                case["name"]
-            );
+            let result = result.unwrap_or_else(|error| panic!("{}: {error}", case["name"]));
+            assert_eq!(result, case["expected"], "{}", case["name"]);
+            let (rust, node) = (result.to_string(), case["expected"].to_string());
+            if rust != node {
+                reordered.push(format!("{}: {rust}\n{node}", case["name"]));
+            }
         }
     }
+    assert!(
+        reordered.is_empty(),
+        "key order: {}",
+        reordered.join("\n\n")
+    );
     eprintln!(
         "{} production Node response comparisons passed",
         cases.len()

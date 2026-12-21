@@ -121,6 +121,18 @@ async function setup() {
     });
   git("init", "-q", "-b", "main", layout.beta);
   git("-C", layout.beta, "commit", "-q", "--allow-empty", "-m", "init");
+  const beta = (name, text) => fs.writeFileSync(path.join(layout.beta, name), text);
+  beta("notes é.txt", "one\ntwo\nthree\n");
+  beta("gone.txt", "to delete\n");
+  git("-C", layout.beta, "add", ".");
+  git("-C", layout.beta, "commit", "-q", "-m", "Add notes");
+  git("-C", layout.beta, "checkout", "-q", "-b", "topic");
+  beta("topic.txt", "topic\n");
+  git("-C", layout.beta, "add", "topic.txt");
+  git("-C", layout.beta, "commit", "-q", "-m", "Add topic");
+  beta("notes é.txt", "one\n2\nthree\n");
+  beta("new.txt", "untracked\n");
+  fs.rmSync(path.join(layout.beta, "gone.txt"));
   // project:known and project:recent carry each Git Project's origin.
   git("-C", layout.beta, "remote", "add", "origin", "git@github.com:Example/Beta.git");
   git("init", "-q", "-b", "main", layout.delta);
@@ -278,6 +290,21 @@ async function record(client) {
   }
   await add("project:open", []);
   await add("project:current", []);
+  // Git reads in an open Project's folder, a plain folder and folders that aren't a Project's.
+  const topic = execFileSync("git", ["-C", beta, "rev-parse", "HEAD"], { env: cleanEnv(), encoding: "utf8" }).trim();
+  for (const cwd of [beta, delta, alpha, nested, path.join(beta, "missing"), "relative", null]) {
+    await add("git:changes", [{ cwd }]);
+    await add("git:history", [{ cwd }]);
+    await add("git:diff-files", [{ cwd }]);
+  }
+  for (const request of [{ base: "main" }, { base: "nope" }, { mode: "committed", base: "main" }, { mode: "commit", commit: topic }, { mode: "uncommitted" }]) {
+    await add("git:changes", [{ cwd: beta, ...request }]);
+    await add("git:history", [{ cwd: beta, ...request, limit: 1 }]);
+    await add("git:diff-files", [{ cwd: beta, ...request }]);
+    for (const file of ["notes é.txt", "topic.txt", "gone.txt", "../outside"]) await add("git:diff-file", [{ cwd: beta, ...request, path: file }]);
+    await add("git:diff-file", [{ cwd: beta, ...request, path: "new.txt", untracked: true }]);
+  }
+  await add("git:changes", []);
   await add("project:set-hidden", [beta, true]);
   await add("project:recent", []);
   const snapshot = await client.call("daemon:snapshot", []);
@@ -391,6 +418,10 @@ async function main() {
         "daemon:state-patches",
         "daemon:status",
         "daemon:stop",
+        "git:changes",
+        "git:diff-file",
+        "git:diff-files",
+        "git:history",
         "project:current",
         "project:known",
         "project:open",

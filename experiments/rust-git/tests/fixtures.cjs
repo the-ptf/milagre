@@ -49,26 +49,62 @@ function repo(name, born = true) {
   }
   return cwd;
 }
-async function record(name, cwd, method, args = {}, oracle) {
+const NO_GH = "/nonexistent/milagre-fixture-gh";
+async function record(name, cwd, method, args = {}, oracle, gh = NO_GH) {
   const request = { cwd, ...args };
   const diff = oracle || createGitDiff({ env });
   let expected;
   try {
     if (method === "git:changes") {
-      // A nonexistent executable is intentional: fixture reads never call GitHub.
-      expected = await createGitActions({ env, gh: "/nonexistent/milagre-fixture-gh" }).readChanges(request);
-      if (expected.hasOrigin && expected.branch && !expected.onBase) {
-        expected.ghMessage = "GitHub PR lookup is not available in the read-only Rust Git adapter.";
-        delete expected.ghCode; // Deliberate unported adapter, not a missing installed gh binary.
-      }
+      // A nonexistent executable or a script of canned answers: fixture reads never call GitHub.
+      expected = await createGitActions({ env, gh }).readChanges(request);
     } else expected = await diff[{ "git:diff-files": "listDiffFiles", "git:diff-file": "readDiffFile", "git:history": "history" }[method]](request);
-    cases.push({ name, method, args: request, expected });
+    cases.push({ name, method, args: request, gh, expected });
     return expected;
   } catch (error) {
     cases.push({ name, method, args: request, error: error.message });
   }
 }
+async function pullRequests() {
+  const topic = (name) => {
+    const cwd = repo(name);
+    git(cwd, "remote", "add", "origin", "https://example.invalid/o/r.git");
+    git(cwd, "checkout", "-b", "topic");
+    return cwd;
+  };
+  const one = topic("pull requests");
+  const several = topic("several remotes");
+  git(several, "remote", "add", "fork", "https://example.invalid/me/r.git");
+  const answer = (code, stdout = "", stderr = "") => `cat <<'OUT'\n${stdout}\nOUT\ncat >&2 <<'ERR'\n${stderr}\nERR\nexit ${code}\n`;
+  const ask = async (name, view, fallback = answer(1), cwd = one) => {
+    const gh = path.join(cwd, ".git", `gh ${name}`);
+    fs.writeFileSync(gh, `#!/bin/sh\nif [ "$*" = "repo set-default --view" ]; then\n${fallback}fi\n[ "$*" = "pr view --json url,state" ] || exit 9\n${view}`, {
+      mode: 0o755,
+    });
+    await record(`gh ${name}`, cwd, "git:changes", {}, undefined, gh);
+  };
+  const url = "https://example.invalid/o/r/pull/42";
+  await ask("open", answer(0, JSON.stringify({ url, state: "OPEN" })));
+  await ask("open elsewhere", answer(0, JSON.stringify({ url: "https://example.invalid/pull/x/pull/7/files", state: "open" })));
+  await ask("open without a number", answer(0, JSON.stringify({ url: "https://example.invalid/o/r", state: "OPEN" })));
+  await ask("merged", answer(0, JSON.stringify({ url, state: "MERGED" })));
+  await ask("unreadable", answer(0, "not json"));
+  await ask("none", answer(1, "", 'no pull requests found for branch "topic"'));
+  await ask("none open", answer(1, "", "No open pull request found"));
+  await ask("signed out", answer(4));
+  await ask("signed out text", answer(1, "", "To get started with GitHub CLI, please run:  gh auth login"));
+  await ask("failure", answer(1, "", "HTTP 502: Bad Gateway"));
+  await ask("long failure", answer(1, "", `start ${"é😀".repeat(400)} end`));
+  await ask("silent failure", "exit 1\n");
+  await ask("printed failure", "echo ' only out '\nexit 1\n");
+  const open = answer(0, JSON.stringify({ url, state: "OPEN" }));
+  await ask("default repository", open, answer(0, " o/r.name \nmore"), several);
+  await ask("no default repository", open, answer(0, ""), several);
+  await ask("odd default repository", open, answer(0, "o/r/s"), several);
+  await ask("failed default repository", open, answer(1, "o/r"), several);
+}
 async function main() {
+  await pullRequests();
   const dirty = repo("dirty files");
   write(dirty, "README.md", "one\nTWO\nthree\nfour\n");
   fs.unlinkSync(path.join(dirty, "gone.txt"));

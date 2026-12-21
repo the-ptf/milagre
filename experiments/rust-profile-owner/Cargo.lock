@@ -1203,6 +1203,7 @@ dependencies = [
  "hex",
  "libc",
  "milagre-daemon-client",
+ "milagre-git-read",
  "milagre-owner-store",
  "milagre-owner-wire",
  "milagre-registry",
