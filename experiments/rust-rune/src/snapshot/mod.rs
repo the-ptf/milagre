@@ -264,6 +264,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-fleet-join", crate::settings::fleet::scenes::join),
     ("settings-fleet-access", crate::settings::fleet::scenes::access),
     ("settings-fleet-leave", crate::settings::fleet::scenes::leave),
+    ("settings-fleet-list", crate::settings::fleet::scenes::list),
+    ("settings-fleet-popover", crate::settings::fleet::scenes::popover),
     ("settings-fleet-direct", crate::settings::fleet::scenes::direct),
     ("settings-fleet-prompt", crate::settings::fleet::scenes::prompt),
     ("settings-fleet-answered", crate::settings::fleet::scenes::answered),

@@ -75,6 +75,7 @@ pub struct Cards {
     flashing: String,
     focus: String,
     seen_flash: u32,
+    pub zoom: Option<f32>,
 }
 
 impl State {

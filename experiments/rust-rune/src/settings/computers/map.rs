@@ -20,7 +20,7 @@ const CARD: (f32, f32) = (240.0, 64.0);
 const COLUMN_GAP: f32 = 168.0;
 const ROW_GAP: f32 = 16.0;
 const PADDING: f32 = 40.0;
-const PILL_AT: f32 = 0.62;
+pub(crate) const PILL_AT: f32 = 0.62;
 pub const ZOOM_MIN: f32 = 0.25;
 pub const ZOOM_MAX: f32 = 2.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -264,7 +264,7 @@ pub fn icon(kind: Kind) -> &'static rune::Icon {
     }
 }
 
-fn sample(from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
+pub(crate) fn sample(from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
     (0..=32).map(|i| curve_point(from, to, i as f32 / 32.0)).collect()
 }
 
@@ -295,7 +295,7 @@ fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     dashes
 }
 
-fn arrowhead(tip: [f32; 2], toward: [f32; 2]) -> Vec<[f32; 2]> {
+pub(crate) fn arrowhead(tip: [f32; 2], toward: [f32; 2]) -> Vec<[f32; 2]> {
     let (dx, dy) = (tip[0] - toward[0], tip[1] - toward[1]);
     let length = (dx * dx + dy * dy).sqrt().max(0.001);
     let (ux, uy) = (dx / length, dy / length);
@@ -329,7 +329,7 @@ fn lines(look: Look, layout: &Layout, faded: &dyn Fn(&Machine) -> bool) -> Shape
     shape
 }
 
-fn tile(look: Look, kind: Kind, state: Option<LineState>, hub: bool) -> El {
+pub(crate) fn tile(look: Look, kind: Kind, state: Option<LineState>, hub: bool) -> El {
     let t = look.t;
     let dot = state.map(|state| {
         el().size(10.0, 10.0)
@@ -346,7 +346,7 @@ fn tile(look: Look, kind: Kind, state: Option<LineState>, hub: bool) -> El {
         .children(dot)
 }
 
-fn names(look: Look, name: &str, detail: &str) -> El {
+pub(crate) fn names(look: Look, name: &str, detail: &str) -> El {
     let _t = look.t;
     col()
         .grow(1.0)
@@ -356,7 +356,7 @@ fn names(look: Look, name: &str, detail: &str) -> El {
         .child(text(detail.to_string()).hint11(look).truncate())
 }
 
-fn dot_tile() -> Pixels {
+pub(crate) fn dot_tile() -> Pixels {
     let side = 40;
     let mut rgba = vec![0u8; side * side * 4];
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
@@ -367,7 +367,7 @@ fn dot_tile() -> Pixels {
 }
 
 thread_local! {
-    static DOTS: Pixels = dot_tile();
+    pub(crate) static DOTS: Pixels = dot_tile();
 }
 
 fn legend(look: Look) -> El {

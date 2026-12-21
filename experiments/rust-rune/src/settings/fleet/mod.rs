@@ -13,6 +13,7 @@
 pub mod actions;
 pub mod dialogs;
 pub mod machines;
+pub mod map;
 pub mod page;
 pub mod parts;
 pub mod requests;

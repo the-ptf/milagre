@@ -78,3 +78,17 @@ pub fn answered(s: &mut State) {
         s.fleet_refresh();
     }
 }
+
+pub fn list(s: &mut State) {
+    open(s, "requests");
+    s.settings_change(|store| store.computers_view = "list".into());
+}
+
+pub fn map_ghosts(s: &mut State) {
+    open(s, "none");
+}
+
+pub fn popover(s: &mut State) {
+    open(s, "member");
+    s.settings.surfaces.open("settings/fleet/map/member:fixture-member-harbor");
+}

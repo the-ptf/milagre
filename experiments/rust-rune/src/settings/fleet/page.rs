@@ -18,6 +18,7 @@ use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, TEXT_12, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
+use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::popover::popover;
 use crate::ui::overlay::{Layer, Spot};
 
@@ -368,7 +369,21 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let member = membership.member();
     let error = if fleet.page.action_error.is_empty() { fleet.error.clone() } else { fleet.page.action_error.clone() };
     let mut out = col().key(format!("settings/fleet/{}", membership.status())).w_full().child(header(look, s));
-    out = out.child(col().w_full().mt(20.0).child(devices(look, s, layer)));
+    let list = member.is_some() && s.settings.store.computers_view == "list";
+    if member.is_some() {
+        let picker = segmented(
+            look,
+            "settings/fleet/view",
+            "View",
+            &["Map", "List"],
+            usize::from(list),
+            SegmentSize::Small,
+            |s: &mut State, i, _| s.computers_set_view(i == 1),
+        );
+        out = out.child(row().w_full().mt(20.0).mb(8.0).justify_end().child(picker));
+    }
+    let shown = if list { devices(look, s, layer) } else { super::map::view(look, s, layer) };
+    out = out.child(col().w_full().mt(if member.is_some() { 0.0 } else { 20.0 }).child(shown));
     if !error.is_empty() {
         out = out.child(text(error).key("settings/fleet/error").error12(look).mt(12.0).role("alert").w_full().wrap());
     }

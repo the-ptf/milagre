@@ -487,3 +487,11 @@ impl State {
         }
     }
 }
+
+impl State {
+    /// A ghost on the map: Add a device once in a fleet, Join otherwise.
+    pub fn fleet_add_or_join(&mut self) {
+        let member = self.settings.pages.fleet.membership().member().is_some();
+        self.fleet_open(if member { Dialog::Add } else { Dialog::Join });
+    }
+}

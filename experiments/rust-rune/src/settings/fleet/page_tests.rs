@@ -38,7 +38,7 @@ fn a_member_sees_the_devices_the_chip_and_the_fleet_card_and_the_nav_replaces_ph
     let (rt, _) = page("member");
     assert!(rt.find("settings/fleet/role").is_some());
     assert!(rt.find("settings/fleet/card").is_some());
-    assert!(rt.find("settings/fleet/device/member:fixture-member-harbor").is_some());
+    assert!(rt.find("settings/fleet/map/member:fixture-member-harbor").is_some());
     assert!(rt.find("settings/nav/fleet").is_some());
     assert!(rt.find("settings/nav/devices").is_none(), "Phone & sharing is replaced");
     assert!(rt.find("settings/nav/this-mac").is_none(), "This Mac is replaced");
@@ -224,4 +224,36 @@ fn phones_waiting_for_allow_get_cards_and_a_dialog_while_fleet_is_off() {
     }
     assert!(rt.find("settings/fleet/prompt").is_some());
     assert!(rt.find("settings/fleet/prompt-code").is_some());
+}
+
+#[test]
+fn the_map_draws_the_related_devices_ghosts_before_a_fleet_and_a_card_opens_its_actions() {
+    let (mut rt, _) = page("member");
+    assert!(rt.find("settings/fleet/map/hub").is_some());
+    assert!(rt.find("settings/fleet/map/member:fixture-member-harbor").is_some());
+    assert!(
+        rt.find("settings/fleet/map/member:fixture-member-ipad").is_none(),
+        "a device that doesn't reach this computer isn't on the map"
+    );
+    let (x, y) = rt.find("settings/fleet/map/member:fixture-member-harbor").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0);
+    redraw(&mut rt);
+    assert!(rt.find("settings/fleet/access/member:fixture-member-harbor").is_some(), "Change access is offered to an admin");
+    assert!(rt.find("settings/fleet/remove/member:fixture-member-harbor").is_some());
+
+    let (rt, _) = page("none");
+    assert!(rt.find("settings/fleet/map/ghost:phone").is_some());
+    assert!(rt.find("settings/fleet/map/search").is_none());
+}
+
+#[test]
+fn the_list_view_is_the_other_half_of_the_switch() {
+    let (mut rt, _) = page("member");
+    assert!(rt.find("settings/fleet/devices").is_none());
+    press(&mut rt, "settings/fleet/view/1");
+    redraw(&mut rt);
+    assert!(rt.find("settings/fleet/devices").is_some());
+    assert!(rt.find("settings/fleet/map").is_none());
 }
