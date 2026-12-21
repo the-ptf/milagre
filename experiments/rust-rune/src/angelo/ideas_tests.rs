@@ -135,6 +135,43 @@ fn angelos_own_question_sits_in_the_conversation_and_an_option_or_other_answers_
     assert!(rt.find("angelo/asked/t-ask").is_none(), "it leaves once answered");
 }
 
+fn type_digit(rt: &mut Runtime<State>, digit: &str) {
+    rt.key(rune::KeyEvent { key: rune::Key::Text(digit.into()), mods: rune::Mods::default() });
+    rt.frame(5.0);
+}
+
+#[test]
+fn number_keys_pick_the_option_and_the_number_after_the_last_focuses_other() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert!(rt.accessibility_action("angelo/asked/t-ask/option/0", rune::accesskit::Action::Focus, None));
+    rt.frame(3.0);
+    type_digit(&mut rt, "3");
+    assert!(fixture.settings_host().calls_of("orchestrator:task:answer").is_empty(), "the other field takes focus first");
+    assert!(rt.state.angelo.asked_busy.is_empty());
+    type_digit(&mut rt, "7");
+    assert!(fixture.settings_host().calls_of("orchestrator:task:answer").is_empty(), "a number past Other does nothing");
+    assert!(rt.accessibility_action("angelo/asked/t-ask/option/0", rune::accesskit::Action::Focus, None));
+    rt.frame(6.0);
+    let option =
+        rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-ask").and_then(|task| task.question.clone()).unwrap().options[1]
+            .label
+            .clone();
+    type_digit(&mut rt, "2");
+    assert_eq!(fixture.settings_host().calls_of("orchestrator:task:answer").last().unwrap().args, json!(["t-ask", option]));
+}
+
+#[test]
+fn showing_a_question_returns_to_the_conversation() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, _| s.angelo_show_view(super::View::Board));
+    rt.update(|s, _| s.angelo_show_question("t-ask"));
+    rt.frame(3.0);
+    assert_eq!(rt.state.angelo.shown_view(), super::View::Chat);
+    assert!(rt.find("angelo/asked/t-ask").is_some());
+}
+
 #[test]
 fn other_sends_the_typed_answer() {
     let fixture = FixtureSource::new();

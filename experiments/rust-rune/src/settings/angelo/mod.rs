@@ -394,6 +394,14 @@ pub(super) fn sidebar(look: Look, s: &State) -> El {
             check(
                 look,
                 s,
+                "Open Today links on GitHub",
+                Some("Open pull requests and GitHub issues in your default browser"),
+                angelo.flag("todayOpenOnGithub"),
+                |s, on| save(s, json!({ "todayOpenOnGithub": on })),
+            ),
+            check(
+                look,
+                s,
                 "Show the board",
                 Some("Adds a Chat and Board switch to Angelo's page"),
                 !angelo.flag("boardHidden"),

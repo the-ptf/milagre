@@ -20,7 +20,7 @@ use super::tasks::{Card, Column};
 use crate::app::State;
 use crate::data::{LOCAL, Outcome, SentAnswer};
 use crate::logic::prs::list::{PrList, PrRow};
-use crate::logic::usage::time::{SystemZone, Zone};
+use crate::logic::usage::time::{DAY, SystemZone, Zone};
 
 pub use view::view;
 
@@ -30,6 +30,15 @@ const OPEN: &str = "angelo/today/open";
 const MERGED: &str = "angelo/today/merged";
 const LINEAR: &str = "angelo/today/linear";
 const ROUTINES: &str = "angelo/today/routines";
+
+/// Which reads failed the last time they ran.
+#[derive(Clone, Copy, Debug, Default)]
+struct Failed {
+    pull_requests: bool,
+    linear: bool,
+    github: bool,
+    routines: bool,
+}
 
 /// Where one row's button stands (`TodayActionButton`'s stage).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +70,7 @@ pub struct Today {
     github: HashMap<String, Vec<Github>>,
     routines: Vec<Routine>,
     stages: HashMap<String, Stage>,
+    failed: Failed,
     pushes: u64,
     read: bool,
 }
@@ -149,9 +159,17 @@ impl State {
     pub fn today_read(&mut self) {
         self.angelo.today.pushes = self.source.topic("pull-requests:changed");
         self.angelo.today.read = true;
+        let since = self.angelo.now() - self.angelo.now().rem_euclid(DAY);
         for (state, slot) in [("open", OPEN), ("merged", MERGED)] {
-            self.settings_request(slot, LOCAL, "pull-requests:list", json!([{ "state": state }]), move |s, answer| {
-                let Ok(value) = answer else { return };
+            let request = if state == "merged" { json!({ "state": state, "updatedSince": since }) } else { json!({ "state": state }) };
+            self.settings_request(slot, LOCAL, "pull-requests:list", json!([request]), move |s, answer| {
+                let Ok(value) = answer else {
+                    s.angelo.today.failed.pull_requests = true;
+                    return;
+                };
+                if state == "open" {
+                    s.angelo.today.failed.pull_requests = false;
+                }
                 let rows = PrList::parse(&value, LOCAL).items;
                 if state == "open" {
                     s.angelo.today.open = rows;
@@ -161,7 +179,11 @@ impl State {
             });
         }
         self.settings_request(LINEAR, LOCAL, "linear:issues", json!([{ "query": "", "fresh": false }]), |s, answer| {
-            let Some((issues, workspaces, workspace)) = answer.ok().and_then(|value| logic::linear_answer(&value)) else { return };
+            let Some((issues, workspaces, workspace)) = answer.ok().and_then(|value| logic::linear_answer(&value)) else {
+                s.angelo.today.failed.linear = true;
+                return;
+            };
+            s.angelo.today.failed.linear = false;
             let others: Vec<String> = workspaces.into_iter().filter(|id| *id != workspace).collect();
             let mut order = vec![workspace.clone()];
             order.extend(others.iter().cloned());
@@ -171,24 +193,74 @@ impl State {
             for id in others {
                 let request = json!([{ "query": "", "fresh": false, "workspace": id }]);
                 s.settings_request(format!("{LINEAR}/{id}"), LOCAL, "linear:issues", request, move |s, answer| {
-                    if let Some((issues, ..)) = answer.ok().and_then(|value| logic::linear_answer(&value)) {
-                        s.angelo.today.linear.insert(id, issues);
+                    match answer.ok().and_then(|value| logic::linear_answer(&value)) {
+                        Some((issues, ..)) => drop(s.angelo.today.linear.insert(id, issues)),
+                        None => s.angelo.today.failed.linear = true,
                     }
                 });
             }
         });
         for (path, name) in self.angelo.projects.clone() {
             let request = json!([{ "projectPath": path, "query": "assignee:@me", "fresh": false }]);
-            self.settings_request(format!("angelo/today/github/{path}"), LOCAL, "github:issues", request, move |s, answer| {
-                let issues = answer.map(|value| logic::github_answer(&value, &path, Some(&name))).unwrap_or_default();
-                s.angelo.today.github.insert(path, issues);
+            self.settings_request(format!("angelo/today/github/{path}"), LOCAL, "github:issues", request, move |s, answer| match answer {
+                Ok(value) => {
+                    s.angelo.today.failed.github = false;
+                    let issues = logic::github_answer(&value, &path, Some(&name));
+                    s.angelo.today.github.insert(path, issues);
+                }
+                Err(_) => s.angelo.today.failed.github = true,
             });
         }
         self.settings_request(ROUTINES, LOCAL, "routines:list", json!([]), |s, answer| {
-            let Ok(value) = answer else { return };
+            let Ok(value) = answer else {
+                s.angelo.today.failed.routines = true;
+                return;
+            };
+            s.angelo.today.failed.routines = false;
             let list = value["routines"].as_array().or_else(|| value.as_array()).map(Vec::as_slice).unwrap_or_default();
             s.angelo.today.routines = list.iter().filter_map(Routine::parse).collect();
         });
+    }
+
+    fn today_loading(&self) -> logic::Flags {
+        let busy = |slots: &[&str]| slots.iter().any(|slot| self.settings_loading(slot));
+        let github = self.angelo.projects.iter().any(|(path, _)| self.settings_loading(&format!("angelo/today/github/{path}")));
+        let linear = self.settings_loading(LINEAR)
+            || self.angelo.today.linear_order.iter().any(|id| self.settings_loading(&format!("{LINEAR}/{id}")));
+        logic::section_flags(busy(&[OPEN, MERGED]), github, linear, busy(&[ROUTINES]), false)
+    }
+
+    fn today_unavailable(&self) -> logic::Flags {
+        let failed = self.angelo.today.failed;
+        logic::section_flags(
+            failed.pull_requests,
+            failed.github,
+            failed.linear && self.angelo.today.project.is_none(),
+            failed.routines,
+            false,
+        )
+    }
+
+    /// Today's bars: PRs merged today and open Linear issues.
+    pub fn today_activity(&self, sections: &Sections) -> Vec<logic::Bar> {
+        let today = &self.angelo.today;
+        let linear = today.project.is_none().then(|| today.linear().len());
+        logic::activity(&sections.done, linear, today.failed.pull_requests, false, today.failed.linear)
+    }
+
+    /// `open(item)`: a task opens its Chat; a link opens on GitHub when asked, a PR in the Pull requests page, any
+    /// other link in the browser.
+    pub fn today_open(&mut self, task_id: Option<&str>, url: Option<&str>, is_pr: bool, tx: &mut rune::Tx) {
+        let on_github = self.angelo.snapshot.today_open_on_github;
+        match logic::destination(task_id, url, is_pr, on_github) {
+            Some(logic::Destination::Task(id)) => self.today_open_task(&id),
+            Some(logic::Destination::External(url) | logic::Destination::Browser(url)) => drop(tx.open_url(&url)),
+            Some(logic::Destination::PullRequest(url)) => {
+                self.open_pull_requests();
+                self.pull_request_select(&url);
+            }
+            None => {}
+        }
     }
 
     /// The Project filter (`onProject`): the view stays, the filter changes.
@@ -205,7 +277,7 @@ impl State {
     /// else the Board (or the conversation while the Board is hidden).
     pub fn today_open_task(&mut self, id: &str) {
         match self.today_card(id) {
-            Some(card) if card.kind == super::tasks::Kind::Answer => self.today_show_question(id),
+            Some(card) if card.kind == super::tasks::Kind::Answer => self.angelo_show_question(id),
             Some(Card { key: Some(key), .. }) => self.angelo_open_task(&key),
             _ => {
                 let view = if self.angelo.snapshot.board_hidden { super::View::Chat } else { super::View::Board };
@@ -217,17 +289,11 @@ impl State {
     /// `answer`: a question Angelo asked shows in the conversation, any other task's ask opens in the box.
     pub fn today_answer(&mut self, id: &str) {
         if self.today_card(id).is_some_and(|card| card.kind == super::tasks::Kind::Answer) {
-            self.today_show_question(id);
+            self.angelo_show_question(id);
         } else {
             self.angelo_queue_focus(id);
             self.angelo_show_view(super::View::Chat);
         }
-    }
-
-    /// `showTaskQuestion`: the conversation at the question a task asked before starting.
-    pub fn today_show_question(&mut self, id: &str) {
-        self.angelo.question_task = Some(id.to_string());
-        self.angelo_show_view(super::View::Chat);
     }
 
     fn today_fail(&mut self, key: &str, message: &str, error: &str) {
@@ -255,9 +321,9 @@ impl State {
             }
             logic::Action::Answer { task_id } => self.today_answer(&task_id),
             logic::Action::OpenTask { task_id, .. } => self.today_open_task(&task_id),
-            logic::Action::OpenPr { url, .. } => drop(tx.open_url(&url)),
+            logic::Action::OpenPr { url, .. } => self.today_open(None, Some(&url), true, tx),
             logic::Action::Merge { url, number, cwd, head } => {
-                let Some(cwd) = cwd else { return drop(tx.open_url(&url)) };
+                let Some(cwd) = cwd else { return self.today_open(None, Some(&url), true, tx) };
                 if stage.is_none() {
                     self.angelo.today.set_stage(&key, Some(Stage::Confirm));
                     return;

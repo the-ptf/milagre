@@ -1,7 +1,6 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
-use super::Task;
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::LOCAL;
 use crate::data::fixture::{FixtureSource, NOW};

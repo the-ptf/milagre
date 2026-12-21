@@ -128,8 +128,6 @@ pub struct Angelo {
     pub scratch: TextEdit,
     pub quick: Option<quick::Quick>,
     pub today: today::Today,
-    /// The task whose question the conversation scrolls to (`takeTaskQuestion`).
-    pub question_task: Option<String>,
 }
 
 /// The header's View tabs (`View`).

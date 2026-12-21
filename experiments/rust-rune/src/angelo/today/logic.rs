@@ -254,11 +254,27 @@ pub struct Item {
     /// Scheduled, not running now.
     pub idle: bool,
     pub at: Millis,
+    pub project_name: Option<String>,
+    pub is_pr: bool,
 }
 
 impl Item {
     fn new(key: String, project: Option<String>, title: String, meta: String) -> Item {
-        Item { key, project, title, meta, tag: None, url: None, task_id: None, source: None, action: None, idle: false, at: 0 }
+        Item {
+            key,
+            project,
+            title,
+            meta,
+            tag: None,
+            url: None,
+            task_id: None,
+            source: None,
+            action: None,
+            idle: false,
+            at: 0,
+            project_name: None,
+            is_pr: false,
+        }
     }
 
     pub fn openable(&self) -> bool {
@@ -270,6 +286,8 @@ impl Item {
 pub struct Done {
     pub key: String,
     pub project: Option<String>,
+    pub project_name: Option<String>,
+    pub is_pr: bool,
     pub title: String,
     pub task_id: Option<String>,
     pub url: Option<String>,
@@ -324,6 +342,17 @@ fn pr_title(pr: &PrRow) -> String {
 
 fn pr_project_path(pr: &PrRow) -> Option<String> {
     pr.projects.first().map(|project| project.path.clone())
+}
+
+fn pr_project_name(pr: &PrRow) -> Option<String> {
+    pr.projects.first().map(|project| if project.name.is_empty() { pr.repo.clone() } else { project.name.clone() })
+}
+
+fn from_pr(item: &mut Item, pr: &PrRow) {
+    item.project = pr_project_path(pr);
+    item.project_name = pr_project_name(pr);
+    item.url = Some(pr.url.clone());
+    item.is_pr = true;
 }
 
 fn pr_cwd(pr: &PrRow) -> Option<String> {
@@ -397,9 +426,9 @@ fn task_need(task: &Task, now: Millis) -> Item {
 }
 
 fn pull_request_need(pr: &PrRow) -> Option<Item> {
-    let mut item = Item::new(format!("pr:{}", pr.url), pr_project_path(pr), pr_title(pr), String::new());
+    let mut item = Item::new(format!("pr:{}", pr.url), None, pr_title(pr), String::new());
+    from_pr(&mut item, pr);
     item.at = parse_iso_ms(&pr.updated_at).unwrap_or(0);
-    item.url = Some(pr.url.clone());
     let number = format!("#{}", pr.number);
     let (meta, action) = if pr.mergeable == Some(Mergeable::Conflicting) {
         (format!("{number} · has conflicts"), open_pr(pr, "Open"))
@@ -432,6 +461,7 @@ fn queue_items(sources: &Sources, reviews: &[&PrRow]) -> Vec<Item> {
         .map(|issue| {
             let mut item = Item::new(format!("linear:{}", issue.url), None, issue.title.clone(), format!("{} · Linear", issue.key));
             item.source = Some(Source::Linear);
+            item.project_name = Some(issue.key.split('-').next().unwrap_or_default().to_string());
             item.tag = match issue.priority {
                 1 => Some("Urgent"),
                 2 => Some("High"),
@@ -453,6 +483,7 @@ fn queue_items(sources: &Sources, reviews: &[&PrRow]) -> Vec<Item> {
             format!("#{} · GitHub", issue.number),
         );
         item.source = Some(Source::Github);
+        item.project_name = Some(issue.project_name.clone());
         item.url = Some(issue.url.clone());
         item.action = Some(Action::Give {
             url: issue.url.clone(),
@@ -462,8 +493,8 @@ fn queue_items(sources: &Sources, reviews: &[&PrRow]) -> Vec<Item> {
     }));
     items.extend(reviews.iter().map(|pr| {
         let from = pr.author.as_deref().map_or_else(String::new, |login| format!(" · from {login}"));
-        let mut item = Item::new(format!("review:{}", pr.url), pr_project_path(pr), pr_title(pr), format!("#{}{from}", pr.number));
-        item.url = Some(pr.url.clone());
+        let mut item = Item::new(format!("review:{}", pr.url), None, pr_title(pr), format!("#{}{from}", pr.number));
+        from_pr(&mut item, pr);
         item.action = Some(open_pr(pr, "Review"));
         item
     }));
@@ -500,12 +531,11 @@ fn working_items(tasks: &[Task], routines: &[Routine], open: &[&PrRow], now: Mil
             Some(pr) if pull_request_ready(pr) => "Checks passed".into(),
             _ => "Waiting for review".into(),
         };
-        let mut item = Item::new(
-            format!("watch:{}", routine.id),
-            pr.and_then(|pr| pr_project_path(pr)),
-            format!("Watching #{} until it merges", routine.trigger_number),
-            left,
-        );
+        let mut item =
+            Item::new(format!("watch:{}", routine.id), None, format!("Watching #{} until it merges", routine.trigger_number), left);
+        if let Some(pr) = pr {
+            from_pr(&mut item, pr);
+        }
         item.url = Some(routine.trigger_url.clone());
         item
     }));
@@ -540,6 +570,8 @@ fn done_items(tasks: &[Task], merged: &[&PrRow], now: Millis, zone: &dyn Zone) -
         .map(|task| Done {
             key: format!("task:{}", task.id),
             project: task.project.clone(),
+            project_name: None,
+            is_pr: false,
             title: task.title.clone(),
             task_id: Some(task.id.clone()),
             url: None,
@@ -549,6 +581,8 @@ fn done_items(tasks: &[Task], merged: &[&PrRow], now: Millis, zone: &dyn Zone) -
     done.extend(merged.iter().filter(|pr| same_day(parse_iso_ms(&pr.merged_at), now, zone)).map(|pr| Done {
         key: format!("pr:{}", pr.url),
         project: pr_project_path(pr),
+        project_name: pr_project_name(pr),
+        is_pr: true,
         title: format!("Merged {}, #{}", plain_title(&pr.title), pr.number),
         task_id: None,
         url: Some(pr.url.clone()),
@@ -562,6 +596,18 @@ fn done_items(tasks: &[Task], merged: &[&PrRow], now: Millis, zone: &dyn Zone) -
 /// `requests` are Angelo's task requests, so an issue already given to Angelo leaves Your queue. `project` keeps one
 /// Project's rows (rows without one drop out).
 pub fn sections(tasks: &[Task], sources: &Sources, project: Option<&str>, now: Millis, zone: &dyn Zone) -> Sections {
+    let selected: Vec<PrRow> = sources
+        .pull_requests
+        .iter()
+        .map(|pr| {
+            let mut pr = pr.clone();
+            if let Some(at) = project.and_then(|project| pr.projects.iter().position(|entry| entry.path == project)) {
+                pr.projects.swap(0, at);
+            }
+            pr
+        })
+        .collect();
+    let sources = &Sources { pull_requests: &selected, ..*sources };
     let open: Vec<&PrRow> = sources.pull_requests.iter().filter(|pr| pr.state == PrState::Open && !pr.is_draft).collect();
     let watched: Vec<&str> =
         sources.routines.iter().filter(|routine| routine.watching()).map(|routine| routine.trigger_url.as_str()).collect();
@@ -625,4 +671,95 @@ pub fn github_answer(value: &Value, path: &str, name: Option<&str>) -> Vec<Githu
             })
         })
         .collect()
+}
+
+/// How a row opens (`todayDestination`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Destination {
+    Task(String),
+    External(String),
+    PullRequest(String),
+    Browser(String),
+}
+
+fn web(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// `todayDestination`: a task opens its Chat; a link opens on GitHub when asked, else a PR in the PR page and any
+/// other link in a browser.
+pub fn destination(task_id: Option<&str>, url: Option<&str>, is_pr: bool, open_on_github: bool) -> Option<Destination> {
+    if let Some(id) = task_id {
+        return Some(Destination::Task(id.to_string()));
+    }
+    let url = url.filter(|url| web(url))?;
+    if open_on_github && url.to_ascii_lowercase().starts_with("https://github.com/") {
+        return Some(Destination::External(url.to_string()));
+    }
+    Some(if is_pr { Destination::PullRequest(url.to_string()) } else { Destination::Browser(url.to_string()) })
+}
+
+pub const EMPTY_NEEDS: &str = "You\u{2019}re all caught up";
+pub const EMPTY_QUEUE: &str = "No issues or reviews waiting";
+pub const EMPTY_WORKING: &str = "No tasks in progress";
+pub const EMPTY_DONE: &str = "Nothing finished yet";
+pub const UNAVAILABLE: &str = "Temporarily unavailable";
+pub const CLEAR_TITLE: &str = "You\u{2019}re all caught up";
+pub const CLEAR_DETAIL: &str = "Tasks, issues and reviews appear here.";
+
+/// Which of the four sections still wait for a read, or couldn't be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub needs: bool,
+    pub queue: bool,
+    pub working: bool,
+    pub done: bool,
+}
+
+/// `todayLoading`.
+pub fn section_flags(pull_requests: bool, github: bool, linear: bool, routines: bool, open_only: bool) -> Flags {
+    Flags {
+        needs: pull_requests || routines,
+        queue: pull_requests || github || linear,
+        working: pull_requests || routines,
+        done: pull_requests && !open_only,
+    }
+}
+
+/// `todayIsClear`: nothing in any section, and nothing loading or unavailable.
+pub fn is_clear(sections: &Sections, loading: Flags, unavailable: Flags) -> bool {
+    sections.needs.is_empty()
+        && sections.queue.is_empty()
+        && sections.working.is_empty()
+        && sections.done.is_empty()
+        && loading == Flags::default()
+        && unavailable == Flags::default()
+}
+
+/// One of the two bars above the sections: its label, its count (`None` when unreadable) and its width in percent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub label: &'static str,
+    pub count: Option<usize>,
+    pub percent: f32,
+}
+
+/// `todayActivity`: PRs merged today, and the open Linear issues unless a Project is picked.
+pub fn activity(
+    done: &[Done],
+    linear: Option<usize>,
+    pull_requests_unavailable: bool,
+    open_only: bool,
+    linear_unavailable: bool,
+) -> Vec<Bar> {
+    let merged = (!pull_requests_unavailable || open_only).then(|| done.iter().filter(|item| item.is_pr).count());
+    let open = if linear_unavailable { None } else { linear };
+    let max = merged.unwrap_or(0).max(open.unwrap_or(0)).max(1);
+    let bar = |label, count: Option<usize>| Bar { label, count, percent: 100.0 * count.unwrap_or(0) as f32 / max as f32 };
+    let mut bars = vec![bar("My PRs merged today", merged)];
+    if linear.is_some() {
+        bars.push(bar("Open Linear issues", open));
+    }
+    bars
 }

@@ -178,6 +178,8 @@ pub struct Snapshot {
     pub color: String,
     /// The Board tab is hidden (`boardHidden`, on unless turned off).
     pub board_hidden: bool,
+    /// Today opens pull requests and GitHub issues in the default browser (`todayOpenOnGithub`).
+    pub today_open_on_github: bool,
     pub tour_done: bool,
     /// `answer`, `ask` or `off`.
     pub autopilot: String,
@@ -211,6 +213,7 @@ impl Default for Snapshot {
             name: "Angelo".into(),
             color: "#3e9afd".into(),
             board_hidden: true,
+            today_open_on_github: false,
             tour_done: true,
             autopilot: "answer".into(),
             roles: Vec::new(),
@@ -391,6 +394,7 @@ impl Snapshot {
             name: name.into(),
             color: color.into(),
             board_hidden: settings["boardHidden"].as_bool() != Some(false),
+            today_open_on_github: settings["todayOpenOnGithub"].as_bool() == Some(true),
             tour_done: settings["tourDone"].as_bool() == Some(true),
             autopilot: opt_text(settings, "autopilot").unwrap_or_else(|| "answer".into()),
             roles: list(settings, "roles")

@@ -69,7 +69,17 @@ fn the_pages_own_words_are_in_the_views_source() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/app/src/components/orchestrator/OrchestratorToday.tsx"),
     );
     let Ok(source) = source else { return };
-    for word in ["Needs you", "Your queue", "Angelo is on it", "Done today", "Nothing here", "All Projects", "Today"] {
+    for word in [
+        "Needs you",
+        "Your queue",
+        "Angelo is on it",
+        "Done today",
+        "All Projects",
+        "Today",
+        "Loading…",
+        "Refreshing…",
+        "Some items unavailable",
+    ] {
         assert!(source.contains(word), "{word}");
     }
     assert!(source.contains("const ALL = \"all\""));
@@ -329,4 +339,75 @@ fn github_answers_keep_open_issues_and_name_the_project_by_its_folder() {
     assert_eq!(issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(issues[0].project_name, "app");
     assert!(github_answer(&json!({}), "/work/app", None).is_empty());
+}
+
+fn shared_mjs() -> String {
+    source()
+}
+
+#[test]
+fn the_empty_words_and_bars_match_the_shared_logic() {
+    let source = shared_mjs();
+    for words in [
+        EMPTY_NEEDS,
+        EMPTY_QUEUE,
+        EMPTY_WORKING,
+        EMPTY_DONE,
+        UNAVAILABLE,
+        CLEAR_TITLE,
+        CLEAR_DETAIL,
+        "My PRs merged today",
+        "Open Linear issues",
+    ] {
+        assert!(source.contains(words), "{words}");
+    }
+}
+
+#[test]
+fn a_row_opens_a_task_then_github_when_asked_then_a_pull_request_then_the_browser() {
+    let d = |task: Option<&str>, url: Option<&str>, pr, github| destination(task, url, pr, github);
+    assert_eq!(d(Some("t"), Some("https://github.com/o/r/pull/1"), true, true), Some(Destination::Task("t".into())));
+    assert_eq!(
+        d(None, Some("https://github.com/o/r/pull/1"), true, true),
+        Some(Destination::External("https://github.com/o/r/pull/1".into()))
+    );
+    assert_eq!(
+        d(None, Some("https://github.com/o/r/pull/1"), true, false),
+        Some(Destination::PullRequest("https://github.com/o/r/pull/1".into()))
+    );
+    assert_eq!(
+        d(None, Some("https://linear.app/x/issue/A-1"), false, true),
+        Some(Destination::Browser("https://linear.app/x/issue/A-1".into()))
+    );
+    assert_eq!(d(None, Some("javascript:alert(1)"), false, false), None);
+    assert_eq!(d(None, None, false, false), None);
+}
+
+#[test]
+fn the_bars_scale_to_the_larger_count_and_leave_out_linear_under_a_project() {
+    let done = |is_pr| Done {
+        key: String::new(),
+        project: None,
+        project_name: None,
+        is_pr,
+        title: String::new(),
+        task_id: None,
+        url: None,
+        at: 0,
+    };
+    let list = [done(true), done(true), done(false)];
+    let bars = activity(&list, Some(4), false, false, false);
+    assert_eq!(bars.iter().map(|bar| bar.count).collect::<Vec<_>>(), [Some(2), Some(4)]);
+    assert_eq!(bars[0].percent, 50.0);
+    assert_eq!(activity(&list, None, false, false, false).len(), 1);
+    assert_eq!(activity(&list, Some(1), true, false, false)[0].count, None);
+}
+
+#[test]
+fn a_day_with_nothing_anywhere_and_nothing_pending_is_clear() {
+    let none = Sections::default();
+    assert!(is_clear(&none, Flags::default(), Flags::default()));
+    assert!(!is_clear(&none, Flags { done: true, ..Flags::default() }, Flags::default()));
+    assert!(!is_clear(&none, Flags::default(), section_flags(true, false, false, false, false)));
+    assert_eq!(section_flags(true, false, false, false, true), Flags { needs: true, queue: true, working: true, done: false });
 }

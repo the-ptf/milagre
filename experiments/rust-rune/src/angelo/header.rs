@@ -1,6 +1,6 @@
 //! Angelo's header (`OrchestratorHeader`): the pill ([`pill`], `AngeloPill`) between two equal halves, with the side
 //! panel's toggle in the right one. The pill opens the views (Chat, Today, Board while the board shows, Routines),
-//! Open Angelo's Chat and Angelo's settings. While the side panel shows beside the thread, the controls span its
+//! Brain (Angelo's own Chat) and Angelo's settings. While the side panel shows beside the thread, the controls span its
 //! width, with the toggle at its right edge.
 
 use rune::{El, Icon, Tx, col, el, row, text};
@@ -169,7 +169,7 @@ pub fn pill(s: &State, look: Look, layer: &mut Layer) -> El {
     }
     content = content
         .child(el().h(1.0).w_full().fill(t.line).mt(4.0).mb(4.0))
-        .child(menu_row(look, format!("{MENU}/assistant"), &icons::AI_CHAT_02, format!("Open {name}'s Chat"), false, |s, _| {
+        .child(menu_row(look, format!("{MENU}/assistant"), &icons::BRAIN, "Brain".into(), false, |s, _| {
             s.surfaces.close();
             s.angelo_open_assistant();
         }))
