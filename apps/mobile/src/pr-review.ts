@@ -32,19 +32,6 @@ export function ago(iso: string, now = Date.now()) {
   return days < 30 ? `${days}d` : `${Math.round(days / 30)}mo`;
 }
 
-export function filesByFolder(files: PullRequestFile[]): { folder: string; files: PullRequestFile[] }[] {
-  const groups = new Map<string, PullRequestFile[]>();
-  for (const file of files) {
-    const cut = file.path.lastIndexOf("/");
-    const folder = cut === -1 ? "" : file.path.slice(0, cut);
-    groups.set(folder, [...(groups.get(folder) ?? []), file]);
-  }
-  // Hermes has no toSorted; these sort copies.
-  return [...groups.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([folder, list]) => ({ folder, files: list.slice().sort((a, b) => (a.path < b.path ? -1 : 1)) }));
-}
-
 export const fileName = (path: string) => path.split("/").pop() || path;
 
 export const openThreadsOf = openThreads;

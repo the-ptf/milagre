@@ -48,7 +48,6 @@ export const SHEETS_OVER_CHAT = new Set([
   "activity",
   "background",
   "handoff-brief",
-  "routine-form",
   "viewer",
 ]);
 /** Angelo's conversation, open on the phone: its replies don't notify while it shows. */

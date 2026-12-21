@@ -38,6 +38,7 @@ import { Findable } from "./settings-find";
 import { useTheme } from "./theme";
 import { PullDown, pressStyle, useStyles } from "./ui";
 import { lineHeight, radius, space, type } from "./design-tokens";
+import { MenuValue } from "./menu-value";
 
 const REFRESHING_POLL_MS = 2500;
 const FIRST_CHATS = 3;
@@ -319,10 +320,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
                 if (value === "cost" || value === "tokens") setMetric(value);
               }}
             >
-              <View style={{ minWidth: 44, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Text style={{ color: colors.ink2, fontSize: type.footnote }}>{metric === "cost" ? "Cost" : "Tokens"}</Text>
-                <Icon icon={ArrowDown01Icon} size={12} tone="ink3" />
-              </View>
+              <MenuValue minWidth={44} text={metric === "cost" ? "Cost" : "Tokens"} />
             </PullDown>
           </Findable>
           <Findable title="Period">
@@ -336,12 +334,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
                 setRange(picked.value);
               }}
             >
-              <View style={{ minWidth: 44, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Text style={{ color: colors.ink2, fontSize: type.footnote }}>
-                  {days ? "Custom" : TOKEN_USAGE_RANGES.find((option) => option.value === range)?.short}
-                </Text>
-                <Icon icon={ArrowDown01Icon} size={12} tone="ink3" />
-              </View>
+              <MenuValue minWidth={44} text={days ? "Custom" : TOKEN_USAGE_RANGES.find((option) => option.value === range)?.short} />
             </PullDown>
           </Findable>
         </View>

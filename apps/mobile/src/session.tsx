@@ -32,6 +32,7 @@ import { applyHiddenProjects } from "./hidden-projects-store.ts";
 import { pullRequestSignals } from "./pr-status";
 import { designLibraryChanged } from "./design-library";
 import { ComposerProvider } from "./composer";
+import { watchAppActive } from "./app-activity.ts";
 
 export { useComposer, useComposerDrafts } from "./composer";
 
@@ -120,11 +121,6 @@ function readProjects(client: Client) {
     .finally(() => projectReads.delete(client));
   projectReads.set(client, work);
   return work;
-}
-
-function watchAppActive(listener: (active: boolean) => void) {
-  const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
-  return () => subscription.remove();
 }
 
 function useConnectionError(client: Client | null, error: string) {

@@ -1,9 +1,7 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { COMPUTER_PREFERENCES, type ComputerPreference, type OrchestratorComputer, type OrchestratorSettings } from "@milagre/shared/orchestrator";
-import { space } from "./design-tokens";
-import { dimmed, MenuRow } from "./orchestrator-section";
+import { dimmed, MenuRow, CaptionToggle } from "./orchestrator-section";
 import { Group } from "./settings-list";
-import { Toggle, useStyles } from "./ui";
 
 type Save = (patch: Partial<OrchestratorSettings>) => void;
 
@@ -42,13 +40,14 @@ function ComputersPreferences({ settings, computers, save }: { settings: Orchest
 }
 
 export function ComputersSection({ settings, computers, save }: { settings: OrchestratorSettings; computers: readonly OrchestratorComputer[]; save: Save }) {
-  const styles = useStyles();
   return (
     <Group inset={0}>
-      <View style={{ gap: space.xs, paddingVertical: space.md }}>
-        <Toggle title="Use other computers" selected={settings.useOtherComputers} onPress={() => save({ useOtherComputers: !settings.useOtherComputers })} />
-        <Text style={styles.caption}>When a Project is on several computers, a task runs where there is the most room.</Text>
-      </View>
+      <CaptionToggle
+        title="Use other computers"
+        selected={settings.useOtherComputers}
+        onPress={() => save({ useOtherComputers: !settings.useOtherComputers })}
+        caption="When a Project is on several computers, a task runs where there is the most room."
+      />
       <ComputersPreferences settings={settings} computers={computers} save={save} />
     </Group>
   );

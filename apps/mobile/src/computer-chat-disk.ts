@@ -1,11 +1,10 @@
-import { Directory, File, Paths } from "expo-file-system";
-import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import { recentChats, type ProjectCopy } from "./all-computers-store";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { warmChatPages } from "./chat-pages";
 import type { Client, RecentProject, Snapshot } from "./client";
+import { hostDisk } from "./host-disk";
 import type { SavedHost } from "./hosts-store";
 
 export type ComputerChatList = {
@@ -14,51 +13,7 @@ export type ComputerChatList = {
   home?: ChatsHome | null;
 };
 
-const directory = new Directory(Paths.document, "computer-chats-v1");
-const keys = new WeakMap<SavedHost, Promise<string>>();
-
-function keyFor(host: SavedHost) {
-  let key = keys.get(host);
-  if (!key) {
-    key = digestStringAsync(CryptoDigestAlgorithm.SHA256, JSON.stringify([host.id, host.token, host.relay?.key, host.access?.id, host.access?.secret]));
-    keys.set(host, key);
-  }
-  return key;
-}
-
-async function read<T>(host: SavedHost, kind: "list" | "project"): Promise<T | null> {
-  if (!host.token || process.env.EXPO_PUBLIC_DEMO === "1") return null;
-  try {
-    const key = await keyFor(host);
-    const file = new File(directory, `${key}-${kind}.json`);
-    if (!file.exists) return null;
-    const record = JSON.parse(await file.text()) as { key: string; value: T };
-    return record.key === key ? record.value : null;
-  } catch {
-    return null;
-  }
-}
-
-const pending = new Map<string, Promise<void>>();
-function write<T>(host: SavedHost, kind: "list" | "project", value: T) {
-  if (!host.token || process.env.EXPO_PUBLIC_DEMO === "1") return;
-  const id = `${host.id}|${kind}`;
-  const work = (pending.get(id) ?? Promise.resolve())
-    .then(async () => {
-      const key = await keyFor(host);
-      if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
-      const file = new File(directory, `${key}-${kind}.json`);
-      const temp = new File(directory, `${key}-${kind}.tmp`);
-      temp.create({ overwrite: true });
-      await temp.write(JSON.stringify({ key, value }));
-      await temp.move(file, { overwrite: true });
-    })
-    .catch(() => {});
-  pending.set(id, work);
-  void work.then(() => {
-    if (pending.get(id) === work) pending.delete(id);
-  });
-}
+const disk = hostDisk("computer-chats-v1");
 
 export function compactProject(copy: ProjectCopy, list = false): Snapshot {
   const { project } = copy;
@@ -77,20 +32,20 @@ export const computerChatDisk = {
   readList(host: SavedHost) {
     let list = lists.get(host);
     if (!list) {
-      list = read<ComputerChatList>(host, "list").then((value) => (value && Array.isArray(value.projects) && Array.isArray(value.copies) ? value : null));
+      list = disk.read<ComputerChatList>(host, "list").then((value) => (value && Array.isArray(value.projects) && Array.isArray(value.copies) ? value : null));
       lists.set(host, list);
     }
     return list;
   },
   writeList(host: SavedHost, value: ComputerChatList) {
     lists.delete(host);
-    write(host, "list", {
+    disk.write(host, "list", {
       ...value,
       copies: value.copies.map(([path, copy]) => [path, { ...withoutRuns(compactProject(copy, true)), previewOnly: true }]),
     });
   },
-  readProject: (host: SavedHost) => read<Snapshot>(host, "project"),
-  writeProject: (host: SavedHost, value: Snapshot) => write(host, "project", value),
+  readProject: (host: SavedHost) => disk.read<Snapshot>(host, "project"),
+  writeProject: (host: SavedHost, value: Snapshot) => disk.write(host, "project", value),
 };
 
 export type UnconfirmedProject = { snapshot: Snapshot; opening: Promise<Snapshot> | null; chatId: number | undefined };

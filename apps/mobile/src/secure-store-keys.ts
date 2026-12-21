@@ -16,6 +16,29 @@ export function keyFor(keyPrefix: string, hostId: string): string {
   return `${keyPrefix}${hash.toString(16)}`;
 }
 
+/** The Project paths a computer's record keeps under `field`, or null when it holds none of that computer's. */
+export function parsePaths(raw: string | null, hostId: string, field: string): string[] | null {
+  try {
+    const value = JSON.parse(raw || "null");
+    if (!value || value.h !== hostId || !Array.isArray(value[field])) return null;
+    return value[field].filter((path: unknown): path is string => typeof path === "string");
+  } catch {
+    return null;
+  }
+}
+
+/** The first paths that fit in one keychain value. */
+export function boundedPaths(hostId: string, field: string, paths: readonly string[]): string[] {
+  const kept: string[] = [];
+  let bytes = utf8Length(JSON.stringify({ h: hostId, [field]: [] }));
+  for (const path of paths) {
+    bytes += utf8Length(JSON.stringify(path)) + 1;
+    if (bytes > MAX_BYTES) break;
+    kept.push(path);
+  }
+  return kept;
+}
+
 type AsyncStorage = {
   getItemAsync: (key: string) => Promise<string | null>;
   setItemAsync: (key: string, value: string) => Promise<void>;

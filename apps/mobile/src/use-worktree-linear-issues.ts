@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { AppState } from "react-native";
 import type { LinearIssue } from "@milagre/shared/linear";
 import type { Client } from "./client";
+import { appActive, repeatWork } from "./app-activity.ts";
 
 type Loaded = Record<string, Record<string, LinearIssue>>;
 
@@ -15,7 +15,7 @@ export function useWorktreeLinearIssues(client: Client | null, projectPaths: str
       const paths: string[] = JSON.parse(pathsKey);
       if (!paths.length) return;
       let focused = true;
-      const active = () => focused && AppState.currentState === "active";
+      const active = () => focused && appActive();
       const refresh = () => {
         if (!active()) return;
         for (const projectPath of paths) {
@@ -25,13 +25,10 @@ export function useWorktreeLinearIssues(client: Client | null, projectPaths: str
             .catch(() => {});
         }
       };
-      refresh();
-      const timer = setInterval(refresh, 30000);
-      const subscription = AppState.addEventListener("change", refresh);
+      const stop = repeatWork(refresh, 30000);
       return () => {
         focused = false;
-        clearInterval(timer);
-        subscription.remove();
+        stop();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     }, [client, pathsKey, refreshKey]),

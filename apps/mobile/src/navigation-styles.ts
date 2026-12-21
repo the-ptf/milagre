@@ -7,46 +7,12 @@ const makeS = (colors: Palette) =>
   StyleSheet.create({
     secondary: { color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline },
     detail: { color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1 },
-
-    startEmpty: {
-      alignItems: "center",
-      gap: space.md,
-      paddingHorizontal: 16,
-      paddingTop: 80,
-    },
-    startTitle: {
-      color: colors.ink,
-      fontSize: type.body,
-      lineHeight: lineHeight.body,
-      fontWeight: "600",
-      textAlign: "center",
-      marginBottom: space.xl,
-    },
-    startCard: {
-      alignSelf: "stretch",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      padding: 16,
-      borderRadius: radius.sheet,
-      borderCurve: "continuous",
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.line,
-    },
     projectHit: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
       minHeight: 52,
       paddingHorizontal: 16,
-    },
-
-    chip: {
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: radius.chip,
-      borderCurve: "continuous",
-      backgroundColor: colors.field,
     },
     project: {
       flexDirection: "row",

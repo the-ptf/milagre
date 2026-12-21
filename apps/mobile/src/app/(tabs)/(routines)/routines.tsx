@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
-import { Platform, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, Clock01Icon, FlashIcon } from "../../../icon-data";
+import { ArrowRight01Icon, Clock01Icon, FlashIcon } from "../../../icon-data";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
-import { canEditRoutine, canRunNow, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
+import { canRunNow, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { useSession } from "../../../session";
 import { useDetailPaneWidth } from "../../../detail-pane";
 import { RoutineDetail } from "../../../routine-detail";
-import { RoutineForm } from "../../../routine-form-view";
 import { useRoutines, type RoutineWithRuns } from "../../../use-routines";
 import { useProjectStates } from "../../../use-project-states";
 import { useActivityClock } from "../../../chat-row-store";
@@ -15,7 +14,7 @@ import { isHeartbeat, routineDeleteMessage, routineIcon, routineMeta } from "../
 import { ChatMarkIcon } from "../../../status-indicators";
 import { confirm } from "../../../confirm-store";
 import { Icon } from "../../../icons";
-import { Chip, EmptyState, ErrorNotice, Group, HeaderButton, PageScroll, PullDown, useStyles } from "../../../ui";
+import { Chip, EmptyState, ErrorNotice, Group, PageScroll, PullDown, useStyles } from "../../../ui";
 import { lineHeight, radius, space, type } from "../../../design-tokens";
 import { useTheme } from "../../../theme";
 
@@ -46,7 +45,6 @@ export default function RoutinesScreen() {
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
   const paneWidth = useDetailPaneWidth();
   const now = useActivityClock(true);
   const all = orchestratorOnly ? routines.routines.filter((routine) => routine.target.kind === "orchestrator") : routines.routines;
@@ -78,7 +76,6 @@ export default function RoutinesScreen() {
   function select(routine: RoutineWithRuns, id: string) {
     if (!client) return;
     if (id === "flip") flip(routine);
-    else if (id === "edit") editRoutine(routine);
     else if (id === "run")
       void act(async () => {
         await client.call("routines:run-now", [routine.id]);
@@ -104,24 +101,7 @@ export default function RoutinesScreen() {
       }, "Could not delete this Routine.");
   }
   const picked = paneWidth !== null && selected ? all.find((routine) => routine.id === selected && !routine.flow) : undefined;
-  const inPane = (routine?: RoutineWithRuns) => paneWidth !== null && !routine?.flow;
-  const open = (routine: RoutineWithRuns) => {
-    if (!inPane(routine)) return openRoutine(routine);
-    setEditing(null);
-    setSelected(routine.id);
-  };
-  const newRoutine = () =>
-    inPane() ? setEditing("new") : router.push(orchestratorOnly ? { pathname: "/routine-form", params: { runIn: "orchestrator" } } : "/routine-form");
-  function editRoutine(routine: RoutineWithRuns) {
-    if (!inPane(routine)) return router.push({ pathname: "/routine-form", params: { id: routine.id } });
-    setSelected(routine.id);
-    setEditing(routine.id);
-  }
-  const savedInPane = (id: string, flow: boolean) => {
-    setEditing(null);
-    setSelected(flow ? null : id);
-    if (flow) router.push({ pathname: "/routine", params: { id, tab: "steps" } });
-  };
+  const open = (routine: RoutineWithRuns) => (paneWidth === null || routine.flow ? openRoutine(routine) : setSelected(routine.id));
   function flip(routine: RoutineWithRuns) {
     void act(() => routines.update(routine.id, { enabled: !routine.enabled }), "Could not change this Routine.");
   }
@@ -129,31 +109,13 @@ export default function RoutinesScreen() {
   return (
     <>
       {orchestratorOnly ? <Stack.Screen options={{ title: "Angelo's Routines" }} /> : null}
-      <>
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button
-              icon="plus"
-              accessibilityLabel="New Routine"
-              disabled={!client || !!routines.unavailable || editing === "new"}
-              onPress={newRoutine}
-            />
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="New Routine" icon={Add01Icon} onPress={client && !routines.unavailable && editing !== "new" ? newRoutine : undefined} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      </>
       <View style={[styles.screen, { flexDirection: "row" }]}>
         <View style={{ flex: 1 }}>
           {empty ? (
             <View style={[styles.screen, { justifyContent: "center", padding: 16 }]}>
-              <EmptyState
-                title="No Routines yet"
-                preview={{ icons: [Clock01Icon, FlashIcon, Clock01Icon], tone: "ink3" }}
-                action={{ title: "New Routine", icon: Add01Icon, variant: "primary", onPress: newRoutine }}
-              />
+              <EmptyState title="No Routines yet" preview={{ icons: [Clock01Icon, FlashIcon, Clock01Icon], tone: "ink3" }}>
+                Create one in Milagre on your computer, or ask an agent in a Chat.
+              </EmptyState>
             </View>
           ) : (
             <PageScroll style={{ flex: 1 }} contentContainerStyle={{ gap: 12 }}>
@@ -197,24 +159,7 @@ export default function RoutinesScreen() {
             </PageScroll>
           )}
         </View>
-        {paneWidth !== null && editing !== null ? (
-          <RoutineForm
-            key={editing}
-            id={editing === "new" ? undefined : editing}
-            {...(orchestratorOnly && editing === "new" ? { runIn: "orchestrator" as const } : {})}
-            pane={{
-              width: paneWidth,
-              onCancel: () => setEditing(null),
-              onSaved: savedInPane,
-              onDeleted: () => {
-                setEditing(null);
-                setSelected(null);
-              },
-            }}
-          />
-        ) : paneWidth !== null && picked ? (
-          <RoutineDetail key={picked.id} id={picked.id} pane={{ width: paneWidth, onClose: () => setSelected(null), onEdit: () => setEditing(picked.id) }} />
-        ) : null}
+        {paneWidth !== null && picked ? <RoutineDetail key={picked.id} id={picked.id} pane={{ width: paneWidth, onClose: () => setSelected(null) }} /> : null}
       </View>
     </>
   );
@@ -254,7 +199,6 @@ function RoutineRow({
           {
             items: [
               { id: "flip", title: routine.enabled ? "Pause" : "Resume", systemImage: routine.enabled ? "pause.circle" : "play.circle" },
-              ...(canEditRoutine(routine) ? [{ id: "edit", title: "Edit", systemImage: "pencil" }] : []),
               ...(canRunNow(routine) ? [{ id: "run", title: "Run now", systemImage: "play", disabled: !routine.enabled }] : []),
               { id: "open", title: heartbeat ? "Open Chat" : "Open last Chat", systemImage: "bubble.left", disabled: !hasChat },
               ...(unread ? [{ id: "read", title: "Mark as read", systemImage: "checkmark" }] : []),

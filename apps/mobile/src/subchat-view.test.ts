@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentQuestion, AgentSession } from "@milagre/shared/model";
 import { answerArguments, approvalArguments, inlineQuestion, isRecommended, subchatSummary, type SubchatRequest } from "@milagre/shared/subchat-states";
-import { askLines, pillSpoken, subchatStates, type HeartbeatRoutine } from "./subchat-view.ts";
+import { askLines, subchatStates, type HeartbeatRoutine } from "./subchat-view.ts";
 
 const now = 1_000_000_000;
 const session = (id: number, extra: Record<string, unknown> = {}) =>
@@ -75,19 +75,6 @@ test("with the Mac's Routines off, or the Heartbeat ended, a Chat is not holding
   assert.equal(subchatStates({ ...base, routines: [routine({ target: { kind: "new-chat" } })], routinesOn: true })[0]?.kind, "done");
 });
 
-test("the pill is spoken from its summary", () => {
-  const states = subchatStates({
-    keys: ["/p#1", "/p#2"],
-    sessions: { 1: session(1), 2: session(2) },
-    runs: { "/p#1": { text: "x", approvals: [], questions: [], answered: {} } },
-    routines: [],
-    routinesOn: false,
-    reports: new Map(),
-    now,
-  });
-  assert.equal(pillSpoken(subchatSummary(states)), "Subchats, 1 working, 1 done");
-});
-
 test("only one single-choice question is answered from the row, the recommended option first", () => {
   assert.deepEqual(inlineQuestion(ask())?.options, ["Valibot (Recommended)", "Zod"]);
   assert.equal(inlineQuestion(ask({ multiSelect: true })), null);
@@ -149,7 +136,6 @@ test("the pill says '2 need you' for several, and the ask lines name who and wha
     two.parts.map((part) => part.text),
     ["2 need you", "1 working"],
   );
-  assert.equal(pillSpoken(two), "Subchats, 2 need you, 1 working");
   const approval = subchatSummary([
     { ...waiting("/p#3", "Write pill tests"), request: { kind: "approval", request: { requestId: "a", title: "rm" } } as unknown as SubchatRequest },
   ]);

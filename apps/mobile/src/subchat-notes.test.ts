@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isSilentNote, subchatNote, subchatNotes, suggestionArguments } from "./subchat-notes.ts";
+import { subchatNote, subchatNotes, suggestionArguments } from "./subchat-notes.ts";
 
 const message = (id: number, context?: unknown) => ({ id, context });
 const escalation = (requestId: string) => ({ kind: "subchat-escalation", from: "/p#2", fromTitle: "Write pill tests", requestId, waitedMs: 180_000 });
@@ -65,11 +65,4 @@ test("Send answer answers the subchat's own request with the suggestion's answer
 test("the wake that starts the parent's escalation turn draws nothing", () => {
   const wake = { kind: "subchat-wake", requests: [{ from: "/p#2", fromTitle: "Write pill tests", requestId: "r1" }] };
   assert.deepEqual([...subchatNotes([message(1, wake), message(2, escalation("r1"))], false).silent], [1]);
-});
-
-test("the wake and a suggestion's outcome never draw, so the message rail skips them", () => {
-  assert.equal(isSilentNote({ context: { kind: "subchat-wake" } }), true);
-  assert.equal(isSilentNote({ context: { kind: "subchat-suggestion-outcome", id: "s", fromTitle: "T", outcome: "sent" } }), true);
-  assert.equal(isSilentNote({ context: { kind: "subchat-escalation" } }), false);
-  assert.equal(isSilentNote({}), false);
 });

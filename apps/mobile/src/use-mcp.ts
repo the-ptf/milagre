@@ -1,27 +1,15 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { useEffect } from "react";
 import { groupMcpRows, type McpChip } from "@milagre/shared/mcp";
-import { createMcpStore, MCP_IDLE, mcpPendingKey, type McpAppState, type McpClient } from "./mcp-store";
+import { createMcpStore, MCP_IDLE, mcpPendingKey, type McpClient } from "./mcp-store";
+import { appForeground } from "./app-activity.ts";
 import { useSession } from "./session";
-
-const subscribeNone = () => () => {};
-const idle = () => MCP_IDLE;
-
-const appState: McpAppState = {
-  subscribe(listener) {
-    const watch = AppState.addEventListener("change", (status) => {
-      if (status === "active") listener(true);
-      else if (status === "background") listener(false);
-    });
-    return () => watch.remove();
-  },
-};
+import { useStoreState } from "./shared-value.ts";
 
 const stores = new Map<string, ReturnType<typeof createMcpStore>>();
 function storeFor(client: McpClient) {
   let store = stores.get(client.url);
   if (!store) {
-    store = createMcpStore(client, appState);
+    store = createMcpStore(client, appForeground);
     stores.set(client.url, store);
   }
   return store;
@@ -30,7 +18,7 @@ function storeFor(client: McpClient) {
 export function useMcp() {
   const client = useSession().client;
   const store = client ? storeFor(client) : null;
-  const state = useSyncExternalStore(store?.subscribe ?? subscribeNone, store?.get ?? idle);
+  const state = useStoreState(store, MCP_IDLE);
   useEffect(() => {
     if (!store || !client) return;
     store.setClient(client);

@@ -6,7 +6,7 @@ import { AppState, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, File01Icon, PaintBoardIcon } from "./icon-data";
+import { Cancel01Icon, CheckmarkCircle02Icon, File01Icon, PaintBoardIcon } from "./icon-data";
 import {
   artifactShell,
   artifactTab,
@@ -50,6 +50,7 @@ import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { DesignPreview, useDesignDocument } from "./design-preview";
 import { pageFileName } from "./page-file-name";
+import { PageRow } from "./page-row";
 
 let feedbackRequestId = 0;
 
@@ -295,26 +296,7 @@ export function ArtifactCards({ steps, chatId, chosen }: { steps: ArtifactStep[]
         opacity: openable ? 1 : DISABLED_OPACITY.row,
       })}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.canvas,
-        }}
-      >
-        <Icon icon={PaintBoardIcon} tone="ink2" size={18} />
-      </View>
-      <View style={{ flex: 1, gap: space.xxs }}>
-        <Text style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>{steps.length} designs</Text>
-        <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-          {titles}
-        </Text>
-      </View>
-      <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
+      <PageRow icon={PaintBoardIcon} title={`${steps.length} designs`} caption={titles} captionLines={1} />
     </Pressable>
   );
 }
@@ -365,29 +347,11 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
     >
       {document && <DesignPreview document={document} />}
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg, padding: space.lg }}>
-        <View
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: radius.control,
-            borderCurve: "continuous",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: colors.canvas,
-          }}
-        >
-          <Icon icon={kind === "html" ? File01Icon : PaintBoardIcon} tone="ink2" size={18} />
-        </View>
-        <View style={{ flex: 1, gap: space.xxs }}>
-          <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
-            {title}
-          </Text>
-          <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-            {kind === "html" ? "Artifact" : `Design · version ${version}`}
-            {isChosen ? " · chosen" : ""}
-          </Text>
-        </View>
-        <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
+        <PageRow
+          icon={kind === "html" ? File01Icon : PaintBoardIcon}
+          title={title}
+          caption={`${kind === "html" ? "Artifact" : `Design · version ${version}`}${isChosen ? " · chosen" : ""}`}
+        />
       </View>
     </Pressable>
   );

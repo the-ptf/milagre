@@ -1,10 +1,12 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { CONTEXT_DEFAULTS, type ContextSettings } from "@milagre/shared/context-settings";
 import { rpcDataKey } from "./use-rpc";
 import type { Client } from "./client";
+import { onAppState } from "./app-activity.ts";
 import { useSession } from "./session";
+import { listenerSet, perClient, useStoreState } from "./shared-value.ts";
 
 type SettingsSnapshot = { settings: ContextSettings; ready: boolean; error: string };
 const EMPTY: SettingsSnapshot = { settings: CONTEXT_DEFAULTS, ready: false, error: "" };
@@ -14,12 +16,12 @@ export function createContextSettingsStore(client: Pick<Client, "call">) {
   let dataKey = "";
   let reading: Promise<void> | null = null;
   let generation = 0;
-  const listeners = new Set<() => void>();
-  let foreground: ReturnType<typeof AppState.addEventListener> | undefined;
+  const listeners = listenerSet();
+  let unwatch = () => {};
   function publish(next: SettingsSnapshot) {
     if (snapshot.settings === next.settings && snapshot.ready === next.ready && snapshot.error === next.error) return;
     snapshot = next;
-    listeners.forEach((listener) => listener());
+    listeners.notify();
   }
   function refresh(afterSave = false): Promise<void> {
     if (afterSave) {
@@ -47,13 +49,13 @@ export function createContextSettingsStore(client: Pick<Client, "call">) {
     return read;
   }
   return {
-    getSnapshot: () => snapshot,
+    get: () => snapshot,
     refresh: () => refresh(),
     subscribe(listener: () => void) {
-      listeners.add(listener);
-      if (listeners.size === 1) {
+      const unsubscribe = listeners.subscribe(listener);
+      if (listeners.count() === 1) {
         let state = AppState.currentState;
-        foreground = AppState.addEventListener("change", (next) => {
+        unwatch = onAppState((next) => {
           const returned = next === "active" && state !== "active";
           state = next;
           if (returned) void refresh();
@@ -61,11 +63,8 @@ export function createContextSettingsStore(client: Pick<Client, "call">) {
         void refresh();
       }
       return () => {
-        listeners.delete(listener);
-        if (!listeners.size) {
-          foreground?.remove();
-          foreground = undefined;
-        }
+        unsubscribe();
+        if (!listeners.count()) unwatch();
       };
     },
     async save(patch: Partial<ContextSettings>) {
@@ -75,22 +74,12 @@ export function createContextSettingsStore(client: Pick<Client, "call">) {
   };
 }
 
-const stores = new WeakMap<Client, ReturnType<typeof createContextSettingsStore>>();
-export function contextSettingsStore(client: Client) {
-  let store = stores.get(client);
-  if (!store) {
-    store = createContextSettingsStore(client);
-    stores.set(client, store);
-  }
-  return store;
-}
-const subscribeEmpty = () => () => {};
-const getEmpty = () => EMPTY;
+export const contextSettingsStore = perClient((client: Client) => createContextSettingsStore(client));
 
 export function useContextSettings() {
   const { client } = useSession();
   const store = client ? contextSettingsStore(client) : null;
-  const query = useSyncExternalStore(store?.subscribe ?? subscribeEmpty, store?.getSnapshot ?? getEmpty);
+  const query = useStoreState(store, EMPTY);
   useFocusEffect(
     useCallback(() => {
       void store?.refresh();

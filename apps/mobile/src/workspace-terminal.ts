@@ -5,23 +5,19 @@ import { Alert } from "react-native";
 import type { Client, OpenProject } from "./client";
 import { inScope, phoneWorkspace } from "./workspace-tabs-kinds";
 import type { Where } from "./workspace-tabs-panel";
+import { listenerSet } from "./shared-value.ts";
 
 type Drawer = { owner: number; open: boolean };
 const drawers = new Map<string, Drawer>();
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const listeners = listenerSet();
+const subscribe = listeners.subscribe;
 type Selection = { id?: string; error?: string };
 const opening = new Map<string, { cwd?: string; request: Promise<TerminalInfo | null> }>();
 const selectedTerminals = new Map<string, Selection>();
 
 function publish(key: string, value: Selection) {
   selectedTerminals.set(key, value);
-  listeners.forEach((listener) => listener());
+  listeners.notify();
 }
 
 export function useSelectedTerminal(key: string) {
@@ -76,7 +72,7 @@ function useOpenTerminal(key: string) {
 
 function update(key: string, value: Drawer) {
   drawers.set(key, value);
-  listeners.forEach((listener) => listener());
+  listeners.notify();
 }
 
 function liveOwner(where: Where, project: OpenProject | undefined, drawer: Drawer | undefined, selected: number | undefined) {

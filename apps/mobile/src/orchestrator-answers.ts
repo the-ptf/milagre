@@ -1,4 +1,5 @@
 import type { BoardItem } from "./orchestrator-board.ts";
+import { listenerSet } from "./shared-value.ts";
 
 /** How long a sent answer keeps its card out of Needs you when its computer never reports the question gone. */
 export const ANSWER_HOLD_MS = 15_000;
@@ -14,19 +15,14 @@ const NO_LONGER_WAITING = "This is no longer waiting.";
 /** Answers sent from this phone, shared by every surface that lists what needs the owner, until the computer catches up. */
 export function createAnswers(now: () => number = Date.now) {
   let state: AnswersState = { marks: new Map(), errors: new Map() };
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const set = (marks: ReadonlyMap<string, Sending>, errors: ReadonlyMap<string, string>) => {
     state = { marks, errors };
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   return {
     get: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     /** Takes the card out of Needs you at once and puts it back with the error if sending fails. Resolves to the error, or null. */
     async send(key: string, run: () => Promise<unknown>): Promise<string | null> {
       const errors = new Map(state.errors);

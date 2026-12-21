@@ -10,12 +10,12 @@ import { phoneName } from "../../../phone-name-native";
 import { statusLine, isDesktopComputer } from "../../../computer-actions";
 import { useComputerStatus, useRouteChanges } from "../../../use-computer-status";
 import { Icon } from "../../../icons";
-import { EmptyState, ErrorNotice, Group, HeaderButton, ListRow, PageScroll, RowCheckbox, Segmented, pressStyle, useStyles } from "../../../ui";
-import { lanRoutes } from "../../../routes-native";
-import { ComputerMap, hostMachine, useComputersView } from "../../../computer-map";
+import { EmptyState, ErrorNotice, Group, ListRow, PageScroll, RowCheckbox, Segmented, pressStyle, useStyles } from "../../../ui";
+import { useComputersView } from "../../../computer-map";
 import { lineHeight, radius, type } from "../../../design-tokens";
 import { useTheme } from "../../../theme";
-import { FleetComputers } from "../../../fleet-computers";
+import { FleetComputers, PairedMap } from "../../../fleet-computers";
+import { ToolbarAction } from "../../../toolbar-action";
 
 const add = () => router.push("/add-computer");
 
@@ -37,17 +37,7 @@ function PairedComputers() {
   return (
     <>
       <Stack.Screen options={{ title: "Computers" }} />
-      <>
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={add} />
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="Add computer" icon={Add01Icon} onPress={add} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      </>
+      <ToolbarAction label="Add computer" symbol="plus" icon={Add01Icon} onPress={add} />
       <PageScroll>
         {hosts.length > 0 && (
           <Segmented
@@ -61,14 +51,7 @@ function PairedComputers() {
           />
         )}
         {hosts.length > 0 && view === "map" ? (
-          <ComputerMap
-            hubName={phoneName || here}
-            hubLabel={here}
-            machines={hosts.map((host) =>
-              hostMachine(host, reachability[host.id] ?? "checking", { lan: lanRoutes.kind(host.id) === "lan", address: lanRoutes.address(host.id) }),
-            )}
-            onOpen={(id) => router.push({ pathname: "/computer", params: { id } })}
-          />
+          <PairedMap hosts={hosts} hub={here} />
         ) : hosts.length > 0 ? (
           <View style={[styles.card, { paddingVertical: 0, paddingHorizontal: 0, gap: 0 }]}>
             {hosts.map((host, index) => {

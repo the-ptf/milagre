@@ -6,7 +6,7 @@ import { nativePickerIcons } from "./native-picker-icons.gen";
 export type NativePickerIconName = keyof typeof nativePickerIcons;
 
 /** SwiftUI-only label content keeps native menus clear of Fabric reparenting. */
-export function NativePickerIcon({ name, size = 14 }: { name: NativePickerIconName; size?: number }) {
+export function NativePickerIcon({ name }: { name: NativePickerIconName }) {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  return <Image uiImage={nativePickerIcons[name][scheme]} modifiers={[resizable(), frame({ width: size, height: size })]} />;
+  return <Image uiImage={nativePickerIcons[name][scheme]} modifiers={[resizable(), frame({ width: 14, height: 14 })]} />;
 }

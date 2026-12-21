@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { Image, Text, View } from "react-native";
-import { Add01Icon, Attachment01Icon, Cancel01Icon, Video01Icon } from "./icon-data";
+import { Text, View } from "react-native";
+import { Cancel01Icon, Video01Icon } from "./icon-data";
 import {
   ANGELO_UPLOAD_SCOPE,
   ORCHESTRATOR_MAX_IMAGES,
@@ -13,9 +13,8 @@ import type { Attachment } from "./attachments";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
-import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
-import { IconButton, ProgressRing, PullDown } from "./ui";
+import { IconButton, ProgressRing } from "./ui";
 
 export type OrchestratorImage = { id: string; name: string; dataUrl: string };
 type Picked = Attachment & { image: OrchestratorImage };
@@ -131,55 +130,6 @@ export function useOrchestratorImages(client: Client) {
       keepVideos(keptVideos);
     },
   };
-}
-
-/** `round`: the pill composer's "+" in a filled circle; otherwise a paperclip. */
-export function OrchestratorAttachButton({ disabled, onAttach, round = false }: { disabled: boolean; onAttach: (kind: ImageSource) => void; round?: boolean }) {
-  const { colors } = useTheme();
-  const circle = round ? { width: 40, height: 40, borderRadius: radius.full, overflow: "hidden" as const, backgroundColor: colors.field } : null;
-  return (
-    <PullDown
-      label="Attach photos or videos"
-      style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
-      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", image: round ? undefined : "attachment", iconSize: 18, disabled }}
-      sections={[
-        {
-          items: [
-            { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled },
-            { id: "camera", title: "Take Photo", systemImage: "camera", disabled },
-            { id: "video", title: "Record Video", systemImage: "video", disabled },
-            { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled },
-          ],
-        },
-      ]}
-      onSelect={(kind) => onAttach(kind as ImageSource)}
-    >
-      <View style={[{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: disabled ? DISABLED_OPACITY.control : 1 }, circle]}>
-        <Icon icon={round ? Add01Icon : Attachment01Icon} tone="ink2" size={18} />
-      </View>
-    </PullDown>
-  );
-}
-
-export function OrchestratorImageStrip({ items, disabled, onRemove }: { items: Attachment[]; disabled: boolean; onRemove: (id: string) => void }) {
-  const { colors } = useTheme();
-  if (!items.length) return null;
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg, paddingHorizontal: space.md, paddingVertical: space.xs }}>
-      {items.map((item) => (
-        <View key={item.id} style={{ width: 64, height: 64 }}>
-          <Image
-            source={{ uri: item.uri }}
-            accessibilityLabel={item.name}
-            style={{ width: 64, height: 64, borderRadius: radius.control, backgroundColor: colors.field }}
-          />
-          <View style={{ position: "absolute", top: -space.xs, right: -space.xs }}>
-            <IconButton label={`Remove ${item.name}`} icon={Cancel01Icon} filled size={32} disabled={disabled} onPress={() => onRemove(item.id)} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
 }
 
 export function OrchestratorVideoStrip({

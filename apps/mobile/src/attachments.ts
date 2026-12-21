@@ -6,6 +6,7 @@ import type { Client } from "./client";
 
 export type Attachment = { id: string; name: string; uri: string; image?: ImageAttachment; base64?: string; path?: string; video?: boolean };
 import { MAX_ATTACHMENT_BYTES } from "@milagre/shared/limits";
+import { listenerSet } from "./shared-value.ts";
 export const MAX_PHOTO_BYTES = MAX_ATTACHMENT_BYTES;
 export const MAX_FILE_BYTES = MAX_ATTACHMENT_BYTES;
 const uploads = new WeakMap<Attachment, { client: Client; projectPath: string; name: string; base64: string; id: string }>();
@@ -15,8 +16,8 @@ type Running = { client: Client; projectPath: string; progress: UploadProgress; 
 const running = new Map<string, Running>();
 const preparing = new Set<string>();
 const PREPARING: UploadProgress = { sentBytes: 0, totalBytes: 0 };
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((listener) => listener());
+const listeners = listenerSet();
+const changed = listeners.notify;
 const attachmentBase64 = (item: Attachment) => item.image?.dataUrl?.split(",")[1] ?? item.base64;
 
 /**
@@ -24,10 +25,7 @@ const attachmentBase64 = (item: Attachment) => item.image?.dataUrl?.split(",")[1
  * An attachment still being read on the phone counts as an upload at 0%, so its chip shows the moment it is picked.
  */
 export const attachmentUploads = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
+  subscribe: listeners.subscribe,
   progress: (id: string): UploadProgress | undefined => running.get(id)?.progress ?? (preparing.has(id) ? PREPARING : undefined),
   pending: (items: readonly Attachment[]) => items.some((item) => running.has(item.id) || preparing.has(item.id)),
   prepare(ids: readonly string[]) {

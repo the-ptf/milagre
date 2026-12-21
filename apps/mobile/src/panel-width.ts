@@ -1,32 +1,13 @@
-import { useSyncExternalStore } from "react";
 import { readPanelWidth, savePanelWidth } from "./hosts-native";
 import { CHANGES_WIDTH } from "./split-width";
+import { phoneSetting } from "./device-setting";
 
 // The width the iPad's docked right panel was dragged to, read once and kept on this device. Each window clamps it to the
-let width = CHANGES_WIDTH;
-let changed = false;
-const listeners = new Set<() => void>();
-void readPanelWidth().then((saved) => {
-  if (changed || saved === null) return;
-  width = saved;
-  listeners.forEach((listener) => listener());
-});
+const useSavedWidth = phoneSetting(CHANGES_WIDTH, async () => (await readPanelWidth()) ?? CHANGES_WIDTH, savePanelWidth);
+void useSavedWidth.load();
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export function usePanelWidth() {
-  return useSyncExternalStore(subscribe, () => width);
-}
+export const usePanelWidth = () => useSavedWidth()[0];
 
 export function setPanelWidth(next: number) {
-  changed = true;
-  if (next === width) return;
-  width = next;
-  listeners.forEach((listener) => listener());
-  void savePanelWidth(next);
+  void useSavedWidth.set(next);
 }

@@ -46,6 +46,7 @@ import { StatusPill } from "./status-pill";
 import { CircleButton, ErrorNotice, PageScroll, PillButton, pressStyle, PullDown, SheetHeader, useStyles } from "./ui";
 import { usePanelTabs } from "./panel-tabs";
 import { HandheldControls, HandheldStage, useHandheldMode } from "./simulator-handheld";
+import { pollReads } from "./app-activity.ts";
 
 const KIND_ICONS: Record<SimulatorKind, typeof SmartphoneIcon> = {
   iPhone: SmartphoneIcon,
@@ -66,35 +67,18 @@ function useSimulators(client: Client | null, chatId?: string, attachedOnly = fa
   useFocusEffect(
     useCallback(() => {
       if (!client || !chatId) return;
-      let disposed = false,
-        busy = false;
       setList(null);
-      const refresh = async () => {
-        if (AppState.currentState !== "active" || disposed || busy) return;
-        busy = true;
+      return pollReads(async (live) => {
         const started = revision.current;
         try {
           const value = await client.call<SimulatorList>("simulator:list", [{ chatId, attachedOnly }]);
           if (value.chatId !== chatId) throw new Error("Update Milagre on this computer to attach simulators to Chats.");
-          if (!disposed && started === revision.current) setList(value);
+          if (live() && started === revision.current) setList(value);
         } catch (error) {
-          if (!disposed && started === revision.current)
+          if (live() && started === revision.current)
             setList({ devices: [], supported: true, error: error instanceof Error ? error.message : "Could not list simulators." });
-        } finally {
-          busy = false;
         }
-      };
-
-      void refresh();
-      const timer = setInterval(refresh, 5000);
-      const subscription = AppState.addEventListener("change", () => {
-        void refresh();
-      });
-      return () => {
-        disposed = true;
-        clearInterval(timer);
-        subscription.remove();
-      };
+      }, 5000).stop;
     }, [client, chatId, attachedOnly]),
   );
   return { list, setList: updateList };

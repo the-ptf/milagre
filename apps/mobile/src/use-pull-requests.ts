@@ -7,22 +7,20 @@ import { onPullRequestListChanged } from "./pr-status";
 import { pullRequestListDisk } from "./pull-request-disk";
 import { createPullRequestsStore, type PullRequestsHost } from "./pull-requests-store";
 import { useSession } from "./session";
+import { listenerSet } from "./shared-value.ts";
 
 const store = createPullRequestsStore(pullRequestListDisk);
 const FALLBACK_EVERY = 5 * 60 * 1000;
 
 let listedRows: readonly PullRequestRow[] = [];
-const listedListeners = new Set<() => void>();
-const subscribeListed = (listener: () => void) => {
-  listedListeners.add(listener);
-  return () => void listedListeners.delete(listener);
-};
+const listedListeners = listenerSet();
+const subscribeListed = listedListeners.subscribe;
 
 /** Keeps the rows the Pull requests page shows, so a PR's page can find its stack and the Chats on it. */
 export function showListedPullRequests(rows: readonly PullRequestRow[]) {
   if (rows === listedRows) return;
   listedRows = rows;
-  for (const listener of listedListeners) listener();
+  listedListeners.notify();
 }
 
 export function useListedPullRequests() {

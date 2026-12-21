@@ -1,5 +1,6 @@
 import type { CanvasLink } from "@milagre/shared/chat-links";
 import type { RegisteredProject } from "./client";
+import { listenerSet } from "./shared-value.ts";
 
 /** What reads a computer's Links: its client. Kept apart from React Native, so the store runs in unit tests. */
 type Caller = { call: <T>(method: string, args: unknown[]) => Promise<T> };
@@ -12,12 +13,12 @@ export type FleetComputer = { id: string; name: string; hostId?: string };
 
 const states = new WeakMap<Caller, LinksState>();
 const fleets = new WeakMap<Caller, FleetComputer[]>();
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 const reading = new Map<Caller, { work: Promise<void>; again: boolean }>();
 
 function changed() {
   view = { linksOf, fleetComputersOf };
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function set(client: Caller, next: LinksState) {
@@ -50,12 +51,7 @@ export function linksOf(client: Caller | null): LinksState | null {
   return client ? (states.get(client) ?? null) : null;
 }
 
-export function subscribeLinks(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeLinks = listeners.subscribe;
 
 export function refreshLinks(client: Caller): Promise<void> {
   const running = reading.get(client);

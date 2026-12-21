@@ -49,10 +49,6 @@ export function subchatStates(input: {
   return sortSubchats(states);
 }
 
-export function pillSpoken(summary: SubchatSummary): string {
-  return `Subchats, ${summary.parts.map((part) => part.text).join(", ")}`;
-}
-
 export function askLines(summary: SubchatSummary): { title: string; rest: string; ask: string; key: string } | null {
   if (!summary.asking) return null;
   const rest = summary.parts

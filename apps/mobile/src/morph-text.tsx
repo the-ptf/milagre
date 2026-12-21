@@ -9,7 +9,7 @@ const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
 /** Swaps one label for another letter by letter: shared letters slide to their new place, new ones rise in, old ones
  * rise out. Plain text with reduced motion. */
-export function MorphText({ text, style, maxFontSizeMultiplier }: { text: string; style?: StyleProp<TextStyle>; maxFontSizeMultiplier?: number }) {
+export function MorphText({ text, style }: { text: string; style?: StyleProp<TextStyle> }) {
   const reduced = useReducedMotion();
   const scale = useMotionScale();
   const [shown, setShown] = useState(() => ({ text, ...morphKeys({ text: "", keys: [] }, text, 0) }));
@@ -34,12 +34,7 @@ export function MorphText({ text, style, maxFontSizeMultiplier }: { text: string
       animations: { opacity: withTiming(0, out), transform: [{ translateY: withTiming(-6, out) }, { scale: withTiming(0.85, out) }] },
     };
   };
-  if (reduced || ms <= 0)
-    return (
-      <Animated.Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={style}>
-        {text}
-      </Animated.Text>
-    );
+  if (reduced || ms <= 0) return <Animated.Text style={style}>{text}</Animated.Text>;
   const layout = LinearTransition.duration(ms).easing(EASE).reduceMotion(ReduceMotion.System);
   return (
     <LayoutAnimationConfig skipEntering>
@@ -47,7 +42,6 @@ export function MorphText({ text, style, maxFontSizeMultiplier }: { text: string
         {[...text].map((letter, index) => (
           <Animated.Text
             key={shown.keys[index] ?? `${index}:${letter}`}
-            maxFontSizeMultiplier={maxFontSizeMultiplier}
             style={style}
             entering={enter(Math.round((30 + index * 12) * scale))}
             exiting={exit}

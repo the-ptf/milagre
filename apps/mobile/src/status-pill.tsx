@@ -211,12 +211,12 @@ export function StatusPill({
   );
 }
 
-export function StatusPillFace({ label, icon, tone = "ink2" }: { label: string; icon?: IconData; tone?: Tone }) {
+export function StatusPillFace({ label, icon }: { label: string; icon?: IconData }) {
   const { colors } = useTheme();
   return (
     <View style={{ height: HEIGHT, paddingHorizontal: STATUS_PILL.paddingHorizontal + 1, flexDirection: "row", alignItems: "center", gap: STATUS_PILL.gap }}>
-      {icon && <Icon icon={icon} tone={tone} size={ICON_SIZE} />}
-      <Text style={{ color: colors[tone], fontSize: FONT_SIZE, lineHeight: LINE_HEIGHT, fontVariant: ["tabular-nums"] }}>{label}</Text>
+      {icon && <Icon icon={icon} tone="ink2" size={ICON_SIZE} />}
+      <Text style={{ color: colors.ink2, fontSize: FONT_SIZE, lineHeight: LINE_HEIGHT, fontVariant: ["tabular-nums"] }}>{label}</Text>
     </View>
   );
 }

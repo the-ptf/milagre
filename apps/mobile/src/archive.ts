@@ -14,6 +14,7 @@ import {
   type ArchivePlan,
   type WorktreeStatus,
 } from "@milagre/shared/archive";
+import { listenerSet } from "./shared-value.ts";
 
 export type ArchiveClient = {
   call<T>(method: string, args?: unknown[]): Promise<T>;
@@ -87,20 +88,15 @@ const archiving = new Set<string>();
 
 export type ArchiveActivity = { chats: ReadonlySet<string>; notice: string; hidden: ReadonlySet<string>; deleted: string };
 let activity: ArchiveActivity = { chats: new Set(), notice: "", hidden: new Set(), deleted: "" };
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 function setActivity(next: Partial<ArchiveActivity>) {
   activity = { ...activity, ...next };
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 export function archiveActivity() {
   return activity;
 }
-export function subscribeArchiveActivity(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeArchiveActivity = listeners.subscribe;
 export function startArchiving(chatId: string) {
   setActivity({ chats: new Set(activity.chats).add(chatId), notice: "" });
   return () => {

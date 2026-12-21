@@ -17,16 +17,7 @@ import {
   UnavailableIcon,
 } from "./icon-data.ts";
 import { clock, runDuration, runTitle } from "@milagre/shared/routines";
-import {
-  autopilotPlan,
-  durationText,
-  flattenSteps,
-  flowRunText,
-  needsAnswer,
-  stepSubtitle,
-  type FlowReadable,
-  type FlowRunRow,
-} from "@milagre/shared/routine-flows";
+import { autopilotPlan, durationText, flowRunText, needsAnswer, stepSubtitle, type FlowRunRow } from "@milagre/shared/routine-flows";
 import type { FlowApproval, FlowStep, FlowStepKind, FlowStepRun, Routine, RoutineRun, RoutineTrigger } from "@milagre/shared/model";
 import type { IconData, Tone } from "./icons";
 
@@ -55,33 +46,6 @@ export function triggerTitle(trigger: RoutineTrigger | { kind: string }): string
   if (event === "assigned") return "Linear issue assigned";
   if (event === "state") return "Linear issue moved";
   return "Linear comment";
-}
-
-/** What a test's value can be for a field that takes only some values; empty when any text goes. */
-export function valueOptions(field: FlowReadable | undefined): { id: string; title: string }[] {
-  if (field?.type === "choice") return (field.choices ?? []).map((choice) => ({ id: choice, title: choice }));
-  if (field?.type !== "yes-no") return [];
-  return [
-    { id: "true", title: "yes" },
-    { id: "false", title: "no" },
-  ];
-}
-
-const own = (step: FlowStep) => {
-  if (step.kind !== "if") return JSON.stringify(step);
-  const { yes: _yes, otherwise: _otherwise, ...rest } = step;
-  return JSON.stringify(rest);
-};
-
-export function changedStepIds(published: FlowStep[], draft: FlowStep[]): Set<string> {
-  const before = new Map(flattenSteps(published).map((entry) => [entry.step.id, entry]));
-  const changed = new Set<string>();
-  for (const entry of flattenSteps(draft)) {
-    const old = before.get(entry.step.id);
-    if (!old || own(old.step) !== own(entry.step) || old.parentId !== entry.parentId || old.branch !== entry.branch || old.index !== entry.index)
-      changed.add(entry.step.id);
-  }
-  return changed;
 }
 
 export function runNumber(routine: Pick<Routine, "runCount"> & { runs?: RoutineRun[] }, run: RoutineRun): number | null {
@@ -207,13 +171,6 @@ export function outputChips(output: Record<string, string | number | boolean> | 
     .slice(0, 4)
     .map(([key, value]) => `${key}: ${typeof value === "boolean" ? (value ? "yes" : "no") : value}`);
 }
-
-export function runsInProgress(runs: RoutineRun[] | undefined) {
-  return (runs ?? []).filter((run) => run.flow && !run.flow.dryRun && ["running", "waiting", "paused"].includes(run.flow.status));
-}
-
-export const changeKind = (line: string): "added" | "removed" | "changed" =>
-  line.startsWith("Added ") ? "added" : line.startsWith("Removed ") ? "removed" : "changed";
 
 export function runStateLook(run: RoutineRun): { icon: IconData | null; tone: Tone } {
   const state = flowRunState(run);

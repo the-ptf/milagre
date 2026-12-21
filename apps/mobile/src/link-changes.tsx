@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { radius, type, lineHeight } from "./design-tokens";
 import { PageScroll, pressStyle, useStyles } from "./ui";
 
-export function LinkChangesView({ chatId, header, onOpen }: { chatId: number; header?: React.ReactNode; onOpen?: (target: DiffTarget) => void }) {
+export function LinkChangesView({ chatId, onOpen }: { chatId: number; onOpen?: (target: DiffTarget) => void }) {
   const styles = useStyles();
   const session = useSession();
   const link = session.snapshot?.project.link;
@@ -33,8 +33,6 @@ export function LinkChangesView({ chatId, header, onOpen }: { chatId: number; he
         />
       }
     >
-      {header}
-
       {members.map((member) => (
         <MemberChanges
           key={member.projectId}

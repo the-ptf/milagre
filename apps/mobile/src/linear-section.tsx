@@ -48,29 +48,16 @@ export function LinearSection() {
       };
     }, [session.client]),
   );
-  async function changeLinear(next: boolean) {
+  async function change(field: "enabled" | "moveToStarted", next: boolean) {
     const client = session.client;
     if (!client || !linear) return;
     setLinearError("");
-    setLinear({ ...linear, enabled: next });
+    setLinear({ ...linear, [field]: next });
     try {
-      const { enabled } = await client.call<{ enabled: boolean }>("linear:enabled:save", [next]);
-      setLinear((current) => current && { ...current, enabled });
+      const saved = await client.call<Record<typeof field, boolean>>(field === "enabled" ? "linear:enabled:save" : "linear:move-to-started:save", [next]);
+      setLinear((current) => current && { ...current, [field]: saved[field] });
     } catch (failure) {
-      setLinear((current) => current && { ...current, enabled: !next });
-      setLinearError(failure instanceof Error ? failure.message : "Could not change this setting.");
-    }
-  }
-  async function changeMoveToStarted(next: boolean) {
-    const client = session.client;
-    if (!client || !linear) return;
-    setLinearError("");
-    setLinear({ ...linear, moveToStarted: next });
-    try {
-      const { moveToStarted } = await client.call<{ moveToStarted: boolean }>("linear:move-to-started:save", [next]);
-      setLinear((current) => current && { ...current, moveToStarted });
-    } catch (failure) {
-      setLinear((current) => current && { ...current, moveToStarted: !next });
+      setLinear((current) => current && { ...current, [field]: !next });
       setLinearError(failure instanceof Error ? failure.message : "Could not change this setting.");
     }
   }
@@ -79,7 +66,7 @@ export function LinearSection() {
   return (
     <View style={{ gap: 8 }}>
       <View style={[styles.card, { gap: 4 }]}>
-        <Toggle title={LINEAR_TITLE} selected={linear.enabled} onPress={() => void changeLinear(!linear.enabled)} />
+        <Toggle title={LINEAR_TITLE} selected={linear.enabled} onPress={() => void change("enabled", !linear.enabled)} />
         <Text style={styles.caption}>{LINEAR_HINT}</Text>
         {linear.enabled &&
           (linearWorkspaces(linear.status).length ? (
@@ -94,7 +81,7 @@ export function LinearSection() {
           ))}
         {linear.enabled && linear.status.connected && (
           <>
-            <Toggle title={LINEAR_MOVE_TO_STARTED_TITLE} selected={linear.moveToStarted} onPress={() => void changeMoveToStarted(!linear.moveToStarted)} />
+            <Toggle title={LINEAR_MOVE_TO_STARTED_TITLE} selected={linear.moveToStarted} onPress={() => void change("moveToStarted", !linear.moveToStarted)} />
             <Text style={styles.caption}>{LINEAR_MOVE_TO_STARTED_HINT}</Text>
           </>
         )}

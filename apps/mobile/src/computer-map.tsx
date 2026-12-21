@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import * as SecureStore from "expo-secure-store";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
 import Animated, { Easing, ReduceMotion, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
@@ -24,6 +23,7 @@ import { useScreenActive } from "./display-clock";
 import { DISABLED_OPACITY, Field, pressStyle } from "./ui";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme, type Palette } from "./theme";
+import { deviceSetting } from "./device-setting";
 
 const KIND_ICON = { laptop: LaptopIcon, desktop: ComputerIcon, phone: SmartPhone01Icon, tablet: Tablet01Icon } as const;
 const STATE_LABEL: Record<MapLineState, string> = { active: "in use", standby: "checking", offline: "offline", degraded: "refused" };
@@ -412,38 +412,5 @@ export function ComputerMap({
   );
 }
 
-const VIEW_KEY = "milagre.computers-view.v1";
-let savedView: "map" | "list" = "map";
-let viewLoaded = false;
-const viewListeners = new Set<() => void>();
-
 /** Map or List on the Computers screen, kept on this phone. */
-export function useComputersView(): ["map" | "list", (view: "map" | "list") => void] {
-  useEffect(() => {
-    if (viewLoaded) return;
-    viewLoaded = true;
-    void SecureStore.getItemAsync(VIEW_KEY)
-      .then((saved) => {
-        if (saved !== "list") return undefined;
-        savedView = "list";
-        viewListeners.forEach((listener) => listener());
-        return undefined;
-      })
-      .catch(() => {});
-  }, []);
-  const view = useSyncExternalStore(
-    (listener) => {
-      viewListeners.add(listener);
-      return () => viewListeners.delete(listener);
-    },
-    () => savedView,
-  );
-  return [
-    view,
-    (next) => {
-      savedView = next;
-      viewListeners.forEach((listener) => listener());
-      void SecureStore.setItemAsync(VIEW_KEY, next, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }).catch(() => {});
-    },
-  ];
-}
+export const useComputersView = deviceSetting<"map" | "list">("milagre.computers-view.v1", "map", (saved) => (saved === "list" ? "list" : "map"), String);

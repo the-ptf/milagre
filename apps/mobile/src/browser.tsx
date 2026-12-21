@@ -29,6 +29,7 @@ import { useReachableHost } from "./routes-native";
 import type { AgentPort } from "@milagre/shared/model";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { AddressBar, DockedToolbar } from "./browser-address";
+import { pollReads } from "./app-activity.ts";
 
 function useBrowsers(client: Client | null, chatId: string | undefined, visible = true) {
   const [list, setList] = useState<BrowserList | null>(null);
@@ -36,35 +37,19 @@ function useBrowsers(client: Client | null, chatId: string | undefined, visible 
   useFocusEffect(
     useCallback(() => {
       if (!client || !chatId || !visible) return;
-      let disposed = false,
-        busy = false;
       const key = `${client.url}|${chatId}`;
       if (listed.current !== key) {
         listed.current = key;
         setList(null);
       }
-      const load = async () => {
-        if (AppState.currentState !== "active" || disposed || busy) return;
-        busy = true;
+      return pollReads(async (live) => {
         try {
           const value = await client.call<BrowserList>("browser:list", [{ chatId }]);
-          if (!disposed) setList(value);
+          if (live()) setList(value);
         } catch (error) {
-          if (!disposed) setList({ supported: true, targets: [], others: [], error: error instanceof Error ? error.message : "Could not list browsers." });
-        } finally {
-          busy = false;
+          if (live()) setList({ supported: true, targets: [], others: [], error: error instanceof Error ? error.message : "Could not list browsers." });
         }
-      };
-      void load();
-      const timer = setInterval(load, 15000);
-      const subscription = AppState.addEventListener("change", () => {
-        void load();
-      });
-      return () => {
-        disposed = true;
-        clearInterval(timer);
-        subscription.remove();
-      };
+      }, 15000).stop;
     }, [client, chatId, visible]),
   );
   return { list };

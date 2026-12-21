@@ -2,11 +2,11 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { START_DELAY_MAX_SECONDS, TASK_OUTCOMES, TASK_PERMISSION_MODES, normalizeTaskOutcome, type OrchestratorSettings } from "@milagre/shared/orchestrator";
 import { lineHeight, space, type } from "./design-tokens";
-import { MenuRow } from "./orchestrator-section";
+import { MenuRow, CaptionToggle } from "./orchestrator-section";
 import { Findable } from "./settings-find";
 import { Group } from "./settings-list";
 import { useTheme } from "./theme";
-import { Field, Toggle, useStyles } from "./ui";
+import { Field, useStyles } from "./ui";
 
 type Save = (patch: Partial<OrchestratorSettings>) => void;
 
@@ -53,13 +53,14 @@ function DelaySeconds({ seconds, onChange }: { seconds: number; onChange: (secon
 
 /** Whether a briefed task starts on its own and, when it does, how many seconds it waits first. */
 function StartDelayRow({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
-  const styles = useStyles();
   return (
     <>
-      <View style={{ gap: space.xs, paddingVertical: space.md }}>
-        <Toggle title="Start tasks on their own" selected={settings.autoStart} onPress={() => save({ autoStart: !settings.autoStart })} />
-        <Text style={styles.caption}>Off, every task waits after its brief until you tap Start now or Cancel.</Text>
-      </View>
+      <CaptionToggle
+        title="Start tasks on their own"
+        selected={settings.autoStart}
+        onPress={() => save({ autoStart: !settings.autoStart })}
+        caption="Off, every task waits after its brief until you tap Start now or Cancel."
+      />
       {settings.autoStart ? <DelaySeconds seconds={settings.startDelaySeconds} onChange={(startDelaySeconds) => save({ startDelaySeconds })} /> : null}
     </>
   );

@@ -1,18 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseOrchestratorHome, lastAngeloBoard, rememberAngeloView, shownOrchestratorHost, type OrchestratorReading } from "./orchestrator-home.ts";
-
-test("Angelo restores the Board column by home computer across connections until Chat takes focus", () => {
-  const first = { hostId: "mac" };
-  const reconnected = { hostId: "mac" };
-  assert.equal(lastAngeloBoard(first.hostId, false), undefined);
-  rememberAngeloView(first.hostId, "review");
-  assert.equal(lastAngeloBoard(reconnected.hostId, false), "review");
-  assert.equal(lastAngeloBoard(reconnected.hostId, true), undefined);
-  assert.equal(lastAngeloBoard("other", false), undefined);
-  rememberAngeloView(reconnected.hostId, null);
-  assert.equal(lastAngeloBoard(first.hostId, false), undefined);
-});
+import { chooseOrchestratorHome, shownOrchestratorHost, type OrchestratorReading } from "./orchestrator-home.ts";
 
 const choose = (saved: string | null, current: string | null, readings: Record<string, OrchestratorReading>, reachable: string[] = Object.keys(readings)) =>
   chooseOrchestratorHome({ saved, current, reachable: (id) => reachable.includes(id), enabled: (id) => readings[id] });

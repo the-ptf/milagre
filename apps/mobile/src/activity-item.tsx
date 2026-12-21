@@ -70,7 +70,6 @@ export function ActivityItem({
   children,
   loading = false,
   onPress,
-  disclosureOnly = false,
   expanded: expandedByDefault = false,
 }: {
   title: string;
@@ -85,7 +84,6 @@ export function ActivityItem({
   children?: ReactNode;
   loading?: boolean;
   onPress?: () => void;
-  disclosureOnly?: boolean;
   expanded?: boolean;
 }) {
   const { colors } = useTheme();
@@ -98,7 +96,7 @@ export function ActivityItem({
   const label = [title.replace(/`/g, ""), stateLabel, note].filter(Boolean).join(", ");
   const action = () => (onPress ? onPress() : setToggled(!expanded));
   const accessibilityState = expandable ? { expanded } : undefined;
-  const headerStyle: ViewStyle = { minHeight: 44, paddingVertical: disclosureOnly ? 0 : 8, flexDirection: "row", alignItems: "center", gap: 12 };
+  const headerStyle: ViewStyle = { minHeight: 44, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 12 };
   const heading = (
     <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
       <View style={{ height: TITLE_LINE, justifyContent: "center" }}>
@@ -108,7 +106,7 @@ export function ActivityItem({
         <ActivityTitle
           title={title}
           shimmer={state === "running"}
-          numberOfLines={disclosureOnly && expanded ? 0 : 1}
+          numberOfLines={1}
           style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: TITLE_LINE }}
         />
         {!!note && <Text style={styles.label}>{note}</Text>}
@@ -151,45 +149,17 @@ export function ActivityItem({
   );
   return (
     <View style={{ gap: 8 }}>
-      {disclosureOnly ? (
-        <View style={headerStyle}>
-          {heading}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${expanded ? "Hide" : "Show"} details for ${label}`}
-            accessibilityState={accessibilityState}
-            disabled={!expandable}
-            onPress={action}
-            hitSlop={4}
-            style={({ pressed }) => [
-              {
-                flexDirection: "row",
-                gap: 4,
-                paddingLeft: 4,
-                minWidth: 44,
-                minHeight: 36,
-                alignItems: "center",
-                justifyContent: "flex-end",
-              },
-              pressStyle({ pressed }),
-            ]}
-          >
-            {trailing}
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable
-          accessibilityRole={onPress || expandable ? "button" : "text"}
-          accessibilityLabel={label}
-          accessibilityState={accessibilityState}
-          disabled={!onPress && !expandable}
-          onPress={action}
-          style={({ pressed }) => [headerStyle, pressStyle({ pressed })]}
-        >
-          {heading}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{trailing}</View>
-        </Pressable>
-      )}
+      <Pressable
+        accessibilityRole={onPress || expandable ? "button" : "text"}
+        accessibilityLabel={label}
+        accessibilityState={accessibilityState}
+        disabled={!onPress && !expandable}
+        onPress={action}
+        style={({ pressed }) => [headerStyle, pressStyle({ pressed })]}
+      >
+        {heading}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{trailing}</View>
+      </Pressable>
       {!!error && (
         <Text
           selectable

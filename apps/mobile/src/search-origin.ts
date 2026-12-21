@@ -1,23 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { sharedValue } from "./shared-value.ts";
 
 export type SearchOrigin = "chats" | "routines" | "pull-requests" | "settings";
 
-let origin: SearchOrigin = "chats";
-const listeners = new Set<() => void>();
+const origin = sharedValue<SearchOrigin>("chats");
 
 /** Records the tab the user was on, so Search lists what belongs to it first. */
-export function setSearchOrigin(next: SearchOrigin) {
-  if (next === origin) return;
-  origin = next;
-  for (const listener of listeners) listener();
-}
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+export const setSearchOrigin = origin.set;
 
 /** The last tab open before Search. */
-export function useSearchOrigin() {
-  return useSyncExternalStore(subscribe, () => origin);
-}
+export const useSearchOrigin = origin.useValue;

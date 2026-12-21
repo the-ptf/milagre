@@ -31,6 +31,7 @@ import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useAnswers, useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
+import { FailedTaskActions } from "./orchestrator-failed-actions";
 
 const CAUGHT_UP_MS = 1100;
 const NO_TASKS: OrchestratorTask[] = [];
@@ -119,20 +120,7 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
       <View style={{ gap: space.md }}>
         <Text style={{ color: colors.redInk, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.detail}</Text>
         <View style={{ flexDirection: "row", gap: space.md }}>
-          <PillButton
-            title="Re-route"
-            size="small"
-            variant="secondary"
-            disabled={busy}
-            onPress={() => act(() => store.act("orchestrator:task:reroute", [task.id, {}]))}
-          />
-          <PillButton
-            title="Dismiss"
-            size="small"
-            variant="plain"
-            disabled={busy}
-            onPress={() => act(() => store.act("orchestrator:task:dismiss", [task.id]))}
-          />
+          <FailedTaskActions id={task.id} store={store} busy={busy} act={act} />
         </View>
       </View>
     );

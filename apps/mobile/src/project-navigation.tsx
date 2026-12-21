@@ -1,3 +1,4 @@
+import { useCoveredRows, useVisited } from "./first-visit";
 import { useDoneMarks } from "./settled-marks";
 import type { FleetMembership } from "./fleet-choices";
 import { useFleetSetting } from "./fleet-setting";
@@ -110,6 +111,8 @@ const LIST_OPTIONS = {
   maxToRenderPerBatch: 8,
   windowSize: 5,
 } as const;
+/** The visible screen and the two below it, what the list keeps drawn at its top. */
+const COVERED_ROWS = 36;
 
 type NavigationProps = {
   onNavigate: Destination;
@@ -127,7 +130,8 @@ export function ProjectNavigation(props: NavigationProps) {
   const snapshot = useListSnapshot();
   const { pendingChats } = usePendingChats();
   const watched = useDeferredValue(useMemo<Watched>(() => ({ session, snapshot, pendingChats }), [session, snapshot, pendingChats]));
-  return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} />;
+  const visited = useVisited();
+  return <NavigationBody {...props} visited={visited} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} />;
 }
 
 function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
@@ -137,14 +141,13 @@ function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
   return unreadRunRoutines(states).size > 0;
 }
 
-type BodyProps = NavigationProps & Watched;
+type BodyProps = NavigationProps & Watched & { visited: boolean };
 const DEVICE_SETTINGS = { ipad: Platform.OS === "ios" && Platform.isPad, glasses: Platform.OS === "ios" };
 const noComputers = (fleet: FleetMembership) =>
   fleet === "none"
     ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
     : "Open Settings → Computers to see the computers your Fleet shares with this phone.";
-const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats }: BodyProps) {
-  const query = search?.query ?? "";
+const NavigationBody = memo(function NavigationBody({ onNavigate, search, visited, session, snapshot, pendingChats }: BodyProps) {
   const visible = true;
   const { colors } = useTheme();
   const styles = useStyles();
@@ -157,7 +160,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
   const wide = useSplitLayout().widthClass === "wide";
   const beside = useBesideChat();
   const [chatList] = useChatList();
-  const searchQuery = useDeferredValue(query);
+  const searchQuery = useDeferredValue(search?.query ?? "");
   const settingsFirst = search?.settingsFirst ?? false;
   const needle = searchQuery.trim().toLowerCase();
   const searching = !!needle;
@@ -359,6 +362,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     [listRows, currentHostId, prStatus, linearIssues, links.links, worktreeForLinks, endNames],
   );
 
+  const drawnRows = useCoveredRows(displayedRows, visited, COVERED_ROWS);
   const { registerHeader, reorderProjects } = useProjectReorder({ views, currentHostId, session });
   const { actions, enter, startNewChat, addProject, menuChoice, filterChoice } = useNavigationActions({
     busy,
@@ -498,7 +502,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     <View style={{ flex: 1, flexDirection: "column-reverse" }}>
       {header}
       <FlatList
-        data={displayedRows}
+        data={drawnRows}
         CellRendererComponent={HeaderOverCell}
         contentInsetAdjustmentBehavior="automatic"
         ListHeaderComponent={

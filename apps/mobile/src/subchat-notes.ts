@@ -23,10 +23,6 @@ export function subchatNote(message: Pick<Noted, "context">): SubchatNote | null
   return context && typeof context === "object" && typeof context.kind === "string" && KINDS.has(context.kind) ? (context as SubchatNote) : null;
 }
 
-export function isSilentNote(message: Pick<Noted, "context">): boolean {
-  return isSubchatWake(message) || subchatNote(message)?.kind === "subchat-suggestion-outcome";
-}
-
 export function subchatNotes(messages: readonly Noted[], requestPending: boolean) {
   const outcomes = suggestionOutcomes(messages);
   const silent = new Set<Noted["id"]>();

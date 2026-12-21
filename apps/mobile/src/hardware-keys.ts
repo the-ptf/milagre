@@ -12,6 +12,7 @@ import {
   type WhenContext,
 } from "@milagre/shared/keybindings";
 import { undoHistory } from "./undo-history";
+import { listenerSet } from "./shared-value.ts";
 
 const INPUTS: Record<string, string> = {
   arrowleft: "UIKeyInputLeftArrow",
@@ -108,13 +109,8 @@ const commentShortcuts: Shortcut[] = [
   { id: "comment.send.control", input: "\r", modifiers: ["control"], title: "Send comments" },
 ];
 let commentSend: (() => void) | null = null;
-const fieldKeyListeners = new Set<() => void>();
-const subscribeFieldKeys = (listener: () => void) => {
-  fieldKeyListeners.add(listener);
-  return () => {
-    fieldKeyListeners.delete(listener);
-  };
-};
+const fieldKeyListeners = listenerSet();
+const subscribeFieldKeys = fieldKeyListeners.subscribe;
 const commentKeysSnapshot = () => (commentSend ? commentShortcuts : NO_SHORTCUTS);
 
 /** Offer send only while a comment field owns the keyboard. Reuses the installed native shortcut module. */
@@ -127,10 +123,10 @@ export function useCommentSendKey(active: boolean, onSend: () => void) {
     if (!active) return;
     const send = () => latest.current();
     commentSend = send;
-    fieldKeyListeners.forEach((listener) => listener());
+    fieldKeyListeners.notify();
     return () => {
       if (commentSend === send) commentSend = null;
-      fieldKeyListeners.forEach((listener) => listener());
+      fieldKeyListeners.notify();
     };
   }, [active]);
 }
@@ -168,13 +164,13 @@ export function useMenuKeys(tokenKey: string | null, selectedKey: string | null,
     if (!open) return;
     const owner: MenuOwner = { arrowAction: 0, pickAction: 0, press: (key) => latest.current(key) };
     registered.current = menuOwner = owner;
-    fieldKeyListeners.forEach((listener) => listener());
+    fieldKeyListeners.notify();
     return () => {
       registered.current = null;
       if (menuOwner !== owner) return;
       menuOwner = null;
       for (const shortcut of menuShortcuts) native?.setKeyAction(shortcut.id, null);
-      fieldKeyListeners.forEach((listener) => listener());
+      fieldKeyListeners.notify();
     };
   }, [open]);
   useLayoutEffect(() => {

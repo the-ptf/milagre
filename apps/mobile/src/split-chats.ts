@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { listenerSet } from "./shared-value.ts";
 
 /**
  * A second Chat open beside the routed one on a wide iPad, as desktop's grid keeps two Chats in view. It can be of any
@@ -40,8 +41,7 @@ function sameChat(beside: BesideChat | null, row: { hostId: string; projectPath:
 }
 
 let current: BesideChat | null = null;
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+const { notify, subscribe } = listenerSet();
 
 export function openBeside(chat: BesideChat) {
   current = chat;
@@ -56,13 +56,6 @@ export function closeBeside() {
 
 export function besideChat() {
   return current;
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function useBesideChat() {

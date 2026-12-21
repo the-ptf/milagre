@@ -13,29 +13,24 @@ export type PeelProps = {
   name: string;
   color: string;
   needs: number;
-  /** Included Projects, once read. */
-  projects: number | null;
-  board: boolean;
   onAssistant: () => Promise<void>;
 };
 
 function select(id: string, onAssistant: () => Promise<void>) {
   if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open Brain", error.message));
-  else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "waiting") router.push("/orchestrator-tasks");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");
   else if (id === "today") router.push("/orchestrator-today");
-  else if (id === "board") router.push("/orchestrator-board");
   else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }
 
 /** The phone's Angelo Peel: avatar, name and waiting count in a centred capsule that opens desktop's Angelo menu. */
-export function AngeloPeel({ name, color, needs, projects, board, onAssistant }: PeelProps) {
+export function AngeloPeel({ name, color, needs, onAssistant }: PeelProps) {
   const { colors } = useTheme();
   return (
     <PullDown
       label={needs > 0 ? `${name}, ${needs} waiting for you` : name}
-      sections={() => peelSections({ name, needs, projects, board })}
+      sections={() => peelSections({ name, needs })}
       onSelect={(id) => select(id, onAssistant)}
       hitSlop={{ top: 2, bottom: 2 }}
     >

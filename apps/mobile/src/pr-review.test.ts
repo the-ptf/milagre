@@ -7,7 +7,6 @@ import {
   agoLabel,
   attachThreads,
   commentItems,
-  filesByFolder,
   lineMessage,
   lineTarget,
   middleTruncate,
@@ -68,16 +67,6 @@ const pr: PullRequestDetail = {
 };
 
 const patch = ["@@ -1,3 +1,3 @@", " one", "-two", "+TWO", " three", ""].join("\n");
-
-test("files group under their folders", () => {
-  assert.deepEqual(
-    filesByFolder(pr.files).map((group) => [group.folder, group.files.map((file) => file.path)]),
-    [
-      ["", ["README.md"]],
-      ["src", ["src/a.ts", "src/b.ts"]],
-    ],
-  );
-});
 
 test("threads sit under their line, unified or side by side; the rest come back apart", () => {
   const away = thread({ id: "T2", line: 40 });

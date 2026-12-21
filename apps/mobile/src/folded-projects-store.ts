@@ -1,35 +1,17 @@
-import { keyFor, utf8Length, MAX_BYTES } from "./secure-store-keys.ts";
+import { boundedPaths, keyFor, parsePaths } from "./secure-store-keys.ts";
+import { listenerSet } from "./shared-value.ts";
 
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 const keyPrefix = "milagre.folded-projects.v1.";
 const NONE: ReadonlySet<string> = new Set();
 
-export function boundedFolded(hostId: string, paths: string[]): string[] {
-  const kept: string[] = [];
-  let bytes = utf8Length(JSON.stringify({ h: hostId, f: [] }));
-  for (const path of paths.toReversed()) {
-    bytes += utf8Length(JSON.stringify(path)) + 1;
-    if (bytes > MAX_BYTES) break;
-    kept.unshift(path);
-  }
-  return kept;
-}
-
-function parse(raw: string | null, hostId: string): string[] {
-  try {
-    const value = JSON.parse(raw || "null");
-    if (!value || value.h !== hostId || !Array.isArray(value.f)) return [];
-    return value.f.filter((path: unknown): path is string => typeof path === "string");
-  } catch {
-    return [];
-  }
-}
+/** Keeps the newest folds: the last ones that fit. */
+export const boundedFolded = (hostId: string, paths: string[]) => boundedPaths(hostId, "f", paths.toReversed()).toReversed();
 
 export function createFoldedProjectsStore(storage: Storage) {
   const folded = new Map<string, ReadonlySet<string>>();
   const loading = new Map<string, Promise<void>>();
-  const listeners = new Set<() => void>();
-  const notify = () => listeners.forEach((listener) => listener());
+  const { notify, subscribe } = listenerSet();
   let pending = Promise.resolve();
   const save = (hostId: string, paths: ReadonlySet<string>) => {
     pending = pending
@@ -38,12 +20,7 @@ export function createFoldedProjectsStore(storage: Storage) {
     return pending;
   };
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe,
     folded: (hostId: string): ReadonlySet<string> => folded.get(hostId) ?? NONE,
     loaded: (hostId: string) => folded.has(hostId),
     load(hostId: string): Promise<void> {
@@ -55,7 +32,7 @@ export function createFoldedProjectsStore(storage: Storage) {
           .catch(() => null)
           .then((raw) => {
             if (folded.has(hostId)) return undefined;
-            folded.set(hostId, new Set(parse(raw, hostId)));
+            folded.set(hostId, new Set(parsePaths(raw, hostId, "f")));
             notify();
             return undefined;
           });

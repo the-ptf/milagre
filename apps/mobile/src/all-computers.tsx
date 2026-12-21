@@ -7,6 +7,7 @@ import { newChatProjects, noProjectChoice, type NewChatProject, type NoProjectCh
 import type { Client, RecentProject } from "./client";
 import { allComputers } from "./computers-native";
 import { useSession } from "./session";
+import { listenerSet } from "./shared-value.ts";
 
 export { allComputers };
 
@@ -91,13 +92,10 @@ export async function setOtherComputerProjectHidden(hostId: string, path: string
 
 const knownProjects = new Map<string, RecentProject[]>();
 const knownReadAt = new Map<string, number>();
-const knownListeners = new Set<() => void>();
+const knownListeners = listenerSet();
 let knownVersion = 0;
 const KNOWN_EVERY = 60 * 1000;
-const subscribeKnown = (listener: () => void) => {
-  knownListeners.add(listener);
-  return () => knownListeners.delete(listener);
-};
+const subscribeKnown = knownListeners.subscribe;
 function readKnown(hostId: string) {
   const at = knownReadAt.get(hostId);
   if (at !== undefined && Date.now() - at < KNOWN_EVERY) return;
@@ -109,7 +107,7 @@ function readKnown(hostId: string) {
       if (!Array.isArray(list)) return;
       knownProjects.set(hostId, list);
       knownVersion++;
-      for (const listener of knownListeners) listener();
+      knownListeners.notify();
     },
     () => {},
   );

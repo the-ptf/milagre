@@ -1,6 +1,7 @@
 import { currentModelId, currentProvider } from "@milagre/shared/providers";
 import type { ModelProvider } from "@milagre/shared/model";
 import type { TurnPreferences } from "./turn-options";
+import { listenerSet } from "./shared-value.ts";
 
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 export type ChatTargetDefaults = { isolation: "local" | "worktree"; baseBranch?: string };
@@ -20,13 +21,13 @@ function targetKey(scope: string) {
 export function createChatDefaultsStore(storage: Storage) {
   const cache = new Map<string, string | null>();
   const loading = new Map<string, Promise<void>>();
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let version = 0;
   let pending = Promise.resolve();
   function update(key: string, value: string | null) {
     cache.set(key, value);
     version++;
-    listeners.forEach((listener) => listener());
+    listeners.notify();
   }
   function load(key: string) {
     if (cache.has(key)) return Promise.resolve();
@@ -72,12 +73,7 @@ export function createChatDefaultsStore(storage: Storage) {
   }
   return {
     version: () => version,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     loadModel: () => load(modelKey),
     loadLastProject: () => load(lastProjectKey),
     async loadLastComputer() {

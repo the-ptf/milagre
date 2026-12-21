@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import * as SecureStore from "expo-secure-store";
+import { listenerSet } from "./shared-value.ts";
 
 export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value: T) => Promise<void>) {
   let value = initial;
   let loading: Promise<void> | undefined;
   let changed = false;
-  const listeners = new Set<() => void>();
-  const notify = () => listeners.forEach((listener) => listener());
+  const { notify, subscribe: listen } = listenerSet();
   const load = () => {
     if (changed) return Promise.resolve(value);
     loading ??= read()
@@ -21,11 +21,8 @@ export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value
     return loading.then(() => value);
   };
   const subscribe = (listener: () => void) => {
-    listeners.add(listener);
     void load();
-    return () => {
-      listeners.delete(listener);
-    };
+    return listen(listener);
   };
   const set = (next: T) => {
     changed = true;
@@ -35,7 +32,7 @@ export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value
   };
   const get = () => value;
   const useSetting = (): [T, (next: T) => Promise<void>] => [useSyncExternalStore(subscribe, get), set];
-  return Object.assign(useSetting, { get, load });
+  return Object.assign(useSetting, { get, load, set });
 }
 
 type SettingStorage = {

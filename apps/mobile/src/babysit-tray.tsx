@@ -33,6 +33,7 @@ import {
   Wrench01Icon,
 } from "./icon-data";
 import { Icon, type IconData, type Tone } from "./icons";
+import { watchSignal } from "./live-signal.ts";
 import { Mascot } from "./mascot";
 import { useMotionScale, useReducedMotion } from "./motion";
 import { useTheme } from "./theme";
@@ -62,16 +63,7 @@ function useBabysitStatus(client: Client | null, chatId: string) {
       void client.call<AngeloBabysitStatus | null>("babysit:status", [chatId]).then(receive, () => receive(null));
     };
     refresh();
-    let down = false;
-    const live = client.live("", {
-      onSignal: (signal) => {
-        if (signal === "routines") refresh();
-      },
-      onStatus: (up) => {
-        if (up && down) refresh();
-        down = !up;
-      },
-    });
+    const live = watchSignal(client, "routines", refresh);
     return () => {
       revision++;
       live.close();

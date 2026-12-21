@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform, Share, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft01Icon } from "./icon-data";
 import { createDesignPageSharing, type ShareScope } from "./design-page-sharing";
 import type { Client } from "./client";
 import { sharePublicNotice, shareScopeLabel, shareSheetTitle, shareStateLabel, shareStatusLine, type DesignPageShare } from "@milagre/shared/artifact";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { CircleButton, EmptyState, ErrorNotice, PageScroll, PillButton, SheetHeader, useStyles } from "./ui";
+import { EmptyState, ErrorNotice, PageScroll, PillButton, SheetHeader, useStyles } from "./ui";
 import { inkFor, useTheme } from "./theme";
 import { Toast } from "./primitives/toast";
 
@@ -55,16 +54,12 @@ export function DesignPageShareSheet({
   client,
   chatId,
   scope = WORKSPACE,
-  onClose,
   onBusyChange,
   onAvailabilityChange,
-  inSheet = false,
 }: {
   client: Client;
   chatId?: string | null;
   scope?: ShareScope;
-  onClose: () => void;
-  inSheet?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onAvailabilityChange?: (available: boolean | null) => void;
 }) {
@@ -236,10 +231,7 @@ export function DesignPageShareSheet({
   );
   return (
     <View style={{ flex: 1 }}>
-      <SheetHeader
-        title={chatId ? shareSheetTitle(kind) : "Published pages"}
-        leading={inSheet ? undefined : <CircleButton label="Back" icon={ArrowLeft01Icon} disabled={!!state.busy} onPress={onClose} />}
-      />
+      <SheetHeader title={chatId ? shareSheetTitle(kind) : "Published pages"} />
       <PageScroll
         style={{ flex: 1 }}
         contentContainerStyle={{

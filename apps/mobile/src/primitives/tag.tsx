@@ -10,28 +10,24 @@ export function Tag({
   tone = "neutral",
   icon,
   dot = false,
-  tint,
   square = false,
-  accessibilityLabel,
   style,
 }: {
   label: string;
   tone?: TagTone;
   icon?: IconData;
   dot?: boolean;
-  tint?: string;
   square?: boolean;
-  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors } = useTheme();
   const neutral = tone === "neutral";
-  const ink = tint ? colors.ink : neutral ? colors.ink2 : inkFor(colors, tone);
+  const ink = neutral ? colors.ink2 : inkFor(colors, tone);
   const mark = neutral ? colors.ink3 : colors[tone];
   return (
     <View
       accessible
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={label}
       style={[
         {
           flexDirection: "row",
@@ -41,13 +37,13 @@ export function Tag({
           paddingHorizontal: 8,
           borderRadius: square ? radius.chip : radius.full,
           borderCurve: "continuous",
-          backgroundColor: tint ?? (neutral ? colors.field : colors[`${tone}Tint`]),
+          backgroundColor: neutral ? colors.field : colors[`${tone}Tint`],
         },
         style,
       ]}
     >
       {icon ? (
-        <Icon icon={icon} color={tint ? ink : mark} size={12} />
+        <Icon icon={icon} color={mark} size={12} />
       ) : dot ? (
         <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: mark }} />
       ) : null}
