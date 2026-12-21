@@ -24,8 +24,8 @@ use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
 use model::{
-    AppearanceState, CHAT_SIZES, CHAT_WIDTHS, CODE_SIZES, Choices, DIFF_PAIRS, DiffPair, MODES, MONO_FONTS, MOTION_SPEEDS, PROVIDER_ICONS,
-    SIDEBAR_SIZES, UI_FONTS, clamp_chat_width, index_of, theme_swatch,
+    AppearanceState, CHAT_SIZES, CHAT_WIDTHS, CODE_SIZES, COMPOSER_STYLES, Choices, DIFF_PAIRS, DiffPair, MODES, MONO_FONTS, MOTION_SPEEDS,
+    PROVIDER_ICONS, SIDEBAR_SIZES, UI_FONTS, clamp_chat_width, index_of, theme_swatch,
 };
 use themes::{DEFAULT_THEME_ID, ThemeGroup, themes};
 
@@ -100,7 +100,7 @@ impl State {
         *edit = next;
     }
 
-    fn change_appearance(&mut self, change: impl FnOnce(&mut AppearanceState)) {
+    pub fn change_appearance(&mut self, change: impl FnOnce(&mut AppearanceState)) {
         self.settings_change(|store| change(&mut store.appearance));
     }
 }
@@ -380,6 +380,14 @@ fn layout(look: Look, s: &State, layer: &mut Layer) -> El {
         width: 200.0,
         set: |a, id| a.provider_icons = id.into(),
     };
+    let composer = Pick {
+        key: "settings/composer",
+        title: "Composer",
+        list: COMPOSER_STYLES,
+        options: plain_options(COMPOSER_STYLES),
+        width: 200.0,
+        set: |a, id| a.composer = id.into(),
+    };
     group(
         look,
         s,
@@ -387,6 +395,13 @@ fn layout(look: Look, s: &State, layer: &mut Layer) -> El {
         None,
         vec![
             setting(look, s, "Chat width", Some("How wide messages and the composer grow on large screens."), width),
+            setting(
+                look,
+                s,
+                "Composer",
+                Some("Compact keeps the prompt on one row until it wraps."),
+                composer.build(look, s, &a.composer, layer),
+            ),
             setting(
                 look,
                 s,

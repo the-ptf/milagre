@@ -6,7 +6,7 @@
 //! [`State::composer_paste`], and files dropped anywhere on the card attach. While the agent waits on a question its
 //! banner heads the card and its typed answer takes the prompt's place (`QuestionPromptComposer`).
 
-use rune::{El, Shadow, auto_grow, col, text};
+use rune::{El, Shadow, auto_grow, col, row, text};
 
 use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
@@ -27,6 +27,13 @@ const EDITOR_MIN: f32 = 68.0;
 const EDITOR_MAX: f32 = 100.0;
 const EDITOR_PAD: f32 = 8.0;
 const EDITOR_LINE: f32 = 20.0;
+/// The compact editor: `min-h-7 px-1 py-1`.
+const COMPACT_MIN: f32 = 28.0;
+const COMPACT_PAD: f32 = 4.0;
+/// The editor is taller than this once the text takes a second line (`text > lineHeight * 1.5`).
+pub const COMPACT_WRAP: f32 = EDITOR_LINE * 1.5 + 2.0 * COMPACT_PAD;
+/// The card's padding when compact (`p-2`).
+const COMPACT_CARD_PAD: f32 = 8.0;
 /// The card's `border`, which takes room in CSS and not in Rune: its padding adds it back.
 const BORDER: f32 = 1.0;
 /// `.promptbar-surface[data-ultracode]`: its purple-tinted surface at 80%.
@@ -47,13 +54,13 @@ pub fn prompt_key(s: &State) -> String {
 }
 
 /// The prompt editor: `text-[chat-size + 1px] leading-5`, 68 high at rest and 100 at most before it scrolls.
-pub fn input(s: &State, look: Look) -> El {
+pub fn input(s: &State, look: Look, compact: bool) -> El {
     let _t = look.t;
     let c = &s.composer;
     let placeholder = c.placeholder().unwrap_or(PROMPT_PLACEHOLDER);
     let font = weight(resize(look.ap.chat(), 1.0), REGULAR).lh(EDITOR_LINE);
     if let Some(answer) = question::answer_input(s, look, font) {
-        return sized(answer);
+        return sized(answer, false);
     }
     let field = entry(look, &c.edit, font, placeholder)
         .key(INPUT)
@@ -65,13 +72,16 @@ pub fn input(s: &State, look: Look) -> El {
         .on_input_change(|s: &mut State, _| s.composer_changed())
         .on_input_key(|s: &mut State, key, tx| s.composer_key(key, tx))
         .on_input_paste(|s: &mut State, content, _| s.composer_paste(content));
-    sized(field)
+    sized(field, compact)
 }
 
-fn sized(field: El) -> El {
-    let inner = (EDITOR_MIN - EDITOR_PAD * 2.0, EDITOR_MAX - EDITOR_PAD * 2.0);
+fn sized(field: El, compact: bool) -> El {
+    let (min, pad) = if compact { (COMPACT_MIN, COMPACT_PAD) } else { (EDITOR_MIN, EDITOR_PAD) };
+    let inner = (min - pad * 2.0, EDITOR_MAX - pad * 2.0);
     let grow = auto_grow(field, 1, (inner.1 / EDITOR_LINE).ceil() as usize).min_h(inner.0).max_h(inner.1);
-    col().w_full().padding(EDITOR_PAD).child(grow)
+    let grow =
+        if compact { grow.on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut rune::Tx| s.composer_measure(rect[3], tx)) } else { grow };
+    col().w_full().padding(pad).child(grow)
 }
 
 /// The card, opaque so the transcript scrolling under it and the `@` or `/` or babysit tray rising from behind it stay hidden.
@@ -86,12 +96,27 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     } else {
         (t.line, glass_fill(t, under))
     };
+    let compact = s.composer_one_row();
+    let body = if compact {
+        let [attach, chip, trailing] = bar::parts(s, look, layer);
+        row()
+            .key("composer/compact")
+            .w_full()
+            .items_center()
+            .gap(4.0)
+            .child(attach)
+            .child(input(s, look, true).grow(1.0).min_w(0.0))
+            .child(chip)
+            .child(trailing)
+    } else {
+        col().w_full().gap(6.0).child(input(s, look, false)).child(bar::view(s, look, layer))
+    };
     let surface = col()
         .key(CARD)
         .role("group")
         .label("Composer")
         .w_full()
-        .padding(COMPOSER_PAD + BORDER)
+        .padding(if compact { COMPACT_CARD_PAD } else { COMPOSER_PAD } + BORDER)
         .gap(8.0)
         .radius(COMPOSER_RADIUS)
         .border(BORDER, border)
@@ -100,6 +125,6 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .children(question::header(s, look))
         .children(attachments::view(&c.attachments, look).filter(|_| question::asking(s).is_none()))
         .children(c.error.as_deref().map(|error| text(error).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap().px(8.0)))
-        .child(col().w_full().gap(6.0).child(input(s, look)).child(bar::view(s, look, layer)));
+        .child(body);
     with_shadows(surface, shadows(t, c.ultracode))
 }

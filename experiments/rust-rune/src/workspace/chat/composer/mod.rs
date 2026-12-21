@@ -210,6 +210,8 @@ pub struct Composer {
     pub btw: btw::Side,
     /// Files hover the Chat, which takes them anywhere on it.
     pub drop_over: bool,
+    /// The compact composer opened into the tall layout: the prompt wrapped, and it stays until the draft is empty.
+    pub grown: bool,
 }
 
 impl Default for Composer {
@@ -258,6 +260,7 @@ impl Default for Composer {
             sends: 0,
             btw: btw::Side::default(),
             drop_over: false,
+            grown: false,
         }
     }
 }

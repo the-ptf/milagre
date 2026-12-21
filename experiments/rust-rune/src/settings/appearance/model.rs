@@ -34,6 +34,7 @@ pub const CHAT_WIDTHS: Choices<Option<f32>> =
     &[("comfortable", "Comfortable", Some(704.0)), ("wide", "Wide", Some(1024.0)), ("full", "Full", None), ("custom", "Custom", None)];
 pub const MOTION_SPEEDS: Choices<MotionSpeed> =
     &[("normal", "Normal", MotionSpeed::Normal), ("fast", "Fast", MotionSpeed::Fast), ("off", "Off", MotionSpeed::Off)];
+pub const COMPOSER_STYLES: Choices<()> = &[("expanded", "Expanded", ()), ("compact", "Compact", ())];
 pub const PROVIDER_ICONS: Choices<()> = &[("original", "Original", ()), ("simplified", "Simplified", ())];
 /// Font families by id; the first is the system font (no family).
 pub const UI_FONTS: Choices<Option<&'static str>> = &[
@@ -106,6 +107,7 @@ pub struct AppearanceState {
     pub grain: bool,
     pub dots: bool,
     pub provider_icons: String,
+    pub composer: String,
     pub diff_colors: String,
     pub motion: String,
 }
@@ -127,6 +129,7 @@ impl Default for AppearanceState {
             grain: true,
             dots: true,
             provider_icons: "original".into(),
+            composer: "expanded".into(),
             diff_colors: "red-green".into(),
             motion: "normal".into(),
         }
@@ -190,6 +193,7 @@ impl AppearanceState {
         ap.motion = value_of(MOTION_SPEEDS, &self.motion, MotionSpeed::Normal);
         ap.grain = self.grain;
         ap.dots = self.dots;
+        ap.compact_composer = self.composer == "compact";
         ap.themes = theme_pair(self.resolved_choice(), &self.diff_colors, self.custom.as_ref());
     }
 
@@ -215,6 +219,7 @@ impl AppearanceState {
             grain: on("grain"),
             dots: on("dots"),
             provider_icons: field("providerIcons", &d.provider_icons),
+            composer: field("composer", &d.composer),
             diff_colors: field("diffColors", &d.diff_colors),
             motion: field("motion", &d.motion),
         }
@@ -240,6 +245,7 @@ impl AppearanceState {
             ("grain", json!(on(self.grain))),
             ("dots", json!(on(self.dots))),
             ("providerIcons", json!(self.provider_icons)),
+            ("composer", json!(self.composer)),
             ("diffColors", json!(self.diff_colors)),
             ("motion", json!(self.motion)),
         ] {

@@ -141,24 +141,24 @@ fn attach(look: Look) -> El {
         .child(icons::glyph(&icons::ATTACHMENT_01, IconSize::S16, t.ink3).group_color(t.ink))
 }
 
-/// The bar.
-pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
+/// The bar's three parts: the paperclip, the model chip and what trails it (context, microphone, send).
+pub fn parts(s: &State, look: Look, layer: &mut Layer) -> [El; 3] {
     let answer = question::send_button(s, look, SEND_BUTTON);
     let asking = answer.is_some();
-    row()
-        .key("composer/bar")
-        .w_full()
-        .items_end()
-        .gap(4.0)
-        .child(if asking { el().size(SEND_BUTTON, SEND_BUTTON) } else { attach(look) })
-        .child(el().grow(1.0))
-        .child(picker::view(s, look, model_chip(s, look), layer))
-        .child(
-            row()
-                .gap(6.0)
-                .items_center()
-                .children(context::view(s, look, layer))
-                .children(dictation::view::view(s, look, layer))
-                .child(answer.unwrap_or_else(|| send_button(s, look))),
-        )
+    [
+        if asking { el().size(SEND_BUTTON, SEND_BUTTON) } else { attach(look) },
+        picker::view(s, look, model_chip(s, look), layer),
+        row()
+            .gap(6.0)
+            .items_center()
+            .children(context::view(s, look, layer))
+            .children(dictation::view::view(s, look, layer))
+            .child(answer.unwrap_or_else(|| send_button(s, look))),
+    ]
+}
+
+/// The bar.
+pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
+    let [attach, chip, trailing] = parts(s, look, layer);
+    row().key("composer/bar").w_full().items_end().gap(4.0).child(attach).child(el().grow(1.0)).child(chip).child(trailing)
 }

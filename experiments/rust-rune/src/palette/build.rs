@@ -331,6 +331,17 @@ pub fn quick_settings(store: &SettingsStore) -> Vec<Item> {
             change(move |s| s.appearance.provider_icons = value.into()),
         ));
     }
+    for (value, label, words) in
+        [("expanded", "Expanded", "appearance prompt input tall"), ("compact", "Compact", "appearance prompt input one row small")]
+    {
+        items.push(choice(
+            format!("setting:appearance:composer:{value}"),
+            format!("Composer: {label}"),
+            words,
+            a.composer == value,
+            change(move |s| s.appearance.composer = value.into()),
+        ));
+    }
     for (value, label, words) in [
         ("created", "Newest Chat first", "sidebar sort created date"),
         ("recent", "Latest message first", "sidebar sort recent activity"),

@@ -72,6 +72,9 @@ impl State {
         }
         let (edit, known) = c.edit_known();
         prompt::rechip(edit, known);
+        if c.grown && c.edit.text.is_empty() {
+            c.grown = false;
+        }
         c.follow_menu();
         if !c.history.shows(&c.prompt()) {
             c.history.reset();
@@ -394,6 +397,23 @@ impl State {
     pub fn composer_new_chat(&mut self, tx: &mut Tx) {
         self.composer_open_new_chat();
         tx.focus(super::editor::INPUT, true);
+    }
+
+    /// Whether the composer draws on one row (`useCompactComposer`): Settings › Appearance › Composer is Compact, the
+    /// prompt hasn't wrapped and no question takes the prompt's place.
+    pub fn composer_one_row(&self) -> bool {
+        self.ap.compact_composer && !self.composer.grown && crate::workspace::chat::transcript::question::asking(self).is_none()
+    }
+
+    /// The compact editor's height: past one and a half lines the prompt wrapped, and the tall layout takes over until
+    /// the draft is empty. Opening the tall layout gives the same text more room, so the way back is the empty draft.
+    pub fn composer_measure(&mut self, height: f32, tx: &mut Tx) {
+        let wrapped = height > super::editor::COMPACT_WRAP && !self.composer.edit.text.is_empty();
+        if wrapped && !self.composer.grown {
+            self.composer.grown = true;
+        } else {
+            tx.live_only();
+        }
     }
 
     /// An outside press on the new-Chat screen closes the centred suggestions.

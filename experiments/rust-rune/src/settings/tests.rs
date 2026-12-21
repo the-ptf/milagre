@@ -495,3 +495,14 @@ fn every_settings_title_is_drawn_through_the_shared_title() {
         assert!(draw(state, false).find("settings/title").is_some());
     }
 }
+
+#[test]
+fn appearance_picks_the_composer_and_saves_it() {
+    let mut rt = runtime(|s| super::scenes::open(s, Section::Appearance));
+    assert!(tree(&rt).contains("Compact keeps the prompt on one row until it wraps."));
+    rt.update(|s, _| s.change_appearance(|a| a.composer = "compact".into()));
+    assert!(rt.state.ap.compact_composer);
+    let mut saved = serde_json::Map::new();
+    rt.state.settings.store.appearance.write(&mut saved);
+    assert_eq!(saved["appearance"]["composer"], "compact");
+}
