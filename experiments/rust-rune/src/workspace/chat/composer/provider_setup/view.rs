@@ -44,7 +44,7 @@ fn buttons(s: &State, look: Look, provider: &'static str, setup: &Setup) -> El {
             .build(look)
     });
     let install = (s.provider_cli_missing() && provider_capabilities(Some(provider)).managed_install).then(|| {
-        let installing = s.notices.cli.installing == Some(provider);
+        let installing = s.provider_cli.installing == Some(provider);
         Button::new(
             "composer/provider-setup/install",
             if installing { "Installing…".to_owned() } else { format!("Install {}", cli_name(Some(provider))) },

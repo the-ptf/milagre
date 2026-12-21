@@ -26,7 +26,6 @@ pub use view::{BUTTON, POPOVER, button, overlay};
 
 const PUSHED: &str = "provider-updates:changed";
 const TICK: f64 = 2.0;
-const REFRESH_EVERY: f64 = 300.0;
 
 #[derive(Clone, Debug, Default)]
 struct Snapshot {
@@ -155,7 +154,7 @@ impl State {
     /// `groups`: each computer with its rows, a running row always, any other unless it was dismissed.
     pub fn updates_groups(&self) -> Vec<Group> {
         let now = self.updates_now();
-        let u = &self.notices.updates;
+        let u = &self.updates;
         self.updates_targets()
             .into_iter()
             .filter_map(|target| {
@@ -198,12 +197,12 @@ impl State {
     }
 
     fn updates_load(&mut self) {
-        if self.notices.updates.loaded {
+        if self.updates.loaded {
             return;
         }
         let now = self.updates_now();
         let saved = self.source.update_snoozes();
-        let u = &mut self.notices.updates;
+        let u = &mut self.updates;
         u.loaded = true;
         u.snoozes = offers::read_snoozes(&saved, now);
     }
@@ -214,7 +213,7 @@ impl State {
         let id = host.to_owned();
         self.settings_request(format!("updates/providers/{host}"), host, "agent:provider-updates", json!([]), move |s, answer| {
             if let Ok(list) = answer.map(|list| CliOffer::read_all(&list)) {
-                s.notices.updates.snapshot(&id).providers = list;
+                s.updates.snapshot(&id).providers = list;
             }
             s.updates_reconcile(&id, false, true);
         });
@@ -222,13 +221,12 @@ impl State {
             let id = host.to_owned();
             self.settings_request(format!("updates/app/{host}"), host, "app-update:state", json!([]), move |s, answer| {
                 if let Ok(value) = answer {
-                    s.notices.updates.snapshot(&id).app = HostUpdate::read(&value);
+                    s.updates.snapshot(&id).app = HostUpdate::read(&value);
                 }
                 s.updates_reconcile(&id, true, false);
             });
         }
         let pending: Vec<(String, String)> = self
-            .notices
             .updates
             .runs
             .iter()
@@ -261,13 +259,13 @@ impl State {
         match outcome["status"].as_str() {
             Some("installed") => {
                 let version = outcome["version"].as_str().map(str::to_owned);
-                self.notices.updates.finish(key, version.as_deref(), now);
-                self.notices.updates.promote_queued(host);
+                self.updates.finish(key, version.as_deref(), now);
+                self.updates.promote_queued(host);
                 self.updates_advance(host);
             }
             Some("failed") => {
                 let error = outcome["error"].as_str().filter(|error| !error.is_empty()).unwrap_or(offers::FAILED).to_owned();
-                self.notices.updates.fail(key, error);
+                self.updates.fail(key, error);
                 self.updates_advance(host);
             }
             _ => {}
@@ -277,35 +275,34 @@ impl State {
     fn updates_reconcile(&mut self, host: &str, fresh_app: bool, fresh_providers: bool) {
         let now = self.updates_now();
         let local = host == LOCAL;
-        let data = self.notices.updates.snapshots.get(host).cloned().unwrap_or_default();
+        let data = self.updates.snapshots.get(host).cloned().unwrap_or_default();
         let current = offers::offers(host, data.app.as_ref(), &data.providers, local);
-        let keys: Vec<String> =
-            self.notices.updates.runs.iter().filter(|(_, run)| run.row.host == host).map(|(key, _)| key.clone()).collect();
+        let keys: Vec<String> = self.updates.runs.iter().filter(|(_, run)| run.row.host == host).map(|(key, _)| key.clone()).collect();
         let mut advance = false;
         for key in keys {
-            let Some(run) = self.notices.updates.run(&key).map(|run| run.clone()) else { continue };
+            let Some(run) = self.updates.run(&key).map(|run| run.clone()) else { continue };
             if run.request_id.is_some() {
                 continue;
             }
             let app = data.app.as_ref();
             if run.restarting && fresh_app && app.is_some_and(|app| app.current == run.row.version) {
-                self.notices.updates.finish(&key, None, now);
+                self.updates.finish(&key, None, now);
             } else if run.restarting
                 && run.unconfirmed
                 && fresh_app
                 && app.is_some_and(|app| app.status == "installing" && app.version.as_deref() == Some(run.row.version.as_str()))
             {
-                if let Some(run) = self.notices.updates.run(&key) {
+                if let Some(run) = self.updates.run(&key) {
                     run.unconfirmed = false;
                 }
             } else if run.restarting && fresh_app && app.is_some_and(|app| app.error.is_some()) {
                 let error = app.and_then(|app| app.error.clone()).unwrap_or_default();
-                self.notices.updates.fail(&key, error);
+                self.updates.fail(&key, error);
             } else if run.row.status == Status::Failed
                 && (if run.row.tool == Tool::Milagre { fresh_app } else { fresh_providers })
                 && !current.iter().any(|item| item.id() == key)
             {
-                self.notices.updates.runs.retain(|(id, _)| *id != key);
+                self.updates.runs.retain(|(id, _)| *id != key);
                 advance = true;
             }
         }
@@ -333,7 +330,7 @@ impl State {
             }
             for row in selected {
                 let queued = Offer { status: Status::Queued, error: None, ..row.clone() };
-                self.notices.updates.put(row.id(), Run::new(queued));
+                self.updates.put(row.id(), Run::new(queued));
             }
             hosts.push(group.target.id.clone());
         }
@@ -346,7 +343,7 @@ impl State {
     }
 
     fn updates_advance(&mut self, host: &str) {
-        let u = &self.notices.updates;
+        let u = &self.updates;
         let of_host = || u.runs.iter().filter(|(_, run)| run.row.host == host);
         let queued: Vec<(String, bool)> = of_host()
             .filter(|(_, run)| run.row.tool != Tool::Milagre && run.row.running() && !run.sent)
@@ -375,14 +372,14 @@ impl State {
     }
 
     fn updates_request_id(&mut self) -> String {
-        let u = &mut self.notices.updates;
+        let u = &mut self.updates;
         u.counter += 1;
-        format!("rune-{}-{}", self.sidebar_clock(), self.notices.updates.counter)
+        format!("rune-{}-{}", self.sidebar_clock(), self.updates.counter)
     }
 
     fn updates_send_cli(&mut self, host: &str, key: &str, queued: bool) {
         let request = self.updates_request_id();
-        let Some(run) = self.notices.updates.run(key) else { return };
+        let Some(run) = self.updates.run(key) else { return };
         run.sent = true;
         if !queued {
             run.row.status = Status::Updating;
@@ -400,12 +397,12 @@ impl State {
 
     fn updates_installed(&mut self, host: &str, key: &str, request: String, answer: anyhow::Result<Value>) {
         let now = self.updates_now();
-        if self.notices.updates.run(key).is_none() {
+        if self.updates.run(key).is_none() {
             return;
         }
         match answer {
             Ok(result) if result["delivery"] == "unknown" => {
-                if let Some(run) = self.notices.updates.run(key) {
+                if let Some(run) = self.updates.run(key) {
                     run.request_id = Some(request);
                     run.until = Some(now + offers::RESTART_GIVE_UP_SECONDS * 1000);
                 }
@@ -413,21 +410,21 @@ impl State {
                 return;
             }
             Ok(result) if result["ok"] == true => {
-                self.notices.updates.finish(key, result["version"].as_str(), now);
-                self.notices.updates.promote_queued(host);
+                self.updates.finish(key, result["version"].as_str(), now);
+                self.updates.promote_queued(host);
             }
             Ok(result) => {
                 let error = result["error"].as_str().filter(|error| !error.is_empty()).unwrap_or(offers::FAILED);
-                self.notices.updates.fail(key, error.to_owned());
+                self.updates.fail(key, error.to_owned());
             }
-            Err(error) => self.notices.updates.fail(key, error.to_string()),
+            Err(error) => self.updates.fail(key, error.to_string()),
         }
         self.updates_advance(host);
     }
 
     fn updates_send_app(&mut self, host: &str, key: &str) {
         let now = self.updates_now();
-        let Some(run) = self.notices.updates.run(key) else { return };
+        let Some(run) = self.updates.run(key) else { return };
         run.sent = true;
         run.row.status = Status::Updating;
         run.until = None;
@@ -437,7 +434,7 @@ impl State {
             let (host, key) = (host.to_owned(), key.to_owned());
             self.settings_request(format!("updates/check/{host}"), &host.clone(), "app-update:check", json!([]), move |s, answer| {
                 if let Err(error) = answer {
-                    s.notices.updates.fail(&key, error.to_string());
+                    s.updates.fail(&key, error.to_string());
                     s.updates_advance(&host);
                 } else {
                     s.updates_app_state(&host, &key);
@@ -457,22 +454,22 @@ impl State {
 
     fn updates_app_ready(&mut self, host: &str, key: &str, answer: anyhow::Result<Value>) {
         let now = self.updates_now();
-        let Some(run) = self.notices.updates.run(key).map(|run| run.clone()) else { return };
+        let Some(run) = self.updates.run(key).map(|run| run.clone()) else { return };
         let state = match answer {
             Ok(value) => HostUpdate::read(&value),
             Err(error) => {
-                self.notices.updates.fail(key, error.to_string());
+                self.updates.fail(key, error.to_string());
                 return self.updates_advance(host);
             }
         };
         let version = run.row.version.as_str();
         if state.as_ref().is_some_and(|state| state.current == version) {
-            self.notices.updates.finish(key, None, now);
+            self.updates.finish(key, None, now);
             return self.updates_advance(host);
         }
         if run.downloading && state.as_ref().is_some_and(|state| matches!(state.status.as_str(), "checking" | "downloading")) {
             if state.as_ref().and_then(|state| state.version.as_deref()).is_some_and(|found| found != version) {
-                self.notices.updates.fail(key, "A newer version is available. Check again.".to_owned());
+                self.updates.fail(key, "A newer version is available. Check again.".to_owned());
                 return self.updates_advance(host);
             }
             return;
@@ -480,10 +477,10 @@ impl State {
         let ready = state.as_ref().is_some_and(|state| state.status == "downloaded" && state.version.as_deref() == Some(version));
         if !ready {
             let why = state.and_then(|state| state.error).unwrap_or_else(|| offers::NOT_READY.to_owned());
-            self.notices.updates.fail(key, why);
+            self.updates.fail(key, why);
             return self.updates_advance(host);
         }
-        if let Some(run) = self.notices.updates.run(key) {
+        if let Some(run) = self.updates.run(key) {
             run.downloading = false;
         }
         let (host, key, version) = (host.to_owned(), key.to_owned(), version.to_owned());
@@ -496,7 +493,7 @@ impl State {
                 let now = s.updates_now();
                 match answer {
                     Ok(result) => {
-                        if let Some(run) = s.notices.updates.run(&key) {
+                        if let Some(run) = s.updates.run(&key) {
                             run.restarting = true;
                             run.unconfirmed = result["delivery"] == "unknown";
                             run.until = Some(now + offers::RESTART_GIVE_UP_SECONDS * 1000);
@@ -504,7 +501,7 @@ impl State {
                         s.updates_refresh(&host);
                     }
                     Err(error) => {
-                        s.notices.updates.fail(&key, error.to_string());
+                        s.updates.fail(&key, error.to_string());
                         s.updates_advance(&host);
                     }
                 }
@@ -514,12 +511,12 @@ impl State {
 
     /// The pointer on a row of the popover.
     pub fn updates_hover(&mut self, key: &str, on: bool, tx: &mut rune::Tx) {
-        let held = rune::Tracked::untracked(&self.notices).updates.hover.as_deref() == Some(key);
+        let held = rune::Tracked::untracked(&self.updates).hover.as_deref() == Some(key);
         if on == held {
             tx.live_only();
             return;
         }
-        crate::ui::hover::track(&mut self.notices.updates.hover, &key.to_owned(), on, tx);
+        crate::ui::hover::track(&mut self.updates.hover, &key.to_owned(), on, tx);
     }
 
     /// Dismiss for 48 hours; a running row can't be dismissed.
@@ -532,14 +529,14 @@ impl State {
             return;
         }
         let until = self.updates_now() + offers::SNOOZE_SECONDS * 1000;
-        let u = &mut self.notices.updates;
+        let u = &mut self.updates;
         u.snoozes.insert(snooze_key(host, tool), until);
         let saved = json!(u.snoozes);
         self.source.save_update_snoozes(saved);
     }
 
     pub fn updates_snoozed(&self, host: &str, tool: Tool) -> bool {
-        self.notices.updates.snoozed(host, tool, self.updates_now())
+        self.updates.snoozed(host, tool, self.updates_now())
     }
 }
 
@@ -547,8 +544,7 @@ impl State {
 pub fn updates_tick(s: &mut State) -> bool {
     let now = s.updates_now();
     let names: HashMap<String, String> = s.updates_targets().into_iter().map(|target| (target.id, target.name)).collect();
-    let due: Vec<(String, Run)> =
-        s.notices.updates.runs.iter().filter(|(_, run)| run.until.is_some_and(|until| until <= now)).cloned().collect();
+    let due: Vec<(String, Run)> = s.updates.runs.iter().filter(|(_, run)| run.until.is_some_and(|until| until <= now)).cloned().collect();
     for (key, run) in due {
         if run.row.running() {
             let name = names.get(&run.row.host).cloned().unwrap_or_else(|| "your computer".to_owned());
@@ -560,14 +556,13 @@ pub fn updates_tick(s: &mut State) -> bool {
                 format!("Lost connection to {name}. Check for updates when it reconnects.")
             };
             let host = run.row.host.clone();
-            s.notices.updates.fail(&key, why);
+            s.updates.fail(&key, why);
             s.updates_advance(&host);
         } else {
-            s.notices.updates.runs.retain(|(id, _)| *id != key);
+            s.updates.runs.retain(|(id, _)| *id != key);
         }
     }
     let busy: Vec<(String, Option<String>)> = s
-        .notices
         .updates
         .runs
         .iter()
@@ -584,12 +579,7 @@ pub fn updates_tick(s: &mut State) -> bool {
             seen.push(host);
         }
     }
-    !s.notices.updates.runs.is_empty()
-}
-
-fn updates_refresh_timer(s: &mut State) -> bool {
-    s.updates_refresh_all();
-    true
+    !s.updates.runs.is_empty()
 }
 
 /// The window's poll: loads the dismissals, reads a computer that appeared or came back, and reads again when the
@@ -597,7 +587,7 @@ fn updates_refresh_timer(s: &mut State) -> bool {
 pub fn follow(s: &mut State) -> bool {
     let fingerprint = computer_fingerprint(s);
     let pushes = s.source.topic(PUSHED);
-    let u = &s.notices.updates;
+    let u = &s.updates;
     if u.loaded && u.computers == fingerprint && u.pushes == pushes {
         return false;
     }
@@ -607,7 +597,7 @@ pub fn follow(s: &mut State) -> bool {
     let targets = s.updates_targets();
     let online: Vec<String> = targets.iter().filter(|target| !target.offline).map(|target| target.id.clone()).collect();
     let was = {
-        let u = &mut s.notices.updates;
+        let u = &mut s.updates;
         u.computers = fingerprint;
         u.pushes = pushes;
         u.snapshots.retain(|id, _| targets.iter().any(|target| target.id == *id));
@@ -617,6 +607,5 @@ pub fn follow(s: &mut State) -> bool {
     for id in online.iter().filter(|id| first || pushed || !was.contains(id)) {
         s.updates_refresh(id);
     }
-    s.timers.every("updates/refresh", REFRESH_EVERY, updates_refresh_timer);
     true
 }

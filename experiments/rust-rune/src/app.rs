@@ -88,6 +88,10 @@ pub struct State {
     pub dialogs: Tracked<crate::dialogs::Dialogs>,
     /// The update pill and card, the notice over the composer, toasts and failed saves.
     pub notices: Tracked<crate::notices::Notices>,
+    /// The updates of every computer, which the sidebar footer and its popover read.
+    pub updates: Tracked<crate::updates::Updates>,
+    /// The CLI states the composer's provider card reads.
+    pub provider_cli: Tracked<crate::workspace::chat::composer::provider_setup::Reads>,
     /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
     pub onboarding: Tracked<crate::onboarding::Onboarding>,
     /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
@@ -173,6 +177,8 @@ impl State {
             palette: Tracked::new(Default::default()),
             dialogs: Tracked::new(Default::default()),
             notices: Tracked::new(Default::default()),
+            updates: Tracked::new(Default::default()),
+            provider_cli: Tracked::new(Default::default()),
             onboarding: Tracked::new(onboarding),
             terminals: Tracked::new(crate::workspace::panel::terminal::Terminals::load()),
             timers: Default::default(),
@@ -388,6 +394,7 @@ impl State {
         self.onboarding_focused();
         self.browser_focused();
         self.accounts_focused();
+        self.updates_refresh_all();
     }
 }
 

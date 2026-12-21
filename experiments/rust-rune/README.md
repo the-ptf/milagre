@@ -56,6 +56,10 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `sidebar-long-lines` | Rows whose second lines hold more than the sidebar is wide: a fact that doesn't fit drops whole |
 | `sidebar-layout-menu` | The menu a right-click on the sidebar opens: Chat list layout and Chat order |
 | `sidebar-snoozed`   | Two Snoozed Chats in the Snoozed section above Done            |
+| `composer-provider-setup`, `composer-provider-setup-terminal`, `composer-provider-setup-new-chat` | The sign-in card above the composer: Set up account, a terminal sign-in, and Install on a New Chat |
+| `composer-drop`     | Files hovering the Chat: the dashed "Drop to attach" target     |
+| `composer-compact`  | Appearance › Composer set to Compact: the empty prompt on one row |
+| `updates-popover`, `updates-installing` | The footer's Updates popover, and while a computer's CLI installs |
 | `sidebar-rail-card` | The rail's hover card of a Chat, with its Sub-Chats listed     |
 | `sidebar-free-drag` | Free order, a Chat held over a place: the rows slide aside     |
 | `sim-list`, `sim-attaching` | The Simulators pill's popover: this Chat's devices, then Attach simulator with a cabled iPhone and Simlock's pool |

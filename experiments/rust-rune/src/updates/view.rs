@@ -102,7 +102,7 @@ fn tool_row(s: &State, look: Look, offer: &Offer, disabled: bool) -> El {
         Tool::Milagre => icons::glyph(&icons::GIFT, IconSize::S16, t.ink),
         tool => logo(tool.id(), 16.0, t.ink),
     };
-    let hovered = s.notices.updates.hovered(&key);
+    let hovered = s.updates.hovered(&key);
     let failed = offer.status == Status::Failed;
     let versions = row()
         .gap(4.0)
@@ -144,7 +144,7 @@ fn group_view(s: &State, look: Look, group: &Group, first: bool) -> El {
     let active = rows.iter().any(Offer::running);
     let disabled = target.offline || rows.iter().any(Offer::blocks_install);
     let key = format!("updates/{}", target.id);
-    let hovered = s.notices.updates.hovered(&key);
+    let hovered = s.updates.hovered(&key);
     let hover_key = key.clone();
     let head = line(look, key.clone(), hovered)
         .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| s.updates_hover(&hover_key, on, tx))

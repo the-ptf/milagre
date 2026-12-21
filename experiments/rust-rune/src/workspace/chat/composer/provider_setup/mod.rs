@@ -56,7 +56,7 @@ impl State {
 
     fn provider_cli(&self) -> Option<&cli::Cli> {
         let (computer, path) = self.provider_target()?;
-        self.notices.cli.read.get(computer)?.get(path)?.status.get(self.composer.provider)
+        self.provider_cli.read.get(computer)?.get(path)?.status.get(self.composer.provider)
     }
 
     pub fn provider_cli_missing(&self) -> bool {
@@ -66,15 +66,10 @@ impl State {
     /// The card's content, if the composer shows one.
     pub fn provider_setup(&self) -> Option<Setup> {
         let read_only = self.model.info.record.as_ref().is_some_and(|chat| chat.read_only_reason.is_some());
-        if read_only || self.composer_asking() {
+        if read_only || crate::workspace::chat::transcript::question::asking(self).is_some() {
             return None;
         }
         cli::provider_setup(self.composer.provider, self.provider_cli())
-    }
-
-    fn composer_asking(&self) -> bool {
-        let Some(run) = self.model.chat.thread.run.as_ref() else { return false };
-        run.questions.iter().any(|question| self.sent_answer(&question.request_id).is_none())
     }
 
     /// Reads the target's CLI states now.
@@ -82,12 +77,12 @@ impl State {
         let Some((computer, path)) = self.provider_target().map(|(computer, path)| (computer.to_owned(), path.to_owned())) else {
             return;
         };
-        self.notices.cli.asked = Some((computer.clone(), path.clone()));
+        self.provider_cli.asked = Some((computer.clone(), path.clone()));
         let on = computer.clone();
         self.settings_request(SLOT, &on, "agent:cli-status", json!([path.clone()]), move |s, answer| {
             if let Ok(answer) = answer {
                 let read = Read { at: clock, status: cli::read(&answer) };
-                s.notices.cli.read.entry(computer).or_default().insert(path, read);
+                s.provider_cli.read.entry(computer).or_default().insert(path, read);
             }
         });
     }
@@ -101,15 +96,15 @@ impl State {
 
     /// Install: `agent:update-cli` on this computer, then the statuses again and a line over the composer.
     pub fn provider_setup_install(&mut self, provider: &'static str, clock: f64) {
-        if self.notices.cli.installing.is_some() {
+        if self.provider_cli.installing.is_some() {
             return;
         }
-        self.notices.cli.installing = Some(provider);
+        self.provider_cli.installing = Some(provider);
         let name = cli_name(Some(provider));
-        let status = self.notices.cli.read.get(LOCAL).and_then(|paths| paths.values().next()).and_then(|read| read.status.get(provider));
+        let status = self.provider_cli.read.get(LOCAL).and_then(|paths| paths.values().next()).and_then(|read| read.status.get(provider));
         let version = cli::required_version(status).map_or(Value::Null, Value::from);
         self.settings_request("composer/cli-install", LOCAL, "agent:update-cli", json!([provider, version]), move |s, answer| {
-            s.notices.cli.installing = None;
+            s.provider_cli.installing = None;
             let words = match answer {
                 Ok(result) if result["ok"] == true => {
                     let version = result["version"].as_str().unwrap_or("latest");
@@ -128,21 +123,21 @@ impl State {
 /// [`FRESH`], and when the Accounts changed.
 pub fn follow(s: &mut State, clock: f64) -> bool {
     let pushes = s.source.topic(ACCOUNTS);
-    let moved = pushes != s.notices.cli.accounts;
+    let moved = pushes != s.provider_cli.accounts;
     if moved {
-        s.notices.cli.accounts = pushes;
-        s.notices.cli.read.clear();
-        s.notices.cli.asked = None;
+        s.provider_cli.accounts = pushes;
+        s.provider_cli.read.clear();
+        s.provider_cli.asked = None;
     }
     let Some((computer, path)) = s.provider_target() else { return false };
-    let same = s.notices.cli.asked.as_ref().is_some_and(|(asked, at)| asked == computer && at == path);
+    let same = s.provider_cli.asked.as_ref().is_some_and(|(asked, at)| asked == computer && at == path);
     if same && !moved {
         return false;
     }
-    let fresh = s.notices.cli.read.get(computer).and_then(|paths| paths.get(path)).is_some_and(|read| clock - read.at < FRESH);
+    let fresh = s.provider_cli.read.get(computer).and_then(|paths| paths.get(path)).is_some_and(|read| clock - read.at < FRESH);
     if fresh {
         let target = (computer.to_owned(), path.to_owned());
-        s.notices.cli.asked = Some(target);
+        s.provider_cli.asked = Some(target);
         return true;
     }
     s.provider_cli_read(clock);
