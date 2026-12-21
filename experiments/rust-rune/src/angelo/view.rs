@@ -50,7 +50,7 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
             .key("angelo/split")
             .w_full()
             .h_full()
-            .child(page.grow(1.0).w(0.0).min_w(0.0))
+            .children((!super::pane::alone(s)).then(|| page.grow(1.0).w(0.0).min_w(0.0)))
             .child(super::pane::view(s, look, layer, &key)),
         None => page,
     }
@@ -90,8 +90,9 @@ fn page(s: &State, look: Look, layer: &mut Layer) -> El {
                 .child(el().w_full().max_w(COLUMN).child(composer(s, look, false))),
         )
     };
-    let page = page.child(super::header::view(s, look));
+    let page = page.child(super::header::view(s, look, layer));
     match s.angelo.shown_view() {
+        View::Today => return page.child(super::today::view(s, look, layer)),
         View::Board => return page.child(super::board::view(s, look, layer)),
         View::Routines => {
             return page.child(col().key("angelo/routines").w_full().grow(1.0).min_h(0.0).child(crate::routines::view(s, look, layer)));

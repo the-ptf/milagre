@@ -91,7 +91,7 @@ impl State {
             match key {
                 Ok(key) => s.angelo_open_task(&key),
                 Err(error) => {
-                    let words = format!("Couldn't open {}'s Chat: {error}", s.angelo.snapshot.name);
+                    let words = format!("Couldn't open Brain: {error}");
                     s.sidebar.book.history.notify(&words, None);
                 }
             }

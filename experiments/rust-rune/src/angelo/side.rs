@@ -27,7 +27,10 @@ pub const FILE_NAME: &str = "angelo.json";
 /// `PANEL_WIDTHS.orchestratorSide`.
 pub const RULE: WidthRule = WidthRule { min: 260.0, default: 300.0, max: 480.0 };
 /// `PANEL_WIDTHS.orchestratorChat`: the task's Chat beside the page.
-pub const CHAT_RULE: WidthRule = WidthRule { min: 400.0, default: 520.0, max: 960.0 };
+pub const CHAT_RULE: WidthRule = WidthRule { min: 400.0, default: 520.0, max: f32::MAX };
+
+/// The conversation beside a task's Chat never gets less than this (`THREAD_MIN`).
+pub const THREAD_MIN: f32 = 360.0;
 /// The gap right of the panel and under it, and right of the header's controls (`mr-3`, `mb-3`, `paddingRight + 12`).
 pub const EDGE: f32 = 12.0;
 const HANDLE: f32 = 8.0;

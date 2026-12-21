@@ -145,10 +145,20 @@ pub struct Task {
     pub images: u32,
     pub limit: Option<Limit>,
     pub routine: Option<String>,
+    pub room: Option<Room>,
+    pub checks: Vec<super::checks::Check>,
     /// `remoteTaskId` is set: the task runs on another computer.
     pub remote_task: bool,
     /// `step` is set: the task is part of a step flow.
     pub step: bool,
+}
+
+/// The room Angelo measured on the computer it placed a task on (`normalizeTaskRoom`): fractions and a count.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub cpu: Option<f64>,
+    pub memory_free: Option<f64>,
+    pub agents: Option<u32>,
 }
 
 /// A role a task can take; only those with a provider and model are active (`activeRoles`).
@@ -156,6 +166,7 @@ pub struct Task {
 pub struct Role {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub active: bool,
 }
 
@@ -167,6 +178,8 @@ pub struct Snapshot {
     pub color: String,
     /// The Board tab is hidden (`boardHidden`, on unless turned off).
     pub board_hidden: bool,
+    /// Today opens pull requests and GitHub issues in the default browser (`todayOpenOnGithub`).
+    pub today_open_on_github: bool,
     pub tour_done: bool,
     /// `answer`, `ask` or `off`.
     pub autopilot: String,
@@ -200,6 +213,7 @@ impl Default for Snapshot {
             name: "Angelo".into(),
             color: "#3e9afd".into(),
             board_hidden: true,
+            today_open_on_github: false,
             tour_done: true,
             autopilot: "answer".into(),
             roles: Vec::new(),
@@ -295,6 +309,32 @@ fn idea(raw: &Value) -> Option<Idea> {
     })
 }
 
+fn parse_room(raw: &Value) -> Option<Room> {
+    let fraction = |key: &str| raw[key].as_f64().filter(|value| value.is_finite()).map(|value| value.clamp(0.0, 1.0));
+    let agents = raw["agents"].as_u64().map(|count| count as u32);
+    let room = Room { cpu: fraction("cpu"), memory_free: fraction("memoryFree"), agents };
+    (room.cpu.is_some() || room.memory_free.is_some() || room.agents.is_some()).then_some(room)
+}
+
+/// `taskRoomFacts`: "85% CPU free", "40% memory free", "2 agents running".
+pub fn room_facts(room: Option<&Room>) -> Vec<String> {
+    let Some(room) = room else { return Vec::new() };
+    let mut facts = Vec::new();
+    if let Some(cpu) = room.cpu {
+        facts.push(format!("{}% CPU free", ((1.0 - cpu) * 100.0).round()));
+    }
+    if let Some(free) = room.memory_free {
+        facts.push(format!("{}% memory free", (free * 100.0).round()));
+    }
+    match room.agents {
+        Some(0) => facts.push("No agents running".into()),
+        Some(1) => facts.push("1 agent running".into()),
+        Some(count) => facts.push(format!("{count} agents running")),
+        None => {}
+    }
+    facts
+}
+
 pub fn parse_task(t: &Value) -> Task {
     let reason = &t["reason"];
     Task {
@@ -337,6 +377,8 @@ pub fn parse_task(t: &Value) -> Task {
             .get("limit")
             .and_then(|limit| Some(Limit { provider: opt_text(limit, "provider")?, resets_at: opt_text(limit, "resetsAt") })),
         routine: routine_name(t),
+        room: parse_room(&t["room"]),
+        checks: super::checks::normalize(t.get("checks")),
         remote_task: opt_text(t, "remoteTaskId").is_some(),
         step: t.get("step").is_some_and(|step| !step.is_null()),
     }
@@ -352,6 +394,7 @@ impl Snapshot {
             name: name.into(),
             color: color.into(),
             board_hidden: settings["boardHidden"].as_bool() != Some(false),
+            today_open_on_github: settings["todayOpenOnGithub"].as_bool() == Some(true),
             tour_done: settings["tourDone"].as_bool() == Some(true),
             autopilot: opt_text(settings, "autopilot").unwrap_or_else(|| "answer".into()),
             roles: list(settings, "roles")
@@ -359,6 +402,7 @@ impl Snapshot {
                 .map(|role| Role {
                     id: text_of(role, "id"),
                     name: text_of(role, "name"),
+                    description: text_of(role, "description"),
                     active: opt_text(role, "provider").is_some() && opt_text(role, "model").is_some(),
                 })
                 .collect(),

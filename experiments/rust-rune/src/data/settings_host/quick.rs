@@ -36,7 +36,8 @@ pub struct Host {
 }
 
 fn query(args: &Value) -> String {
-    args.get(0).and_then(|a| a.get("query")).and_then(Value::as_str).unwrap_or_default().trim().to_lowercase()
+    let words = args.get(0).and_then(|a| a.get("query")).and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+    if words == "assignee:@me" { String::new() } else { words }
 }
 
 fn worktree(args: &Value) -> (String, u64) {

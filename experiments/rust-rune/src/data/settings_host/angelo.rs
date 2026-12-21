@@ -102,7 +102,7 @@ impl Default for Host {
             "mascotAvatar": "pebble",
             "tourDone": true,
             "roles": [
-                { "id": "build", "name": "Build", "provider": "claude", "model": "claude-opus-5-5" },
+                { "id": "build", "name": "Build", "description": "Fixes bugs and ships features end to end.", "provider": "claude", "model": "claude-opus-5-5" },
                 { "id": "design", "name": "Design", "provider": "claude", "model": "claude-opus-5-5" },
                 { "id": "test", "name": "Test", "provider": null, "model": null },
             ],
@@ -151,6 +151,17 @@ impl Host {
                 "id": format!("t-{}", chat.id), "prompt": task, "title": task, "state": "started", "createdAt": NOW - minutes * MINUTE,
                 "projectPath": chat.project, "sessionId": chat.id, "role": role, "provider": provider, "model": model,
                 "effort": "high", "outcome": outcome, "answered": [],
+                "reason": {
+                    "project": "The request names its screens and files.",
+                    "role": "It changes code and opens a PR.",
+                    "account": "Least used this week.",
+                    "computer": "Most room of the computers that have the files.",
+                },
+                "room": { "cpu": 0.15, "memoryFree": 0.4, "agents": 2 },
+                "checks": [
+                    { "kind": "rule", "text": "npm test passes", "expect": "pass" },
+                    { "kind": "look", "text": "The empty state keeps its illustration", "expect": "pass" },
+                ],
             }));
         }
         self.assistant = chats.iter().find(|chat| chat.title == ASSISTANT).map(|chat| (chat.project.clone(), chat.id));

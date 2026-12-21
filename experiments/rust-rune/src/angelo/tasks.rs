@@ -271,7 +271,7 @@ fn placed_column(chat: &Chat) -> Option<Column> {
 }
 
 /// `taskBlockedText`.
-fn blocked_text(chat: &Chat, running: bool) -> Option<String> {
+pub(super) fn blocked_text(chat: &Chat, running: bool) -> Option<String> {
     if running || chat.done_at.is_some() || chat.archived {
         return None;
     }

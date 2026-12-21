@@ -84,6 +84,7 @@ pub fn defaults() -> Map<String, Value> {
         "callLanguage": "en",
         "name": "Angelo",
         "boardHidden": true,
+        "todayOpenOnGithub": false,
         "autoStart": true,
         "startDelaySeconds": 10,
         "learnFromChat": true,

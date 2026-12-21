@@ -1,9 +1,6 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
-use super::Task;
-use super::pane::route_reason;
-use super::snapshot::Reason;
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::LOCAL;
 use crate::data::fixture::{FixtureSource, NOW};
@@ -22,7 +19,15 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
 }
 
 fn press(rt: &mut Runtime<State>, key: &str, at: f64) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    let key = match key {
+        "angelo/assistant" => "angelo/pill/assistant".to_string(),
+        other => other.replacen("angelo/view/", "angelo/pill/view/", 1),
+    };
+    if key.starts_with("angelo/pill/") {
+        rt.update(|s, _| s.surfaces.open("angelo/pill"));
+        rt.frame(at - 0.5);
+    }
+    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None), "{key} takes a click");
     rt.frame(at);
 }
 
@@ -33,25 +38,6 @@ fn key_of(rt: &Runtime<State>, id: &str) -> String {
 
 fn tree(rt: &Runtime<State>) -> String {
     format!("{:?}", rt.accessibility_tree())
-}
-
-#[test]
-fn the_route_reason_reads_one_sentence_per_choice() {
-    let task = Task {
-        reason: Reason {
-            project: Some("The prompt names fieldnotes.".into()),
-            role: Some("It changes code".into()),
-            account: Some("Claude has the most left".into()),
-            computer: None,
-        },
-        ..Task::default()
-    };
-    assert_eq!(
-        route_reason(&task, "this computer", Some("Work")),
-        "The prompt names fieldnotes. It changes code. Uses Work: claude has the most left. Runs on this computer."
-    );
-    let elsewhere = Task { computer: Some("Mac Studio".into()), ..Task::default() };
-    assert_eq!(route_reason(&elsewhere, "this computer", None), "Runs on Mac Studio.");
 }
 
 #[test]
@@ -101,16 +87,28 @@ fn the_board_opens_a_card_beside_it() {
 }
 
 #[test]
-fn the_project_button_shows_how_the_task_was_routed() {
+fn the_project_button_shows_the_routing_row_and_its_hover_cards() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
     press(&mut rt, "angelo/task/t-74", 2.0);
-    assert!(rt.find("angelo/pane/why").is_none());
+    assert!(rt.find("angelo/route").is_none());
     press(&mut rt, "angelo/pane/route", 3.0);
     assert!(rt.state.angelo.why);
-    let text = tree(&rt);
-    assert!(text.contains("Build") && text.contains("The Project's account"), "{text}");
-    assert!(text.contains("Uses The Project's account."), "the reason ends with the account and computer: {text}");
+    for part in ["role", "model", "computer"] {
+        assert!(rt.find(&format!("angelo/route/{part}/chip")).is_some(), "{part}");
+    }
+    press(&mut rt, "angelo/route/computer/chip", 4.0);
+    assert!(rt.find("angelo/route/room").is_some() && rt.find("angelo/route/room/2").is_some(), "the room's three facts show");
+    assert!(rt.find("angelo/route/line/Why here").is_some());
+    assert_eq!(
+        super::snapshot::room_facts(
+            rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-74").and_then(|task| task.room.as_ref())
+        ),
+        ["85% CPU free", "40% memory free", "2 agents running"]
+    );
+    press(&mut rt, "angelo/route/role/chip", 5.0);
+    assert!(rt.find("angelo/route/checks").is_some() && rt.find("angelo/route/line/Done when").is_some());
+    assert_eq!(rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-74").map(|task| task.checks.len()), Some(2));
 }
 
 #[test]
@@ -182,12 +180,57 @@ fn the_pane_resizes_from_its_left_edge() {
     let mut rt = runtime(&fixture);
     press(&mut rt, "angelo/task/t-74", 2.0);
     assert!(rt.find("angelo/pane/resize").is_some());
-    rt.update(|s, _| s.angelo.side.set_chat_width(640.0));
+    rt.update(|s, _| s.angelo.side.set_chat_width(600.0));
     rt.frame(3.0);
-    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], 640.0);
+    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], 600.0);
     rt.update(|s, _| s.angelo.side.set_chat_width(100.0));
     rt.frame(4.0);
     assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], super::side::CHAT_RULE.min);
+}
+
+#[test]
+fn a_wide_pane_takes_the_row_when_the_conversation_would_fall_under_its_minimum() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    press(&mut rt, "angelo/task/t-74", 2.0);
+    assert!(rt.find("angelo/body").is_some() || rt.find("angelo/conversation").is_some());
+    rt.update(|s, _| s.angelo.side.set_chat_width(900.0));
+    rt.frame(3.0);
+    assert!(rt.find("angelo/conversation").is_none(), "the conversation steps aside");
+    let room = crate::workspace::dock_room(&rt.state);
+    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], room, "the Chat is as wide as the room");
+    rt.update(|s, _| s.angelo.side.set_chat_width(520.0));
+    rt.frame(4.0);
+    assert!(rt.find("angelo/conversation").is_some());
+}
+
+#[test]
+fn the_terminal_opens_under_a_task_chat() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert!(rt.find("corner/terminal").is_none(), "no Chat, no Terminals button");
+    press(&mut rt, "angelo/task/t-74", 2.0);
+    assert!(rt.find("corner/terminal").is_some());
+    assert!(rt.find("terminal").is_none());
+    press(&mut rt, "corner/terminal", 3.0);
+    assert!(rt.find("terminal").is_some(), "the drawer sits under the task's Chat");
+    assert!(crate::platform::keys::context(&rt.state, false).is_true("chatView"));
+}
+
+#[test]
+fn leaving_the_board_forgets_its_project_filter_and_the_view_is_kept_across_visits() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, _| {
+        s.angelo_show_view(super::View::Board);
+        s.angelo.board_project = Some("/fixture/site".into());
+        s.angelo_show_view(super::View::Today);
+    });
+    assert_eq!(rt.state.angelo.board_project, None);
+    rt.update(|s, _| s.leave_angelo());
+    rt.update(|s, _| s.show_angelo());
+    rt.frame(3.0);
+    assert_eq!(rt.state.angelo.shown_view(), super::View::Today, "the last view comes back");
 }
 
 #[test]

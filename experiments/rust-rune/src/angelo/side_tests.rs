@@ -60,9 +60,8 @@ fn the_view_controls_start_at_the_side_panels_left_edge_and_end_at_its_right() {
     assert!(!rt.state.angelo.side.shown);
     assert!(rt.find("angelo/side").is_none());
     let (controls, toggle) = (rect(&rt, "angelo/header/controls"), rect(&rt, "angelo/side-toggle"));
-    let tabs = rect(&rt, "angelo/views");
     assert!((controls[0] + controls[2] - toggle[0] - toggle[2]).abs() < 0.5, "hidden, the toggle ends the controls");
-    assert!((controls[0] - tabs[0]).abs() < 0.5 && controls[2] < RULE.default, "and they hug the tabs: {controls:?} {tabs:?}");
+    assert!(controls[2] <= toggle[2] + 0.5, "and they hug the toggle: {controls:?}");
     let tree = format!("{:?}", rt.accessibility_tree());
     assert!(tree.contains("Show the side panel"), "{tree}");
 }
@@ -121,9 +120,19 @@ fn the_side_panel_remembers_whether_it_shows_its_width_and_its_sections() {
     assert_eq!(saved[super::side::SECTIONS_KEY], r#"{"done":true}"#);
     side.set_chat_width(2000.0);
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).expect("saved")).expect("JSON");
-    assert_eq!(saved[super::side::CHAT_WIDTH_KEY], "960", "the task pane stops at 960");
+    assert_eq!(saved[super::side::CHAT_WIDTH_KEY], "2000", "the task pane has no fixed ceiling, the page's room caps it");
     let again = SidePanel::load(Some(file));
     assert!(!again.shown && again.width == RULE.max && again.section_open(Column::Done));
-    assert_eq!(again.chat_width, super::side::CHAT_RULE.max);
+    assert_eq!(again.chat_width, 2000.0);
     drop(std::fs::remove_dir_all(dir));
+}
+
+#[test]
+fn the_pill_sits_at_the_windows_centre_while_its_neighbours_fit() {
+    let mut rt = runtime();
+    rt.update(|s, _| s.angelo.side.shown = false);
+    rt.frame(2.0);
+    let pill = rect(&rt, "angelo/pill-button");
+    let window = rt.state.window()[0];
+    assert!(((pill[0] + pill[2] / 2.0) - window / 2.0).abs() < 1.0, "the pill is centred on the window: {pill:?} in {window}");
 }
