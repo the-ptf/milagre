@@ -15,6 +15,7 @@ export default function ActivityTargetScreen() {
   const session = useSession();
   const [error, setError] = useState("");
   useEffect(() => {
+    session.claimAutoOpen();
     if (!session.booted) return;
     let stopped = false;
     void (async () => {

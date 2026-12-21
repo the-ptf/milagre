@@ -120,24 +120,12 @@ type Watched = {
   snapshot: Snapshot | null;
   pendingChats: Record<string, MobilePendingChat>;
 };
-class Held<T> {
-  private value: { current: T } | null = null;
-  pick(live: boolean, value: T): T {
-    if (live || !this.value) this.value = { current: value };
-    return this.value.current;
-  }
-}
-
+/** Opening a Chat changes the session behind this list. The Chat draws first; the list it covers follows. */
 export function ProjectNavigation(props: NavigationProps) {
   const session = useSession();
   const snapshot = useListSnapshot();
   const { pendingChats } = usePendingChats();
-  const [held] = useState(() => new Held<Watched>());
-  const watched = held.pick(true, {
-    session,
-    snapshot,
-    pendingChats,
-  });
+  const watched = useDeferredValue(useMemo<Watched>(() => ({ session, snapshot, pendingChats }), [session, snapshot, pendingChats]));
   return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} />;
 }
 

@@ -890,6 +890,39 @@ test("a host that numbers snapshots sends the next one as a patch on the one the
   assert.deepEqual(sent, ["none", "e:1", "e:2", "none"]);
 });
 
+test("two reads of a Project the app holds nothing of fetch it whole once, and the second asks for what changed", async () => {
+  const snapshot = { project: { path: "/twice", name: "Twice", state: {} }, runs: { runs: {} } };
+  const sent: string[] = [];
+  let land!: () => void;
+  const landed = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const client = createClient({ address: "http://127.0.0.1:9302", token: "token" }, async (_url, init) => {
+    const since = (init!.headers as Record<string, string>)["X-Milagre-Snapshot-Since"]!;
+    sent.push(since);
+    if (since !== "none") return new Response(JSON.stringify({ v: 1, result: { epoch: "e", version: 1, base: 1, patch: {} } }));
+    await landed;
+    return new Response(JSON.stringify({ v: 1, result: { epoch: "e", version: 1, snapshot } }));
+  });
+  const reads = [client.snapshot("/twice"), client.snapshot("/twice")];
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ["none"]);
+  land();
+  assert.deepEqual(await Promise.all(reads), [snapshot, snapshot]);
+  assert.deepEqual(sent, ["none", "e:1"]);
+});
+
+test("a read behind a first one that failed fetches the Project itself", async () => {
+  const snapshot = { project: { path: "/failed", name: "Failed", state: {} }, runs: { runs: {} } };
+  let requests = 0;
+  const client = createClient({ address: "http://127.0.0.1:9303", token: "token" }, async () =>
+    ++requests === 1 ? refusal("The Project does not exist.", 409) : answer({ epoch: "e", version: 1, snapshot }),
+  );
+  const [first, second] = await Promise.allSettled([client.snapshot("/failed"), client.snapshot("/failed")]);
+  assert.equal(first.status, "rejected");
+  assert.deepEqual(second.status === "fulfilled" && second.value, snapshot);
+});
+
 test("open asks a capable host for the Project and its snapshot in one request", async () => {
   const snapshot = { project: { path: "/resolved", name: "Resolved", state: {} }, runs: { runs: {} } };
   const requests: { path: string; open?: string }[] = [];

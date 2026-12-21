@@ -25,7 +25,7 @@ import { isLinkScopeKey, scopeKey as keyOfScope } from "@milagre/shared/chat-sco
 import { isDeletedLinkState, isLinkGone } from "@milagre/shared/worktree-link";
 import { pendingChatSessionId, type PendingChat } from "@milagre/shared/chats";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { cachedSnapshot, canOpenCached, missingChat, openForChat, startCachedOpen, type OpenCachedChat } from "./cached-chat";
+import { cachedSnapshot, canOpenCached, missingChat, openForChat, openHeldChat, readChatRuns, startCachedOpen, type OpenCachedChat } from "./cached-chat";
 import { prefetchChatPage, recallChatPage } from "./chat-pages";
 import { computerChatDisk, usePhoneChatCache, type UnconfirmedProject } from "./computer-chat-disk";
 import { applyHiddenProjects } from "./hidden-projects-store.ts";
@@ -134,6 +134,15 @@ function useConnectionError(client: Client | null, error: string) {
   );
 }
 
+/** A busy Mac (429) answers these on a later try; they fail only once a minute of tries gives up. */
+async function readProviders(client: Client, scopeKey: string | undefined, wanted: () => boolean) {
+  const args = scopeKey ? [scopeKey] : [];
+  const read = <T,>(command: string) =>
+    retrySend(() => client.call<T>(command, args), { retryable: (error) => wanted() && retryKind(error) !== null, budget: READ_RETRY_BUDGET });
+  const [models, status] = await Promise.all([read<AgentModels>("agent:models"), read<AgentCliStatus>("agent:cli-status")]);
+  return { models, status };
+}
+
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -211,15 +220,11 @@ function useSessionState() {
     setCliStatus(hit?.status ?? null);
     setProviderError("");
     try {
-      const args = scopeKey ? [scopeKey] : [];
-      // A busy Mac (429) answers these on a later try; the error shows only once a minute of tries gives up.
-      const read = <T,>(command: string) =>
-        retrySend(() => client.call<T>(command, args), { retryable: (error) => current() && retryKind(error) !== null, budget: READ_RETRY_BUDGET });
-      const [models, status] = await Promise.all([read<AgentModels>("agent:models"), read<AgentCliStatus>("agent:cli-status")]);
+      const found = await readProviders(client, scopeKey, current);
       if (!current()) return;
-      providerCache.current.set(key, { models, status });
-      setModels(models);
-      setCliStatus(status);
+      providerCache.current.set(key, found);
+      setModels(found.models);
+      setCliStatus(found.status);
     } catch {
       if (current()) setProviderError("Could not check the installed agents. Reconnect to check again.");
     }
@@ -296,8 +301,11 @@ function useSessionState() {
     const view = allComputers.viewOf(next.url);
     const sameProject = next === client && latest.current?.project.path === projectPath;
     const key = `${next.url}|${projectPath}`;
-    const cached = sameProject ? latest.current : cachedSnapshot(preview, seen.current.get(key), view?.copies.get(projectPath) ?? listed.current.get(key));
+    const cached = sameProject
+      ? latest.current
+      : cachedSnapshot(preview, seen.current.get(key), view?.copies.get(projectPath) ?? listed.current.get(key), sessionId);
     if (!canOpenCached(cached, projectPath, sessionId, view?.state, expectedTaskId)) return null;
+    readChatRuns(next, projectPath, sessionId, runsStore, () => (selection.current?.client === next ? latest.current : null));
     if (sameProject && selection.current?.client === next && selection.current.path === projectPath) {
       if (sessionId !== undefined && cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
       return next;
@@ -331,6 +339,7 @@ function useSessionState() {
         openFailed();
       });
     if (host) {
+      if (process.env.EXPO_PUBLIC_DEMO !== "1") void learnRoutes(next, { token: host.token.trim(), relay: host.relay }).catch(() => {});
       void readProjects(next)
         .then((projects) => {
           if (selection.current !== selected) return;
@@ -351,11 +360,7 @@ function useSessionState() {
     if (target) {
       const { projectPath, chatId } = target;
       const copy = diskProject?.project.path === projectPath ? diskProject : list?.copies.find(([path]) => path === projectPath)?.[1];
-      const restored = copy && openCachedChat(projectPath, chatId, host, copy);
-      if (restored) {
-        ready(target);
-        return;
-      }
+      if (copy && openCachedChat(projectPath, chatId, host, copy)) return ready(target);
     }
     if (list) {
       const next = createClient(host, undefined, undefined, relayRuntime);
@@ -383,15 +388,18 @@ function useSessionState() {
   const openNotificationTarget = async (host: SavedHost, projectPath: string, sessionId: number, expectedTaskId?: string) => {
     autoOpen.current = false;
     const current = ++generation.current;
+    const openHeld = (copy?: ProjectPreview | Snapshot) =>
+      openCachedChat(projectPath, sessionId, host.id === client?.url ? undefined : host, copy, expectedTaskId);
+    if (await openHeldChat(host, projectPath, openHeld, () => current === generation.current)) return true;
+    if (current !== generation.current) return false;
     const next = createClient(host, undefined, undefined, relayRuntime);
     try {
       if (process.env.EXPO_PUBLIC_DEMO !== "1") void learnRoutes(next, { token: host.token, relay: host.relay }).catch(() => {});
       const [projects, state] = await Promise.all([readProjects(next), openForChat(next, projectPath, sessionId)]);
-      const project = state.project;
       if (current !== generation.current) return false;
       const chat = state.project.state.sessions[sessionId];
       if (!chat || (expectedTaskId && chat.orchestrator?.taskId !== expectedTaskId)) throw new Error("This Chat is no longer available on your computer.");
-      seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${project.path}`, state);
+      seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
       adopt(next, host.name, state, "host", projects);
       return true;
     } catch (error) {

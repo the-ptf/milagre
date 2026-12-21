@@ -11,6 +11,7 @@ import type { StatePatch } from "@milagre/shared/state-patch";
 import { phoneSnapshot } from "./chat-scope.ts";
 import type { AgentRun, AgentRuns } from "@milagre/shared/agent-runs";
 import { isLiveSignal, openLive, type Live, type LiveOptions } from "./live.ts";
+import { backgroundRead, createReadGate } from "./read-gate.ts";
 import type { RelayTransport } from "./relay-transport.ts";
 import { localEndpoint, relayAddress, validAccess, validRelay, type Access, type RelayLink } from "@milagre/shared/pairing-link";
 
@@ -273,7 +274,29 @@ function saveNumbered(key: string, value: NumberedSnapshot) {
   while (numberedSnapshots.size > NUMBERED_SNAPSHOTS) numberedSnapshots.delete(numberedSnapshots.keys().next().value!);
 }
 
+const FIRST_READ_WAIT_MS = 5000;
+const firstReads = new Map<string, Promise<unknown>>();
+
+/** Two whole reads of a Project the phone holds nothing of would each carry all of it, so the second waits to ask only for what changed. */
 async function readSnapshot(host: string, owner: string, timeoutMs: number, request: SnapshotRequest, opening?: SnapshotOpening): Promise<SnapshotAnswer> {
+  const key = numberedKey(host, owner);
+  const first = firstReads.get(key);
+  if (first) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([first, new Promise((resolve) => (timer = setTimeout(resolve, FIRST_READ_WAIT_MS)))]).finally(() => clearTimeout(timer));
+  }
+  const reading = readNumbered(host, owner, timeoutMs, request, opening);
+  if (numberedSnapshots.has(key) || firstReads.has(key)) return reading;
+  const settled = reading.then(
+    () => {},
+    () => {},
+  );
+  firstReads.set(key, settled);
+  void settled.then(() => firstReads.delete(key));
+  return reading;
+}
+
+async function readNumbered(host: string, owner: string, timeoutMs: number, request: SnapshotRequest, opening?: SnapshotOpening): Promise<SnapshotAnswer> {
   const readId = ++nextReadId;
   let key = numberedKey(host, owner);
   const held = heldNumbered(key);
@@ -306,7 +329,7 @@ async function readSnapshot(host: string, owner: string, timeoutMs: number, requ
   else if (held && answer.epoch === held.epoch && answer.base === held.version) value = applyStatePatch(held.value, answer.patch);
   else {
     numberedSnapshots.delete(key);
-    return readSnapshot(host, owner, timeoutMs, request);
+    return readNumbered(host, owner, timeoutMs, request);
   }
   if (value.runs.seq !== undefined && value.runs.epoch !== answer.epoch) value = { ...value, runs: { ...value.runs, epoch: answer.epoch } };
   saveNumbered(key, { epoch: answer.epoch, version: answer.version, value, readId });
@@ -439,6 +462,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     while (cached.size > CACHED_ROUTES) cached.delete(cached.keys().next().value!);
   }
   let retired = false;
+  const gate = createReadGate();
   const read = (owner: string, opening?: SnapshotOpening) => readSnapshot(url, owner, timeoutMs, request, opening);
   const auth = { Authorization: `Bearer ${token}`, ...(access ? { "CF-Access-Client-Id": access.id, "CF-Access-Client-Secret": access.secret } : {}) };
   const lanView = runtime?.lan?.({ id: url, token });
@@ -479,7 +503,9 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     opening?: SnapshotOpening,
     live = () => true,
   ): Promise<T> {
-    return timed(deadlineMs, (signal) => retryWhileBusy(() => attempt<T>(route, body, extraHeaders, signal, opening), deadlineMs, signal, live));
+    return gate.send(backgroundRead(route, body), () =>
+      timed(deadlineMs, (signal) => retryWhileBusy(() => attempt<T>(route, body, extraHeaders, signal, opening), deadlineMs, signal, live)),
+    );
   }
 
   async function attempt<T>(route: string, body: unknown, extraHeaders: Record<string, string>, signal: AbortSignal, opening?: SnapshotOpening): Promise<T> {
@@ -599,15 +625,16 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       }
     },
     ensureChatsHome: () => request<{ path: string; name: string; kind?: ProjectKind }>("/rpc", { v: 1, method: "chats:ensure", args: [] }),
-    async open(owner: string) {
+    async open(owner: string, { beforeOthers = false } = {}) {
       const link = isLinkScopeKey(owner);
-      return openSnapshot(owner, link, read, (kind, target) =>
+      const opened = openSnapshot(owner, link, read, (kind, target) =>
         request<{ path?: string }>(
           "/rpc",
           { v: 1, method: kind === "link" ? "link:open" : "project:open", args: [target] },
           kind === "link" ? Math.max(timeoutMs, 330000) : timeoutMs,
         ),
       );
+      return beforeOthers ? gate.first(opened) : opened;
     },
     upload: chunkedUpload(request, carrier, runtime?.randomUUID),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
