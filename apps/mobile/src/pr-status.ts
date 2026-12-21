@@ -1,5 +1,6 @@
 import type { PullRequest } from "@milagre/shared/model";
 import type { Client } from "./client";
+import { listenerSet, perClient } from "./shared-value.ts";
 
 type Job = { active: (() => boolean)[]; start: () => Promise<void>; skip: () => void };
 type Pool = {
@@ -71,26 +72,12 @@ export function readPullRequest(client: Client, path: string, active: () => bool
   return promise;
 }
 
-const pullListeners = new WeakMap<Client, Set<() => void>>();
-export function pullRequestsChanged(client: Client) {
-  for (const listener of pullListeners.get(client) ?? []) listener();
-}
-export function onPullRequestsChanged(client: Client, listener: () => void): () => void {
-  let listeners = pullListeners.get(client);
-  if (!listeners) pullListeners.set(client, (listeners = new Set()));
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+const pullListeners = perClient<Client, ReturnType<typeof listenerSet>>(listenerSet);
+export const pullRequestsChanged = (client: Client) => pullListeners(client).notify();
+export const onPullRequestsChanged = (client: Client, listener: () => void) => pullListeners(client).subscribe(listener);
 
-const listListeners = new WeakMap<Client, Set<() => void>>();
-export function pullRequestListChanged(client: Client) {
-  for (const listener of listListeners.get(client) ?? []) listener();
-}
-export function onPullRequestListChanged(client: Client, listener: () => void): () => void {
-  let listeners = listListeners.get(client);
-  if (!listeners) listListeners.set(client, (listeners = new Set()));
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+const listListeners = perClient<Client, ReturnType<typeof listenerSet>>(listenerSet);
+export const pullRequestListChanged = (client: Client) => listListeners(client).notify();
+export const onPullRequestListChanged = (client: Client, listener: () => void) => listListeners(client).subscribe(listener);
 
 export const pullRequestSignals = (client: Client) => ({ pulls: () => pullRequestsChanged(client), prList: () => pullRequestListChanged(client) });

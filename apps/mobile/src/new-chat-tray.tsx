@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from "react-native";
 import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon, Link04Icon } from "./icon-data";
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
-import { GithubLogo, Icon, LinearLogo } from "./icons";
+import { GithubLogo, Icon, LinearLogo, IconData } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
 import { minTarget, space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
@@ -157,24 +157,7 @@ export function NewChatTray({
           if (!disabled) onComputer(hostId, rest.join("\n"));
         }}
       >
-        <View
-          style={{
-            maxWidth: computerCap,
-            flexShrink: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: inset,
-            minHeight: TRAY_ROW,
-            opacity: disabled ? DISABLED_OPACITY.control : 1,
-          }}
-        >
-          <Icon icon={ComputerIcon} tone="ink2" size={12} />
-          <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
-            {computerName}
-          </Text>
-          <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
-        </View>
+        <TrayValue icon={ComputerIcon} text={computerName} maxWidth={computerCap} inset={inset} disabled={disabled} />
       </PullDown>
       <PullDown
         label="Choose isolation"
@@ -244,27 +227,34 @@ export function NewChatTray({
           if (!branchDisabled) onBranch(id);
         }}
       >
-        <View
-          style={{
-            maxWidth: branchCap,
-            flexShrink: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: inset,
-            minHeight: TRAY_ROW,
-            opacity: branchDisabled ? DISABLED_OPACITY.control : 1,
-          }}
-        >
-          <Icon icon={GitBranchIcon} tone="ink2" size={12} />
-          <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
-            {branchName}
-          </Text>
-          <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
-        </View>
+        <TrayValue icon={GitBranchIcon} text={branchName} maxWidth={branchCap} inset={inset} disabled={branchDisabled} />
       </PullDown>
       {linear && <IssueButton source="linear" labelled={wide && !github} disabled={disabled} onPress={onIssue} />}
       {github && <IssueButton source="github" labelled={wide && !linear} disabled={disabled} onPress={onGithubIssue} />}
+    </View>
+  );
+}
+
+function TrayValue({ icon, text, maxWidth, inset, disabled }: { icon: IconData; text?: string; maxWidth: number; inset: number; disabled: boolean }) {
+  const styles = useStyles();
+  return (
+    <View
+      style={{
+        maxWidth,
+        flexShrink: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: inset,
+        minHeight: TRAY_ROW,
+        opacity: disabled ? DISABLED_OPACITY.control : 1,
+      }}
+    >
+      <Icon icon={icon} tone="ink2" size={12} />
+      <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
+        {text}
+      </Text>
+      <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
     </View>
   );
 }

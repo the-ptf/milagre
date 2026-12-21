@@ -1,5 +1,5 @@
 import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type Context } from "react";
-import { Animated, AppState, Easing, View } from "react-native";
+import { Animated, Easing, View } from "react-native";
 import Svg, { Circle, Defs, FeGaussianBlur, Filter, G, LinearGradient, Mask, Path, Stop } from "react-native-svg";
 import { GITHUB_LOGO, LINEAR_LOGO } from "@milagre/shared/provider-logos";
 import { ProviderLogoMarks, type LogoSvg } from "@milagre/shared/provider-logo-marks";
@@ -7,6 +7,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import type { ModelProvider } from "@milagre/shared/model";
 import { useTheme, type Palette } from "./theme";
 import { useReducedMotion } from "./motion";
+import { appActive, onAppState } from "./app-activity.ts";
 
 export type Tone = { [K in keyof Palette]: Palette[K] extends string ? K : never }[keyof Palette];
 export type IconData = IconSvgElement;
@@ -34,22 +35,12 @@ export function Icon({
 
 const SVG: LogoSvg = { Path, Defs, LinearGradient, Stop, Mask, Filter, FeGaussianBlur, G };
 
-export function ProviderLogo({
-  provider,
-  size = 16,
-  dim = false,
-  inverted = false,
-}: {
-  provider: ModelProvider;
-  size?: number;
-  dim?: boolean;
-  inverted?: boolean;
-}) {
+export function ProviderLogo({ provider, size = 16, inverted = false }: { provider: ModelProvider; size?: number; inverted?: boolean }) {
   const { settings, colors } = useTheme();
   const simplified = settings.providerIcons === "simplified";
   const monochrome = inverted ? colors.onInk : colors.ink;
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" opacity={dim ? 0.6 : 1} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <ProviderLogoMarks provider={provider} simplified={simplified} color={monochrome} svg={SVG} />
     </Svg>
   );
@@ -98,11 +89,6 @@ let navigationContext: Context<ScreenNavigation | undefined> | undefined;
 function screenNavigationContext() {
   return (navigationContext ??= (require("expo-router/react-navigation") as { NavigationContext: Context<ScreenNavigation | undefined> }).NavigationContext);
 }
-const subscribeAppState = (listener: () => void) => {
-  const subscription = AppState.addEventListener("change", listener);
-  return () => subscription.remove();
-};
-const appActive = () => AppState.currentState === "active";
 const NO_SCREEN = () => () => {};
 const PULSE_LOW = 0.45;
 
@@ -125,7 +111,7 @@ export function useAnimationActive() {
     [navigation],
   );
   const focused = useSyncExternalStore(navigation ? subscribeFocus : NO_SCREEN, () => navigation?.isFocused() ?? true);
-  return useSyncExternalStore(subscribeAppState, appActive, appActive) && focused;
+  return useSyncExternalStore(onAppState, appActive, appActive) && focused;
 }
 
 export function SpinnerRing({ size = 16, stroke = 2, tone = "ink3", color }: { size?: number; stroke?: number; tone?: Tone; color?: string }) {

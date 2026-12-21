@@ -31,7 +31,7 @@ function PageLoading() {
   );
 }
 
-function HtmlWebView({ html, onHeight, onEscape }: { html: string; onHeight?: (height: number) => void; onEscape?: () => void }) {
+function HtmlWebView({ html, onHeight }: { html: string; onHeight?: (height: number) => void }) {
   const { colors, scheme, textPx } = useTheme();
   const view = useRef<DomWebViewRef>(null);
   const ready = useRef(false);
@@ -157,7 +157,6 @@ function HtmlWebView({ html, onHeight, onEscape }: { html: string; onHeight?: (h
             setLaidOutFile(file.uri);
             onHeight?.(message.height);
           }
-          if (message?.type === "escape") onEscape?.();
           if (message?.type === "link") void Linking.openURL(message.url).catch(() => {});
         }}
         onContentProcessDidTerminate={() => setFailed(true)}

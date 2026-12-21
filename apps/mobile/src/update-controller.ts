@@ -1,3 +1,4 @@
+import { listenerSet } from "./shared-value.ts";
 export type UpdateState = {
   status: "idle" | "disabled" | "checking" | "up-to-date" | "check-error" | "downloading" | "ready" | "restarting" | "error";
   error: string;
@@ -17,12 +18,12 @@ export function createUpdateController({ enabled, runningUpdateId, check, reload
   let state: UpdateState = { status: enabled ? "idle" : "disabled", error: "" };
   let inFlight: Promise<void> | null = null;
   let lastCheck = -Infinity;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const applying = () => state.status === "restarting";
   function publish(status: UpdateState["status"], error = "", updateId = state.updateId) {
     if (state.status === status && state.error === error && state.updateId === updateId) return;
     state = { status, error, updateId };
-    listeners.forEach((listener) => listener());
+    listeners.notify();
   }
   function refresh(force = false): Promise<void> {
     if (!enabled) return Promise.resolve();
@@ -68,12 +69,7 @@ export function createUpdateController({ enabled, runningUpdateId, check, reload
   }
   return {
     get: () => state,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     check: refresh,
     install,
   };

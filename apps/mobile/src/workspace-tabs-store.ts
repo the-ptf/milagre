@@ -3,19 +3,13 @@ import { deviceSetting } from "./device-setting";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { EMPTY_TABS, openTab, parseTabSets, type TabSet, type WorkspaceTab } from "@milagre/shared/workspace-tabs";
+import { listenerSet } from "./shared-value.ts";
 
 const REMEMBERED_WORKSPACES = 40;
 const folder = new Directory(Paths.document, "workspace-tabs");
 const file = new File(folder, "sets.json");
 
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-const notify = () => listeners.forEach((listener) => listener());
+const { notify, subscribe } = listenerSet();
 
 export const useWorkspaceTabs = deviceSetting(
   "milagre.workspace-tabs.v1",

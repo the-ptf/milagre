@@ -1,5 +1,6 @@
 import type { SavedHost } from "./hosts-store";
 import { mergePullRequestLists, type PullRequestList, type PullRequestListState, type PullRequestRow } from "@milagre/shared/pull-request-list";
+import { listenerSet } from "./shared-value.ts";
 
 type PullRequestsClient = { call: <T>(method: string, args: unknown[]) => Promise<T> };
 /** A computer to read, in the order the list prefers its copy of a PR: the connected computer first. */
@@ -34,7 +35,7 @@ const isList = (value: unknown): value is PullRequestList => !!value && typeof v
 export function createPullRequestsStore(disk?: PullRequestsDisk) {
   const entries = new Map<string, Entry>();
   const latest = new Map<string, number>();
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const paging = new Set<string>();
   let reading = 0;
   let settled = 0;
@@ -42,7 +43,7 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
   let version = 0;
   const emit = () => {
     version++;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   async function readHost(host: PullRequestsHost, state: PullRequestListState, force: boolean) {
@@ -91,12 +92,7 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
   }
 
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     version: () => version,
     async read(hosts: readonly PullRequestsHost[], state: PullRequestListState, force = false) {
       reading++;

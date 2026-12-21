@@ -1,20 +1,18 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useFocusEffect } from "expo-router";
-import { AppState } from "react-native";
 import type { PullRequest } from "@milagre/shared/model";
 import type { Client } from "./client";
 import { onPullRequestsChanged, readPullRequest } from "./pr-status";
+import { listenerSet } from "./shared-value.ts";
+import { appActive, repeatWork } from "./app-activity.ts";
 
 export type PullRequestTarget = { path: string; refs: string[] };
 type Status = Record<string, { branch?: PullRequest; found: Record<string, PullRequest | null> }>;
 export type ComputerPullRequestTargets = { hostId: string; client: Client | null; targets: PullRequestTarget[] };
 const EMPTY: Status = {};
 let statuses: Record<string, Status> = {};
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+const listeners = listenerSet();
+const subscribe = listeners.subscribe;
 const snapshot = () => statuses;
 let notifying = false;
 function notify() {
@@ -22,7 +20,7 @@ function notify() {
   notifying = true;
   queueMicrotask(() => {
     notifying = false;
-    for (const listener of listeners) listener();
+    listeners.notify();
   });
 }
 const same = (a: PullRequest | null | undefined, b: PullRequest | null | undefined) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -44,7 +42,7 @@ function usePullRequestReads(computers: ComputerPullRequestTargets[]) {
     useCallback(() => {
       if (!stable.some(({ client, targets }) => client && targets.length)) return;
       let focused = true;
-      const active = () => focused && AppState.currentState === "active";
+      const active = () => focused && appActive();
       const refreshComputer = ({ hostId, client, targets }: ComputerPullRequestTargets, fresh = false) => {
         if (!client || !active()) return;
         for (const { path, refs } of targets) {
@@ -64,15 +62,12 @@ function usePullRequestReads(computers: ComputerPullRequestTargets[]) {
         }
       };
       const refresh = () => stable.forEach((computer) => refreshComputer(computer));
-      refresh();
-      const timer = setInterval(refresh, 30000);
-      const subscription = AppState.addEventListener("change", refresh);
+      const stop = repeatWork(refresh, 30000);
       const stops = stable.map((computer) => (computer.client ? onPullRequestsChanged(computer.client, () => refreshComputer(computer, true)) : () => {}));
       return () => {
         focused = false;
-        clearInterval(timer);
-        subscription.remove();
-        for (const stop of stops) stop();
+        stop();
+        for (const unwatch of stops) unwatch();
       };
     }, [stable]),
   );

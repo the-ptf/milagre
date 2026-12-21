@@ -47,11 +47,11 @@ export function OfflineLine({ hostIds }: { hostIds: string[] }) {
   );
 }
 
-export function ComputerTag({ name, offline, chip = false, large = false }: { name: string; offline: boolean; chip?: boolean; large?: boolean }) {
+export function ComputerTag({ name, offline, large = false }: { name: string; offline: boolean; large?: boolean }) {
   const s = useS();
   const { colors } = useTheme();
   return (
-    <View style={[{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }, chip && s.chip]}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
       <Icon icon={offline ? CloudOffIcon : isDesktopComputer(name) ? ComputerIcon : LaptopIcon} tone={offline ? "orange" : "ink3"} size={large ? 14 : 13} />
       <Text numberOfLines={1} style={[large ? s.inboxText : s.detail, { flexShrink: 1 }, offline && { color: colors.orangeInk }]}>
         {offline ? `${name}, offline` : name}

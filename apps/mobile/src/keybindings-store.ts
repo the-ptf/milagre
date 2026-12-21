@@ -1,7 +1,9 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { useEffect } from "react";
 import { defaultKeybindings, type KeybindingCommandId, type KeybindingRule, type KeybindingsState } from "@milagre/shared/keybindings";
 import type { LiveOptions } from "./live";
+import { onAppActive } from "./app-activity.ts";
+import { watchSignal } from "./live-signal.ts";
+import { listenerSet, perClient, useStoreState } from "./shared-value.ts";
 
 // The connected Mac's keybindings.json (core keybindings.cjs): the iPad's hardware keyboard runs its rules, and Settings ›
 
@@ -18,23 +20,14 @@ function createStore(client: KeybindingsClient) {
   let refs = 0;
   let live: { close(): void } | null = null;
   let unwatch: (() => void) | null = null;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const set = (next: HostKeybindings) => {
     current = next;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   function openLive() {
     if (live || refs === 0) return;
-    let down = false;
-    live = client.live("", {
-      onSignal: (signal) => {
-        if (signal === "keybindings") void read();
-      },
-      onStatus: (up) => {
-        if (up && down) void read();
-        down = !up;
-      },
-    });
+    live = watchSignal(client, "keybindings", () => void read());
   }
   async function read() {
     try {
@@ -60,18 +53,12 @@ function createStore(client: KeybindingsClient) {
   }
   return {
     get: () => current,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     acquire() {
       refs++;
       if (refs === 1) {
         void read();
-        const watch = AppState.addEventListener("change", (status) => {
-          if (status === "active") void read();
-        });
-        unwatch = () => watch.remove();
+        unwatch = onAppActive(() => void read());
       }
       return () => {
         refs--;
@@ -89,23 +76,11 @@ function createStore(client: KeybindingsClient) {
   };
 }
 
-type Store = ReturnType<typeof createStore>;
-const stores = new WeakMap<object, Store>();
-function storeFor(client: KeybindingsClient): Store {
-  let store = stores.get(client);
-  if (!store) {
-    store = createStore(client);
-    stores.set(client, store);
-  }
-  return store;
-}
-
-const subscribeNone = () => () => {};
-const none = () => NONE;
+const storeFor = perClient(createStore);
 
 export function useHostKeybindings(client: KeybindingsClient | null) {
   const store = client ? storeFor(client) : null;
-  const value = useSyncExternalStore(store?.subscribe ?? subscribeNone, store?.get ?? none);
+  const value = useStoreState(store, NONE);
   useEffect(() => store?.acquire(), [store]);
   return { ...value, store };
 }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Text, View } from "react-native";
 import { Stack } from "expo-router";
-import { AlertCircleIcon, ArrowDown01Icon, ComputerIcon, MoreHorizontalIcon, RefreshIcon } from "./icon-data";
-import type { ModelProvider, ProviderUsage, UsageSnapshot, UsageWindow } from "@milagre/shared/model";
+import { AlertCircleIcon, ComputerIcon, MoreHorizontalIcon, RefreshIcon } from "./icon-data";
+import type { ModelProvider, ProviderUsage, UsageWindow } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import {
   accountUsageGroups,
@@ -22,6 +22,8 @@ import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { useUsageDisplay } from "./usage-display-setting";
 import { radius, type } from "./design-tokens";
+import { MenuValue } from "./menu-value";
+import { accountUsageSource } from "./account-usage-source";
 
 export function WindowRow({ window, now, display, stale }: { window: UsageWindow; now: number; display: UsageDisplay; stale?: boolean }) {
   const { colors } = useTheme();
@@ -167,27 +169,7 @@ export function UsageSection({ header = false, navigation }: { header?: boolean;
   useEffect(() => {
     clientRef.current = session.client;
   }, [session.client]);
-  const source = useMemo(() => {
-    const client = session.client;
-    if (!client) return null;
-    return {
-      read: () => client.call<UsageSnapshot>("usage:accounts:read"),
-      cached: () => client.call<UsageSnapshot>("usage:accounts:cached"),
-      isActive: () => AppState.currentState === "active",
-      subscribe: (usageChanged: () => void, accountsChanged: () => void) => {
-        const live = client.live("", {
-          onSignal: (signal) => {
-            if (signal === "usage") usageChanged();
-            if (signal === "accounts") accountsChanged();
-          },
-          onStatus: (open) => {
-            if (open) usageChanged();
-          },
-        });
-        return () => live.close();
-      },
-    };
-  }, [session.client]);
+  const source = useMemo(() => session.client && accountUsageSource(session.client), [session.client]);
   const usage = useAccountUsage(source);
   const [display, setDisplay] = useUsageDisplay();
   const [now, setNow] = useState(Date.now);
@@ -258,10 +240,7 @@ export function UsageSection({ header = false, navigation }: { header?: boolean;
               if (id === "used" || id === "remaining") setDisplay(id);
             }}
           >
-            <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text style={{ color: colors.ink2, fontSize: type.footnote }}>{display === "remaining" ? "Remaining" : "Used"}</Text>
-              <Icon icon={ArrowDown01Icon} size={12} tone="ink3" />
-            </View>
+            <MenuValue text={display === "remaining" ? "Remaining" : "Used"} />
           </PullDown>
           {refresh}
         </View>

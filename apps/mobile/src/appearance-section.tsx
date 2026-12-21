@@ -4,9 +4,10 @@ import { COMPOSER_STYLES, DIFF_PAIRS, MOTION_SPEEDS, PHONE_CODE_SIZES, PHONE_TEX
 import { DEFAULT_THEME_ID, seedsFrom, themes, themeSwatch, type ThemeChoice, type ThemeGroup } from "@milagre/shared/themes";
 import { AppIconSection } from "./app-icon-section";
 import { CustomThemeSection } from "./custom-theme-section";
+import { SettingPicker } from "./setting-picker";
 import { useTheme } from "./theme";
 import { lineHeight, radius, type } from "./design-tokens";
-import { pressStyle, PullDown, SectionLabel, Segmented, tap, Toggle, useStyles } from "./ui";
+import { pressStyle, SectionLabel, Segmented, tap, Toggle, useStyles } from "./ui";
 
 const GROUPS: ThemeGroup[] = ["Milagre", "Catppuccin", "Popular"];
 const MODES = [
@@ -15,7 +16,7 @@ const MODES = [
   { value: "dark", title: "Dark" },
 ];
 
-const asOptions = (list: readonly { id: string; label: string }[]) => list.map((entry) => ({ value: entry.id, title: entry.label }));
+const asOptions = (list: readonly { id: string; label: string }[]) => list.map((entry) => ({ value: entry.id, label: entry.label }));
 const TEXT_SIZES = asOptions(PHONE_TEXT_SIZES);
 const CODE_SIZES = asOptions(PHONE_CODE_SIZES);
 const DIFF_COLORS = asOptions(DIFF_PAIRS);
@@ -33,12 +34,11 @@ function Choice({
   label: string;
   detail: string;
   value: string;
-  options: { value: string; title: string }[];
+  options: { value: string; label: string }[];
   onChange: (value: string) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const current = options.find((option) => option.value === value)?.title ?? "";
   return (
     <Findable title={label}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -46,17 +46,7 @@ function Choice({
           <Text style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body }}>{label}</Text>
           <Text style={styles.caption}>{detail}</Text>
         </View>
-        <PullDown
-          label={label}
-          title={label}
-          sections={[{ items: options.map((option) => ({ id: option.value, title: option.title, checked: option.value === value })) }]}
-          nativeTrigger={{ title: current, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 160 }}
-          onSelect={(id) => {
-            if (id !== value && options.some((option) => option.value === id)) onChange(id);
-          }}
-        >
-          <Text style={styles.text}>{current}</Text>
-        </PullDown>
+        <SettingPicker label={label} value={value} options={options} onChange={onChange} />
       </View>
     </Findable>
   );

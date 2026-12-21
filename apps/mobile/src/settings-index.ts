@@ -9,7 +9,6 @@ import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/share
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 import { searchSettings, type SettingsSearchEntry, type SettingsSearchHit } from "@milagre/shared/settings-search";
 import { ANGELO_SETTINGS_PAGES } from "./orchestrator-pages.ts";
-import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue.ts";
 
 /**
  * The Settings pages the phone's search can open, by route, with the title each shows and what it needs: "computer" for
@@ -45,7 +44,6 @@ export const SETTINGS_PAGES = {
   "this-mac": { title: "This computer", needs: "computer" },
   "computer-use": { title: "Computer use", needs: "computer" },
   experimental: { title: "Church" },
-  "design-system": { title: "Design system" },
   keybindings: { title: "Keybindings", needs: "ipad" },
 } as const satisfies Record<string, { title: string; needs?: "computer" | "ipad" | "glasses" }>;
 
@@ -523,13 +521,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Milagre MCP",
     keywords: "connection token access config",
   },
-
-  ...DESIGN_SECTIONS.map((section) => ({
-    page: "design-system" as const,
-    title: section.title,
-    group: DESIGN_SYSTEM_GROUPS.find((group) => group.sections.includes(section))?.title,
-    keywords: section.keywords,
-  })),
 
   {
     page: "keybindings",

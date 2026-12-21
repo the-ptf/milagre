@@ -1,5 +1,7 @@
 import type { McpAccount, McpAccountCheck, McpChip } from "@milagre/shared/mcp";
 import type { Live, LiveOptions } from "./live.ts";
+import { watchSignal } from "./live-signal.ts";
+import { listenerSet } from "./shared-value.ts";
 
 type McpEntry = { account: McpAccount; check: McpAccountCheck | null };
 export type McpState = { entries: McpEntry[] | null; error: string; busy: boolean; pending: Record<string, boolean> };
@@ -21,10 +23,10 @@ export function createMcpStore(initial: McpClient, appState?: McpAppState) {
   let run = 0;
   let holders = 0;
   let live: Live | null = null;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const set = (next: Partial<McpState>) => {
     state = { ...state, ...next };
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   async function refresh() {
@@ -68,16 +70,7 @@ export function createMcpStore(initial: McpClient, appState?: McpAppState) {
 
   function open() {
     live?.close();
-    let down = false;
-    live = client.live("", {
-      onSignal: (signal) => {
-        if (signal === "mcp") void refresh();
-      },
-      onStatus: (up) => {
-        if (up && down) void refresh();
-        down = !up;
-      },
-    });
+    live = watchSignal(client, "mcp", () => void refresh());
   }
   function close() {
     live?.close();
@@ -107,12 +100,7 @@ export function createMcpStore(initial: McpClient, appState?: McpAppState) {
 
   return {
     get: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     setClient(next: McpClient) {
       if (next === client) return;
       client = next;

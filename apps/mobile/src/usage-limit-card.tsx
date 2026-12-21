@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Alert02Icon } from "./icon-data";
 import type { ProjectAccountsSnapshot, UsageLimitContext, LimitResume } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { limitChoices, limitHeadline, limitResumeLabel, switchedText } from "@milagre/shared/usage-limit";
-import { lineHeight, radius, type } from "./design-tokens";
-import { Icon, SpinnerRing } from "./icons";
+import { lineHeight, type } from "./design-tokens";
+import { SpinnerRing } from "./icons";
+import { NoticeCard } from "./notice-card";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { InlineError, PillButton, pressStyle, useAnnounce } from "./ui";
@@ -109,29 +109,7 @@ export function UsageLimitCard({
     }
   }
   return (
-    <View
-      style={{
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderRadius: radius.card,
-        borderCurve: "continuous",
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: colors.line,
-        backgroundColor: colors.surface,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
-        <View style={{ paddingTop: 2 }}>
-          <Icon icon={Alert02Icon} tone="orange" size={16} />
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text accessibilityRole="header" style={{ color: colors.ink, fontSize: type.subheadline, fontWeight: "600", lineHeight: lineHeight.subheadline }}>
-            {title}
-          </Text>
-          <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{detail}</Text>
-        </View>
-      </View>
+    <NoticeCard title={title} detail={detail}>
       {resumeLabel && !switched && (
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           {pending && <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{resumeLabel}</Text>}
@@ -192,6 +170,6 @@ export function UsageLimitCard({
         )
       )}
       <InlineError message={error} />
-    </View>
+    </NoticeCard>
   );
 }

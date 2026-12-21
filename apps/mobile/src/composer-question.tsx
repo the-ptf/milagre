@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { ArrowRight01Icon, ArrowUp01Icon, Attachment01Icon, Cancel01Icon, Tick02Icon } from "./icon-data";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { ArrowRight01Icon, ArrowUp01Icon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import {
   answerPlaceholder,
@@ -14,13 +14,14 @@ import { pickAttachments, preparePastedImage, type PastedImage } from "./attachm
 import type { Attachment } from "./attachments";
 import { ComposerGlass } from "./composer-glass";
 import { Icon } from "./icons";
+import { PhotoPicker, PhotoStrip } from "./photo-picker";
 import { PromptField } from "./prompt-field";
-import { DISABLED_OPACITY, IconButton, InlineError, pressStyle, PullDown, useStyles } from "./ui";
+import type { AnswerImages } from "./questions";
+import { IconButton, InlineError, pressStyle, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { questionCap, useDockRoom } from "./dock-room";
 import { lineHeight, radius, space, type } from "./design-tokens";
 
-type AnswerImages = Record<string, Attachment[]>;
 type FieldProps = Omit<ComponentProps<typeof PromptField>, "draft" | "onChangeText" | "onSubmit" | "placeholder" | "renderControls" | "onImagePaste">;
 
 const MAX_IMAGES = 10;
@@ -164,9 +165,11 @@ export function ComposerQuestion({
         <QuestionOptions question={question} picked={picked[question.id] ?? []} busy={busy} onChoose={choose} scrolls={false} />
       </ScrollView>
       {imagesOf(question).length > 0 && (
-        <AnswerPhotos
+        <PhotoStrip
           photos={imagesOf(question)}
-          busy={busy}
+          disabled={busy}
+          size={56}
+          style={{ paddingHorizontal: 8, paddingTop: space.lg }}
           onRemove={(id) => setImages({ ...images, [question.id]: imagesOf(question).filter((item) => item.id !== id) })}
         />
       )}
@@ -181,7 +184,7 @@ export function ComposerQuestion({
         onImagePaste={(image: PastedImage) => void attach(async () => [await preparePastedImage(image)])}
         renderControls={(mic) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            <PhotoPicker busy={busy} onPick={(kind) => void attach(() => pickAttachments(kind))} />
+            <PhotoPicker disabled={busy} onPick={(kind) => void attach(() => pickAttachments(kind))} />
             <View style={{ flex: 1 }} />
             {mic}
             <IconButton
@@ -366,48 +369,5 @@ export function QuestionOptions({
         })}
       </ScrollView>
     </View>
-  );
-}
-
-function AnswerPhotos({ photos, busy, onRemove }: { photos: Attachment[]; busy: boolean; onRemove: (id: string) => void }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 8, paddingTop: space.lg }}>
-      {photos.map((item) => (
-        <View key={item.id} style={{ width: 56, height: 56 }}>
-          <Image
-            source={{ uri: item.uri }}
-            accessibilityLabel={item.name}
-            style={{ width: 56, height: 56, borderRadius: radius.control, backgroundColor: colors.field }}
-          />
-          <View style={{ position: "absolute", top: -10, right: -10 }}>
-            <IconButton label={`Remove ${item.name}`} icon={Cancel01Icon} filled size={32} disabled={busy} onPress={() => onRemove(item.id)} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function PhotoPicker({ busy, onPick }: { busy: boolean; onPick: (kind: "photos" | "camera" | "paste") => void }) {
-  return (
-    <PullDown
-      label="Attach photos to your answer"
-      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: busy }}
-      sections={[
-        {
-          items: [
-            { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: busy },
-            { id: "camera", title: "Take Photo", systemImage: "camera", disabled: busy },
-            { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: busy },
-          ],
-        },
-      ]}
-      onSelect={(kind) => onPick(kind as "photos" | "camera" | "paste")}
-    >
-      <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: busy ? DISABLED_OPACITY.control : 1 }}>
-        <Icon icon={Attachment01Icon} tone="ink2" size={18} />
-      </View>
-    </PullDown>
   );
 }

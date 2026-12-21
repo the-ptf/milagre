@@ -140,8 +140,6 @@ export default function Layout() {
                                   <Stack.Screen name="design-library" options={{ title: "Designs" }} />
                                   <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
                                   <Stack.Screen name="call-angelo" options={{ title: "Angelo", animation: "none" }} />
-                                  <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
-                                  <Stack.Screen name="orchestrator-board" options={{ title: "Board" }} />
                                   <Stack.Screen name="orchestrator-today" options={{ title: "Today" }} />
                                   <Stack.Screen
                                     name="orchestrator-tasks"
@@ -153,21 +151,7 @@ export default function Layout() {
                                     options={{ ...sheet, ...titled, sheetAllowedDetents: [0.7, 1], sheetInitialDetentIndex: 0 }}
                                   />
                                   <Stack.Screen name="routine" options={{ title: "Routine" }} />
-                                  <Stack.Screen
-                                    name="routine-form"
-                                    options={{
-                                      ...sheet,
-                                      ...titled,
-                                      headerTransparent: false,
-                                      headerStyle: { backgroundColor: palette.page },
-                                      sheetAllowedDetents: "fitToContents",
-                                      ...systemCorner,
-                                    }}
-                                  />
                                   <Stack.Screen name="flow-run" options={{ title: "Run" }} />
-                                  <Stack.Screen name="flow-step" options={{ ...fullSheet, ...titled }} />
-                                  <Stack.Screen name="flow-add-step" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
-                                  <Stack.Screen name="flow-publish" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                                   <Stack.Screen name="link-projects" options={{ ...fullSheet, ...titled }} />
                                   <Stack.Screen
                                     name="choose-projects"

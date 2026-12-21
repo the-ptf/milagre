@@ -18,7 +18,6 @@ export function ListRow({
   title,
   subtitle,
   subtitleLines = 1,
-  inlineSubtitle = false,
   subtitleTone = "ink3",
   titleLines = 2,
   value,
@@ -39,7 +38,6 @@ export function ListRow({
   title: string;
   subtitle?: string;
   subtitleLines?: number;
-  inlineSubtitle?: boolean;
   subtitleTone?: Tone;
   titleLines?: number;
   value?: string;
@@ -105,15 +103,8 @@ export function ListRow({
         ]}
       >
         {leading ?? (icon ? <Icon icon={icon} tone={destructive ? "red" : "ink"} size={20} /> : null)}
-        <View
-          style={{
-            flex: 1,
-            gap: inlineSubtitle ? 8 : 4,
-            flexDirection: inlineSubtitle && !stacked ? "row" : "column",
-            alignItems: inlineSubtitle && !stacked ? "center" : undefined,
-          }}
-        >
-          <Text numberOfLines={titleLines} style={[styles.text, metrics.title, inlineSubtitle && { flex: 1 }, destructive && { color: colors.redInk }]}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text numberOfLines={titleLines} style={[styles.text, metrics.title, destructive && { color: colors.redInk }]}>
             {title}
           </Text>
           {subtitle && (

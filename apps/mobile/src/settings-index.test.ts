@@ -79,7 +79,6 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   "computer-use": ["app/(tabs)/(settings)/computer-use.tsx", "computer-use-section.tsx"],
   experimental: ["app/(tabs)/(settings)/experimental.tsx", "experimental-section.tsx", shared("workspace-tabs.ts")],
   keybindings: ["app/(tabs)/(settings)/keybindings.tsx", "keybindings-section.tsx"],
-  "design-system": ["app/(tabs)/(settings)/design-system.tsx", "design-system-catalogue.ts"],
 };
 
 /**
@@ -103,7 +102,6 @@ const NOT_INDEXED: Record<string, string> = {
   "computer-use: Computer use": "the page's own name",
   // A state of the page, not a setting.
   // Picks which platform's notes the catalogue's pages show; nothing is saved.
-  "design-system: Platform": "a view switch on the catalogue, not a setting",
   // Switches the Connectors page between its connectors and the MCP servers each account loads.
   "mcp: Show": "a view switch on the page, not a setting",
   // Actions on the connector picked above them, shown only while one is open.
@@ -120,7 +118,7 @@ const sourceOf = (route: keyof typeof SETTINGS_PAGES) => flat(SOURCES[route].map
 function staticTitles(file: string): string[] {
   const tree = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   // Rows and controls the find param lights up: the first six by `title`, the last three by `label`.
-  const primitives = new Set(["Row", "ListRow", "Toggle", "ChoiceRow", "Findable", "MenuRow"]);
+  const primitives = new Set(["Row", "ListRow", "Toggle", "ChoiceRow", "Findable", "MenuRow", "SettingPickerCard", "CaptionToggle"]);
   const labelled = new Set(["Choice", "Segmented", "ChoiceCards"]);
   const helpers = new Set(["toggle", "permission"]);
   const found: string[] = [];

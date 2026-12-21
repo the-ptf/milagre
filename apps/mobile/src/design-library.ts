@@ -3,24 +3,16 @@ import { Alert } from "react-native";
 import { designScope, type DesignLibrary, type DesignLibraryEntry, type DesignLibraryPage } from "@milagre/shared/artifact";
 import type { MenuSection } from "./primitives/menu";
 import { undoHistory, useHistoryToast } from "./undo-history";
+import { listenerSet, perClient } from "./shared-value.ts";
 import { promptText } from "./text-prompt";
 
 type Caller = { url?: string; call: <T>(method: string, args: unknown[]) => Promise<T> };
 type MenuItem = MenuSection["items"][number];
 
-const listeners = new WeakMap<object, Set<() => void>>();
+const listeners = perClient<object, ReturnType<typeof listenerSet>>(listenerSet);
 
 /** The computer said its Project library changed: every open sheet reading it from `client` reads it again. */
-export function designLibraryChanged(client: object) {
-  for (const listener of listeners.get(client) ?? []) listener();
-}
-
-function onDesignLibraryChanged(client: object, listener: () => void): () => void {
-  let set = listeners.get(client);
-  if (!set) listeners.set(client, (set = new Set()));
-  set.add(listener);
-  return () => set.delete(listener);
-}
+export const designLibraryChanged = (client: object) => listeners(client).notify();
 
 /**
  * The design library of the Chat's Project (or of the Project `chatId` names, for its Design library page), read again
@@ -29,7 +21,7 @@ function onDesignLibraryChanged(client: object, listener: () => void): () => voi
 export function useDesignLibrary(source: Caller | null, chatId: string | undefined, revision?: unknown): DesignLibrary | null {
   const [state, setState] = useState<{ source: Caller | null; chatId?: string; library: DesignLibrary | null }>({ source: null, library: null });
   const [reads, setReads] = useState(0);
-  useEffect(() => (source ? onDesignLibraryChanged(source, () => setReads((count) => count + 1)) : undefined), [source]);
+  useEffect(() => (source ? listeners(source).subscribe(() => setReads((count) => count + 1)) : undefined), [source]);
   useEffect(() => {
     if (!source || !chatId) return;
     let live = true;

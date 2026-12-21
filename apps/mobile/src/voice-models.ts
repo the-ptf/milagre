@@ -6,6 +6,7 @@ import { phoneSpeechModels, silentPcm, whisperLanguage, whisperPrompt, whisperTe
 import type { Transcriber } from "./voice-transcription";
 import { serializeTranscription } from "./voice-transcription-queue";
 import { openParakeet, parakeetAvailable } from "./voice-parakeet";
+import { listenerSet } from "./shared-value.ts";
 
 const folder = new Directory(Paths.document, "whisper");
 const fileOf = (file: SpeechModelFile) => new File(folder, file.file);
@@ -47,7 +48,7 @@ export type SpeechModelState = { ready: boolean; received: number | null };
 
 const downloads = new Map<string, { promise: Promise<void>; controller: AbortController; received: number }>();
 let states: Readonly<Record<string, SpeechModelState>> | null = null;
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 let context: { id: string; gpu: boolean; engine: Promise<Engine> } | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
 
@@ -67,16 +68,11 @@ function snapshot() {
 
 function update(model: SpeechModel) {
   states = { ...snapshot(), [model.id]: { ready: readyOf(model), received: downloads.get(model.id)?.received ?? null } };
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 export function useSpeechModels() {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, snapshot);
+  return useSyncExternalStore(listeners.subscribe, snapshot);
 }
 
 async function downloadFile(file: SpeechModelFile, signal: AbortSignal, onProgress: (bytes: number) => void) {

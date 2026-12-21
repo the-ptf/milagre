@@ -4,7 +4,6 @@ import { useLocalSearchParams } from "expo-router";
 import { machineKindOf } from "@milagre/shared/computer-map";
 import { ComputerIcon, LaptopIcon, RefreshIcon } from "../icon-data";
 import { useSession } from "../session";
-import { savedHosts } from "../hosts-native";
 import { pingComputer, type Reachability } from "../computer-actions";
 import { lanRoutes } from "../routes-native";
 import { useComputerViews } from "../all-computers";
@@ -13,9 +12,10 @@ import { fleetDirectory, fleetMemberFor, fleetNode, fleetSelf } from "../fleet-c
 import { seenAgo } from "../seen-ago";
 import type { SavedHost } from "../hosts-store";
 import { Icon } from "../icons";
-import { ErrorNotice, Group, ListRow, PillButton, RowCheckbox, SheetBody, Tag, useStyles } from "../ui";
+import { ErrorNotice, Group, ListRow, PillButton, SheetBody, Tag, useStyles } from "../ui";
 import { lineHeight, radius, type } from "../design-tokens";
 import { useTheme } from "../theme";
+import { ShowChatsCheckbox } from "../show-chats-checkbox";
 
 async function probeComputer(host: SavedHost): Promise<{ reach: Reachability; ms: number | null }> {
   const started = Date.now();
@@ -73,7 +73,6 @@ export default function FleetComputer() {
   const can = me
     ? `${me.access === "full" ? "Use everything" : "Use Chats"}${projects === undefined ? "" : ` · ${projects === 1 ? "1 Project" : `${projects} Projects`}`}`
     : null;
-  const shown = !host.hidden;
   return (
     <SheetBody style={{ gap: 16 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -107,25 +106,7 @@ export default function FleetComputer() {
         <ListRow title="Last seen" value={seen ? seen.charAt(0).toUpperCase() + seen.slice(1) : "—"} chevron={false} />
         <ListRow title="Latency" value={probe.ms === null ? "—" : `${probe.ms} ms`} chevron={false} />
         {member && can ? <ListRow title="You can" value={can} chevron={false} /> : null}
-        <ListRow
-          title="Show its Chats"
-          chevron={false}
-          trailing={
-            <RowCheckbox
-              label={`Show ${host.name} Chats`}
-              selected={shown}
-              onPress={() =>
-                void savedHosts
-                  .setHidden(host.id, shown)
-                  .then(() => session.loadHosts())
-                  .then(
-                    () => setError(""),
-                    (e: Error) => setError(e.message),
-                  )
-              }
-            />
-          }
-        />
+        <ListRow title="Show its Chats" chevron={false} trailing={<ShowChatsCheckbox host={host} onSaved={setError} />} />
       </Group>
       {probe.reach === "offline" ? <PillButton title="Try now" icon={RefreshIcon} variant="secondary" onPress={retry} /> : null}
       {error ? <ErrorNotice message={error} /> : null}

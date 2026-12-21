@@ -21,7 +21,7 @@ const nativeUrl =
 `);
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL?.endsWith("/context-settings.ts")) {
+    if (/\/(context-settings|app-activity)\.ts$/.test(context.parentURL ?? "")) {
       const url =
         specifier === "react-native"
           ? nativeUrl
@@ -63,12 +63,12 @@ test("many subscribers share one read per client, with no timer polling", async 
   await settle();
   assert.deepEqual(calls, ["context:settings:read"]);
   assert.equal(AppState.count(), 1);
-  const snapshot = store.getSnapshot();
+  const snapshot = store.get();
   t.mock.timers.tick(60_000);
   await settle();
   assert.equal(calls.length, 1);
   await store.refresh();
-  assert.equal(store.getSnapshot(), snapshot, "unchanged reads keep the external snapshot");
+  assert.equal(store.get(), snapshot, "unchanged reads keep the external snapshot");
   const second = setup();
   const stopSecond = second.store.subscribe(() => {});
   await settle();
@@ -99,7 +99,7 @@ test("foreground, focus refresh and save update all subscribers without duplicat
   await store.save({ enabled: false } as unknown as Partial<ContextSettings>);
   assert.deepEqual(calls.slice(-2), ["context:settings:save", "context:settings:read"]);
   assert.equal(changes, 2);
-  assert.equal((store.getSnapshot().settings as unknown as { enabled: boolean }).enabled, false);
+  assert.equal((store.get().settings as unknown as { enabled: boolean }).enabled, false);
   stop();
   AppState.emit("background");
   AppState.emit("active");
@@ -124,10 +124,10 @@ test("save supersedes a read started before the write", async () => {
   const stop = store.subscribe(() => {});
   await settle();
   await store.save({});
-  const saved = store.getSnapshot();
+  const saved = store.get();
   resolveOld({ enabled: true });
   await settle();
-  assert.equal(store.getSnapshot(), saved);
+  assert.equal(store.get(), saved);
   assert.equal(reads, 2);
   stop();
 });
@@ -144,16 +144,16 @@ test("read errors notify once, keep settings, and clear on recovery", async () =
   let changes = 0;
   const stop = store.subscribe(() => changes++);
   await settle();
-  const data = store.getSnapshot().settings;
+  const data = store.get().settings;
   fail = true;
   await store.refresh();
   await store.refresh();
   assert.equal(changes, 2);
-  assert.equal(store.getSnapshot().error, "offline");
-  assert.equal(store.getSnapshot().settings, data);
+  assert.equal(store.get().error, "offline");
+  assert.equal(store.get().settings, data);
   fail = false;
   await store.refresh();
   assert.equal(changes, 3);
-  assert.equal(store.getSnapshot().error, "");
+  assert.equal(store.get().error, "");
   stop();
 });

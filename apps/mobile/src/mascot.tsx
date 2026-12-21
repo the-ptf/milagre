@@ -53,7 +53,6 @@ export function Mascot({
   state,
   gaze = null,
   live = false,
-  onInk = false,
   label,
 }: {
   size: number;
@@ -64,15 +63,13 @@ export function Mascot({
   state?: AvatarState | AvatarStateDefinition;
   gaze?: MascotGaze;
   live?: boolean;
-  /** Sits on an ink card (a toast), which is light in dark mode: the white mascot's disc shows there instead. */
-  onInk?: boolean;
   label?: string;
 }) {
   const reduced = useReducedMotion();
   const picked = useMascotAvatar();
   const definition = mascotDefinition(avatar ?? picked);
   const { colors, scheme } = useTheme();
-  const backed = scheme === (onInk ? "dark" : "light") && color?.toLowerCase() === MASCOT_COLORS[0];
+  const backed = scheme === "light" && color?.toLowerCase() === MASCOT_COLORS[0];
   const onScreen = useAnimationActive();
   const time = useClock(live && !reduced && onScreen, state ? STATE_FRAME_MS : FRAME_MS);
   const shown: Shown = state ?? mood;
@@ -103,7 +100,7 @@ export function Mascot({
       accessibilityLabel={label}
       accessibilityElementsHidden={!label}
       importantForAccessibility={label ? "yes" : "no-hide-descendants"}
-      style={{ width: size, height: size, ...(backed ? { borderRadius: radius.full, backgroundColor: onInk ? colors.onInk : colors.field } : null) }}
+      style={{ width: size, height: size, ...(backed ? { borderRadius: radius.full, backgroundColor: colors.field } : null) }}
     >
       <SvgXml xml={xml} width={size} height={size} />
     </View>

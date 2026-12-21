@@ -94,7 +94,7 @@ function TimeLeft({ ms }: { ms: number }) {
 }
 
 /** The ink card every phone toast uses: a mark, the text, an optional detail line, its buttons and the time it has left. */
-export function ToastPill({ text, detail, tone, icon, mark, action, actions, ms }: ToastPillProps) {
+function ToastPill({ text, detail, tone, icon, mark, action, actions, ms }: ToastPillProps) {
   const { colors } = useTheme();
   const buttons = actions ?? (action ? [action] : []);
   return (
@@ -153,14 +153,14 @@ export function ToastPill({ text, detail, tone, icon, mark, action, actions, ms 
 }
 
 /** A toast over the bottom of the screen that hides itself after a while. */
-export function Toast({ text, tone, detail }: { text: string; tone?: ToastTone; detail?: string }) {
+export function Toast({ text }: { text: string }) {
   const insets = useSafeAreaInsets();
-  const ms = toastMs({ tone });
+  const ms = toastMs({});
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setVisible(false), ms);
     return () => clearTimeout(timer);
   }, [ms]);
   if (!visible) return null;
-  return <BottomToast bottom={Math.max(insets.bottom + space.lg, space.xxl)} text={text} tone={tone} detail={detail} ms={ms} />;
+  return <BottomToast bottom={Math.max(insets.bottom + space.lg, space.xxl)} text={text} ms={ms} />;
 }

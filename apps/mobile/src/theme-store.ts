@@ -13,6 +13,7 @@ import {
   type ProviderIconStyle,
 } from "@milagre/shared/appearance";
 import { parseCustomTheme, resolveThemeSettings, type CustomTheme, type ThemeChoice } from "@milagre/shared/themes";
+import { listenerSet } from "./shared-value.ts";
 
 // The phone's color theme, read once and shared by every screen. No React Native imports, so it runs under node:test.
 export type PhoneThemeSettings = {
@@ -89,17 +90,12 @@ let loading = false;
 let pendingPatch: Partial<PhoneThemeSettings> = {};
 let saves = Promise.resolve();
 let initialization = 0;
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+const listeners = listenerSet();
+const notify = listeners.notify;
 
 export const getThemeSettings = () => state;
 
-export function subscribeTheme(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeTheme = listeners.subscribe;
 
 function saveTheme(next: ThemeIo) {
   const raw = JSON.stringify(state);

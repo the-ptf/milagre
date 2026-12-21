@@ -167,11 +167,11 @@ function codeParts(text: string) {
 }
 
 /** Copy with `code` spans, as SECRETS_COPY writes commands. */
-export function CodeText({ text, style }: { text: string; style?: object }) {
+export function CodeText({ text }: { text: string }) {
   const styles = useStyles();
   const parts = codeParts(text);
   return (
-    <Text style={[styles.caption, style]}>
+    <Text style={styles.caption}>
       {parts.map(({ part, at, code }) =>
         code ? (
           <Text key={at} style={{ fontFamily: styles.code.fontFamily }}>

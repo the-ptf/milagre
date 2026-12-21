@@ -1,11 +1,14 @@
 import { Text, View } from "react-native";
 import { space } from "./design-tokens";
 import { GlassesHowItWorks } from "./glasses-how-it-works";
-import { GLASSES_STANDBY_OPTIONS, glassesStandbyOption, useGlassesMode, useGlassesStandbyLimit } from "./glasses-mode-setting";
+import { GLASSES_STANDBY_OPTIONS, useGlassesMode, useGlassesStandbyLimit } from "./glasses-mode-setting";
 import { useGlassesSession } from "./glasses-session";
+import { SettingPicker } from "./setting-picker";
 import { Findable } from "./settings-find";
 import { useTheme } from "./theme";
-import { Group, PullDown, Toggle, useStyles } from "./ui";
+import { Group, Toggle, useStyles } from "./ui";
+
+const STANDBY_CHOICES = GLASSES_STANDBY_OPTIONS.map(({ id, label }) => ({ value: id, label }));
 
 export function GlassesModeSection() {
   const styles = useStyles();
@@ -13,7 +16,6 @@ export function GlassesModeSection() {
   const [enabled, setEnabled] = useGlassesMode();
   const [standby, setStandby] = useGlassesStandbyLimit();
   const session = useGlassesSession();
-  const limit = glassesStandbyOption(standby);
   return (
     <View style={{ gap: space.section }}>
       <GlassesHowItWorks />
@@ -36,15 +38,7 @@ export function GlassesModeSection() {
         <Findable title="Turn microphone off after">
           <View style={{ minHeight: 52, flexDirection: "row", alignItems: "center", gap: space.lg }}>
             <Text style={[styles.text, { flex: 1 }]}>Turn microphone off after</Text>
-            <PullDown
-              label="Turn microphone off after"
-              title="Turn microphone off after"
-              sections={[{ items: GLASSES_STANDBY_OPTIONS.map((option) => ({ id: option.id, title: option.label, checked: option.id === limit.id })) }]}
-              nativeTrigger={{ title: limit.label, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 160 }}
-              onSelect={(id) => setStandby(glassesStandbyOption(id).id)}
-            >
-              <Text style={styles.text}>{limit.label}</Text>
-            </PullDown>
+            <SettingPicker label="Turn microphone off after" value={standby} options={STANDBY_CHOICES} onChange={setStandby} />
           </View>
         </Findable>
       </Group>

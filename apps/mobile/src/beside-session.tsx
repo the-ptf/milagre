@@ -2,7 +2,6 @@ import { reconcileState } from "@milagre/shared/reconcile";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { AgentCliStatus, AgentModels } from "@milagre/shared/model";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import { allComputers } from "./all-computers";
 import { createClient, type Client, type Snapshot } from "./client";
 import { syncProject } from "./live";
@@ -12,6 +11,8 @@ import { relayRuntime } from "./relay-native";
 import { SessionScope, useMainSession, useRetireCaughtUp, type Session } from "./session";
 import { SheetSides } from "./safe-frame";
 import { closeBeside, openBeside, type BesideChat } from "./split-chats";
+import { listenerSet } from "./shared-value.ts";
+import { appActive, onAppActive, watchAppActive } from "./app-activity.ts";
 
 export function BesideSession({ chat, children }: { chat: BesideChat; children: React.ReactNode }) {
   const main = useMainSession();
@@ -125,10 +126,7 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
   useEffect(() => {
     if (!client || !path) return;
     void refreshProviders();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refreshProviders();
-    });
-    return () => subscription.remove();
+    return onAppActive(() => void refreshProviders());
   }, [client, path, refreshProviders]);
   const ownProviders = providers.key === providerKey ? providers : null;
 
@@ -144,11 +142,8 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
       watchRuns: (listener) => watchVisibleRunChats(client, path, listener),
       accounts: () => void refreshProviders(),
       onError: (failure) => setError(failure.message),
-      active: () => AppState.currentState === "active",
-      watchActive: (listener) => {
-        const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
-        return () => subscription.remove();
-      },
+      active: appActive,
+      watchActive: watchAppActive,
       pollDelay: () => (running.current || Date.now() < busyUntil.current ? 1000 : 4000),
     });
     return () => {
@@ -216,18 +211,13 @@ export function touchPane(pane: "routed" | "beside") {
 }
 
 let besideSession: Session | null = null;
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 function publish(session: Session | null) {
   if (besideSession === session) return;
   besideSession = session;
-  listeners.forEach((listener) => listener());
+  listeners.notify();
 }
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const subscribe = listeners.subscribe;
 const currentBesideSession = () => besideSession;
 
 const CHAT_SCREENS = new Set([

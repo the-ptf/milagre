@@ -22,26 +22,22 @@ import type { Session } from "./session";
 import type { OrchestratorHost } from "./use-orchestrator-client";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton, PillButton, pressStyle } from "./ui";
+import { listenerSet } from "./shared-value.ts";
+import { FailedTaskActions } from "./orchestrator-failed-actions";
 
 const CARD_CHROME = 100;
 
 let asked = { id: "", turn: 0 };
-const askedListeners = new Set<() => void>();
+const askedListeners = listenerSet();
 
 /** The Tasks sheet's Answer: brings that task's card up in the composer, or scrolls to Angelo's own question in the conversation. */
 export function askAbout(id: string) {
   asked = { id, turn: asked.turn + 1 };
-  for (const listener of askedListeners) listener();
+  askedListeners.notify();
 }
 
 export function useAskedAbout() {
-  return useSyncExternalStore(
-    (listener) => {
-      askedListeners.add(listener);
-      return () => askedListeners.delete(listener);
-    },
-    () => asked,
-  );
+  return useSyncExternalStore(askedListeners.subscribe, () => asked);
 }
 
 /** The one agent question a phone answers inline: a lone single choice it may type, else the waiting sheet takes it. */
@@ -162,14 +158,7 @@ function Body({
   if (item.kind === "failed")
     return (
       <View style={{ flexDirection: "row", gap: space.md, paddingVertical: space.sm }}>
-        <PillButton
-          title="Re-route"
-          size="small"
-          variant="secondary"
-          disabled={busy}
-          onPress={() => act(() => store.act("orchestrator:task:reroute", [task.id, {}]))}
-        />
-        <PillButton title="Dismiss" size="small" variant="plain" disabled={busy} onPress={() => act(() => store.act("orchestrator:task:dismiss", [task.id]))} />
+        <FailedTaskActions id={task.id} store={store} busy={busy} act={act} />
       </View>
     );
   if (item.designPick)

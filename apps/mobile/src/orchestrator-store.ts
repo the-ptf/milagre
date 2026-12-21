@@ -9,8 +9,10 @@ import type {
   OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { keepEqualSnapshot } from "./keep-equal.ts";
-import type { LiveOptions, LiveSignal } from "./live.ts";
+import type { LiveOptions } from "./live.ts";
+import { oneAtATime, watchSignal } from "./live-signal.ts";
 import { awayClock, UNCONFIRMED_AFTER } from "./away-clock.ts";
+import { listenerSet } from "./shared-value.ts";
 const RETRY_MS = 2000;
 const RETRY_MAX_MS = 30000;
 
@@ -122,12 +124,10 @@ export function createOrchestratorStore(
   let reads = 0;
   const gone = new Set<string>();
   let shown = state;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let refs = 0;
   let live: { close(): void } | null = null;
   let unwatch: (() => void) | null = null;
-  let reading: Promise<void> | null = null;
-  let again = false;
   let writes = 0;
   let unconfirmed = !!seed;
   let confirmedAt = 0;
@@ -150,22 +150,19 @@ export function createOrchestratorStore(
     const showing = patched ? { ...state, snapshot: unconfirmed ? confirmedTasks(patched) : patched, confirmed: !unconfirmed } : state;
     if (sameState(shown, showing)) return;
     shown = showing;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   function openLive() {
     if (live || refs === 0 || !confirmed?.settings.enabled) return;
-    let down = false;
-    live = client.live("", {
-      onSignal: (signal: LiveSignal) => {
-        if (signal === "orchestrator") void refresh();
-      },
-      onStatus: (up) => {
+    live = watchSignal(
+      client,
+      "orchestrator",
+      () => void refresh(),
+      (up) => {
         liveUp = up;
-        if (up && down) void refresh();
-        down = !up;
       },
-    });
+    );
   }
   function closeLive() {
     live?.close();
@@ -179,7 +176,7 @@ export function createOrchestratorStore(
     try {
       const value = await client.call<OrchestratorSnapshot | null>("orchestrator:read", []);
       if (write !== writes) {
-        again = true;
+        repeat();
         return;
       }
       if (!value || typeof value !== "object" || !value.settings) {
@@ -230,23 +227,7 @@ export function createOrchestratorStore(
     emit();
   }
 
-  function refresh(): Promise<void> {
-    if (reading) {
-      again = true;
-      return reading;
-    }
-    reading = (async () => {
-      try {
-        do {
-          again = false;
-          await read();
-        } while (again);
-      } finally {
-        reading = null;
-      }
-    })();
-    return reading;
-  }
+  const { refresh, repeat } = oneAtATime(read);
 
   async function run<T>(method: string, args: unknown[]): Promise<T> {
     writes++;
@@ -259,12 +240,7 @@ export function createOrchestratorStore(
 
   return {
     get: () => shown,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     acquire() {
       refs++;
       if (refs === 1) {

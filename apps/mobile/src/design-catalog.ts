@@ -1,4 +1,5 @@
 import type { Artifact, ArtifactSummary } from "@milagre/shared/artifact";
+import { listenerSet } from "./shared-value.ts";
 
 type Caller = { call: <T>(method: string, args: unknown[]) => Promise<T> };
 type Entry = {
@@ -13,7 +14,7 @@ type Entry = {
   enabled: boolean | null;
 };
 const catalogs = new WeakMap<Caller, Map<string, Entry>>();
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 const entryFor = (client: Caller, chatId: string) => {
   let chats = catalogs.get(client);
   if (!chats) {
@@ -47,15 +48,10 @@ export function markDesignDeleted(client: Caller, chatId: string, id: string) {
   const entry = entryFor(client, chatId);
   entry.deleted.add(id);
   entry.designs = entry.designs?.filter((design) => design.id !== id) ?? null;
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
-export function subscribeDesignCatalog(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeDesignCatalog = listeners.subscribe;
 
 export function readDesignCatalog(
   client: Caller,
@@ -103,7 +99,7 @@ export function readDesignCatalog(
         entry.designs = [];
         entry.seen.clear();
       }
-      for (const listener of listeners) listener();
+      listeners.notify();
     } while (entry.again);
   })().finally(() => {
     entry.reading = null;

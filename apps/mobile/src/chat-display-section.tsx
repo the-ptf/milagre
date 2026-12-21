@@ -1,7 +1,7 @@
 import { DoneRetention } from "./mac-settings-sections";
 import { SnoozeSection } from "./snooze-settings-section";
 import { useContextSettings } from "./context-settings";
-import { FOLLOW_UP_OPTIONS, type FollowUps } from "@milagre/shared/queued-messages";
+import { FOLLOW_UP_OPTIONS } from "@milagre/shared/queued-messages";
 import { Text, View } from "react-native";
 import { CHAT_LIST_TITLE, type ChatList, type ToolCallDisplay } from "@milagre/shared/chat-display";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
@@ -18,9 +18,9 @@ import {
   SampleChatRow,
   TreePreview,
 } from "./chat-display-choices";
-import { PullDown, Toggle, useStyles } from "./ui";
-import { Findable } from "./settings-find";
+import { Toggle, useStyles } from "./ui";
 import { space } from "./design-tokens";
+import { SettingPickerCard } from "./setting-picker";
 
 const ROW_FIELDS = CHAT_ROW_FIELDS.filter((field) => field.id !== "computer");
 
@@ -92,26 +92,17 @@ function FollowUpSetting() {
   const styles = useStyles();
   const host = useContextSettings();
   const current = FOLLOW_UP_OPTIONS.find((option) => option.value === host.settings.followUps) ?? FOLLOW_UP_OPTIONS[0];
-  const disabled = !host.ready || host.saving;
   return (
     <>
       <Text style={styles.section}>Messages during a turn</Text>
-      <Findable title="While the agent works">
-        <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
-          <Text style={[styles.text, { flex: 1 }]}>While the agent works</Text>
-          <PullDown
-            label="Messages during a turn"
-            title="Messages during a turn"
-            sections={[{ items: FOLLOW_UP_OPTIONS.map((option) => ({ id: option.value, title: option.label, checked: option.value === current.value })) }]}
-            nativeTrigger={{ title: current.label, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 180, disabled }}
-            onSelect={(value) => {
-              if (value !== current.value && FOLLOW_UP_OPTIONS.some((option) => option.value === value)) void host.save({ followUps: value as FollowUps });
-            }}
-          >
-            <Text style={styles.text}>{current.label}</Text>
-          </PullDown>
-        </View>
-      </Findable>
+      <SettingPickerCard
+        title="While the agent works"
+        label="Messages during a turn"
+        disabled={!host.ready || host.saving}
+        value={current.value}
+        options={FOLLOW_UP_OPTIONS}
+        onChange={(followUps) => void host.save({ followUps })}
+      />
       {host.error ? (
         <Text accessibilityRole="alert" style={styles.muted}>
           {host.error}

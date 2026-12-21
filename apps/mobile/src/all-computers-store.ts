@@ -5,6 +5,7 @@ import type { Client, OpenProject, ProjectPreview, RecentProject, Snapshot } fro
 import type { ComputerChatList } from "./computer-chat-disk";
 import type { SavedHost } from "./hosts-store";
 import { PROJECTS_EVERY, REQUESTS_AT_ONCE, createLimiter, nextDelay } from "./all-computers-schedule.ts";
+import { listenerSet } from "./shared-value.ts";
 
 export type Reach = "online" | "checking" | "offline";
 export type ProjectCopy = Snapshot | ProjectPreview;
@@ -141,7 +142,7 @@ export function createAllComputersStore(deps: StoreDeps) {
   const away = awayClock(deps.now);
   let expandAll = false;
   let isFolded: (hostId: string, path: string) => boolean = () => false;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let key = "";
   let views: HostView[] = [];
 
@@ -193,7 +194,7 @@ export function createAllComputersStore(deps: StoreDeps) {
     if (nextKey === key && present.every((item, index) => item.view === views[index])) return;
     key = nextKey;
     views = present.map((item) => item.view);
-    listeners.forEach((listener) => listener());
+    listeners.notify();
   }
   function dispose(entry: Entry) {
     if (entry.timer !== null) deps.clearTimer(entry.timer);
@@ -626,12 +627,7 @@ export function createAllComputersStore(deps: StoreDeps) {
     views: () => views,
     viewOf: (hostId: string): HostView | undefined => entries.get(hostId)?.view,
     versions: () => key,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
   };
 }
 

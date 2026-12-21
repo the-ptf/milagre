@@ -15,37 +15,10 @@ import {
 } from "@milagre/shared/snooze";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
 import { Findable } from "./settings-find";
-import { IconButton, PillButton, PullDown, useStyles } from "./ui";
+import { SettingPicker, SettingPickerCard } from "./setting-picker";
+import { IconButton, PillButton, useStyles } from "./ui";
 import { space } from "./design-tokens";
 import { useDisplayNow } from "./display-clock";
-
-function Picker({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  const styles = useStyles();
-  const current = options.find((option) => option.value === value)?.label ?? value;
-  return (
-    <PullDown
-      label={label}
-      title={label}
-      sections={[{ items: options.map((option) => ({ id: option.value, title: option.label, checked: option.value === value })) }]}
-      nativeTrigger={{ title: current, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 160 }}
-      onSelect={(id) => {
-        if (id !== value && options.some((option) => option.value === id)) onChange(id);
-      }}
-    >
-      <Text style={styles.text}>{current}</Text>
-    </PullDown>
-  );
-}
 
 /** Snooze for (a Chat menu's Snooze for) and the Snooze options its Snooze until lists, kept on this phone. */
 export function SnoozeSection() {
@@ -59,17 +32,13 @@ export function SnoozeSection() {
   return (
     <>
       <Text style={[styles.section, { marginTop: space.xl }]}>Snooze</Text>
-      <Findable title="Snooze for">
-        <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
-          <Text style={[styles.text, { flex: 1 }]}>Snooze for</Text>
-          <Picker
-            label="Snooze for"
-            value={String(minutes)}
-            options={SNOOZE_DURATION_OPTIONS.map((option) => ({ value: String(option), label: snoozeDurationLabel(option) }))}
-            onChange={(value) => setMinutes(Number(value))}
-          />
-        </View>
-      </Findable>
+      <SettingPickerCard
+        title="Snooze for"
+        maxWidth={160}
+        value={String(minutes)}
+        options={SNOOZE_DURATION_OPTIONS.map((option) => ({ value: String(option), label: snoozeDurationLabel(option) }))}
+        onChange={(value) => setMinutes(Number(value))}
+      />
       <Text style={styles.muted}>Snooze for, in a Chat&apos;s menu, snoozes it this long. A question, an approval or a failed turn wakes it sooner.</Text>
       <Findable title="Snooze options">
         <View style={[styles.card, { paddingVertical: 0, gap: 0 }]}>
@@ -81,21 +50,21 @@ export function SnoozeSection() {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: space.lg }}>
                   <View style={{ flex: 1, gap: 4 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                      <Picker
+                      <SettingPicker
                         label="When"
                         value={preset.kind === "after" ? "after" : preset.day}
                         options={editor.days}
                         onChange={(day) => change(index, withSnoozePresetDay(preset, day as SnoozePresetDay | "after"))}
                       />
                       {preset.kind === "after" ? (
-                        <Picker
+                        <SettingPicker
                           label="Duration"
                           value={String(preset.minutes)}
                           options={editor.durations}
                           onChange={(value) => change(index, { kind: "after", minutes: Number(value) })}
                         />
                       ) : (
-                        <Picker label="Time" value={preset.time} options={editor.times} onChange={(time) => change(index, { ...preset, time })} />
+                        <SettingPicker label="Time" value={preset.time} options={editor.times} onChange={(time) => change(index, { ...preset, time })} />
                       )}
                     </View>
                     <Text style={styles.caption}>{row.label ? `${row.label} · ${row.when}` : row.note}</Text>

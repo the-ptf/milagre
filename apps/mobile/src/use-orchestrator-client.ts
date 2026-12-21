@@ -7,13 +7,13 @@ import type { OrchestratorState } from "./orchestrator-store";
 import { pairingStorage } from "./pairing-storage";
 import { useSession } from "./session";
 import { useOrchestrator, useOrchestratorState } from "./use-orchestrator";
+import { listenerSet } from "./shared-value.ts";
 
 const KEY = "milagre.orchestrator-home.v1";
 let home: string | null = null;
 let loaded = false;
 let chosen = false;
-const listeners = new Set<() => void>();
-const publish = () => listeners.forEach((listener) => listener());
+const { notify: publish, subscribe } = listenerSet();
 void (async () => {
   const saved = await pairingStorage.getItemAsync(KEY).catch(() => null);
   loaded = true;
@@ -28,12 +28,6 @@ function setHome(next: string) {
   publish();
   void pairingStorage.setItemAsync(KEY, next).catch(() => {});
 }
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
 const readHome = () => home;
 
 /**

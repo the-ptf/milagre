@@ -28,6 +28,7 @@ import { useTerminalRuns, type TerminalRun } from "./terminal-run";
 import { OwnHeader } from "./primitives/sheet";
 import { useSelectedTerminal } from "./workspace-terminal";
 import { useTerminalProfiles } from "./terminal-profiles";
+import { pollReads } from "./app-activity.ts";
 
 export type TerminalPlace = { path: string; label: string };
 
@@ -79,31 +80,18 @@ function useTerminals(client: Client | null, chatId: string | undefined, onList?
   useFocusEffect(
     useCallback(() => {
       if (!client || !chatId) return;
-      let disposed = false,
-        busy = false;
-      const load = async () => {
-        if (AppState.currentState !== "active" || disposed || busy) return;
-        busy = true;
+      const poll = pollReads(async (live) => {
         try {
           const list = await client.call<TerminalList>("terminal:list", [{ chatId }]);
-          if (disposed) return;
+          if (!live()) return;
           setTerminals(list.terminals);
           onList?.(list.terminals);
         } catch {
-          if (!disposed) setTerminals(null);
-        } finally {
-          busy = false;
+          if (live()) setTerminals(null);
         }
-      };
-      refresh.current = load;
-      void load();
-      const timer = setInterval(load, 5000);
-      const subscription = AppState.addEventListener("change", () => void load());
-      return () => {
-        disposed = true;
-        clearInterval(timer);
-        subscription.remove();
-      };
+      }, 5000);
+      refresh.current = poll.run;
+      return poll.stop;
     }, [client, chatId, onList]),
   );
   return { terminals, setTerminals, refresh: () => refresh.current() };

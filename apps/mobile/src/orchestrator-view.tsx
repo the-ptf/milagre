@@ -1,7 +1,6 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
@@ -17,7 +16,6 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
-import { useAngeloChatFocus } from "./use-angelo-view";
 import { isPhoneHeader } from "./chat-phone-header";
 import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
@@ -32,7 +30,6 @@ import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread
 import { dropEndedDrafts } from "./orchestrator-drafts";
 import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
-import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { DockRoomProvider, useDockRoomSize } from "./dock-room";
 import { openAssistantChat, openBoardItem, openSentChat } from "./orchestrator-actions";
@@ -248,7 +245,7 @@ function Conversation({
   const working = workingLine(pendingMessage(messages), routing?.task, opened ? { task: opened.task, status: opened.opening } : null);
   const hints = useMemo(() => ({ projects: projects.map((project) => project.name ?? ""), tasks: tasks.map((task) => task.title) }), [projects, tasks]);
   const call = useConversationCall(home.client, messages, store, settings, hints, columnItems(items, "needs").length);
-  useWaitingCall(!!home.client && settings.tourDone, call.start);
+  useWaitingCall(!!home.client, call.start);
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
@@ -444,30 +441,23 @@ export function OrchestratorView() {
   const session = useSession();
   const home = useOrchestratorClient();
   const angelo = useOrchestrator(home.client);
-  const { restoreBoard } = useLocalSearchParams<{ restoreBoard?: string }>();
-  useAngeloChatFocus(home.hostId, angelo, restoreBoard === "1");
   const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = angelo;
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
   const phone = isPhoneHeader(useSplitLayout().widthClass, false);
-  const projects = useOrchestratorProjects(phone ? home.client : null);
   const { client: homeClient, hostId } = home;
   const onAssistant = useCallback(() => openAssistantChat({ client: homeClient, hostId }, session), [homeClient, hostId, session]);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
-  const touring = !!settings?.enabled && !settings.tourDone;
   return (
     <View style={styles.screen}>
       <OrchestratorHeader
         name={settings?.name ?? "Angelo"}
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
-        board={!!settings && !settings.boardHidden}
         phone={phone}
-        projects={projects ? projects.filter((project) => project.included).length : null}
-        shown={!touring}
         onAssistant={onAssistant}
       />
       {unavailable ? (
@@ -481,11 +471,8 @@ export function OrchestratorView() {
           One conversation for every Project. It picks the Project, the role, the model and the account, then runs the work as a task Chat.
         </EmptyState>
       ) : noConversation ? (
-        <EmptyState
-          title={`Update Milagre on ${home.hostName || "your computer"}`}
-          action={settings.boardHidden ? undefined : { title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
-        >
-          {`To chat with ${settings.name}, this computer needs a newer Milagre.${settings.boardHidden ? "" : " Its board still works."}`}
+        <EmptyState title={`Update Milagre on ${home.hostName || "your computer"}`}>
+          {`To chat with ${settings.name}, this computer needs a newer Milagre.`}
         </EmptyState>
       ) : (
         <Conversation
@@ -497,7 +484,6 @@ export function OrchestratorView() {
           column={paneWidth !== null}
         />
       )}
-      {touring && snapshot && store ? <OrchestratorTour snapshot={snapshot} store={store} /> : null}
     </View>
   );
 }

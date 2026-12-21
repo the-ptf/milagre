@@ -9,6 +9,7 @@ import { pairingStorage } from "./pairing-storage";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import { fleetEmptyReason, fleetMembership, fleetRemoved, fleetSelf, type FleetEmpty } from "./fleet-choices";
+import { listenerSet } from "./shared-value.ts";
 
 const storageKey = "milagre.fleet.v1";
 const removedKey = "milagre.fleet-removed.v1";
@@ -47,13 +48,13 @@ const client = createFleetClient({
   },
 });
 export type FleetView = { state: FleetState; removed: boolean };
-const stateListeners = new Set<() => void>();
+const stateListeners = listenerSet();
 const OFF: FleetView = { state: { fleet: null, snapshot: null, checked: 0, excluded: [], migrated: [] }, removed: false };
 let current = OFF;
 let removedLoad: Promise<void> | null = null;
 function emitFleet(change: Partial<FleetView> = {}) {
   current = { state: client.view(), removed: current.removed, ...change };
-  for (const listener of stateListeners) listener();
+  stateListeners.notify();
 }
 function loadRemoved() {
   removedLoad ??= pairingStorage.getItemAsync(removedKey).then(
@@ -94,15 +95,7 @@ export function useFleetState(): FleetView {
     void loadRemoved();
     void fleetCommand({ op: "local" }).catch(() => {});
   }, [enabled]);
-  const view = useSyncExternalStore(
-    (listener) => {
-      stateListeners.add(listener);
-      return () => {
-        stateListeners.delete(listener);
-      };
-    },
-    () => current,
-  );
+  const view = useSyncExternalStore(stateListeners.subscribe, () => current);
   return enabled ? view : OFF;
 }
 
@@ -123,14 +116,9 @@ export function useFleetPoll(ms: number, active: boolean) {
   }, [enabled, active, ms]);
 }
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 let hostSignature = "";
-function onFleetHosts(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const onFleetHosts = listeners.subscribe;
 export async function fleetHosts() {
   if (!(await useFleetSetting.load())) return [];
   const state = await client.command({ op: "local" });
@@ -164,7 +152,7 @@ async function publishHosts() {
   const signature = JSON.stringify([await fleetStatus(), await fleetEmpty(), await fleetHosts()]);
   if (signature === hostSignature) return;
   hostSignature = signature;
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 async function refreshFleet() {
   const local = await client.command({ op: "local" });

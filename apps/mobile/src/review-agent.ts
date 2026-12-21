@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useFocusEffect } from "expo-router";
 import type { Client } from "./client";
+import { listenerSet } from "./shared-value.ts";
 type SettingState = { enabled: boolean | null; saving: boolean; error: string };
 const UNKNOWN: SettingState = { enabled: null, saving: false, error: "" };
 
@@ -11,17 +12,14 @@ const UNKNOWN: SettingState = { enabled: null, saving: false, error: "" };
 function createReviewAgentSettings() {
   const states = new WeakMap<Client, SettingState>();
   const reads = new WeakMap<Client, number>();
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const set = (caller: Client, patch: Partial<SettingState>) => {
     states.set(caller, { ...(states.get(caller) ?? UNKNOWN), ...patch });
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   return {
     get: (caller: Client | null) => (caller ? (states.get(caller) ?? UNKNOWN) : UNKNOWN),
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     async read(caller: Client) {
       const sent = (reads.get(caller) ?? 0) + 1;
       reads.set(caller, sent);

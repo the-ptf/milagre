@@ -511,7 +511,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 492,
+            "max": 487,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -544,12 +544,6 @@
           }
         ],
         "complexity": ["error", 449]
-      }
-    },
-    {
-      "files": ["apps/mobile/src/app/flow-run.tsx"],
-      "rules": {
-        "complexity": ["error", 44]
       }
     },
     {
@@ -615,28 +609,9 @@
       }
     },
     {
-      "files": ["apps/mobile/src/flow-editor.tsx"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 295,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["apps/mobile/src/flow-looks.ts"],
       "rules": {
         "complexity": ["error", 48]
-      }
-    },
-    {
-      "files": ["apps/mobile/src/flow-routine.tsx"],
-      "rules": {
-        "complexity": ["error", 42]
       }
     },
     {
@@ -656,12 +631,6 @@
       "files": ["apps/mobile/src/pr-diff.tsx"],
       "rules": {
         "complexity": ["error", 54]
-      }
-    },
-    {
-      "files": ["apps/mobile/src/primitives/list-row.tsx"],
-      "rules": {
-        "complexity": ["error", 45]
       }
     },
     {
@@ -697,12 +666,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 434,
+            "max": 400,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 46]
+        "complexity": ["error", 44]
       }
     },
     {
