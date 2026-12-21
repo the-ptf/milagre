@@ -9396,6 +9396,56 @@ test("a Chat the last whole read predates opens from the newer list", async () =
   assert.equal(render().snapshot.runs.runs["/a#7"].questions[0].requestId, "new");
 });
 
+test("a Chat archived in the last whole read doesn't reopen from an older list", async () => {
+  const client = {
+    url: "mac",
+    call: async () => [],
+    snapshot: async (path) => ({ project: { path, state: { sessions: { 7: { id: 7, archived: 1 } } } }, runs: { seq: 3, runs: {} } }),
+  };
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  render().seedPreview(client, "/a", { ...withChat("/a", 2, {}), previewOnly: true });
+  assert.equal(render().openCachedChat("/a", 7), null);
+});
+
+test("a Chat's turns answered after another Chat opened don't replace that Chat's", async () => {
+  const answers = {};
+  const both = { project: { path: "/a", state: { sessions: { 7: { id: 7 }, 8: { id: 8 } } } }, runs: { seq: 1, runs: {} } };
+  const whole = deferred();
+  let waiting = false;
+  const client = {
+    url: "mac",
+    call: async () => [],
+    snapshot: (path) => (waiting ? whole.promise : Promise.resolve(path === "/a" ? both : snapshot(path))),
+    runs: (_path, [chat]) => (answers[chat] = deferred()).promise,
+  };
+  const reply = (chat, other) => ({
+    seq: 2,
+    runs: { [`/a#${chat}`]: { ...asked("q"), text: `Chat ${chat}` } },
+    summaries: { [`/a#${other}`]: { startedAt: 1, approvals: [], questions: [] } },
+    detailChats: [chat],
+  });
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  waiting = true;
+  render().openCachedChat("/a", 7);
+  render().openCachedChat("/a", 8);
+  answers[8].resolve(reply(8, 7));
+  await settle();
+  answers[7].resolve(reply(7, 8));
+  await settle();
+  assert.equal(render().runsStore.runsFor("mac|/a", render().snapshot).runs["/a#8"].text, "Chat 8");
+  waiting = false;
+  await render().open("/b");
+  waiting = true;
+  render().openCachedChat("/a", 8);
+  assert.equal(render().snapshot.runs.runs["/a#8"].text, "Chat 8", "coming back starts from the turns read on their own");
+});
+
 test("a notification opens its Chat from the saved list before its computer answers", async () => {
   const whole = deferred();
   const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac" };
@@ -10569,13 +10619,14 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   assert.equal(b.resumed, 2, "a forgotten transport is not checked again");
 });
 
-test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
+function computersScreen({ claimed = false, focus = true } = {}) {
   const react = hookHost();
   react.useEffect = react.effect;
   const host = { id: "mac", address: "mac", name: "Mac", token: "token" };
   const opened = [],
-    routes = [];
-  let claimed = false;
+    routes = [],
+    pinged = [];
+  const focused = new Set();
   const session = {
     booted: true,
     hosts: [host],
@@ -10616,7 +10667,12 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
         }),
       },
       router: { replace: (route) => routes.push(route), dismissTo() {}, push: (route) => routes.push(route) },
-      useFocusEffect() {},
+      useFocusEffect(effect) {
+        react.useEffect(() => {
+          if (focus) effect();
+          else focused.add(effect);
+        }, [effect]);
+      },
     },
     "@hugeicons/core-free-icons": {},
     "react-native-safe-area-context": {
@@ -10626,7 +10682,15 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     "../session": { useSession: () => session },
     "../push": { usePush: () => ({}) },
     "../fleet-native": { useFleetEmpty: () => null },
-    "../computer-actions": { forgetComputer() {}, renameComputer() {}, pingComputer: async () => "online", isDesktopComputer: () => false },
+    "../computer-actions": {
+      forgetComputer() {},
+      renameComputer() {},
+      pingComputer: async (value) => {
+        pinged.push(value.id);
+        return "online";
+      },
+      isDesktopComputer: () => false,
+    },
     "../routes-native": routesNative(),
     "../icons": { Icon: "Icon" },
     "../ui": {
@@ -10637,6 +10701,15 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
       PageScroll: "PageScroll",
     },
   });
+  const show = () => {
+    for (const effect of focused) effect();
+    focused.clear();
+  };
+  return { react, session, host, opened, routes, pinged, Screen, show };
+}
+
+test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
+  const { react, session, opened, routes, Screen } = computersScreen();
   react.begin();
   Screen();
   react.flush();
@@ -10651,6 +10724,21 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
   assert.equal(routes[0].params.projectPath, "/p");
   assert.equal(routes[0].params.id, "1");
   react.cleanup();
+});
+
+test("Computers checks its computers when a link that launched the app took the auto-open", async () => {
+  for (const focus of [true, false]) {
+    const { react, opened, pinged, Screen, show } = computersScreen({ claimed: true, focus });
+    react.begin();
+    Screen();
+    react.flush();
+    await settle();
+    if (!focus) assert.deepEqual(pinged, [], "a screen under the link waits until it shows");
+    show();
+    await settle();
+    assert.deepEqual([opened, pinged], [[], ["mac"]]);
+    react.cleanup();
+  }
 });
 
 test("first send immediately shows input and a running Chat in the drawer before uploads or setup finish", async () => {

@@ -109,7 +109,12 @@ export default function ComputersScreen() {
         : !session.client
           ? autoHost
           : null;
-    if (!target || !session.claimAutoOpen()) return;
+    if (!target) return;
+    if (!session.claimAutoOpen()) {
+      if (checked.current) void check(hosts);
+      checked.current = true;
+      return;
+    }
     autoOpened.current = true;
     const version = session.navigationVersion();
     void Promise.resolve().then(() => (session.navigationVersion() === version ? open(target, true) : undefined));

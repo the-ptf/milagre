@@ -42,13 +42,15 @@ export function backgroundRead(route: string, body: unknown): string | undefined
 
 /**
  * Lets the reads that draw a Chat go before the rest of its screen's. A phone's requests share one connection and 16
- * places on its computer, so around 50 small reads sent with them made the Chat wait. A read asked for twice while it
- * waits is sent once.
+ * places on its computer, so around 50 small reads sent with them made the Chat wait. A read waits
+ * `holdMs` at most, however many Chats open meanwhile, and one asked for twice while it waits is sent once.
  */
 export function createReadGate(holdMs = HOLD_MS) {
   let opening = 0;
   const held = new Map<string, { answer: Promise<unknown>; go: () => void }>();
+  let longest: ReturnType<typeof setTimeout> | undefined;
   const release = () => {
+    clearTimeout(longest);
     const waiting = [...held.values()];
     held.clear();
     for (const { go } of waiting) go();
@@ -71,6 +73,7 @@ export function createReadGate(holdMs = HOLD_MS) {
       if (!opening || name === undefined) return work();
       let waiting = held.get(name);
       if (!waiting) {
+        if (!held.size) longest = setTimeout(release, holdMs);
         let go!: () => void;
         const turn = new Promise<void>((resolve) => {
           go = resolve;

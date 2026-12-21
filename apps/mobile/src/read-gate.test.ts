@@ -62,3 +62,16 @@ test("a slow open holds the other reads only for so long", async (t) => {
   await settled();
   assert.equal(sent, 1);
 });
+
+test("Chats opened while a read waits don't make it wait longer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const gate = createReadGate(1500);
+  void gate.first(new Promise(() => {}));
+  let sent = 0;
+  void gate.send("skills", async () => sent++);
+  t.mock.timers.tick(1000);
+  void gate.first(new Promise(() => {}));
+  t.mock.timers.tick(500);
+  await settled();
+  assert.equal(sent, 1);
+});

@@ -1,4 +1,4 @@
-import type { Runs, RunsReply, Snapshot } from "./client";
+import type { Client, ProjectPreview, Runs, RunsReply, Snapshot } from "./client";
 import { mergeRunsReply, PendingQuestions } from "./runs-reply.ts";
 
 /**
@@ -60,4 +60,26 @@ export class RunsStore {
     this.changed();
     return true;
   }
+}
+
+type ShownProject = {
+  latest: { current: Snapshot | null };
+  selection: { current: { client: Client; path: string } | null };
+  seen: { current: Map<string, Snapshot> };
+  listed: { current: Map<string, Snapshot | ProjectPreview> };
+  liveKey: { current: string | null };
+};
+/** Puts runs read on their own into the store, unless another Project shows by now. */
+export function showRuns(store: RunsStore, { latest, selection, seen, listed, liveKey }: ShownProject, from: Client, path: string, runs: RunsReply) {
+  const shown = latest.current;
+  if (selection.current?.client !== from || shown?.project.path !== path) return false;
+  const key = `${from.url}|${path}`;
+  // A snapshot that landed meanwhile may already hold later runs (the store compares their seq).
+  if (store.update(key, shown, runs)) {
+    // Reopening the Project, or a list's read of it, starts from these runs, as it did when they were in the snapshot.
+    const copy = { ...shown, runs: store.runsFor(key, shown) };
+    seen.current.set(key, copy);
+    if (liveKey.current === key) listed.current.set(key, copy);
+  }
+  return true;
 }

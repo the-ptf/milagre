@@ -9,7 +9,7 @@ import { createClient, type ClientHost, type Client, type OpenProject, type Rece
 import { relayRuntime } from "./relay-native";
 import { learnRoutes } from "./routes-native";
 import { syncProject } from "./live";
-import { RunsStore } from "./session-runs-store.ts";
+import { RunsStore, showRuns } from "./session-runs-store.ts";
 import { RunShapeReader, type RunShape } from "./run-shape";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { refreshLinks } from "./use-links";
@@ -305,7 +305,7 @@ function useSessionState() {
       ? latest.current
       : cachedSnapshot(preview, seen.current.get(key), view?.copies.get(projectPath) ?? listed.current.get(key), sessionId);
     if (!canOpenCached(cached, projectPath, sessionId, view?.state, expectedTaskId)) return null;
-    readChatRuns(next, projectPath, sessionId, runsStore, () => (selection.current?.client === next ? latest.current : null));
+    readChatRuns(next, projectPath, sessionId, (runs) => showRuns(runsStore, { latest, selection, seen, listed, liveKey }, next, projectPath, runs));
     if (sameProject && selection.current?.client === next && selection.current.path === projectPath) {
       if (sessionId !== undefined && cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
       return next;
@@ -627,18 +627,7 @@ function useSessionState() {
     if (!client || !projectPath || current?.client !== client || current.path !== projectPath || latest.current === unconfirmed.current?.snapshot) return;
     try {
       const runs = await client.runs(projectPath, visibleRunChats(client, projectPath));
-      const shown = latest.current;
-      // A snapshot that landed meanwhile may already hold later runs (the store compares their seq).
-      if (current === selection.current && shown?.project.path === projectPath) {
-        const key = `${client.url}|${projectPath}`;
-        if (runsStore.update(key, shown, runs)) {
-          // Reopening the Project, or a list's read of it, starts from these runs, as it did when they were in the snapshot.
-          const copy = { ...shown, runs: runsStore.runsFor(key, shown) };
-          seen.current.set(key, copy);
-          if (liveKey.current === key) listed.current.set(key, copy);
-        }
-        setError("");
-      }
+      if (current === selection.current && showRuns(runsStore, { latest, selection, seen, listed, liveKey }, client, projectPath, runs)) setError("");
     } catch (error) {
       if (current === selection.current) throw error;
     }

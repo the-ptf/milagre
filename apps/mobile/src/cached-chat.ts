@@ -1,8 +1,7 @@
 import type { Reach } from "./all-computers-store";
-import type { Client, ProjectPreview, Runs, Snapshot } from "./client";
+import type { Client, ProjectPreview, Runs, RunsReply, Snapshot } from "./client";
 import type { SavedHost } from "./hosts-store";
 import { compactProject, computerChatDisk, type UnconfirmedProject } from "./computer-chat-disk";
-import type { RunsStore } from "./session-runs-store.ts";
 import { noteChatProjectOpening, prefetchChatPage } from "./chat-pages";
 
 export type OpenCachedChat = (
@@ -34,7 +33,7 @@ export function cachedSnapshot(
   if (preview && !preview.previewOnly) return preview;
   const copy = preview ?? listed;
   if (!copy) return seen;
-  if (!seen || (chatId !== undefined && missingChat(seen, chatId))) return copy.previewOnly ? compactProject(copy) : copy;
+  if (!seen || (chatId !== undefined && !seen.project.state.sessions[chatId])) return copy.previewOnly ? compactProject(copy) : copy;
   const runs = latestRuns(seen.runs, copy.runs);
   return runs === seen.runs ? seen : { ...seen, runs };
 }
@@ -56,13 +55,16 @@ export function openForChat(client: Client, path: string, chatId?: number) {
   return opened;
 }
 
-/** Asks for one Chat's turns on their own: a much smaller read than the whole Project, so its question shows first. */
-export function readChatRuns(client: Client, path: string, chatId: number | undefined, store: RunsStore, current: () => Snapshot | null) {
+let latestRunsRead = 0;
+
+/**
+ * Asks for one Chat's turns on their own: a much smaller read than the whole Project, so its question shows first. The
+ * answer leaves the other Chats' text out, so it is dropped once another Chat opened.
+ */
+export function readChatRuns(client: Client, path: string, chatId: number | undefined, show: (runs: RunsReply) => unknown) {
+  const read = ++latestRunsRead;
   void client.runs(path, chatId === undefined ? undefined : [chatId]).then(
-    (runs) => {
-      const shown = current();
-      return shown?.project.path === path && store.update(`${client.url}|${path}`, shown, runs);
-    },
+    (runs) => read === latestRunsRead && show(runs),
     () => {},
   );
 }
