@@ -71,6 +71,8 @@ pub struct Links {
     /// The open Link read again after a `link:state` push.
     refresh: Read<OpenLink>,
     pushes: u64,
+    /// The Link being read opens on a new Chat.
+    pub fresh: bool,
     /// The Chat the card showed before the Link took it: the loaded Project, which Angelo keeps when it opens from
     /// the Link.
     behind: Option<String>,
@@ -100,7 +102,8 @@ impl State {
         }
         let Some(opened) = self.link.read.ok().cloned() else { return };
         self.routines.open = false;
-        let session = session.filter(|id| opened.state.chat(*id).is_some()).or_else(|| latest(&opened));
+        let fresh = std::mem::take(&mut self.link.fresh);
+        let session = session.filter(|id| opened.state.chat(*id).is_some()).or_else(|| latest(&opened)).filter(|_| !fresh);
         let model = ShellModel::load_link(self.source.as_ref(), &opened, session);
         self.link.open = Some(LinkWorkspace { opened, session, member: None, lists: BTreeMap::new(), collapsed: HashSet::new() });
         self.link_show(model);
@@ -111,6 +114,9 @@ impl State {
             *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model.set(model);
             self.reload_composer();
+            if self.link.open.as_ref().is_some_and(|link| link.session.is_none()) {
+                self.composer_open_link_new_chat();
+            }
         }
         self.link_read_members();
     }

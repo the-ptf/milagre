@@ -19,10 +19,11 @@ pub mod dictation;
 mod editor;
 pub mod footer;
 mod ledge;
+mod link_new_chat;
 mod menu;
 mod menu_view;
 mod new_chat;
-mod picker;
+pub mod picker;
 pub mod prompt;
 pub mod provider_setup;
 mod queue;
@@ -33,6 +34,8 @@ pub mod suggestion;
 
 #[cfg(test)]
 mod btw_tests;
+#[cfg(test)]
+mod link_new_chat_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
@@ -48,7 +51,7 @@ pub use attachments::Attachment;
 pub use bar::MODEL_CHIP;
 pub use editor::{INPUT, prompt_key};
 pub use menu::{MenuRow, MenuScope, MenuState, Pick};
-pub use new_chat::{NewChat, NewChatProject};
+pub use new_chat::{NewChat, NewChatLink, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
 pub use send::{SendAction, SendState};
 pub use sent::poll;

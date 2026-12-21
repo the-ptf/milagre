@@ -16,7 +16,7 @@ use crate::data::{ComputerId, DataSource, Isolation, LOCAL, ProjectKind, ScopeKe
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::{MEDIUM, TEXT_17, weight};
+use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_17, weight};
 use crate::ui::chip::Chip;
 use crate::ui::overlay::menu::{Choice, action, icon_action, menu, select_with};
 use crate::ui::overlay::{Access, Layer, Spot};
@@ -49,9 +49,20 @@ pub struct NewChatProject {
     pub name: Arc<str>,
 }
 
+/// The Link a new Chat starts in: its name, its Projects' names and the named Links the heading offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewChatLink {
+    pub id: String,
+    pub name: String,
+    pub projects: Vec<String>,
+    pub links: Vec<(String, String, usize)>,
+}
+
 /// The tray's choices.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewChat {
+    /// Set when the Chat starts in a Link: the heading names it and the tray lists its Projects.
+    pub link: Option<NewChatLink>,
     pub projects: Vec<NewChatProject>,
     pub project: usize,
     /// Every computer with a Project: id, name and whether it is online.
@@ -100,9 +111,37 @@ impl NewChat {
         let project = current
             .and_then(|(computer, path)| projects.iter().position(|project| &*project.computer == computer && &*project.path == path))
             .unwrap_or(0);
-        let mut tray =
-            NewChat { projects, project, computers, isolation: Isolation::Local, issue: None, worktrees: Vec::new(), worktree: None };
+        let mut tray = NewChat {
+            link: None,
+            projects,
+            project,
+            computers,
+            isolation: Isolation::Local,
+            issue: None,
+            worktrees: Vec::new(),
+            worktree: None,
+        };
         tray.read_worktrees(source);
+        tray
+    }
+
+    /// The tray for the Link `opened`: the Link's name in the heading, its Projects on the ledge.
+    pub fn for_link(source: &dyn DataSource, opened: &crate::data::OpenLink) -> NewChat {
+        let mut tray = NewChat::load(source, None);
+        let links = super::ready_now(source.named_links()).and_then(Result::ok).unwrap_or_default();
+        tray.link = Some(NewChatLink {
+            id: opened.link.id.clone(),
+            name: opened.link.name.clone(),
+            projects: opened.projects.iter().map(|project| project.name.to_string()).collect(),
+            links: links
+                .into_iter()
+                .filter(|link| !link.hidden)
+                .map(|link| {
+                    let count = link.project_ids.len();
+                    (link.id, link.name, count)
+                })
+                .collect(),
+        });
         tray
     }
 
@@ -164,6 +203,7 @@ impl NewChat {
 
 fn heading(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
+    let link = tray.link.as_ref();
     let names: Vec<String> = tray
         .projects
         .iter()
@@ -172,26 +212,35 @@ fn heading(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
             format!("{}\u{1f}{computer}", project.name)
         })
         .collect();
+    let counted: Vec<String> = link
+        .into_iter()
+        .flat_map(|link| link.links.iter())
+        .map(|(_, name, count)| format!("{name} \u{b7} {count} Project{}", if *count == 1 { "" } else { "s" }))
+        .collect();
     let choices: Vec<Choice> = names
         .iter()
         .map(|name| {
             let (label, group) = name.split_once('\u{1f}').unwrap_or((name, ""));
             Choice { group: (tray.computers.len() > 1).then_some(group), label }
         })
+        .chain(counted.iter().map(|label| Choice { group: Some("Links"), label }))
         .collect();
+    let picked =
+        link.and_then(|link| link.links.iter().position(|(id, _, _)| *id == link.id)).map_or(tray.project, |at| tray.projects.len() + at);
     let font = look.ui(weight(TEXT_17, MEDIUM));
     let spot = Spot::of(&s.surfaces, PROJECT, "Project");
-    let name = tray.chosen().map_or("", |project| &project.name);
+    let name = link.map_or_else(|| tray.chosen().map_or("", |project| &project.name), |link| &link.name);
     let trigger = row()
         .key(format!("{PROJECT}-value"))
         .role("button")
-        .label(format!("Project: {name}"))
+        .label(format!("{}: {name}", if link.is_some() { "Link" } else { "Project" }))
         .h(PROJECT_HEIGHT)
         .px(8.0)
         .gap(4.0)
         .center_y()
         .radius(RADIUS_CONTROL)
         .no_window_drag()
+        .children(link.map(|_| icons::glyph(&icons::LINK_04, IconSize::S14, t.ink3)))
         .child(text(name.to_owned()).font(font).color(t.ink).nowrap().truncate().max_w(PROJECT_NAME_MAX))
         .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
     let trigger = if spot.open { trigger.fill(t.hover2) } else { trigger.fill(t.field).hover_fill(t.hover2) };
@@ -200,7 +249,7 @@ fn heading(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
         spot,
         trigger,
         &choices,
-        tray.project,
+        picked,
         PROJECT_MENU_WIDTH,
         |s: &mut State| &mut s.surfaces,
         |s: &mut State, i, _| s.composer_new_chat_project(i),
@@ -211,6 +260,20 @@ fn heading(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
 
 fn chips(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
     let access: Access<State> = |s: &mut State| &mut s.surfaces;
+    if let Some(link) = &tray.link {
+        let projects = link.projects.join(", ");
+        return row().key("new-chat/chips").w_full().min_w(0.0).gap(CHIPS_GAP).px(CHIPS_INSET).mb(4.0).items_center().child(
+            row()
+                .key("new-chat/link-projects")
+                .h(28.0)
+                .min_w(0.0)
+                .px(10.0)
+                .gap(6.0)
+                .items_center()
+                .child(icons::glyph(&icons::LINK_04, IconSize::S14, look.t.ink2))
+                .child(text(projects).font(look.ui(weight(TEXT_12, MEDIUM))).color(look.t.ink2).nowrap().truncate()),
+        );
+    }
     let computer = (!tray.computers.is_empty()).then(|| {
         let spot = Spot::of(&s.surfaces, COMPUTER, "Run on");
         let trigger = Chip::new(format!("{COMPUTER}-chip"), tray.computer_name()).icon(&icons::COMPUTER).menu(spot.open).build(look);
@@ -319,6 +382,15 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .gap(HEADING_GAP)
         .px(24.0)
         .pb(crate::workspace::CHROME_HEIGHT + PANE_BOTTOM)
+        .children(s.composer.open_menu().map(|_| {
+            rune::el()
+                .key("new-chat/dismiss")
+                .role("none")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut State| s.composer_dismiss_menu())
+        }))
         .child(heading(s, new_chat, look, layer))
         .children(crate::onboarding::starters::view(s, look).map(|starters| starters.max_w(column)))
         .child(

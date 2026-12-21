@@ -9,7 +9,7 @@ use crate::workspace::chat::composer::catalog;
 fn stage(s: &mut State, provider: &'static str, status: Value) {
     s.settings_request("scene/cli-status", LOCAL, "fixture:cli-status", json!([{ provider: status }]), |_, _| {});
     let model = catalog::recommended(&s.composer.models, provider);
-    s.composer_choose_model(model.provider, model.id);
+    s.composer_pick_model(model.provider, model.id, None);
     s.provider_cli_read(0.0);
 }
 

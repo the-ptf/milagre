@@ -14,96 +14,33 @@ use std::collections::HashMap;
 use rune::Tx;
 use serde_json::{Value, json};
 
+use super::picker::cli::{self, Setup, Statuses};
 use crate::app::State;
 use crate::data::LOCAL;
-use crate::logic::identity::capabilities::provider_capabilities;
-use crate::logic::identity::providers::{cli_name, provider_name};
+use crate::logic::identity::providers::cli_name;
 
 pub use view::card;
+
+pub use super::picker::cli::{CliState, parts as message_parts};
 
 /// How long a read stays current (`PROVIDERS_FRESH_MS`), in seconds.
 pub const FRESH: f64 = 60.0;
 const ACCOUNTS: &str = "accounts:changed";
 const SLOT: &str = "composer/cli-status";
-const TRAILER: &str = " then send your message again.";
-
-/// One provider's entry in `agent:cli-status`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Cli {
-    pub state: String,
-    pub message: Option<String>,
-}
 
 #[derive(Debug)]
 struct Read {
     at: f64,
-    status: HashMap<String, Cli>,
+    status: Statuses,
 }
 
 /// The CLI states read so far, by computer and Project path.
 #[derive(Debug, Default)]
-pub struct Statuses {
+pub struct Reads {
     read: HashMap<String, HashMap<String, Read>>,
     asked: Option<(String, String)>,
     accounts: u64,
     pub installing: Option<&'static str>,
-}
-
-/// `ProviderSetup`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Setup {
-    pub missing: bool,
-    pub title: String,
-    pub detail: String,
-    pub accounts: bool,
-}
-
-/// `AgentCliStatus` as the host answers it; an entry without a state is left out.
-pub fn parse(answer: &Value) -> HashMap<String, Cli> {
-    let Some(all) = answer.as_object() else { return HashMap::new() };
-    all.iter()
-        .filter_map(|(provider, entry)| {
-            let state = entry["state"].as_str()?.to_owned();
-            Some((provider.clone(), Cli { state, message: entry["message"].as_str().map(str::to_owned) }))
-        })
-        .collect()
-}
-
-fn host_message(message: Option<&str>) -> Option<String> {
-    let message = message?;
-    let Some(head) = message.strip_suffix(TRAILER) else { return Some(message.to_owned()) };
-    Some(format!("{}.", head.strip_suffix(',').unwrap_or(head)))
-}
-
-/// `providerSetup`: nothing while the status loads or the provider is ready.
-pub fn setup(provider: &str, status: Option<&HashMap<String, Cli>>) -> Option<Setup> {
-    let current = status?.get(provider)?;
-    if current.state != "logged-out" && current.state != "missing" {
-        return None;
-    }
-    let name = provider_name(Some(provider));
-    let cli = cli_name(Some(provider));
-    let message = host_message(current.message.as_deref()).filter(|message| !message.is_empty());
-    if current.state == "missing" {
-        return Some(Setup {
-            missing: true,
-            title: format!("{cli} isn't installed"),
-            detail: message.unwrap_or_else(|| format!("Install {cli} on this computer to use {name} models.")),
-            accounts: false,
-        });
-    }
-    let accounts = provider_capabilities(Some(provider)).add_accounts;
-    let detail = if accounts {
-        format!("Sign in to a {name} account to use {name} models in this Project.")
-    } else {
-        message.unwrap_or_else(|| format!("Sign in to {cli} to use {name} models."))
-    };
-    Some(Setup { missing: false, title: format!("{name} isn't signed in"), detail, accounts })
-}
-
-/// `messageParts`: the text with its backticked runs marked as code.
-pub fn message_parts(message: &str) -> Vec<(String, bool)> {
-    message.split('`').enumerate().filter(|(_, text)| !text.is_empty()).map(|(i, text)| (text.to_owned(), i % 2 == 1)).collect()
 }
 
 impl State {
@@ -117,15 +54,22 @@ impl State {
         Some(scope.split_once('|').map_or((LOCAL, scope), |(computer, path)| (computer, path)))
     }
 
+    fn provider_cli(&self) -> Option<&cli::Cli> {
+        let (computer, path) = self.provider_target()?;
+        self.notices.cli.read.get(computer)?.get(path)?.status.get(self.composer.provider)
+    }
+
+    pub fn provider_cli_missing(&self) -> bool {
+        self.provider_cli().is_some_and(|status| status.state == CliState::Missing)
+    }
+
     /// The card's content, if the composer shows one.
     pub fn provider_setup(&self) -> Option<Setup> {
-        let c = &self.composer;
         let read_only = self.model.info.record.as_ref().is_some_and(|chat| chat.read_only_reason.is_some());
         if read_only || self.composer_asking() {
             return None;
         }
-        let (computer, path) = self.provider_target()?;
-        setup(c.provider, self.notices.cli.read.get(computer)?.get(path).map(|read| &read.status))
+        cli::provider_setup(self.composer.provider, self.provider_cli())
     }
 
     fn composer_asking(&self) -> bool {
@@ -142,7 +86,7 @@ impl State {
         let on = computer.clone();
         self.settings_request(SLOT, &on, "agent:cli-status", json!([path.clone()]), move |s, answer| {
             if let Ok(answer) = answer {
-                let read = Read { at: clock, status: parse(&answer) };
+                let read = Read { at: clock, status: cli::read(&answer) };
                 s.notices.cli.read.entry(computer).or_default().insert(path, read);
             }
         });
@@ -162,7 +106,9 @@ impl State {
         }
         self.notices.cli.installing = Some(provider);
         let name = cli_name(Some(provider));
-        self.settings_request("composer/cli-install", LOCAL, "agent:update-cli", json!([provider, Value::Null]), move |s, answer| {
+        let status = self.notices.cli.read.get(LOCAL).and_then(|paths| paths.values().next()).and_then(|read| read.status.get(provider));
+        let version = cli::required_version(status).map_or(Value::Null, Value::from);
+        self.settings_request("composer/cli-install", LOCAL, "agent:update-cli", json!([provider, version]), move |s, answer| {
             s.notices.cli.installing = None;
             let words = match answer {
                 Ok(result) if result["ok"] == true => {

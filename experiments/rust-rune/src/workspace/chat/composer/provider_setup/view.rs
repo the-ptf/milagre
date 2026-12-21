@@ -2,7 +2,7 @@
 
 use rune::{El, Span, Tx, col, row, text};
 
-use super::{Setup, message_parts};
+use super::message_parts;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
@@ -12,6 +12,7 @@ use crate::theme::elevation::{shadow_xs, with_shadows};
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
+use crate::workspace::chat::composer::picker::cli::Setup;
 
 /// The card's `mb-2`.
 const MARGIN: f32 = 8.0;
@@ -42,7 +43,7 @@ fn buttons(s: &State, look: Look, provider: &'static str, setup: &Setup) -> El {
             .on_press(|s: &mut State, _: &mut Tx| s.open_settings(Some(crate::settings::nav::Section::Accounts)))
             .build(look)
     });
-    let install = (setup.missing && provider_capabilities(Some(provider)).managed_install).then(|| {
+    let install = (s.provider_cli_missing() && provider_capabilities(Some(provider)).managed_install).then(|| {
         let installing = s.notices.cli.installing == Some(provider);
         Button::new(
             "composer/provider-setup/install",

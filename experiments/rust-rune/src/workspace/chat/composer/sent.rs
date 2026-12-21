@@ -68,11 +68,22 @@ impl State {
     /// Opens the Chat the host made for a new Chat's first message, now when the window lists it, else as soon as it
     /// does ([`poll`]).
     pub(crate) fn composer_open_started(&mut self, key: String) {
-        if self.model.row(&key).is_some() {
+        if let Some(id) = Self::link_chat_id(&key, self.link.open.as_ref()) {
+            self.link_pick(Some(id));
+        } else if self.model.row(&key).is_some() {
             self.open_chat(&key);
         } else {
             self.composer.opening = Some(key);
         }
+    }
+}
+
+impl State {
+    /// The Chat `key` names when it belongs to the open Link and the Link's state lists it.
+    pub(crate) fn link_chat_id(key: &str, open: Option<&crate::link::LinkWorkspace>) -> Option<crate::data::ChatId> {
+        let open = open?;
+        let chat = super::ChatRef::parse(key)?;
+        (chat.scope == open.opened.link.scope() && open.opened.state.chat(chat.id).is_some()).then_some(chat.id)
     }
 }
 
@@ -95,6 +106,11 @@ fn skills_landed(s: &mut State) -> bool {
 
 fn opened(s: &mut State) -> bool {
     let Some(key) = s.composer.opening.clone() else { return false };
+    if let Some(id) = State::link_chat_id(&key, s.link.open.as_ref()) {
+        s.link_pick(Some(id));
+        s.composer.opening = None;
+        return true;
+    }
     if s.model.row(&key).is_none() {
         return false;
     }

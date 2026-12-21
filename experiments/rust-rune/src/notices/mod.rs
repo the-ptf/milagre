@@ -70,7 +70,7 @@ pub struct Notices {
     /// The `agent:cli-progress` pushes followed so far.
     pub cli_pushes: u64,
     /// The selected provider's CLI states on the composer's computer.
-    pub cli: crate::workspace::chat::composer::provider_setup::Statuses,
+    pub cli: crate::workspace::chat::composer::provider_setup::Reads,
 }
 
 impl Notices {
