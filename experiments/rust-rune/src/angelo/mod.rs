@@ -241,6 +241,9 @@ impl State {
     /// A View tab: the thread, the board, or the Routines whose Runs become Angelo tasks.
     pub fn angelo_show_view(&mut self, view: View) {
         self.angelo.view = view;
+        if view != View::Board {
+            self.angelo.board_project = None;
+        }
         if view == View::Today {
             self.today_read();
         }

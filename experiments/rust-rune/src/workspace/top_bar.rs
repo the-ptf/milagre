@@ -184,6 +184,10 @@ fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
 /// (`LinkCornerButtons`).
 pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     let mut buttons = Vec::new();
+    if s.angelo.open && s.angelo.pane.is_some() {
+        buttons.push(terminal_toggle(s, look));
+        return buttons;
+    }
     if s.pull_requests.open || s.angelo.open {
         return buttons;
     }
@@ -207,24 +211,26 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
                 .build(look),
         );
         if !crate::workspace::tabs::sync::strip_shown(s) {
-            buttons.push(
-                toggle(
-                    "corner/terminal",
-                    &icons::COMPUTER_TERMINAL_01,
-                    "Toggle Terminals panel",
-                    "Terminals",
-                    *s.terminal_open,
-                    shortcut(s, Command::ToggleTerminal),
-                )
-                .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
-                .build(look),
-            );
+            buttons.push(terminal_toggle(s, look));
         }
         buttons.push(changes_toggle(s, look));
         side_toggles(s, look, &mut buttons);
     }
     buttons.push(canvas_button(s, look));
     buttons
+}
+
+fn terminal_toggle(s: &State, look: Look) -> El {
+    toggle(
+        "corner/terminal",
+        &icons::COMPUTER_TERMINAL_01,
+        "Toggle Terminals panel",
+        "Terminals",
+        *s.terminal_open,
+        shortcut(s, Command::ToggleTerminal),
+    )
+    .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
+    .build(look)
 }
 
 fn corner(s: &State, look: Look) -> (El, f32, usize) {

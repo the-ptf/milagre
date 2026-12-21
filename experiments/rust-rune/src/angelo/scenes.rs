@@ -170,6 +170,11 @@ pub fn pane_why(s: &mut State) {
     s.angelo.why = true;
 }
 
+pub fn pane_terminal(s: &mut State) {
+    pane(s);
+    s.toggle_terminal();
+}
+
 pub fn pane_route_card(s: &mut State) {
     pane_why(s);
     s.surfaces.open("angelo/route/role");

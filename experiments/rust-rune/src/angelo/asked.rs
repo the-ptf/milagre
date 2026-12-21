@@ -28,7 +28,7 @@ impl State {
         if let Some(option) = question.options.get(index) {
             self.angelo_send_asked(task, &option.label);
         } else if index == question.options.len() {
-            tx.focus(&format!("angelo/asked/{task}/other"), false);
+            tx.focus(format!("angelo/asked/{task}/other"), false);
         } else {
             return false;
         }

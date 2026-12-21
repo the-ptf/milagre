@@ -99,7 +99,7 @@ pub fn context(s: &State, text_focused: bool) -> WhenContext {
     let mut context = WhenContext::new();
     context.set("isMac", MAC);
     context.set("editableFocus", text_focused);
-    context.set("chatView", s.open.is_some() && !s.pull_requests.open && !s.angelo.open);
+    context.set("chatView", s.open.is_some() && !s.pull_requests.open && (!s.angelo.open || s.angelo.pane.is_some()));
     context.set("terminalFocus", *s.terminal_open && s.terminals.focused);
     context
 }

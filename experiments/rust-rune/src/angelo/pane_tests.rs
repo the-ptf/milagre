@@ -180,12 +180,57 @@ fn the_pane_resizes_from_its_left_edge() {
     let mut rt = runtime(&fixture);
     press(&mut rt, "angelo/task/t-74", 2.0);
     assert!(rt.find("angelo/pane/resize").is_some());
-    rt.update(|s, _| s.angelo.side.set_chat_width(640.0));
+    rt.update(|s, _| s.angelo.side.set_chat_width(600.0));
     rt.frame(3.0);
-    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], 640.0);
+    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], 600.0);
     rt.update(|s, _| s.angelo.side.set_chat_width(100.0));
     rt.frame(4.0);
     assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], super::side::CHAT_RULE.min);
+}
+
+#[test]
+fn a_wide_pane_takes_the_row_when_the_conversation_would_fall_under_its_minimum() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    press(&mut rt, "angelo/task/t-74", 2.0);
+    assert!(rt.find("angelo/body").is_some() || rt.find("angelo/conversation").is_some());
+    rt.update(|s, _| s.angelo.side.set_chat_width(900.0));
+    rt.frame(3.0);
+    assert!(rt.find("angelo/conversation").is_none(), "the conversation steps aside");
+    let room = crate::workspace::dock_room(&rt.state);
+    assert_eq!(rt.presented("angelo/pane").expect("drawn").0[2], room, "the Chat is as wide as the room");
+    rt.update(|s, _| s.angelo.side.set_chat_width(520.0));
+    rt.frame(4.0);
+    assert!(rt.find("angelo/conversation").is_some());
+}
+
+#[test]
+fn the_terminal_opens_under_a_task_chat() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert!(rt.find("corner/terminal").is_none(), "no Chat, no Terminals button");
+    press(&mut rt, "angelo/task/t-74", 2.0);
+    assert!(rt.find("corner/terminal").is_some());
+    assert!(rt.find("terminal").is_none());
+    press(&mut rt, "corner/terminal", 3.0);
+    assert!(rt.find("terminal").is_some(), "the drawer sits under the task's Chat");
+    assert!(crate::platform::keys::context(&rt.state, false).is_true("chatView"));
+}
+
+#[test]
+fn leaving_the_board_forgets_its_project_filter_and_the_view_is_kept_across_visits() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, _| {
+        s.angelo_show_view(super::View::Board);
+        s.angelo.board_project = Some("/fixture/site".into());
+        s.angelo_show_view(super::View::Today);
+    });
+    assert_eq!(rt.state.angelo.board_project, None);
+    rt.update(|s, _| s.leave_angelo());
+    rt.update(|s, _| s.show_angelo());
+    rt.frame(3.0);
+    assert_eq!(rt.state.angelo.shown_view(), super::View::Today, "the last view comes back");
 }
 
 #[test]

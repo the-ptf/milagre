@@ -190,10 +190,21 @@ fn chat_header(s: &State, look: Look, key: &str) -> El {
         )
 }
 
+/// The task Chat's width: what was dragged, up to the room the page has (`useChatPaneFrame`).
+pub fn chat_pane_width(s: &State) -> f32 {
+    let room = crate::workspace::dock_room(s);
+    if alone(s) { room } else { s.angelo.side.chat_width.min(room) }
+}
+
+/// The conversation steps aside and the Chat takes the whole row when it would be left under `THREAD_MIN`.
+pub fn alone(s: &State) -> bool {
+    crate::workspace::dock_room(s) < s.angelo.side.chat_width + super::side::THREAD_MIN
+}
+
 /// The pane, right of the page.
 pub fn view(s: &State, look: Look, layer: &mut Layer, key: &str) -> El {
     let t = look.t;
-    let width = s.angelo.side.chat_width;
+    let width = chat_pane_width(s);
     let task = s.angelo.snapshot.tasks.iter().find(|task| s.task_chat_key(task).as_deref() == Some(key)).cloned();
     let header = match &task {
         Some(task) => task_header(s, look, task, key, layer),
@@ -206,7 +217,10 @@ pub fn view(s: &State, look: Look, layer: &mut Layer, key: &str) -> El {
         .children(crate::workspace::backdrop::panel_grain(look))
         .child(header)
         .child(el().h(1.0).w_full().fill(t.line))
-        .child(col().w_full().grow(1.0).min_h(0.0).child(crate::workspace::chat::card(s, look, layer)));
+        .child(col().w_full().grow(1.0).min_h(0.0).child(crate::workspace::chat::card(s, look, layer)))
+        .children(
+            (*s.terminal_open).then(|| col().w_full().px(8.0).pb(8.0).child(crate::workspace::panel::terminal::drawer(s, look, layer))),
+        );
     col().pt(super::header::HEIGHT).pr(EDGE).pb(EDGE).h_full().child(lifted(frame, RADIUS_WINDOW, shadow_card(t), inner).child(edge(
         "angelo/pane/resize",
         "Resize the task's Chat",

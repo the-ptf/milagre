@@ -93,7 +93,15 @@ fn section(look: Look, key: &str, label: String, body: El) -> El {
         .child(body)
 }
 
-fn chip(s: &State, look: Look, part: Part, label: String, chip: El, title: El, body: Vec<El>, layer: &mut crate::ui::overlay::Layer) -> El {
+fn chip(
+    s: &State,
+    look: Look,
+    (part, label): (Part, String),
+    chip: El,
+    title: El,
+    body: Vec<El>,
+    layer: &mut crate::ui::overlay::Layer,
+) -> El {
     let t = look.t;
     let id = key(part);
     let open = s.surfaces.is_open(&id);
@@ -177,8 +185,7 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
             .child(chip(
                 s,
                 look,
-                Part::Role,
-                format!("Role: {role_name}. Show what it will do"),
+                (Part::Role, format!("Role: {role_name}. Show what it will do")),
                 row().gap(6.0).center_y().child(mascot(14.0)).child(text(role_name.clone()).font(font).color(t.ink2).truncate().shrink()),
                 row()
                     .gap(6.0)
@@ -201,8 +208,7 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
         .child(chip(
             s,
             look,
-            Part::Model,
-            format!("Model: {model}, on {account}. Show the account it uses"),
+            (Part::Model, format!("Model: {model}, on {account}. Show the account it uses")),
             model_label(t.ink2, font),
             model_label(t.ink, look.ui(weight(TEXT_13, MEDIUM))),
             lines(look, vec![("Account".into(), Some(account.clone())), ("At routing".into(), task.reason.account.clone())])
@@ -234,8 +240,7 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
     route = route.child(chip(
         s,
         look,
-        Part::Computer,
-        format!("Runs on {computer}. Show why"),
+        (Part::Computer, format!("Runs on {computer}. Show why")),
         row()
             .gap(6.0)
             .center_y()

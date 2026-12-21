@@ -182,12 +182,25 @@ pub fn pill(s: &State, look: Look, layer: &mut Layer) -> El {
     popover(look, Spot::of(&s.surfaces, MENU, "Angelo"), trigger, content, access, layer)
 }
 
+const PILL_ROOM: f32 = 136.0;
+const EDGE_PAD: f32 = 12.0;
+
+/// The right padding that puts the pill at the window's centre (`pillCenter`): the room the sidebar takes on the
+/// left is left free on the right too, unless the controls there would no longer fit beside the pill.
+fn centring_pad(s: &State) -> f32 {
+    let left = crate::workspace::main_left(s);
+    let controls = if side_toggle_shown(s) && s.angelo.side.shown { s.angelo.side.width } else { 32.0 };
+    let even = left + EDGE_PAD;
+    if s.window()[0] - 2.0 * even >= PILL_ROOM + 2.0 * controls { (even - crate::workspace::GUTTER).max(EDGE_PAD) } else { EDGE_PAD }
+}
+
 pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
     row()
         .key("angelo/header")
         .w_full()
         .h(HEIGHT)
-        .px(12.0)
+        .pl(EDGE_PAD)
+        .pr(centring_pad(s))
         .gap(8.0)
         .center_y()
         .child(el().grow(1.0).w(0.0))

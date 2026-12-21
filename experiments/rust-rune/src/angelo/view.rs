@@ -50,7 +50,7 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
             .key("angelo/split")
             .w_full()
             .h_full()
-            .child(page.grow(1.0).w(0.0).min_w(0.0))
+            .children((!super::pane::alone(s)).then(|| page.grow(1.0).w(0.0).min_w(0.0)))
             .child(super::pane::view(s, look, layer, &key)),
         None => page,
     }

@@ -404,6 +404,7 @@ pub const SCENES: &[Scene] = &[
     ("angelo-pane", crate::angelo::scenes::pane),
     ("angelo-pane-why", crate::angelo::scenes::pane_why),
     ("angelo-pane-route-card", crate::angelo::scenes::pane_route_card),
+    ("angelo-pane-terminal", crate::angelo::scenes::pane_terminal),
     ("angelo-pane-reroute", crate::angelo::scenes::pane_reroute),
     ("angelo-queue", crate::angelo::scenes::queue),
     ("angelo-queue-project", crate::angelo::scenes::queue_project),
