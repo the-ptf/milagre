@@ -256,9 +256,56 @@ test("a computer's five most recent Chats are copied to the phone, skipping curr
   assert.deepEqual(reads, [3, 4, 5]);
   assert.equal(limited, 3, "every read goes through the computer's request limit");
   assert.deepEqual(writes, ["test://warm|/p#3", "test://warm|/p#4", "test://warm|/p#5"]);
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#2")), [20], "the disk copy is ready for the first render");
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#3")), [30], "the fetched window is ready too");
   await warmChatPages(client, chats);
   assert.deepEqual(reads, [3, 4, 5], "each Chat is copied once");
+  await warmChatPages({ ...client, chatMessages: async () => page([30, 31]) }, [{ projectPath: "/p", chatId: 3, lastAt: 101, lastId: 31 }]);
+  assert.deepEqual(ids(peekChatPage("test://warm|/p#3")), [30, 31], "new activity replaces an inactive window before the next open");
   setChatPageDisk(null);
+});
+
+test("a Chat opened while warming is still reading keeps its newer transcript and disk copy", async (t) => {
+  const key = "test://warm-open|/p#1";
+  const { disk, kept } = memoryDisk();
+  setChatPageDisk(disk);
+  t.after(() => {
+    setChatPageDisk(null);
+    setChatPagesForeground(true);
+  });
+  let release!: (value: ReturnType<typeof page>) => void;
+  const held = new Promise<ReturnType<typeof page>>((resolve) => (release = resolve));
+  let requested!: () => void;
+  const reading = new Promise<void>((resolve) => (requested = resolve));
+  const server = [1, 2];
+  let holding = true;
+  const client = {
+    url: "test://warm-open",
+    chatMessages: async (_path: string, _chatId: number, options?: { turns?: number }) => {
+      const turns = options?.turns ?? 20;
+      if (holding) {
+        holding = false;
+        requested();
+        return held;
+      }
+      return page(server.slice(-turns), server.length > turns, server.length);
+    },
+  };
+  const warming = warmChatPages(client, [{ projectPath: "/p", chatId: 1, lastAt: 1, lastId: server.at(-1)! }]);
+  await reading;
+  const stop = subscribeChatPage(key, () => {});
+  t.after(stop);
+  await refreshChatPage(key, client, "/p", 1);
+  server.push(3);
+  await refreshChatPage(key, client, "/p", 1);
+  setChatPagesForeground(false);
+  setChatPagesForeground(true);
+  assert.deepEqual(ids(kept[key]), server, "the newer transcript reaches disk");
+  release(page([1, 2]));
+  await warming;
+  assert.deepEqual(ids(peekChatPage(key)!), server, "the newer transcript stays visible");
+  assert.equal(peekChatPage(key)?.loading, false, "loading stays false");
+  assert.deepEqual(ids(kept[key]), server, "the disk copy cannot regress to the older transcript");
 });
 
 test("a followed Chat's window stays bounded through successive refreshes, trimming after the read in flight", async () => {

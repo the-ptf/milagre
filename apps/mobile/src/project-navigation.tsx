@@ -149,16 +149,6 @@ function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
 }
 
 type BodyProps = NavigationProps & Watched;
-function withPreviewHandoff(session: ReturnType<typeof useSession>) {
-  return {
-    ...session,
-    openCachedChat(path: string, chatId: number, host?: Parameters<typeof session.openCachedChat>[2]) {
-      const copy = allComputers.viewOf(host?.id ?? session.client?.url ?? "")?.copies.get(path);
-      return session.openCachedChat(path, chatId, host, copy?.previewOnly ? copy : undefined);
-    },
-  };
-}
-
 const DEVICE_SETTINGS = { ipad: Platform.OS === "ios" && Platform.isPad, glasses: Platform.OS === "ios" };
 const noComputers = (fleet: FleetMembership) =>
   fleet === "none"
@@ -385,7 +375,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     busy,
     setBusy,
     setError,
-    session: withPreviewHandoff(session),
+    session,
     currentHostId,
     currentPath,
     onNavigate,

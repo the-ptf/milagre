@@ -4,6 +4,7 @@ import { PhoneUpdates } from "./phone-updates";
 import { radius } from "./design-tokens";
 import { useTheme } from "./theme";
 import { Stack, router } from "expo-router";
+import FILTER_ICON from "../assets/header-icons/filter.png";
 import { ComputerArrowUpIcon, FilterIcon, PencilEdit02Icon } from "./icon-data";
 import { Icon } from "./icons";
 import type { MenuSection } from "./primitives/menu";
@@ -39,7 +40,7 @@ export function ChatListToolbar({ sections, onSelect, onNewChat }: { sections: M
     return (
       <Stack.Toolbar placement="right">
         {button}
-        <Stack.Toolbar.Menu icon="line.3.horizontal.decrease" accessibilityLabel={label}>
+        <Stack.Toolbar.Menu icon={FILTER_ICON} iconRenderingMode="template" accessibilityLabel={label}>
           {toolbarMenuSections(sections, onSelect)}
         </Stack.Toolbar.Menu>
         <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel="New Chat" onPress={onNewChat} />

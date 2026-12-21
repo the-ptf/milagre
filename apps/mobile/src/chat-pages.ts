@@ -253,13 +253,18 @@ export async function warmChatPages(client: PageClient, chats: WarmChat[], limit
   const recent = [...chats].sort((a, b) => b.lastAt - a.lastAt).slice(0, WARM_PER_COMPUTER);
   for (const { projectPath, chatId, lastId } of recent) {
     const key = `${client.url}|${projectPath}#${chatId}`;
-    if (warmed.get(key) === lastId || windows.has(key) || busy.has(key)) continue;
+    const before = windows.get(key);
+    if (warmed.get(key) === lastId || before?.messages.at(-1)?.id === lastId || listeners.has(key) || busy.has(key)) continue;
+    const superseded = () => windows.get(key) !== before || listeners.has(key) || busy.has(key) || warmed.get(key) !== lastId;
     warmed.set(key, lastId);
     try {
       const kept = await disk.read(key);
-      if (kept?.messages.at(-1)?.id === lastId) continue;
-      const page = await limit(() => client.chatMessages(projectPath, chatId, { turns: TURNS }));
-      if (!windows.has(key) && !busy.has(key) && warmed.get(key) === lastId) await disk.write(key, page);
+      if (superseded()) continue;
+      const cached = kept?.messages.at(-1)?.id === lastId;
+      const page = cached ? kept : await limit(() => client.chatMessages(projectPath, chatId, { turns: TURNS }));
+      if (!page || superseded()) continue;
+      set(key, { ...page, loading: false }, false);
+      if (!cached) await disk.write(key, page);
     } catch {
       if (warmed.get(key) === lastId) warmed.delete(key);
     }

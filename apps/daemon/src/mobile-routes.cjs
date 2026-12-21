@@ -365,7 +365,7 @@ function createMobileRoutes({
         if (confine) throw failure(403, "Angelo is not available on this computer.");
       } else {
         await confine?.check(projectPath);
-        await scopeRoots(projectPath);
+        if (isLinkScopeKey(projectPath)) await scopeRoots(projectPath);
       }
       const phone = sealedPhone(req);
       const upload = {

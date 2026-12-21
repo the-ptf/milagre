@@ -1,5 +1,6 @@
 const { projectOfKey } = require("@milagre/shared/agent-runs");
-const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
+const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { peerPolicy } = require("./peer-policy.cjs");
 const HEADER = "x-milagre-fleet-device";
 const refused = () => {
@@ -26,19 +27,35 @@ const scopedRoutes = new Set(["/snapshot", "/chat-messages", "/message", "/runs"
 const allScopeRoutes = new Set(["/search-all", "/attention", "/inbox", "/live"]);
 const filePath = require("node:path");
 const fs = require("node:fs/promises");
-async function sharedRoots(projects, invoke) {
-  const worktrees = await Promise.all(projects.map((p) => invoke("project:worktree-paths", [p])));
-  return [...new Set([...projects, ...worktrees.flat()])];
+async function sharedRoots(projects, invoke, { skipUnopened = false, skipped = [] } = {}) {
+  const roots = await Promise.all(
+    projects.map(async (project) => {
+      try {
+        return [project, ...(await invoke("project:worktree-paths", [project]))];
+      } catch (error) {
+        if (!skipUnopened || error.message !== "Open the project before reading its worktrees.") throw error;
+        skipped.push({ project, error });
+        return [];
+      }
+    }),
+  );
+  return [...new Set(roots.flat())];
 }
 async function projectFile(method, args, invoke, projects) {
-  const roots = await sharedRoots(projects, invoke);
   if (method === "project:files") {
-    if (!roots.includes(args[0])) refused();
+    if (!(await sharedRoots(projects, invoke)).includes(args[0])) refused();
     return invoke(method, args);
   }
+  const skipped = [];
+  const roots = await sharedRoots(projects, invoke, { skipUnopened: true, skipped });
   if (typeof args[0] !== "string" || !filePath.isAbsolute(args[0])) refused();
   const data = await fs.realpath(args[0]);
-  if (!(await within(roots, data))) refused();
+  if (!(await within(roots, data))) {
+    const owners = await Promise.all(skipped.map(async (entry) => ((await within([entry.project], data)) ? entry : null)));
+    const unopened = owners.find(Boolean) ?? (roots.length ? null : skipped[0]);
+    if (unopened) throw unopened.error;
+    refused();
+  }
   return invoke(method, [data, ...args.slice(1)]);
 }
 async function within(roots, data) {
@@ -123,15 +140,16 @@ function createFleetPolicy(access, pullRequests, notify) {
       runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => shares(projectOfKey(key)))),
     };
   }
-  async function attachments(request, permission, invoke) {
+  async function attachments(request, permission, invoke, scope = request.projectPath) {
     if (permission.access !== "full") return { files: [], images: [] };
     const files = Array.isArray(request.files) ? request.files : [];
     const images = Array.isArray(request.images) ? request.images : [];
-    const roots = files.length || images.length ? await sharedRoots(permission.projects, invoke) : [];
+    let roots;
     async function allowed(path) {
       if (typeof path !== "string" || !filePath.isAbsolute(path)) refused();
-      if (uploads.get(path) === request.projectPath) return;
+      if (uploads.get(path) === scope) return;
       const data = await fs.realpath(path).catch(() => refused());
+      roots ??= await sharedRoots(permission.projects, invoke, { skipUnopened: true });
       if (!(await within(roots, data))) refused();
     }
     for (const file of files) await allowed(file);
@@ -174,8 +192,19 @@ function createFleetPolicy(access, pullRequests, notify) {
   }
   async function confineAttachments(method, args, invoke, permission) {
     const request = args[0] ?? {};
-    if (method === "chat:edit") requireProject(request.projectPath);
-    return invoke(method, [{ ...request, ...(await attachments(request, permission, invoke)) }, ...args.slice(1)]);
+    const scope = method === "link:send" ? scopeKey({ kind: "link", linkId: request.linkId }) : request.projectPath;
+    requireProject(scope);
+    let checked;
+    try {
+      checked = await attachments(request, permission, invoke, scope);
+    } catch (error) {
+      if (method === "link:send" && error.status === 403 && typeof request.clientMessageId === "string" && request.clientMessageId) {
+        const saved = await invoke("chat:send-status", [scope, request.clientMessageId]);
+        if (saved) return saved;
+      }
+      throw error;
+    }
+    return invoke(method, [{ ...request, ...checked }, ...args.slice(1)]);
   }
   async function upload(request, invoke) {
     if (grant().access !== "full") refused();
@@ -258,6 +287,7 @@ function createFleetPolicy(access, pullRequests, notify) {
       requireProject(projectPath);
       return invoke(method, [{ projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue }]);
     }
+    if (method === "attachment:upload" && args[0]?.projectPath !== ANGELO_UPLOAD_SCOPE) return upload(args[0], invoke);
     if (method === "media:read") return invoke(method, [{ ...args[0], path: await media(args[0]?.scope, args[0]?.path, invoke) }]);
     if (["browser:frame", "browser:status", "browser:close", "browser:input", "browser:control"].includes(method)) {
       const id = args[0]?.viewerId;

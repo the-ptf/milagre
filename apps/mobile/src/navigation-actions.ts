@@ -109,10 +109,10 @@ function openActions(ctx: NavigationActionsContext) {
   async function enter(hostId: string, projectPath: string, chatId?: number, pending?: MobilePendingChat, prefill?: string) {
     if (busy) return;
     const host = hostId === currentHostId ? undefined : allComputers.hostFor(hostId);
-    if (chatId !== undefined && !pending && (hostId === currentHostId || host)) {
+    if (!pending && (hostId === currentHostId || host)) {
       const cached = session.openCachedChat(projectPath, chatId, host);
       if (cached) {
-        navigateTo(hostId, projectPath, chatId);
+        navigateTo(hostId, projectPath, chatId, undefined, prefill);
         return;
       }
     }
