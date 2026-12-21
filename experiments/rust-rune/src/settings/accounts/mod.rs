@@ -25,7 +25,7 @@ use rune::{El, TextEdit, col, row, text};
 use serde_json::json;
 
 use super::nav::Section;
-use super::rows::{page_title, row_key, select_w};
+use super::rows::{row_key, select_w};
 use super::styles::Styled;
 use super::usage::plan::Entry;
 use crate::app::State;
@@ -187,17 +187,13 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     col()
         .key("settings/accounts")
         .w_full()
-        .child(
-            row()
-                .w_full()
-                .min_h(32.0)
-                .pr(48.0)
-                .gap(16.0)
-                .center_y()
-                .justify_between()
-                .child(page_title(look, "Accounts"))
-                .children(computer_menu(s, look, layer)),
-        )
+        .child(crate::settings::rows::settings_title(
+            crate::settings::rows::title_text(look, "Accounts"),
+            None,
+            computer_menu(s, look, layer),
+            true,
+            false,
+        ))
         .children(
             page.error
                 .as_ref()

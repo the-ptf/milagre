@@ -381,6 +381,14 @@ impl DataSource for LiveSource {
         let _ = self.device.save_sidebar(prefs);
     }
 
+    fn update_snoozes(&self) -> Value {
+        self.device.update_snoozes()
+    }
+
+    fn save_update_snoozes(&self, snoozes: Value) {
+        let _ = self.device.save_update_snoozes(snoozes);
+    }
+
     fn model_pins(&self) -> Value {
         self.device.model_pins()
     }

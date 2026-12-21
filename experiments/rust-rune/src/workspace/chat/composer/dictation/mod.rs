@@ -194,6 +194,16 @@ impl DictationState {
 }
 
 impl State {
+    /// The speech model's download as every microphone shows it: this take's, or one Settings started
+    /// (`models[model.id]?.received`), whose ring cancels it.
+    pub fn dictation_download(&self) -> Option<(u64, u64)> {
+        self.dictation.download().or_else(|| {
+            let model = speech_model(&self.settings.store.dictation_model);
+            let received = self.settings.pages.voice.state(model.id)?.received?;
+            Some((received, model.size))
+        })
+    }
+
     /// The composer the microphone belongs to, by Chat key, or `new` for the new-Chat tray.
     fn dictation_composer(&self) -> Option<String> {
         let c = &self.composer;
@@ -515,9 +525,11 @@ impl State {
 
     /// Discard: the take, or the download it waits on, stops and the draft goes back to how it was.
     pub fn dictation_discard(&mut self) {
-        if self.dictation.phase() == Phase::Downloading {
-            let model = self.dictation.model;
-            self.settings_request("dictation/cancel", LOCAL, "app:dictation-cancel", json!([model]), |_, _| {});
+        if self.dictation_download().is_some() {
+            let model = speech_model(&self.settings.store.dictation_model).id;
+            self.settings_request("dictation/cancel", LOCAL, "app:dictation-cancel", json!([model]), |s, _| {
+                crate::settings::voice::load(s)
+            });
         }
         self.timers.cancel("dictation/progress");
         self.timers.cancel("dictation/limit");

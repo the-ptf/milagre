@@ -264,6 +264,9 @@ pub fn session_for_worktree(created: &Value) -> Option<(ChatId, WorktreeId)> {
 
 /// A new Chat's first message, in This checkout or a new Worktree; answers the new Chat's key when the host names it.
 pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -> DataFuture<Option<String>> {
+    if let Some(link) = crate::logic::identity::scopes::link_id_of(&request.project).map(str::to_owned) {
+        return link_start_chat(commands, at, request, link);
+    }
     let selected = ScopeKey::project(&request.computer, &request.project);
     let worktree = at.worktree_at(&request.computer, &request.project);
     let scope = worktree.as_ref().map_or_else(|| selected.clone(), |(scope, _)| ScopeKey(scope.as_str().into()));
@@ -304,6 +307,22 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
             }))
         }
     }
+}
+
+/// A Link's new Chat: `link:send` without a Chat id.
+fn link_start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest, link: String) -> DataFuture<Option<String>> {
+    let scope = ScopeKey(request.project.as_ref().into());
+    let (owner, style) = (scope.as_str().to_owned(), at.style());
+    let sent = super::uploads::send_after_uploads(commands, scope.as_str(), request.message, "link:send", move |message| {
+        let mut body = send_request(&owner, None, 0, message, style);
+        if let Some(fields) = body.as_object_mut() {
+            fields.remove("projectPath");
+            fields.remove("worktreeId");
+            fields.insert("linkId".into(), json!(link));
+        }
+        json!([body])
+    });
+    then(sent, move |receipt| Ok(receipt["sessionId"].as_u64().map(|id| scope.chat_key(id))))
 }
 
 fn decision(answer: SentAnswer) -> Option<&'static str> {

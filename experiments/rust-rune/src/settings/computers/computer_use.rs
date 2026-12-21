@@ -31,7 +31,7 @@ fn header(look: Look, parent: &str) -> El {
         .on_press(|s: &mut State| s.computer_use_open(false))
         .child(icons::glyph(&icons::ARROW_LEFT_01, IconSize::S16, t.ink2));
     let title = look.ui(weight(TEXT_22, SEMIBOLD));
-    row().gap(12.0).center_y().child(back).child(
+    crate::settings::rows::settings_title(
         row()
             .role("heading")
             .gap(8.0)
@@ -40,6 +40,10 @@ fn header(look: Look, parent: &str) -> El {
             .child(text(parent.to_string()).font(title).color(t.ink3).truncate())
             .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3))
             .child(text("Computer use").font(title).color(t.ink)),
+        Some(back),
+        None,
+        false,
+        false,
     )
 }
 

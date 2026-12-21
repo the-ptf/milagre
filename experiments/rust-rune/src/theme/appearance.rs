@@ -78,6 +78,8 @@ pub struct Appearance {
     pub grain: bool,
     /// Settings › Appearance › Background dots: the window's dot grid.
     pub dots: bool,
+    /// Settings › Appearance › Composer: Compact keeps the empty prompt on one row.
+    pub compact_composer: bool,
     /// The colours Settings › Appearance built: another theme, a custom one or a diff pair. `None` draws Milagre
     /// Blue from [`super::colors`].
     pub themes: Option<&'static ThemePair>,
@@ -96,6 +98,7 @@ impl Default for Appearance {
             motion: MotionSpeed::Normal,
             grain: true,
             dots: true,
+            compact_composer: false,
             themes: None,
         }
     }

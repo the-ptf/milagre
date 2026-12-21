@@ -222,3 +222,14 @@ pub fn babysit_asking(s: &mut State) {
 pub fn babysit_merged(s: &mut State) {
     super::babysit::scene(s, "merged", true);
 }
+
+/// Files hover the Chat: the dashed "Drop to attach" target over the whole card.
+pub fn drop_over(s: &mut State) {
+    s.composer.drop_over = true;
+}
+
+/// Settings › Appearance › Composer is Compact: the empty prompt on one row.
+pub fn compact(s: &mut State) {
+    s.composer.running = false;
+    s.change_appearance(|a| a.composer = "compact".into());
+}

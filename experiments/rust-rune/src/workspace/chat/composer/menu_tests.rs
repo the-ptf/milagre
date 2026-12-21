@@ -275,3 +275,24 @@ fn the_update_pill_over_the_composer_hides_while_the_menu_is_open() {
     rt.frame(1.0);
     assert!(rt.find("update/notice").is_some());
 }
+
+#[test]
+fn a_press_outside_closes_the_new_chat_menu_but_a_row_still_picks() {
+    let (mut rt, _) = runtime(|s| s.composer_open_new_chat());
+    type_text(&mut rt, "@");
+    assert!(rt.find("composer/menu").is_some());
+    click(&mut rt, "composer/menu/row/0");
+    assert!(rt.find("composer/menu").is_none(), "a pick closes it");
+    assert!(rt.state.composer.edit.text.len() > 1, "and put a row in the prompt");
+    rt.update(|s, tx| {
+        let (edit, known) = s.composer.edit_known();
+        super::prompt::replace_all(edit, "@sr", known);
+        s.composer_changed();
+        tx.focus(INPUT, true);
+    });
+    rt.frame(1.0);
+    assert!(rt.find("composer/menu").is_some());
+    click(&mut rt, "new-chat/dismiss");
+    rt.frame(1.0);
+    assert!(rt.find("composer/menu").is_none(), "a press on the screen outside closes the suggestions");
+}

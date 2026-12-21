@@ -305,3 +305,35 @@ fn the_microphone_draws_each_state() {
     rt.frame(0.0);
     assert!(rt.find("composer/dictation/open-settings").is_some());
 }
+
+#[test]
+fn a_download_settings_started_shows_on_the_microphone_and_its_ring_cancels_it() {
+    let (mut s, fixture, _) = state(scripted("words", "words"));
+    s.settings.store.dictation_model = "parakeet-v3".into();
+    assert_eq!(s.dictation_download(), None);
+    crate::settings::voice::load(&mut s);
+    let (received, total) = s.dictation_download().expect("Parakeet is part way down");
+    assert!(received > 0 && received < total);
+    let mut rt = window(s);
+    assert!(rt.find(&format!("{}/download", super::view::MIC)).is_some(), "the ring replaces the microphone");
+    let (x, y) = rt.find(&format!("{}/download", super::view::MIC)).expect("ring");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(fixture.settings_host().calls_of("app:dictation-cancel").len(), 1);
+    assert_eq!(rt.state.dictation_download(), None);
+}
+
+#[test]
+fn escape_in_settings_leaves_a_downloading_take_running() {
+    let (mut s, fixture, _) = state(scripted("", "words"));
+    s.settings.store.dictation_model = "small".into();
+    draft(&mut s, "", 0, 0);
+    fixture.settings_host().hold("app:dictation-download");
+    s.dictation_start();
+    assert_eq!(s.dictation.phase(), Phase::Downloading);
+    s.open_settings(None);
+    let mut rt = window(s);
+    assert!(!down(&mut rt, Key::Escape, Mods::default()), "Settings closes on it instead");
+    assert_eq!(rt.state.dictation.phase(), Phase::Downloading);
+}

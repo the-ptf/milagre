@@ -219,7 +219,10 @@ impl State {
 /// The notices' timers: the notice over the composer, the toasts, and installed CLI updates leaving.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = s.notices.toasts.tick(clock, tx);
-    changed |= s.save_retries_land() | cli::follow(s);
+    changed |= s.save_retries_land()
+        | cli::follow(s)
+        | crate::workspace::chat::composer::provider_setup::follow(s, clock)
+        | crate::updates::follow(s);
     if s.notices.notice.as_ref().is_some_and(|(_, due)| *due <= clock) {
         s.notices.notice = None;
         changed = true;

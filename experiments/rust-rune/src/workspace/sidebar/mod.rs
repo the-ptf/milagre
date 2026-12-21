@@ -278,6 +278,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     let kit = crate::theme::kit(look);
     filters::overlay(s, &kit, &mut layer);
     new_menu::overlay(s, look, &mut layer);
+    crate::updates::overlay(s, look, &mut layer);
     let right = s.window()[0] - super::chat_right(s);
     layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     layout_menu::overlay(s, &kit, &mut layer);

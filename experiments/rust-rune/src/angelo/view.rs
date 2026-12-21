@@ -71,12 +71,23 @@ fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     if !snapshot.tour_done {
         return page.child(super::tour::view(s, look));
     }
-    let conversation = col().key("angelo/conversation").grow(1.0).min_w(0.0).h_full().children(
-        s.angelo
-            .error
-            .as_deref()
-            .map(|error| row().w_full().justify_center().child(inline_error(look, "angelo/error", error).max_w(COLUMN).px(24.0))),
-    );
+    let conversation = col()
+        .key("angelo/conversation")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .on_drop_files(|s: &mut State, paths, _| {
+            s.angelo.drop_over = false;
+            s.angelo_attach(paths)
+        })
+        .on_drop_hover_within(|s: &mut State, over, _| s.angelo.drop_over = over)
+        .children(crate::ui::drop_zone::overlay(look, "angelo/drop", s.angelo.drop_over && !s.angelo.sending))
+        .children(
+            s.angelo
+                .error
+                .as_deref()
+                .map(|error| row().w_full().justify_center().child(inline_error(look, "angelo/error", error).max_w(COLUMN).px(24.0))),
+        );
     let conversation = if snapshot.messages.is_empty() {
         conversation.child(empty(s, look))
     } else {

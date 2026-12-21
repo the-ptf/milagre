@@ -10,7 +10,7 @@ use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
 use super::sent::Unsent;
 use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, prompt, ready_now};
 use crate::app::State;
-use crate::data::{Delivery, NewChatRequest, OutgoingMessage, Provider, QueuedMessage, ScopeKey, then};
+use crate::data::{Delivery, LOCAL, NewChatRequest, OutgoingMessage, Provider, QueuedMessage, ScopeKey, then};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
 use crate::logic::prompts::parts::ComposerQuote;
@@ -72,6 +72,9 @@ impl State {
         }
         let (edit, known) = c.edit_known();
         prompt::rechip(edit, known);
+        if c.grown && c.edit.text.is_empty() {
+            c.grown = false;
+        }
         c.follow_menu();
         if !c.history.shows(&c.prompt()) {
             c.history.reset();
@@ -317,17 +320,31 @@ impl State {
             ..Unsent::default()
         };
         let answer = if let Some(mut tray) = self.composer.new_chat.take() {
-            let Some(project) = tray.chosen() else {
-                self.composer.new_chat = Some(tray);
-                return;
-            };
-            let (computer, project) = (project.computer.clone(), project.path.clone());
-            let github_issue = tray.issue.take();
-            let isolation = if github_issue.is_some() { crate::data::Isolation::Worktree } else { tray.isolation };
-            let checkout = if github_issue.is_some() { None } else { tray.checkout() };
-            let request = NewChatRequest { computer, project, isolation, message, github_issue, checkout };
-            unsent.tray = Some(tray);
-            self.source.start_chat(request)
+            if let Some(link) = &tray.link {
+                let project: std::sync::Arc<str> = crate::data::link_scope(&link.id).into();
+                let request = NewChatRequest {
+                    computer: LOCAL.into(),
+                    project,
+                    isolation: crate::data::Isolation::Local,
+                    message,
+                    github_issue: None,
+                    checkout: None,
+                };
+                unsent.tray = Some(tray);
+                self.source.start_chat(request)
+            } else {
+                let Some(project) = tray.chosen() else {
+                    self.composer.new_chat = Some(tray);
+                    return;
+                };
+                let (computer, project) = (project.computer.clone(), project.path.clone());
+                let github_issue = tray.issue.take();
+                let isolation = if github_issue.is_some() { crate::data::Isolation::Worktree } else { tray.isolation };
+                let checkout = if github_issue.is_some() { None } else { tray.checkout() };
+                let request = NewChatRequest { computer, project, isolation, message, github_issue, checkout };
+                unsent.tray = Some(tray);
+                self.source.start_chat(request)
+            }
         } else if let Some(chat) = self.composer.chat.clone() {
             let queued = (action == SendAction::Queue).then(|| self.composer.queued(&message));
             unsent.queued = queued.as_ref().map(|entry| entry.id.clone());
@@ -382,6 +399,30 @@ impl State {
         tx.focus(super::editor::INPUT, true);
     }
 
+    /// Whether the composer draws on one row (`useCompactComposer`): Settings › Appearance › Composer is Compact, the
+    /// prompt hasn't wrapped and no question takes the prompt's place.
+    pub fn composer_one_row(&self) -> bool {
+        self.ap.compact_composer && !self.composer.grown && crate::workspace::chat::transcript::question::asking(self).is_none()
+    }
+
+    /// The compact editor's height: past one and a half lines the prompt wrapped, and the tall layout takes over until
+    /// the draft is empty. Opening the tall layout gives the same text more room, so the way back is the empty draft.
+    pub fn composer_measure(&mut self, height: f32, tx: &mut Tx) {
+        let wrapped = height > super::editor::COMPACT_WRAP && !self.composer.edit.text.is_empty();
+        if wrapped && !self.composer.grown {
+            self.composer.grown = true;
+        } else {
+            tx.live_only();
+        }
+    }
+
+    /// An outside press on the new-Chat screen closes the centred suggestions.
+    pub fn composer_dismiss_menu(&mut self) {
+        if let Some(token) = self.composer.token() {
+            self.composer.menu.dismiss(&token);
+        }
+    }
+
     /// The tray in place of the open Chat's composer, its prompt empty and focused.
     pub fn composer_open_new_chat(&mut self) {
         let current = self.composer.chat.as_ref().map(|chat: &ChatRef| (chat.scope.computer().to_owned(), project_path(chat)));
@@ -417,6 +458,10 @@ impl State {
     }
 
     pub fn composer_new_chat_project(&mut self, i: usize) {
+        if self.composer.new_chat.as_ref().is_some_and(|tray| tray.link.is_some()) {
+            self.composer_link_heading_pick(i);
+            return;
+        }
         if let Some(tray) = &mut self.composer.new_chat
             && i < tray.projects.len()
         {

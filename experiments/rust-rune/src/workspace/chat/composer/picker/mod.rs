@@ -5,7 +5,7 @@
 //! picked, and a star to pin it. Up and Down in the search move through the rows, Left and Right change the effort
 //! shown on the row (Enter takes it), Tab reaches the row's controls and Escape closes the picker.
 
-mod cli;
+pub mod cli;
 mod footer;
 mod keys;
 mod notice;

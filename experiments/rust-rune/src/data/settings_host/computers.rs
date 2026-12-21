@@ -29,12 +29,13 @@ const LOCAL_METHODS: [&str; 10] = [
     "computer-use:guide",
 ];
 
-const REMOTE_METHODS: [&str; 7] = [
+const REMOTE_METHODS: [&str; 8] = [
     "daemon:status",
     "project:recent",
     "app-update:state",
     "app-update:check",
     "app-update:install",
+    "app-update:install-version",
     "app-update:auto:read",
     "app-update:auto:save",
 ];
@@ -196,7 +197,7 @@ impl Host {
                 self.harbor_update = "up-to-date";
                 self.update()
             }
-            "app-update:install" => {
+            "app-update:install" | "app-update:install-version" => {
                 self.harbor_update = "installing";
                 self.update()
             }

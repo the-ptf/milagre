@@ -14,6 +14,7 @@ use crate::ui::motion::Press;
 pub mod button;
 pub mod chip;
 pub mod choice;
+pub mod drop_zone;
 pub mod field;
 pub mod gallery;
 pub mod hover;

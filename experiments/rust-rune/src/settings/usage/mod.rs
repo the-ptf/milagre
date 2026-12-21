@@ -22,7 +22,7 @@ use crate::data::{ChatId, LOCAL, ScopeKey};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::overlay::Layer;
 use crate::ui::scroll::scroll_area;
 use report::{Metric, RANGES, Report};
@@ -223,7 +223,6 @@ fn computer_menu(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
 }
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
-    let t = look.t;
     let body = match s.settings.pages.usage.tab {
         Tab::Plan => plan::view(s, look, s.settings.pages.usage.now),
         Tab::Analytics => analytics::view(s, look),
@@ -236,15 +235,13 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         .px(24.0)
         .pt(56.0)
         .pb(40.0)
-        .child(
-            row()
-                .w_full()
-                .gap(16.0)
-                .center_y()
-                .justify_between()
-                .child(text("Usage").font(look.ui(weight(TEXT_22, SEMIBOLD))).color(t.ink).role("heading").level(1))
-                .children(computer_menu(s, look, layer)),
-        )
+        .child(crate::settings::rows::settings_title(
+            crate::settings::rows::title_text(look, "Usage"),
+            None,
+            computer_menu(s, look, layer),
+            false,
+            true,
+        ))
         .child(toolbar(s, look, layer))
         .child(body.role("tabpanel"));
     let page = &s.settings.pages.usage;

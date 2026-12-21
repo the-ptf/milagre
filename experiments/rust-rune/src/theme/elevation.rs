@@ -34,6 +34,10 @@ fn cool(alpha: f32) -> Color {
 }
 
 /// `--shadow-xs`.
+pub fn shadow_xs() -> Vec<Shadow> {
+    xs()
+}
+
 fn xs() -> Vec<Shadow> {
     vec![drop(0.0, 4.0, 0.0, black(0.04))]
 }

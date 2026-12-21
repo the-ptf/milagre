@@ -308,6 +308,19 @@ fn dropped_files_attach() {
 }
 
 #[test]
+fn files_dropped_anywhere_on_the_chat_attach_and_focus_the_prompt() {
+    let (mut rt, _) = runtime(|_| {});
+    let (card, _) = rt.presented("card").expect("the Chat");
+    let composer = rt.presented("composer").expect("the composer").0;
+    let (x, y) = (card[0] + card[2] / 2.0, card[1] + 40.0);
+    assert!(y < composer[1], "a point over the transcript");
+    rt.drop_files(vec![PathBuf::from("/tmp/design.pdf")], Some((x, y)));
+    rt.frame(0.0);
+    assert_eq!(rt.state.composer.attachments.len(), 1);
+    assert!(rt.state.composer.edit.focused);
+}
+
+#[test]
 fn the_context_meter_reads_the_window_and_its_card_explains_it() {
     let (mut rt, _) = runtime(|s| s.composer.context = Some((160_000.0, 200_000.0)));
     rt.frame(0.0);
@@ -636,4 +649,80 @@ fn a_deleted_quote_chip_leaves_its_passage_out() {
     type_text(&mut rt, "Only this");
     press(&mut rt, Key::Enter);
     assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("Only this"));
+}
+
+#[test]
+fn the_update_pill_leaves_room_under_the_new_chat_heading() {
+    let gap = |change: fn(&mut State)| {
+        let (rt, _) = runtime(change);
+        let heading = rt.presented("new-chat/heading").expect("the heading").0;
+        let tray = rt.presented("new-chat/tray").expect("the tray").0;
+        tray[1] - (heading[1] + heading[3])
+    };
+    let rest = gap(|s| s.composer_open_new_chat());
+    let with_pill = gap(|s| {
+        crate::notices::scenes::update_pill(s);
+        s.composer_open_new_chat();
+    });
+    assert_eq!(with_pill - rest, 16.0, "pb-10 instead of pb-6");
+}
+
+fn compact(rt: &mut Runtime<State>) {
+    rt.update(|s, _| s.change_appearance(|a| a.composer = "compact".into()));
+    rt.frame(0.0);
+}
+
+fn say(rt: &mut Runtime<State>, words: &str) {
+    rt.update(|s, _| {
+        let (edit, known) = s.composer.edit_known();
+        prompt::replace_all(edit, words, known);
+        s.composer_changed();
+    });
+    for _ in 0..3 {
+        rt.frame(0.0);
+    }
+}
+
+#[test]
+fn the_compact_composer_keeps_an_empty_prompt_on_one_row() {
+    let (mut rt, _) = runtime(|s| s.composer.running = false);
+    assert!(rt.find("composer/compact").is_none(), "expanded is the default");
+    let tall = rt.presented("composer").expect("the card").0[3];
+    compact(&mut rt);
+    assert!(rt.find("composer/compact").is_some());
+    let card = rt.presented("composer").expect("the card").0;
+    assert!(card[3] < tall - 40.0, "one row, not the tall box: {} against {tall}", card[3]);
+    let key_y = |rt: &Runtime<State>, key: &str| rt.presented(key).expect(key).0[1] + rt.presented(key).expect(key).0[3] / 2.0;
+    let line = key_y(&rt, "composer/attach");
+    for key in [INPUT, "composer/model-chip", "composer/send"] {
+        assert!((key_y(&rt, key) - line).abs() < 4.0, "{key} shares the row");
+    }
+}
+
+#[test]
+fn a_wrapped_prompt_opens_the_tall_layout_until_the_draft_is_empty() {
+    let (mut rt, _) = runtime(|s| s.composer.running = false);
+    compact(&mut rt);
+    say(&mut rt, "short");
+    assert!(rt.find("composer/compact").is_some(), "a short prompt stays on its row");
+    say(&mut rt, &"a prompt that keeps going well past the first line ".repeat(6));
+    assert!(rt.find("composer/compact").is_none(), "wrapped: tall");
+    say(&mut rt, "short again");
+    assert!(rt.find("composer/compact").is_none(), "it stays tall while there is a draft");
+    say(&mut rt, "");
+    assert!(rt.find("composer/compact").is_some(), "and returns when the draft is empty");
+}
+
+#[test]
+fn the_compact_choice_is_a_setting_with_its_words() {
+    let ts = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/app/src/components/settings/AppearanceSettings.tsx"),
+    )
+    .expect("AppearanceSettings.tsx");
+    assert!(ts.contains("Compact keeps the prompt on one row until it wraps."));
+    let shared = crate::logic::copy::source::shared("appearance.mjs").expect("appearance.mjs");
+    assert!(shared.contains("COMPOSER_IDS = [\"expanded\", \"compact\"]") && shared.contains("composer: \"expanded\""));
+    let mut state = State::fixture();
+    state.open_settings(Some(crate::settings::nav::Section::Appearance));
+    assert_eq!(state.settings.store.appearance.composer, "expanded");
 }

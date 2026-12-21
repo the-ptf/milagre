@@ -38,7 +38,7 @@ fn is_toggle(s: &State, key: &KeyEvent, tx: &Tx) -> bool {
 
 /// A key on its way to the focused element: `true` when dictation took it.
 pub fn key_down(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if key.key == Key::Escape && matches!(s.dictation.phase(), Phase::Preparing | Phase::Downloading) {
+    if key.key == Key::Escape && matches!(s.dictation.phase(), Phase::Preparing | Phase::Downloading) && !elsewhere(s) {
         s.dictation_discard();
         return true;
     }

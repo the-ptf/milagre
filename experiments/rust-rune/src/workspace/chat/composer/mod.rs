@@ -19,11 +19,13 @@ pub mod dictation;
 mod editor;
 pub mod footer;
 mod ledge;
+mod link_new_chat;
 mod menu;
 mod menu_view;
 mod new_chat;
-mod picker;
+pub mod picker;
 pub mod prompt;
+pub mod provider_setup;
 mod queue;
 pub mod scenes;
 pub mod send;
@@ -32,6 +34,8 @@ pub mod suggestion;
 
 #[cfg(test)]
 mod btw_tests;
+#[cfg(test)]
+mod link_new_chat_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
@@ -47,7 +51,7 @@ pub use attachments::Attachment;
 pub use bar::MODEL_CHIP;
 pub use editor::{INPUT, prompt_key};
 pub use menu::{MenuRow, MenuScope, MenuState, Pick};
-pub use new_chat::{NewChat, NewChatProject};
+pub use new_chat::{NewChat, NewChatLink, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
 pub use send::{SendAction, SendState};
 pub use sent::poll;
@@ -204,6 +208,10 @@ pub struct Composer {
     sends: u64,
     /// The open Chat's side question.
     pub btw: btw::Side,
+    /// Files hover the Chat, which takes them anywhere on it.
+    pub drop_over: bool,
+    /// The compact composer opened into the tall layout: the prompt wrapped, and it stays until the draft is empty.
+    pub grown: bool,
 }
 
 impl Default for Composer {
@@ -251,6 +259,8 @@ impl Default for Composer {
             opening: None,
             sends: 0,
             btw: btw::Side::default(),
+            drop_over: false,
+            grown: false,
         }
     }
 }
@@ -481,6 +491,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
         .children(btw::overlay(s, look))
+        .children(provider_setup::card(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
         .children(babysit::tray(s, look))
         .children(suggestion)
