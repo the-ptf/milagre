@@ -423,6 +423,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           ChatFilesContext: "ChatFilesContext",
           chatLinks: load("reply-links.ts", { "@milagre/shared/chats": require("../packages/shared/src/chats.mjs") }, "", cache).chatLinks,
         };
+      // The screen under test is the one in front; first-visit.tsx has its own tests.
+      if (base === "first-visit" && !(id in modules)) return { useVisited: () => true, useCoveredRows: (rows) => rows };
       if (base === "link-sheet" && !(id in modules)) return { showWebLinkSheet() {}, showFileLinkSheet() {} };
       if (base === "browser-link" && !(id in modules)) return load("browser-link.ts", modules, "", cache);
       if (base === "routes-native") return { useReachableHost: () => null, ...modules[id] };
@@ -20663,6 +20665,64 @@ test("a tab draws nothing until its first visit, then keeps its screen", () => {
   assert.equal(drawn(), "Settings");
   focused = false;
   assert.equal(drawn(), "Settings");
+});
+
+test("the list under the Chat a launch opened draws a row at a time, and all of them once it is seen", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  let focused = false;
+  const { useVisited, useCoveredRows } = load("first-visit.tsx", { react, "react/jsx-runtime": { jsx }, "expo-router": { useIsFocused: () => focused } });
+  const rows = ["a", "b", "c", "d", "e"];
+  const drawn = () => {
+    react.begin();
+    return useCoveredRows(rows, useVisited(), 3);
+  };
+  const settle = () => {
+    t.mock.timers.tick(1_000);
+    return drawn();
+  };
+  assert.deepEqual(drawn(), []);
+  assert.deepEqual(settle(), ["a"]);
+  assert.deepEqual([settle(), settle(), settle()].at(-1), ["a", "b", "c"], "it stops at the rows Back shows");
+  focused = true;
+  assert.deepEqual(drawn(), rows);
+  focused = false;
+  assert.deepEqual(drawn(), rows);
+});
+
+test("sending keeps each message's tap handler, so the messages above aren't drawn again", () => {
+  const react = hookHost();
+  const { useTranscriptActions } = load("chat-transcript-rows.tsx", {
+    react: { ...react, memo: (component) => component },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "expo-router": { router: {} },
+    "./chat-reply": {},
+    "./session": {},
+    "./handoff-brief-store": {},
+    "./linked-message-line": {},
+    "./routine-run-divider": {},
+    "./questions": {},
+    "./subchat-notes": {},
+    "./subchat-note": {},
+    "@milagre/shared/linked-message": {},
+    "@milagre/shared/routines": {},
+  });
+  const first = { id: 1, role: "user" };
+  const reply = { id: 2, role: "assistant" };
+  const actions = (messages, sending) => {
+    react.begin();
+    return useTranscriptActions(
+      "chat",
+      messages.map((message) => ({ message })),
+      [sending],
+    );
+  };
+  const before = actions([first, reply], false);
+  assert.equal(before(reply).actionsVisible, true);
+  const during = actions([first, reply, { id: 3, role: "user" }], true);
+  assert.equal(during(reply).onSelectActions, before(reply).onSelectActions);
+  before(first).onSelectActions(1);
+  assert.equal(actions([first, reply, { id: 3, role: "user" }], true)(first).actionsVisible, true, "a tap still shows that message's actions");
 });
 
 test("useRoutinesAvailable is true on a Mac with Routines, switched off or on, and false on an older Mac or a confined phone", async () => {
