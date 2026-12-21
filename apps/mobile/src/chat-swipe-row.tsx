@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { AlarmClockIcon, Archive02Icon, CircleIcon, Tick02Icon, Undo02Icon } from "./icon-data";
@@ -7,7 +7,7 @@ import { type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { ReduceMotion } from "react-native-reanimated";
 import { useReducedMotion } from "./motion";
-import { PullDown } from "./ui";
+import { PullDown, type MenuSection } from "./ui";
 import { useSnoozePresets } from "./snooze-setting";
 import { snoozeChoicesMenu } from "./snooze-actions";
 
@@ -21,6 +21,33 @@ let revealed: SwipeableMethods | null = null;
 export function hideRevealed() {
   revealed?.close();
   revealed = null;
+}
+
+/** The native menu behind the Snooze action. It mounts when a swipe starts: a list has one of these under every row. */
+function SnoozeMenu({
+  ref,
+  sections,
+  onSelect,
+  children,
+}: {
+  ref: Ref<{ reveal: () => void }>;
+  sections: MenuSection[];
+  onSelect: (choice: string) => void;
+  children: ReactNode;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  useImperativeHandle(ref, () => ({ reveal: () => setRevealed(true) }), []);
+  return (
+    <View style={{ flexDirection: "row", width: ACTION_WIDTH }}>
+      {revealed ? (
+        <PullDown label="Snooze" style={SNOOZE_MENU_STYLE} fill={ANDROID} sections={sections} onSelect={onSelect}>
+          {children}
+        </PullDown>
+      ) : (
+        children
+      )}
+    </View>
+  );
 }
 
 /**
@@ -113,6 +140,8 @@ export function ChatSwipeRow({
   const [presets] = useSnoozePresets();
   const snoozeMenu = useMemo(() => snoozeChoicesMenu(presets), [presets]);
   const twoActions = doneable;
+  const menu = useRef<{ reveal: () => void }>(null);
+  const onDrag = useCallback(() => menu.current?.reveal(), []);
   const reveals = useRef(twoActions);
   reveals.current = twoActions;
   const renderRight = useCallback(
@@ -121,9 +150,9 @@ export function ChatSwipeRow({
         return (
           <View style={{ flexDirection: "row" }}>
             {snoozeMenu.length ? (
-              <PullDown label="Snooze" style={SNOOZE_MENU_STYLE} fill={ANDROID} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
+              <SnoozeMenu ref={menu} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
                 {action("Snooze", AlarmClockIcon, true, undefined, colors.orange, true)}
-              </PullDown>
+              </SnoozeMenu>
             ) : (
               action("Snooze", AlarmClockIcon, true, () => commit("left", "snooze-for"), colors.orange)
             )}
@@ -160,6 +189,7 @@ export function ChatSwipeRow({
       childrenContainerStyle={childrenContainerStyle}
       renderLeftActions={renderLeft}
       renderRightActions={done || snoozed ? undefined : renderRight}
+      onSwipeableOpenStartDrag={onDrag}
       onSwipeableOpen={onOpen}
     >
       {children}

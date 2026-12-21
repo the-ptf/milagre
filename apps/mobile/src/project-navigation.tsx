@@ -49,6 +49,7 @@ import { computeRows, searchRows } from "./navigation-rows";
 import { ROW_FIELDS, useNavigationActions } from "./navigation-actions";
 import { usePhoneMessageSearch } from "./host-search";
 import { useProjectReorder } from "./navigation-reorder";
+import { rowInputs, sameRowInputs, type RowInputs } from "./navigation-row-inputs";
 import { NavigationRow, HeaderOverCell, createNavigationRowCache, type RowView } from "./navigation-row";
 import { OrchestratorRow } from "./orchestrator-row";
 import { useTabBarInset } from "./tab-bar-inset";
@@ -444,12 +445,12 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
       actions,
     ],
   );
-  const [rowCache] = useState(() => createNavigationRowCache<Row, RowView, ProjectCopy>());
+  const [rowCache] = useState(() => createNavigationRowCache<Row, RowInputs>(sameRowInputs));
   useEffect(() => rowCache.prune(new Set(displayedRows.map((row) => row.key))), [rowCache, displayedRows]);
   const renderItem = useCallback(
     ({ item }: { item: Row }) => {
       const copy = "hostId" in item ? copyOf(item.hostId, item.path) : undefined;
-      const props = rowCache.pick(item, rowView, copy);
+      const props = rowCache.pick(item, rowInputs(item, rowView, copy));
       return <NavigationRow {...props} />;
     },
     [rowCache, rowView, copyOf],

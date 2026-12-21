@@ -11,28 +11,27 @@ const { createNavigationRowCache } = (await import("data:text/javascript," + enc
   createNavigationRowCache: typeof import("./navigation-row").createNavigationRowCache;
 };
 
-test("unchanged rows keep all props when a different computer publishes", () => {
-  const cache = createNavigationRowCache<{ key: string; title: string }, object, object>();
-  const view = { busy: false };
-  const copyA = { name: "a" };
-  const copyB = { name: "b" };
-  const a = cache.pick({ key: "a", title: "A" }, view, copyA);
-  const b = cache.pick({ key: "b", title: "B" }, view, copyB);
-  assert.equal(cache.pick({ key: "a", title: "A" }, view, copyA), a);
-  const changedB = cache.pick({ key: "b", title: "New B" }, view, { name: "new b" });
-  assert.notEqual(changedB, b);
-  assert.equal(cache.pick({ key: "a", title: "A" }, view, copyA), a);
-  assert.notEqual(cache.pick({ key: "a", title: "A" }, { busy: true }, copyA), a, "shared visual state still updates rows");
+type Inputs = { busy: boolean; loaded: boolean };
+const rowCache = () =>
+  createNavigationRowCache<{ key: string; title: string }, Inputs>((left, right) => left.busy === right.busy && left.loaded === right.loaded);
+
+test("a row keeps all its props until its item or something it draws changes", () => {
+  const cache = rowCache();
+  const inputs = { busy: false, loaded: true };
+  const a = cache.pick({ key: "a", title: "A" }, inputs);
+  const b = cache.pick({ key: "b", title: "B" }, inputs);
+  assert.equal(cache.pick({ key: "a", title: "A" }, { ...inputs }), a, "equal inputs from another read keep the row");
+  assert.notEqual(cache.pick({ key: "b", title: "New B" }, inputs), b);
+  assert.equal(cache.pick({ key: "a", title: "A" }, inputs), a, "another row's change leaves it");
+  const changed = cache.pick({ key: "a", title: "A" }, { ...inputs, busy: true });
+  assert.notEqual(changed, a);
+  assert.equal(changed.item, a.item);
 });
 
-test("copy changes update the row even when its item is unchanged; removed rows are pruned", () => {
-  const cache = createNavigationRowCache<{ key: string }, object, object>();
-  const view = {};
-  const copy = {};
-  const first = cache.pick({ key: "a" }, view, copy);
-  const changed = cache.pick({ key: "a" }, view, {});
-  assert.notEqual(changed, first);
-  assert.equal(changed.item, first.item);
+test("removed rows are pruned", () => {
+  const cache = rowCache();
+  const inputs = { busy: false, loaded: true };
+  const first = cache.pick({ key: "a", title: "A" }, inputs);
   cache.prune(new Set());
-  assert.notEqual(cache.pick({ key: "a" }, view, copy).item, first.item);
+  assert.notEqual(cache.pick({ key: "a", title: "A" }, inputs).item, first.item);
 });

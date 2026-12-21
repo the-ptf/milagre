@@ -857,6 +857,55 @@ test("identical polls keep views, versions and copy identities while lastSuccess
   hide();
 });
 
+test("the store names the lists it holds, and an unchanged one keeps its copy but moves its run count on", async () => {
+  const mac = fakeClient("https://a");
+  const { store, settle, timers } = setup({ "https://a": mac });
+  const asked: (string | undefined)[][] = [];
+  let seq = 1;
+  const listed = (path: string) => ({ ...(copy(path) as object), runs: { runs: {}, seq }, tag: `tag ${path}` }) as never;
+  mac.client.chatLists = async (paths, tags = []) => {
+    asked.push(tags);
+    return Object.fromEntries(paths.map((path, index) => [path, tags[index] ? { unchanged: true, seq } : listed(path)]));
+  };
+  store.sync([host("https://a")], null);
+  const hide = store.show();
+  await settle();
+  const held = store.viewOf("https://a")!.copies.get("/a")!;
+  let published = 0;
+  store.subscribe(() => published++);
+  seq = 7;
+  timers.at(-1)!.run();
+  await settle();
+  assert.deepEqual(asked, [
+    [undefined, undefined],
+    ["tag /a", "tag /b"],
+  ]);
+  assert.equal(store.viewOf("https://a")!.copies.get("/a"), held);
+  assert.equal(held.runs.seq, 7, "a turn that ended since is known to be over");
+  assert.equal(published, 0);
+  hide();
+});
+
+test("a Chat replying in one Project leaves the other Projects' copies, and the list, as they were", async () => {
+  const mac = fakeClient("https://a");
+  const { store, settle, timers } = setup({ "https://a": mac });
+  let seq = 1;
+  mac.client.chatLists = async (paths) => Object.fromEntries(paths.map((path) => [path, { ...(copy(path) as object), runs: { runs: {}, seq } } as never]));
+  store.sync([host("https://a")], null);
+  const hide = store.show();
+  await settle();
+  const held = store.viewOf("https://a")!.copies.get("/b");
+  let published = 0;
+  store.subscribe(() => published++);
+  seq = 2;
+  timers.at(-1)!.run();
+  await settle();
+  assert.equal(store.viewOf("https://a")!.copies.get("/b"), held);
+  assert.equal(held!.runs.seq, 2);
+  assert.equal(published, 0);
+  hide();
+});
+
 test("a new copy publishes once across two identical polls; project and reachability changes still publish", async () => {
   let down = false;
   const projects = ["/a", "/b"];
@@ -869,7 +918,7 @@ test("a new copy publishes once across two identical polls; project and reachabi
   const batch = mac.client.chatLists;
   mac.client.chatLists = async (paths) => {
     const result = await batch(paths);
-    if (result["/a"] && !("error" in result["/a"])) result["/a"] = { ...result["/a"], project: { ...result["/a"].project, name: "Changed" } };
+    if (result["/a"] && "project" in result["/a"]) result["/a"] = { ...result["/a"], project: { ...result["/a"].project, name: "Changed" } };
     return result;
   };
   let published = 0;

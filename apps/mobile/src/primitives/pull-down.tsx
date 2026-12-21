@@ -19,6 +19,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useTheme } from "../theme";
 import { showChoiceSheet } from "../choice-store";
+import { useRenderValues } from "../render-values";
 import { tap } from "./tap";
 import { pressStyle } from "./press-style";
 import type { MenuSection, NativeMenuTrigger } from "./menu";
@@ -28,6 +29,23 @@ import { nativePickerIcons } from "../native-picker-icons.gen";
 
 const edges = (slop: number | Insets = 0) =>
   typeof slop === "number" ? { top: slop, bottom: slop, left: slop, right: slop } : { top: 0, bottom: 0, left: 0, right: 0, ...slop };
+
+/** The menu's rows, drawn again only when a row changes: a list redraws with dozens of closed menus on screen. */
+function NativeMenuBody({ title, sections, onSelect }: { title?: string; sections: MenuSection[]; onSelect: (id: string) => void }) {
+  const rows = useRenderValues(sections);
+  const latest = React.useRef(onSelect);
+  React.useLayoutEffect(() => {
+    latest.current = onSelect;
+  });
+  return React.useMemo(() => {
+    const select = (id: string) => {
+      tap();
+      setTimeout(() => latest.current(id), 250);
+    };
+    const body = rows.map((section, index) => <NativeMenuSection key={index} section={section} onSelect={select} />);
+    return title ? <IOSSection title={title}>{body}</IOSSection> : <>{body}</>;
+  }, [rows, title]);
+}
 
 /**
  * A native pull-down menu on its trigger. With `onPress`, a tap runs it and a long press opens the menu (a Chat row);
@@ -85,13 +103,7 @@ export function PullDown({
     );
   if (Platform.OS === "ios" && nativeTrigger && !nativeTrigger.icon && !onPress) {
     // Composer menus use only SwiftUI views. No React child is handed to SwiftUI, avoiding the Fabric reparenting crash.
-    const select = (id: string) => {
-      tap();
-      setTimeout(() => onSelect(id), 250);
-    };
-    const body = (typeof sections === "function" ? sections() : sections).map((section, index) => (
-      <NativeMenuSection key={index} section={section} onSelect={select} />
-    ));
+    const body = <NativeMenuBody title={title} sections={typeof sections === "function" ? sections() : sections} onSelect={onSelect} />;
     // The slop pads the SwiftUI view (all of it tappable); the wrapper's negative margins keep its place in the row.
     const grow = padding({ top: slop.top, bottom: slop.bottom, leading: slop.left, trailing: slop.right });
     const trigger = nativeTrigger.title ? (
@@ -145,7 +157,7 @@ export function PullDown({
             label={trigger}
             modifiers={[accessibilityLabel(label), menuOrder("fixed"), tint(nativeTrigger.menuTint ?? colors.ink2), nativeDisabled(!!nativeTrigger.disabled)]}
           >
-            {title ? <IOSSection title={title}>{body}</IOSSection> : body}
+            {body}
           </IOSMenu>
         </IOSHost>
       </View>
@@ -155,14 +167,8 @@ export function PullDown({
     // A SwiftUI menu laid over the trigger, its label an invisible shape. Hosting the React trigger inside the menu
     // (RNHostView) crashed Fabric when SwiftUI re-attached a view React had already recycled (TestFlight build 9,
     // -[RCTViewComponentView unmountChildComponentView:index:]); here no React view ever lives inside SwiftUI.
-    const select = (id: string) => {
-      tap();
-      setTimeout(() => onSelect(id), 250);
-    };
     // A tap menu keeps the order it is given (desktop's order), instead of iOS reversing it when it opens upward.
-    const body = (typeof sections === "function" ? sections() : sections).map((section, index) => (
-      <NativeMenuSection key={index} section={section} onSelect={select} />
-    ));
+    const body = <NativeMenuBody title={title} sections={typeof sections === "function" ? sections() : sections} onSelect={onSelect} />;
     // The system draws menus below the keyboard, so a touch on the trigger lowers it first.
     return (
       <View style={style} onTouchStart={() => Keyboard.dismiss()}>
@@ -189,7 +195,7 @@ export function PullDown({
             onPrimaryAction={onPress}
             modifiers={[menuOrder("fixed"), nativeDisabled(!!nativeTrigger?.disabled)]}
           >
-            {title ? <IOSSection title={title}>{body}</IOSSection> : body}
+            {body}
           </IOSMenu>
         </IOSHost>
       </View>

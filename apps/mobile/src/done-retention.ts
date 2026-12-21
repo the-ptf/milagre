@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { DONE_DEFAULTS, normalizeDoneSettings, type DoneSettings } from "@milagre/shared/done";
+import { isOldMacError } from "./file-mentions.ts";
 
 type Caller = { call<T>(method: string, args?: unknown[]): Promise<T> };
 
@@ -7,10 +8,13 @@ export const readDoneSettings = (client: Caller) => client.call<DoneSettings>("d
 export const saveDoneSettings = (client: Caller, patch: Partial<DoneSettings>) =>
   client.call<DoneSettings>("done:settings:save", [patch]).then(normalizeDoneSettings);
 
-export const retentionOf = (hours: Record<string, number>, hostId: string) => hours[hostId] ?? DONE_DEFAULTS.retentionHours;
+/** Hours a Done Chat is kept, by computer; null on one too old to keep Done, nothing until it answers. */
+export type DoneHours = Record<string, number | null>;
+export const keepsDone = (hours: DoneHours, hostId: string) => hours[hostId] !== null;
+export const retentionOf = (hours: DoneHours, hostId: string) => hours[hostId] ?? DONE_DEFAULTS.retentionHours;
 
 export function useDoneRetention(hostIds: string[], clientOf: (hostId: string) => Caller | null, visible: boolean) {
-  const [hours, setHours] = useState<Record<string, number>>({});
+  const [hours, setHours] = useState<DoneHours>({});
   const key = hostIds.join("\n");
   useEffect(() => {
     if (!visible || !key) return;
@@ -19,8 +23,11 @@ export function useDoneRetention(hostIds: string[], clientOf: (hostId: string) =
       const client = clientOf(hostId);
       if (!client) continue;
       void readDoneSettings(client)
-        .then(({ retentionHours }) => live && setHours((current) => (current[hostId] === retentionHours ? current : { ...current, [hostId]: retentionHours })))
-        .catch(() => {});
+        .then(
+          ({ retentionHours }) => retentionHours,
+          (failure) => (isOldMacError((failure as Error)?.message ?? "") ? null : undefined),
+        )
+        .then((read) => live && read !== undefined && setHours((current) => (current[hostId] === read ? current : { ...current, [hostId]: read })));
     }
     return () => {
       live = false;

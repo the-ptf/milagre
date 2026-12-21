@@ -14,12 +14,12 @@ import { sessionsWithPins, type DevicePins } from "@milagre/shared/chat-pins";
 import { chatMark, type ChatMark } from "./indicators";
 import { shownChat } from "./chat-list-filter";
 import { chatActivity } from "@milagre/shared/chat-activity";
-import type { HostView, ProjectCopy, Reach } from "./all-computers-store";
+import type { HostView, ProjectCopy } from "./all-computers-store";
 import { type SubchatMarks } from "./subchat-rows";
 import { foldTabRows, type FoldedTabs } from "./workspace-tabs-kinds";
 
 export type Destination = (href: Href, secondary?: boolean | "sheet") => void;
-export type HostTag = { hostId: string; hostName: string; reach: Reach };
+export type HostTag = { hostId: string; hostName: string; reach: "online" | "offline" };
 export type Row = { key: string; path: string } & (
   | ({
       kind: "project";
@@ -188,7 +188,7 @@ export function buildHost(view: HostView, ctx: BuildContext): HostBuild {
   return {
     hostId: view.hostId,
     hostName: view.name,
-    reach: view.state,
+    reach: view.state === "offline" ? "offline" : "online",
     projects,
     home,
     loaded: view.loaded,
