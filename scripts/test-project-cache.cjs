@@ -134,7 +134,7 @@ const stubs = {
   "./primitives/glass-surface": "export const GlassSurface = () => null;",
   "@sbaiahmed1/react-native-blur": "export const LiquidGlassView = ({ children }) => <div>{children}</div>;",
   "expo-router":
-    "import { useEffect } from 'react'; export const useFocusEffect = effect => useEffect(effect, [effect]); export const Stack = { Screen: () => null };",
+    "import { useEffect } from 'react'; export const useFocusEffect = effect => useEffect(effect, [effect]); export const useIsFocused = () => true; export const Stack = { Screen: () => null };",
   "expo-linking": "export const openURL = async () => {};",
   "expo-clipboard": "export const setStringAsync = async () => {};",
   "expo-file-system":

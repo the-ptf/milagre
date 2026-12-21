@@ -116,7 +116,7 @@ export function useTranscriptActions(chat: string, entries: { message: ChatMessa
   const [selected, setSelected] = useState<{ scope: string; id?: string | number }>({ scope });
   if (selected.scope !== scope) setSelected({ scope });
   const active = (selected.scope === scope ? selected.id : undefined) ?? (running ? undefined : latestId);
-  const select = useCallback((id: string | number) => setSelected({ scope, id }), [scope]);
+  const select = useCallback((id: string | number) => setSelected((held) => ({ scope: held.scope, id })), []);
   return (message: ChatMessage) => ({
     actionsVisible: active === (message.clientMessageId ?? message.id),
     onSelectActions: message.id > 0 ? select : undefined,
