@@ -5,7 +5,7 @@ const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { babysitWatchAction } = require("@milagre/shared/angelo-babysit");
 const { waitFor } = require("../agents/turn-holds.cjs");
 const { validAnswers } = require("../agents/questions.cjs");
-const { isGreen, mergeStateReady, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
+const { isGreen, readyToMerge, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
 
 const BABYSIT_DEFAULT_DAYS = 30;
 const DAY_MS = 864e5;
@@ -133,10 +133,6 @@ function trayHistory(items, passes) {
       text: `Pass interrupted. Check for partial work before retrying.\n${run.event.summary}`,
     }));
   return [...items, ...reports, ...interrupted].sort((a, b) => b.at - a.at).slice(0, ITEMS_MAX);
-}
-
-function readyToMerge(snapshot) {
-  return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
 }
 
 function trayStatus(found, store, chats, settings, port, cachedState, session) {

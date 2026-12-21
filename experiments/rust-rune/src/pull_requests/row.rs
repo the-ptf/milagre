@@ -6,7 +6,8 @@ use rune::{Color, Current, El, Icon, Tx, col, el, row, text};
 use crate::app::State;
 use crate::icons;
 use crate::logic::prs::list::{
-    Check, CheckState, ChecksState, PrRow, PrState, Tone, check_duration, checks_label, checks_summary, review_badge,
+    Check, CheckState, ChecksState, PrRow, PrState, StateBadge, Tone, badge_shows, check_duration, checks_label, checks_summary,
+    pull_request_badge, review_badge,
 };
 use crate::logic::usage::time::parse_iso_ms;
 use crate::settings::angelo::look::mascot;
@@ -42,6 +43,47 @@ pub fn glyph(look: Look, row: &PrRow) -> (&'static Icon, Color, &'static str) {
         (_, true) => (&icons::GIT_PULL_REQUEST_DRAFT, t.ink4, "Draft"),
         _ => (&icons::GIT_PULL_REQUEST, t.green, "Open"),
     }
+}
+
+const STATE_MARK: f32 = 16.0;
+const BADGE_SIZE: f32 = 13.0;
+const BADGE_RING: f32 = 2.0;
+const BADGE_OUT: f32 = 6.0;
+
+/// A PR's state icon with the one status it most needs as a badge at its corner (`StateMark`).
+fn state_mark(look: Look, pr: &PrRow) -> El {
+    let t = look.t;
+    let (icon, color, state) = glyph(look, pr);
+    let badge = pull_request_badge(pr);
+    let label = badge.map_or_else(|| state.to_owned(), |badge| format!("{state}, {}", badge.label().to_lowercase()));
+    let mut mark = el().key(format!("pr-row/{}/state", pr.url)).size(STATE_MARK, STATE_MARK).child(ic(icon, STATE_MARK, color));
+    if let Some(badge) = badge {
+        let (glyph, fill, ink, size, stroke) = match badge {
+            StateBadge::Conflict => (&icons::ALERT_02, t.red, t.on_red, 9.0, 2.4),
+            StateBadge::Failed => (&icons::CANCEL_01, t.red, t.on_red, 9.0, 2.4),
+            StateBadge::Changes => (&icons::PENCIL_EDIT_02, t.orange, t.on_orange, 9.0, 2.4),
+            StateBadge::Running => (&icons::DASHED_LINE_CIRCLE, t.page, t.orange, BADGE_SIZE, 2.0),
+            StateBadge::Ready => (&icons::TICK_02, t.green, t.on_green, 9.0, 2.4),
+        };
+        let outer = BADGE_SIZE + 2.0 * BADGE_RING;
+        let at = STATE_MARK + BADGE_OUT - BADGE_SIZE - BADGE_RING;
+        mark = mark.child(
+            el().key(format!("pr-row/{}/state-badge", pr.url))
+                .size(outer, outer)
+                .radius(outer / 2.0)
+                .fill(t.page)
+                .center()
+                .absolute(at, at)
+                .child(
+                    el().size(BADGE_SIZE, BADGE_SIZE)
+                        .radius(BADGE_SIZE / 2.0)
+                        .fill(fill)
+                        .center()
+                        .child(rune::icon(glyph, size).icon_stroke_scale(stroke / 1.8).color(ink)),
+                ),
+        );
+    }
+    mark.role("img").label(label)
 }
 
 fn checks_look(look: Look, state: ChecksState) -> (&'static Icon, Color) {
@@ -261,7 +303,6 @@ fn where_line(s: &State, look: Look, pr: &PrRow, spec: &RowLook) -> El {
 /// One row; pressing it opens the PR in the panel.
 pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer) -> El {
     let t = look.t;
-    let (icon, color, state) = glyph(look, pr);
     let url = pr.url.clone();
     let title = row()
         .gap(6.0)
@@ -269,13 +310,17 @@ pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer)
         .child(text(pr.title.clone()).font(ui(look, TEXT_13, MEDIUM)).color(t.ink).truncate().shrink())
         .child(text(format!("#{}", pr.number)).font(ui(look, TEXT_13, REGULAR)).color(t.ink3).nowrap());
     let mut trailing = row().gap(12.0).center_y();
-    if let Some(checks) = checks(s, look, pr, layer) {
+    let (checks_shown, review_shown) = badge_shows(pull_request_badge(pr));
+    if let Some(checks) = checks(s, look, pr, layer).filter(|_| !checks_shown) {
         trailing = trailing.child(checks);
     }
-    trailing = trailing.child(match &spec.review {
-        Some((color, reviewing)) => review_button(s, look, pr, color, *reviewing, format!("pr-row/{}/review-for-me", pr.url)),
-        None => badge(look, pr),
-    });
+    match &spec.review {
+        Some((color, reviewing)) => {
+            trailing = trailing.child(review_button(s, look, pr, color, *reviewing, format!("pr-row/{}/review-for-me", pr.url)));
+        }
+        None if !review_shown => trailing = trailing.child(badge(look, pr)),
+        None => {}
+    }
     if !spec.narrow {
         let updated = parse_iso_ms(&pr.updated_at).and_then(|at| age(at, spec.now)).unwrap_or_default();
         trailing = trailing
@@ -292,7 +337,7 @@ pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer)
         .role("button")
         .label(format!("{} #{}", pr.title, pr.number))
         .on_press(move |s: &mut State| s.pull_request_select(&url))
-        .child(el().a11y_hidden().child(ic(icon, 16.0, color)).help(state))
+        .child(state_mark(look, pr))
         .child(col().grow(1.0).shrink().gap(2.0).child(title).child(where_line(s, look, pr, &spec)))
         .child(trailing);
     line = if spec.selected { line.fill(t.hover2).current(Current::True) } else { line.hover_fill(t.hover) };

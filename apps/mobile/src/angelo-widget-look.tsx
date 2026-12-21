@@ -14,7 +14,7 @@ function LookImage({ name, avatar, color, onWritten }: { name: string; avatar: s
   const svg = useRef<Svg>(null);
   const write = (image: string) => {
     const look = { name, color, ink: inkOnMascot(color), backed: color.toLowerCase() === MASCOT_COLORS[0], image };
-    void nativeActivity?.writeAngeloAsync(JSON.stringify(look)).then(onWritten, () => {});
+    void nativeActivity?.writeAngeloAsync?.(JSON.stringify(look)).then(onWritten, () => {});
   };
   const props = {
     ref: svg,
@@ -41,7 +41,7 @@ const lookOf = ({ name, mascotAvatar, mascotColor }: OrchestratorSettings) => ({
 export function AngeloWidgetLook() {
   const settings = useOrchestrator(useOrchestratorClient().client).snapshot?.settings;
   const [written, setWritten] = useState("");
-  if (!nativeActivity || !settings) return null;
+  if (typeof nativeActivity?.writeAngeloAsync !== "function" || !settings) return null;
   const look = lookOf(settings);
   const key = JSON.stringify(look);
   return key === written ? null : <LookImage key={key} {...look} onWritten={() => setWritten(key)} />;

@@ -47,6 +47,10 @@ pub struct ColumnState {
     pub typed: BTreeMap<String, TextEdit>,
     /// The question shown when several are asked together.
     pub question_tab: usize,
+    /// Settings › Chat's Always expand reasoning, as the column last saw it: the live thought line shows with it.
+    pub expand_reasoning: bool,
+    /// Choices on pending questions, kept across Chats.
+    pub remembered: super::question_memory::Remembered,
     /// The message whose Copy and Fork show, picked by a click, and the transcript state it was picked in.
     pub selected: Option<(String, String)>,
     /// The image shown large, by name.
@@ -175,10 +179,23 @@ pub fn append_notes(s: &mut State, notes: Vec<String>) {
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     if s.chat_column.chat != s.model.chat.key {
-        *s.chat_column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
+        let remembered = std::mem::take(&mut s.chat_column.remembered);
+        *s.chat_column = ColumnState { chat: s.model.chat.key.clone(), remembered, ..ColumnState::default() };
+        super::question_memory::restore(s);
         changed = true;
         if tx.focused().is_some_and(|key| key.starts_with("composer/") && key != crate::workspace::chat::composer::INPUT) {
             tx.blur();
+        }
+    }
+    super::question_memory::sweep(s);
+    if s.chat_column.expand_reasoning != s.settings.store.expand_reasoning {
+        s.chat_column.expand_reasoning = s.settings.store.expand_reasoning;
+        changed = true;
+    }
+    if s.chat_column.pills.documents.refocus {
+        s.chat_column.pills.documents.refocus = false;
+        if tx.focused().is_none_or(|key| key.starts_with("pills/documents")) {
+            tx.focus(crate::workspace::chat::composer::prompt_key(s), false);
         }
     }
     if s.chat_column.opened.get().is_none() {

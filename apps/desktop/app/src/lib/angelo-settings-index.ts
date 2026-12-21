@@ -70,6 +70,7 @@ export const ANGELO_SETTINGS_INDEX: readonly (DesktopSettingsEntry & { place?: A
     { title: "Sidebar and notifications", keywords: "board task chats sidebar show the board chat switch kanban columns notify" },
     { title: "Notify me when a task needs me", keywords: "notifications" },
     { title: "Keep task Chats out of the sidebar", keywords: "angelo hidden board" },
+    { title: "Open Today links on GitHub", keywords: "needs you pull requests PR issues default browser" },
     { title: "Show the board", keywords: "board chat switch kanban columns" },
   ]),
   ...under("look", [

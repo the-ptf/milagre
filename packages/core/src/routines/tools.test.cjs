@@ -609,6 +609,20 @@ test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks 
   assert.match(refused.text, /leave out the fallback/);
 });
 
+test("routine_create with a skill trigger stores the skill name", async () => {
+  const { store, call } = setup();
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "skill-project-"));
+  const made = await call("routine_create", { name: "On review", prompt: "Look at {{skill.text}}", trigger: "skill", skill: "ship-it" }, `${project}#s1`);
+  assert.equal(made.isError, false);
+  assert.match(made.text, /skill \/ship-it/);
+  assert.deepEqual(store.list()[0].trigger, { kind: "skill", name: "ship-it" });
+  const file = path.join(project, ".agents", "skills", "ship-it", "SKILL.md");
+  assert.match(fs.readFileSync(file, "utf8"), /Starts the On review Routine/);
+  assert.equal((await call("routine_update", { id: store.list()[0].id, name: "Ship it" }, `${project}#s1`)).isError, false);
+  assert.match(fs.readFileSync(file, "utf8"), /Starts the Ship it Routine/);
+  assert.equal((await call("routine_create", { name: "x", prompt: "p", trigger: "skill" })).isError, true);
+});
+
 test("a hidden runner can only complete its own watched Routine while its stop rule applies", async () => {
   const { store, call } = setup();
   await call("heartbeat_create", create);

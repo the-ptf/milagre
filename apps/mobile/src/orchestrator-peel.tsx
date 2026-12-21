@@ -20,7 +20,7 @@ export type PeelProps = {
 };
 
 function select(id: string, onAssistant: () => Promise<void>) {
-  if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open the Chat", error.message));
+  if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open Brain", error.message));
   else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "waiting") router.push("/orchestrator-tasks");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");

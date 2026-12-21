@@ -8,6 +8,7 @@ use cef::*;
 
 use super::super::cdp::Bridge;
 use super::super::errors::{ABORTED, load_error};
+use super::super::own;
 use super::super::{PageEvent, PageKey, Waker};
 use super::artifact::ARTIFACT_SCHEME;
 use crate::workspace::panel::browser::address::{BLANK, is_page_url};
@@ -290,6 +291,20 @@ wrap_dev_tools_message_observer! {
             if let Some(message) = message {
                 self.bridge.deliver(&self.page, message);
             }
+            1
+        }
+    }
+}
+
+wrap_dev_tools_message_observer! {
+    pub struct PageOwnDevTools {
+        sink: Sink,
+    }
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_message(&self, _browser: Option<&mut Browser>, message: Option<&[u8]>) -> ::std::os::raw::c_int {
+            let Some((token, result)) = message.and_then(own::answer) else { return 0 };
+            self.sink.push(PageEvent::Cdp { id: self.sink.id.clone(), token, result });
             1
         }
     }

@@ -48,6 +48,7 @@ export type LinearIssueState = { name: string; type: "triage" | "backlog" | "uns
 /** `workspace` is the workspace the issue was read from; a Mac that predates workspaces sends none. */
 /** `priority` is Linear's: 1 urgent, 2 high, 3 medium, 4 low; absent for none. */
 export type LinearIssue = {
+  projectName?: string;
   key: string;
   title: string;
   url: string;
@@ -59,7 +60,7 @@ export type LinearIssue = {
 };
 /** `workspace` is the one listed and `workspaces` every connected one, for the picker's tabs. */
 export type LinearIssuesResult =
-  | { issues: LinearIssue[]; workspace?: string; workspaces?: { id: string; name: string }[] }
+  | { issues: LinearIssue[]; today?: boolean; workspace?: string; workspaces?: { id: string; name: string }[] }
   | { error: string; notConnected?: boolean; workspace?: string; workspaces?: { id: string; name: string }[] };
 
 export { issueFirstMessage } from "./linear-issue.mjs";

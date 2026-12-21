@@ -110,18 +110,20 @@ function skillCommands(prompt) {
   return new Set(promptSkillTokens(outsideFences(prompt)).map((token) => token.name.toLowerCase()));
 }
 
+/** The lowercased names, out of `names`, of the skills a prompt uses as `/name`. */
+function invokedSkills(prompt, names) {
+  const used = promptSkillParts(outsideFences(prompt), names).filter((part) => part.skill);
+  return new Set(used.map((part) => part.text.slice(1).toLowerCase()));
+}
+
 async function expandSkillPrompt(projectPath, prompt, options, earlier = null) {
   const visible = outsideFences(prompt);
   const commands = skillCommands(prompt);
   if (!commands.size) return prompt;
   const { skills } = await discoverSkills(projectPath, options);
-  const invoked = new Set(
-    promptSkillParts(
-      visible,
-      skills.map((skill) => skill.name),
-    )
-      .filter((part) => part.skill)
-      .map((part) => part.text.slice(1).toLowerCase()),
+  const invoked = invokedSkills(
+    prompt,
+    skills.map((skill) => skill.name),
   );
   const selected = skills.filter((skill) => invoked.has(skill.name.toLowerCase()));
   if (!selected.length) return prompt;
@@ -148,4 +150,4 @@ async function expandSkillPrompt(projectPath, prompt, options, earlier = null) {
   return `${intro}${prompt}\n\nThe user invoked the following skills. Read and apply their instructions for this request, subject to the user's instructions and the current permission mode.\n\n${sections.join("\n\n")}`;
 }
 
-module.exports = { discoverSkills, expandSkillPrompt, readDiscoveredSkill, skillCommands };
+module.exports = { discoverSkills, expandSkillPrompt, invokedSkills, readDiscoveredSkill, skillCommands };

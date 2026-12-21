@@ -42,7 +42,7 @@ function setup(t, { autopilot = "answer", vetoSeconds = 30, trust = {}, reply = 
       note: (chatId, body) => calls.notes.push(body),
       questionCall: () => (reply === null ? null : async () => JSON.stringify(reply)),
       flowCall: () => (flowReply === null ? null : async () => JSON.stringify(flowReply)),
-      flowApproval: (runId, stepId) => approvals[`${runId}:${stepId}`] ?? null,
+      flowApproval: (runId, stepId) => approvals[`${runId}:${stepId}`] ?? { askedAt: 1 },
       approveFlow: async (runId, summary) => calls.approved.push({ runId, summary }),
       planFlow: (runId, stepId, plan) => calls.planned.push({ runId, stepId, ...plan }),
     },
@@ -69,8 +69,9 @@ test("allows a reversible edit in a task Chat at once and notes it on the card",
 });
 
 test("never answers an irreversible command, and leaves other Chats alone", async (t) => {
-  const { pilot, calls, timers } = setup(t, { trust: { "approval:command": { answered: 9, corrected: 0 } } });
+  const { pilot, calls, timers } = setup(t, { trust: { "approval:command": { answered: 9, corrected: 0 }, "approval:merge": { answered: 9, corrected: 0 } } });
   pilot.observe(CHAT, { type: "permission-request", requestId: "r2", kind: "command", command: "gh pr merge 212 --squash" });
+  pilot.observe(CHAT, { type: "permission-request", requestId: "merge:1", kind: "merge", title: "Owner approval required" });
   pilot.observe("/p/app#8", { type: "permission-request", requestId: "r3", kind: "edit" });
   await settle();
   assert.equal(calls.permissions.length, 0);
@@ -151,11 +152,41 @@ test("an owner who answers during the veto window decides, and a rejection teach
   const step = { id: "scope", name: "Check the scope", kind: "ask" };
   pilot.considerFlow({ routine: { name: "Backlog fixes" }, run: waitingRun(step, "Go ahead?"), step });
   await settle();
-  approvals["run:scope"] = { decision: "rejected" };
+  approvals["run:scope"] = { askedAt: 1, decision: "rejected" };
   await timers[0].run();
   await settle();
   assert.equal(calls.approved.length, 0);
   assert.equal(store.read().memory.trust["flow:ask"].corrected, 1);
+});
+
+test("a veto window from one pass of a Loop never approves the next pass", async (t) => {
+  const { pilot, calls, timers, approvals } = setup(t, { flowReply: { design: false, approve: true, confidence: 0.6, summary: "ok" } });
+  const step = { id: "scope", name: "Check the scope", kind: "ask" };
+  const waiting = { routine: { name: "Backlog fixes" }, run: waitingRun(step, "Go ahead?"), step };
+  pilot.considerFlow(waiting);
+  await settle();
+  approvals["run:scope"] = { askedAt: 2 };
+  await timers[0].run();
+  await settle();
+  assert.equal(calls.approved.length, 0);
+
+  const again = structuredClone(waiting);
+  again.run.flow.state.scope.approval.askedAt = 2;
+  pilot.considerFlow(again);
+  await settle();
+  approvals["run:scope"] = { askedAt: 3 };
+  const third = structuredClone(again);
+  third.run.flow.state.scope.approval.askedAt = 3;
+  pilot.considerFlow(third);
+  await settle();
+  assert.equal(timers[1].cancelled, true);
+  await timers[2].run();
+  await settle();
+  assert.equal(calls.approved.length, 1);
+
+  pilot.considerFlow(waiting);
+  await settle();
+  assert.equal(timers.length, 3, "a late verdict for an earlier pass plans nothing");
 });
 
 test("answers a Run Chat's question but leaves a design question waiting", async (t) => {

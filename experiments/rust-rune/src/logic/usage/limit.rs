@@ -46,13 +46,41 @@ pub struct LimitHeadline {
     pub detail: String,
 }
 
-/// `limitHeadline`.
-pub fn limit_headline(limit: &UsageLimit, now: i64, zone: &dyn Zone) -> LimitHeadline {
+/// `limitHeadline`: without a known reset, the provider's `notice` stands in, since it often names the reset itself.
+pub fn limit_headline(limit: &UsageLimit, now: i64, zone: &dyn Zone, notice: &str) -> LimitHeadline {
+    let title = format!("{} hit its usage limit", limit.provider.name());
     let detail = match reset_time(limit.resets_at.as_deref(), now, zone) {
         Some(reset) => format!("It resets at {reset}."),
+        None if !notice.is_empty() && notice.strip_suffix('.').unwrap_or(notice) != title => notice.to_owned(),
         None => "It resets later.".to_string(),
     };
-    LimitHeadline { title: format!("{} hit its usage limit", limit.provider.name()), detail }
+    LimitHeadline { title, detail }
+}
+
+/// How a reply shows next to its limit card (`limitReply`): `reply` is the body without the provider's own limit
+/// message (`notice`), and `only` says nothing but the card is left to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LimitReply {
+    pub reply: String,
+    pub notice: String,
+    pub only: bool,
+}
+
+/// `limitReply` for a reply the limit stopped. A reply saved without `notice` drops only its last paragraph: the
+/// provider's message was always saved last, so agent text never hides.
+pub fn limit_reply(body: &str, notice: Option<&str>, has_steps: bool) -> LimitReply {
+    let known = notice.filter(|notice| !notice.is_empty() && body.ends_with(notice));
+    let cut = match known {
+        Some(notice) => Some(body.len() - notice.len()),
+        None => body.rfind("\n\n"),
+    };
+    let reply = cut.map_or("", |cut| body[..cut].trim_end()).to_owned();
+    let notice = match known {
+        Some(notice) => notice.to_owned(),
+        None => body[cut.unwrap_or(0)..].trim().to_owned(),
+    };
+    let only = reply.is_empty() && !has_steps;
+    LimitReply { reply, notice, only }
 }
 
 /// `ProviderAccount.state`.
@@ -215,13 +243,43 @@ mod tests {
             assert_eq!(reset_time(None, now, &zone), None);
             assert_eq!(reset_time(Some("nope"), now, &zone), None);
             assert_eq!(
-                limit_headline(&limit(offset), now, &zone),
+                limit_headline(&limit(offset), now, &zone, ""),
                 LimitHeadline { title: "Claude hit its usage limit".into(), detail: "It resets at 4:10 PM.".into() }
             );
             let no_reset = UsageLimit { provider: Provider::Codex, account_id: None, resets_at: None };
-            assert_eq!(limit_headline(&no_reset, now, &zone).detail, "It resets later.");
-            assert_eq!(limit_headline(&no_reset, now, &zone).title, "Codex hit its usage limit");
+            assert_eq!(limit_headline(&no_reset, now, &zone, "").detail, "It resets later.");
+            assert_eq!(limit_headline(&no_reset, now, &zone, "").title, "Codex hit its usage limit");
         }
+    }
+
+    #[test]
+    fn a_limited_reply_shows_only_what_the_agent_wrote_before_the_limit() {
+        let notice = "You've hit your 5-hour limit · resets 9:30pm (America/Toronto)";
+        let reply = |body: &str, notice: Option<&str>, steps: bool| limit_reply(body, notice, steps);
+        let of = |reply: &str, notice: &str, only: bool| LimitReply { reply: reply.into(), notice: notice.into(), only };
+        assert_eq!(reply(notice, Some(notice), false), of("", notice, true));
+        assert_eq!(reply(&format!("Half done\n\n{notice}"), Some(notice), false), of("Half done", notice, false));
+        assert_eq!(reply(notice, None, false), of("", notice, true), "saved before notice existed");
+        assert_eq!(reply(&format!("Half done\n\n{notice}"), None, false), of("Half done", notice, false));
+        assert!(!reply(notice, None, true).only, "a reply with steps still shows them");
+        let split = "You've hit your usage limit.\n\nTry again at 3:05 PM.";
+        assert_eq!(
+            reply(&format!("Half done\n\n{split}"), None, false),
+            of("Half done\n\nYou've hit your usage limit.", "Try again at 3:05 PM.", false)
+        );
+        assert_eq!(reply(&format!("Half done\n\n{split}"), Some(split), false), of("Half done", split, false));
+    }
+
+    #[test]
+    fn the_providers_notice_stands_in_for_a_reset_the_limit_does_not_have() {
+        let now = epoch_ms(2026, 10, 13, 12, 0, 0);
+        let zone = FixedZone(0);
+        let bare = UsageLimit { provider: Provider::Codex, account_id: None, resets_at: None };
+        let notice = "You've hit your usage limit. Try again at 3:05 PM.";
+        assert_eq!(limit_headline(&bare, now, &zone, notice).detail, notice);
+        let claude = UsageLimit { provider: Provider::Claude, ..bare };
+        assert_eq!(limit_headline(&claude, now, &zone, "Claude hit its usage limit.").detail, "It resets later.");
+        assert_eq!(limit_headline(&limit(0), now, &zone, notice).detail, "It resets at 4:10 PM.");
     }
 
     #[test]

@@ -7,8 +7,8 @@ const TOKEN_FILE = path.join("antigravity-acp", "acp_token.json");
 const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
 const QUOTA_URL = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 const LOAD_CODE_ASSIST_URL = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
-// Cloud Code only answers the Antigravity Hub client family.
-const USER_AGENT_PRODUCT = "antigravity/hub/2.9.1";
+// Cloud Code only answers the Antigravity Hub client family, and leaves the Gemini Models group out for Hub builds before 2.16.
+const USER_AGENT_PRODUCT = "antigravity/hub/2.29.0";
 const TIMEOUT_MS = 10_000;
 const REFRESH_MARGIN_MS = 5 * 60_000;
 

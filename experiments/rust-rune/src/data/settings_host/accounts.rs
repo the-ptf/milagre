@@ -311,6 +311,9 @@ impl Host {
                 "codex": { "state": "ready" },
                 "antigravity": { "state": if computer == LOCAL { self.antigravity } else { "missing" } },
                 "kiro": { "state": "ready" },
+                "grok": { "state": "ready" },
+                "opencode": { "state": "ready" },
+                "pi": { "state": "ready" },
             })),
             _ => match method.strip_prefix("accounts:") {
                 Some(action) => self.act(computer, action, args),

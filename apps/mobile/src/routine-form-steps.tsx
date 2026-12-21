@@ -5,7 +5,7 @@ import { Icon } from "./icons";
 import { CheckRow, ErrorNotice, Field, Group, ListRow, PillButton, SectionLabel } from "./ui";
 import { radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
-import { Problem, TRIGGERS, deviceTimezone, linearCard, scheduleCard, webhookCard, WebhookAddress, type FormContext } from "./routine-form-parts";
+import { Problem, TRIGGERS, deviceTimezone, linearCard, scheduleCard, skillCard, webhookCard, WebhookAddress, type FormContext } from "./routine-form-parts";
 import { promptSection, runSection, stopSection, whereSummary } from "./routine-form-run";
 
 export type Kind = "prompt" | "flow";
@@ -82,7 +82,8 @@ function StartStep({ context, kind, pickKind }: { context: FormContext; kind: Ki
       {form.trigger === "schedule" ? scheduleCard(context) : null}
       {form.trigger === "linear" ? linearCard(context) : null}
       {form.trigger === "webhook" ? webhookCard(context) : null}
-      <Problem text={problemFor("trigger", "schedule", "timezone", "workspace", "label", "state", "signingSecret")} />
+      {form.trigger === "skill" ? skillCard(context) : null}
+      <Problem text={problemFor("trigger", "schedule", "timezone", "workspace", "label", "state", "signingSecret", "skill")} />
     </>
   );
 }

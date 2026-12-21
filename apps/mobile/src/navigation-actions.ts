@@ -9,13 +9,13 @@ import { chatTitle } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
-import { useComposer, type MobilePendingChat, type Session } from "./session";
+import { type MobilePendingChat, type Session } from "./session";
 import { savedChatDefaults, savedChatPins, savedHosts } from "./hosts-native";
 import { newChatProjects, noProjectChoice, pickNewChatProject } from "./new-chat-project";
 import { useLinks } from "./use-links";
-import { endNamer, linkWorktree, linkedLabels, type LinkChat } from "./chat-links";
+import { endNamer, fleetLinkHosts, linkWorktree, linkedLabels, type LinkChat, type LinkComputer } from "./chat-links";
+import { fleetComputersOf, linksOf, readFleetComputers, refreshLinks } from "./links-store";
 import { linkWithChat, removeLinkFromChat } from "./link-actions";
-import { afterSend, selectedModel, sendOptions, turnTarget } from "./turn-options";
 import { shownChat } from "./chat-list-filter";
 import { runChatAction } from "./chat-actions";
 import { closeBeside, openBeside } from "./split-chats";
@@ -26,12 +26,10 @@ import { showChoiceSheet } from "./choice-store";
 import { clearArchiveNotice, showArchiveNotice } from "./archive";
 import { undoHistory } from "./undo-history";
 import type { UndoAction } from "@milagre/shared/undo-history";
-import { lastUserModel } from "@milagre/shared/agent-runs";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
 import { saveChatRowShow, useChatRowShow } from "./chat-row-store";
 import { allComputers, chatsHomePath } from "./all-computers";
 import type { HostView, ProjectCopy } from "./all-computers-store";
-import { SENT_FROM } from "./sent-from";
 import { type Destination, type HostBuild, type DoneMark } from "./navigation-build";
 import { type RowActions, type RowView } from "./navigation-row";
 
@@ -57,7 +55,6 @@ export type NavigationActionsContext = {
   worktreeForLinks: RowView["worktreeForLinks"];
   endNames: ReturnType<typeof endNamer>;
   builds: HostBuild[];
-  readComposer: () => ReturnType<typeof useComposer>;
   load: RowActions["load"];
   views: HostView[];
   addHostId: string | undefined;
@@ -143,31 +140,40 @@ function openActions(ctx: NavigationActionsContext) {
   return { navigateTo, enter };
 }
 
-function linkActions(ctx: NavigationActionsContext, open: ReturnType<typeof openActions>) {
-  const { setError, session, currentHostId, currentPath, copyOf, links, worktreeForLinks, endNames, builds, readComposer, load } = ctx;
-  const { navigateTo } = open;
-  function linkChatOf(projectPath: string, chat: AgentSession, messages?: Parameters<typeof chatTitle>[1]): LinkChat | undefined {
-    const copy = copyOf(currentHostId ?? "", projectPath);
+function linkActions(ctx: NavigationActionsContext) {
+  const { setError, session, currentHostId, currentPath, clientOf, copyOf, links, worktreeForLinks, endNames, builds } = ctx;
+  function registered(hostId: string, projectPath: string, worktreePath: string | undefined, remote?: LinkComputer): { id: string; name?: string } | undefined {
+    if (remote) return worktreePath ? linksOf(clientOf(hostId))?.projects.find((project) => project.path === projectPath) : undefined;
+    const target = worktreeForLinks(projectPath, worktreePath);
+    return target && { id: target.project_id, name: links.projectNameOf(target.project_id) };
+  }
+  function linkChatOf(
+    projectPath: string,
+    chat: AgentSession,
+    messages?: Parameters<typeof chatTitle>[1],
+    hostId = currentHostId ?? "",
+    remote?: LinkComputer,
+  ): LinkChat | undefined {
+    const copy = copyOf(hostId, projectPath);
     const worktree = copy && !copy.project.link ? copy.project.state.worktrees[chat.worktree_id] : undefined;
-    const target = worktreeForLinks(projectPath, worktree?.path);
-    if (!copy || !worktree || !target) return undefined;
+    const project = registered(hostId, projectPath, worktree?.path, remote);
+    if (!copy || !worktree || !project) return undefined;
     return {
       projectPath: copy.project.path,
-      projectName: links.projectNameOf(target.project_id) || copy.project.name || projectPath.split("/").at(-1) || "Project",
-      projectId: target.project_id,
+      projectName: project.name || copy.project.name || projectPath.split("/").at(-1) || "Project",
+      projectId: project.id,
       chatId: chat.id,
       title: chatTitle(chat, messages ?? (copy.project.state.messages || []).filter((message) => message.session_id === chat.id)),
       branch: worktree.name,
       worktreePath: worktree.path,
+      ...(remote ? { remote } : {}),
     };
   }
-  function linkChats() {
-    const build = builds.find((item) => item.hostId === currentHostId);
-    const paths = [
-      ...new Set([currentPath, ...(build?.projects.map((item) => item.path) ?? [])].filter((path): path is string => !!path && !isLinkScopeKey(path))),
-    ];
+  function hostChats(hostId: string, first: string | undefined, remote?: LinkComputer) {
+    const build = builds.find((item) => item.hostId === hostId);
+    const paths = [...new Set([first, ...(build?.projects.map((item) => item.path) ?? [])].filter((path): path is string => !!path && !isLinkScopeKey(path)))];
     return paths.flatMap((projectPath) => {
-      const copy = copyOf(currentHostId ?? "", projectPath);
+      const copy = copyOf(hostId, projectPath);
       if (!copy || copy.project.link) return [];
       const byChat = new Map<number, typeof copy.project.state.messages>();
       for (const message of copy.project.state.messages || []) {
@@ -178,34 +184,21 @@ function linkActions(ctx: NavigationActionsContext, open: ReturnType<typeof open
       return Object.values(copy.project.state.sessions)
         .filter((chat) => !chat.archived && shownChat(chat, copy.runs.runs[`${copy.project.path}#${chat.id}`], chatSummary(chat, byChat.get(chat.id)).count))
         .sort((a, b) => b.id - a.id)
-        .flatMap((chat) => linkChatOf(projectPath, chat, byChat.get(chat.id) ?? []) ?? []);
+        .flatMap((chat) => linkChatOf(projectPath, chat, byChat.get(chat.id) ?? [], hostId, remote) ?? []);
     });
   }
-  async function askChat(projectPath: string, chat: AgentSession, message: { body: string; prompt: string }) {
-    const copy = copyOf(currentHostId ?? "", projectPath);
-    const client = session.client;
-    const composer = readComposer();
-    if (!copy || !client) throw new Error("Connection lost. Reconnect to your computer.");
-    const key = `${copy.project.path}#${chat.id}`;
-    const preferences = composer.preferences[key] || composer.defaults;
-    const turn = turnTarget(composer.preferences[key], chat.provider, composer.defaults);
-    const model = selectedModel(turn.provider, turn.model || (!turn.picked ? lastUserModel(copy.project.state, chat.id) : ""), session.models);
-    await client.call("chat:send", [
-      {
-        projectPath: copy.project.path,
-        sessionId: chat.id,
-        worktreeId: chat.worktree_id,
-        ...message,
-        ...sendOptions(model, preferences),
-        sentFrom: SENT_FROM,
-      },
-    ]);
-    composer.setPreferences((current) => ({
-      ...current,
-      [key]: afterSend(current[key] || preferences, turn, chat.provider, model.id, !!copy.runs.runs[key]),
-    }));
-    session.expectActivity();
-    await load(client.url, projectPath).catch(() => {});
+  /** The current computer's Chats, then those of the phone's other computers it is paired with, which a Link reaches too. */
+  async function linkChats(client: Client) {
+    const known = fleetComputersOf(client);
+    const reading = readFleetComputers(client);
+    const fleet = fleetLinkHosts(known ?? (await reading), session.hosts, currentHostId);
+    await Promise.all(
+      fleet.map(({ hostId }) => {
+        const other = clientOf(hostId);
+        return other ? refreshLinks(other) : undefined;
+      }),
+    );
+    return [...hostChats(currentHostId ?? "", currentPath), ...fleet.flatMap(({ hostId, remote }) => hostChats(hostId, undefined, remote))];
   }
   function linkAction(projectPath: string, chat: AgentSession, action: "link-with" | "link-remove") {
     const client = session.client;
@@ -214,15 +207,15 @@ function linkActions(ctx: NavigationActionsContext, open: ReturnType<typeof open
     setError("");
     clearArchiveNotice();
     if (action === "link-with")
-      linkWithChat({
-        client,
-        links: links.links,
-        source,
-        chats: linkChats(),
-        send: (message) => askChat(projectPath, chat, message),
-        notify: showArchiveNotice,
-        onAsked: () => navigateTo(client.url, projectPath, chat.id),
-      });
+      void linkChats(client).then((chats) =>
+        linkWithChat({
+          client,
+          links: links.links,
+          source,
+          chats,
+          notify: showArchiveNotice,
+        }),
+      );
     else
       void removeLinkFromChat({
         client,
@@ -230,7 +223,7 @@ function linkActions(ctx: NavigationActionsContext, open: ReturnType<typeof open
         notify: showArchiveNotice,
       });
   }
-  return { linkChatOf, linkChats, askChat, linkAction };
+  return { linkAction };
 }
 
 type ActRow = { hostId: string; path: string; chat: AgentSession; home?: boolean; folded?: FoldedTabs };
@@ -569,7 +562,7 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
 export function useNavigationActions(ctx: NavigationActionsContext) {
   const opening = openActions(ctx);
   const project = projectActions(ctx, opening);
-  const current = { ...opening, ...chatActions(ctx, linkActions(ctx, opening)), ...project, ...newChatActions(ctx, opening, project) };
+  const current = { ...opening, ...chatActions(ctx, linkActions(ctx)), ...project, ...newChatActions(ctx, opening, project) };
   const { onNavigate, setChatsFolded, setDoneOpen, setSnoozedOpen, setSubchatOpen, load, registerHeader, reorderProjects } = ctx;
   const { enter, act, projectAction, startNewChat, startWithoutProject } = current;
   const latestActions = useRef<RowActions | null>(null);

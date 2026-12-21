@@ -10,6 +10,7 @@ import {
   flowProblems,
   flowRunText,
   insertStep,
+  stepsBefore,
   moveStep,
   newStep,
   newStepId,
@@ -208,6 +209,56 @@ test("runRows marks the path not taken and flowRunText reads the Run", () => {
   assert.equal(rows.find((row) => row.kind === "step" && row.step.id === "ask").status, "done");
   assert.equal(flowRunText({ flow }), "Waiting for you at Open pull request");
   assert.equal(flowRunText({ flow: { ...flow, status: "failed", state: { ...flow.state, pr: { status: "failed" } } } }), "Stopped at Open pull request");
+});
+
+test("a loop returns to an earlier step, and an unlimited one needs a step that waits", () => {
+  const work = {
+    id: "work",
+    name: "Work",
+    kind: "agent",
+    prompt: "Try",
+    chat: "run",
+    output: [{ name: "again", type: "yes-no" }],
+    retries: 0,
+    onInvalid: "stop",
+  };
+  const loop = { id: "again", name: "Loop", kind: "loop", to: "work", field: "work.again", test: "is", value: "true", max: 3 };
+  assert.deepEqual(flowProblems([work, loop], "schedule"), []);
+  assert.match(flowProblems([work, { ...loop, to: "later" }], "schedule")[0].message, /isn't before it/);
+  assert.deepEqual(flowProblems([work, { ...loop, max: null }], "schedule"), []);
+  const onlyIfs = [
+    { id: "check", name: "If", kind: "if", field: "trigger.time", test: "is-set", yes: [], otherwise: [] },
+    { id: "again", name: "Loop", kind: "loop", to: "check", field: "trigger.time", test: "is-set", max: null },
+  ];
+  assert.match(flowProblems(onlyIfs, "schedule")[0].message, /no limit/);
+  const comment = { id: "note", name: "Note", kind: "linear-comment", body: "Hi" };
+  const forever = { ...loop, to: "note", field: "trigger.issue.key", test: "is-set", max: null };
+  assert.match(flowProblems([comment, forever], "linear")[0].message, /no limit/);
+  const maybe = { id: "check", name: "If", kind: "if", field: "trigger.time", test: "is-set", yes: [work], otherwise: [] };
+  const past = { ...loop, to: "check", field: "trigger.time", test: "is-set", max: null };
+  assert.match(flowProblems([maybe, past], "schedule")[0].message, /no limit/);
+  assert.deepEqual(flowProblems([{ ...maybe, yes: [work, { ...loop, max: null }] }], "schedule"), []);
+  const otherPath = { ...maybe, otherwise: [{ ...past, id: "back" }] };
+  assert.match(flowProblems([otherPath], "schedule")[0].message, /no limit/);
+  const ask = { id: "ask", name: "Ask", kind: "ask", message: "Go on?", expiresInHours: 1 };
+  assert.deepEqual(flowProblems([{ ...maybe, otherwise: [ask] }, past], "schedule"), []);
+  const askAfterLoop = { ...maybe, yes: [{ ...past, id: "back" }, work], otherwise: [ask] };
+  assert.match(flowProblems([askAfterLoop], "schedule")[0].message, /no limit/);
+});
+
+test("a step's earlier steps leave out the other path of an If", () => {
+  const step = (id) => ({ id, name: id, kind: "ask" });
+  const split = { id: "split", name: "If", kind: "if", yes: [step("a")], otherwise: [step("b")] };
+  assert.deepEqual(
+    stepsBefore([step("first"), split], "b").map(({ id }) => id),
+    ["first", "split"],
+  );
+});
+
+test("a yes-no field matches yes and no as well as true and false", () => {
+  const test = (value, again) => testCondition({ field: "work.again", test: "is", value }, { work: { again } });
+  assert.deepEqual([test("yes", true), test("true", true), test("no", false), test("false", false)], [true, true, true, true]);
+  assert.deepEqual([test("yes", false), test("no", true)], [false, false]);
 });
 
 test("a step cannot overwrite the trigger namespace or read inherited object properties", () => {

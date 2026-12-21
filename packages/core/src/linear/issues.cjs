@@ -1,6 +1,8 @@
 const { isIssueKey, issueKeyInBranch } = require("./links.cjs");
 
 const ISSUE_TTL_MS = 60_000;
+const TODAY_PAGES_PER_READ = 32;
+const TODAY_RESUME_MS = 10 * 60_000;
 const TEAMS_TTL_MS = 10 * 60_000;
 const OFF = "Linear is off in Settings › Connections › Linear.";
 const DISCONNECTED = "Linear isn't connected.";
@@ -10,6 +12,21 @@ const NOT_CONNECTED_CODES = new Set(["not-connected", "revoked"]);
 const ASSIGNED = `query Assigned {
   viewer { assignedIssues(first: 50, orderBy: updatedAt, filter: { state: { type: { in: ["started", "unstarted"] } } }) { nodes { ${ISSUE_FIELDS} } } }
 }`;
+const TODAY_MEMBERS_PAGE = 250;
+const TODAY_CONFIRM_BATCH = 4;
+const assignments = (
+  first,
+  fields,
+  after = "$after",
+) => `assignedIssues(first: ${first}, after: ${after}, orderBy: updatedAt, filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }) {
+    nodes { ${fields} }
+    pageInfo { hasNextPage endCursor }
+  }`;
+const assignmentsQuery = (name, first, fields) => `query ${name}($after: String) {
+  viewer { email ${assignments(first, fields)} }
+}`;
+const TODAY = assignmentsQuery("Today", 50, "identifier title url priority state { name type color } project { name } team { name }");
+const TODAY_MEMBERS = assignmentsQuery("TodayMembers", TODAY_MEMBERS_PAGE, "url");
 const SEARCH = `query Search($q: String!) { searchIssues(term: $q, first: 25) { nodes { ${ISSUE_FIELDS} } } }`;
 const ONE = `query One($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`;
 const TEAMS = "query Teams { teams(first: 100) { nodes { key } } }";
@@ -67,10 +84,120 @@ function isNotFound(error) {
   return [error.message, extensions.type, extensions.code].some((text) => typeof text === "string" && /not[ _]?found/i.test(text));
 }
 
+function createTodayIssues(linear, now) {
+  const scans = new Map();
+
+  async function viewer(workspace, scan, query, variables) {
+    const data = await linear.query(workspace, query, variables);
+    const current = linear.workspaces().find((item) => item.id === workspace);
+    if (scans.get(workspace) !== scan || !current || current.viewer?.email !== scan.account || data.viewer.email !== scan.account)
+      throw new Error("The Linear account changed while loading Today.");
+    return data.viewer;
+  }
+
+  function nextCursor(pageInfo, cursors) {
+    if (!pageInfo.hasNextPage) return null;
+    const cursor = pageInfo.endCursor;
+    if (!cursor || cursors.has(cursor)) throw new Error("Linear didn't return the next page of issues.");
+    cursors.add(cursor);
+    return cursor;
+  }
+
+  async function confirmPages(workspace, scan, earlier, members) {
+    for (let start = 0; start < earlier.length; start += TODAY_CONFIRM_BATCH) {
+      const batch = earlier.slice(start, start + TODAY_CONFIRM_BATCH);
+      const variables = Object.fromEntries(batch.map(({ after }, i) => [`p${i}`, after]));
+      const params = Object.keys(variables)
+        .map((key) => `$${key}: String`)
+        .join(", ");
+      const fields = Object.keys(variables)
+        .map((key) => `${key}: ${assignments(TODAY_MEMBERS_PAGE, "url", "$" + key)}`)
+        .join("\n");
+      const current = await viewer(workspace, scan, `query TodayConfirm(${params}) { viewer { email ${fields} } }`, variables);
+      for (const [index, { next }] of batch.entries()) {
+        const { nodes, pageInfo } = current[`p${index}`];
+        if ((pageInfo.hasNextPage ? pageInfo.endCursor : null) !== next) return false;
+        for (const node of nodes) members.add(node.url);
+      }
+    }
+    return true;
+  }
+
+  async function reconcile(workspace, scan, remaining) {
+    const check = (scan.check ??= { pages: [], cursors: new Set(), after: null, finished: false });
+    const earlier = check.pages.slice();
+    const members = new Set();
+    while (!check.finished && remaining > 0) {
+      const { assignedIssues } = await viewer(workspace, scan, TODAY_MEMBERS, { after: check.after });
+      remaining--;
+      for (const node of assignedIssues.nodes) members.add(node.url);
+      const next = nextCursor(assignedIssues.pageInfo, check.cursors);
+      check.pages.push({ after: check.after, next });
+      check.after = next;
+      check.finished = !next;
+    }
+    if (!check.finished) return;
+    const needed = Math.ceil(earlier.length / TODAY_CONFIRM_BATCH);
+    if (needed > remaining) {
+      if (needed > TODAY_PAGES_PER_READ) scans.delete(workspace);
+      return;
+    }
+    if (!(await confirmPages(workspace, scan, earlier, members))) {
+      scans.delete(workspace);
+      return;
+    }
+    for (const url of scan.issues.keys()) if (!members.has(url)) scan.issues.delete(url);
+    scan.complete = members.size === scan.issues.size;
+    scan.check = null;
+    if (!scan.complete) scans.delete(workspace);
+  }
+
+  async function advance(workspace, scan) {
+    const resumed = scan.issues.size > 0 || scan.finished;
+    let remaining = TODAY_PAGES_PER_READ;
+    while (!scan.finished && remaining > 0) {
+      const { nodes, pageInfo } = (await viewer(workspace, scan, TODAY, { after: scan.after })).assignedIssues;
+      remaining--;
+      for (const node of nodes) {
+        const issue = toIssue(node);
+        if (issue) scan.issues.set(issue.url, { ...issue, workspace, projectName: node.project?.name || node.team?.name });
+      }
+      scan.after = nextCursor(pageInfo, scan.cursors);
+      scan.finished = !scan.after;
+    }
+    if (scan.finished && resumed) await reconcile(workspace, scan, remaining);
+    else scan.complete = scan.finished;
+    scan.at = now();
+    return { issues: [...scan.issues.values()], today: scan.complete };
+  }
+
+  return function read(workspace, account, fresh) {
+    let scan = scans.get(workspace);
+    if (scan?.account === account) {
+      if (scan.pending) return scan.pending;
+      if (scan.complete && !fresh && now() - scan.at < ISSUE_TTL_MS) return { issues: [...scan.issues.values()], today: true };
+    }
+    if (scan?.account !== account || scan.complete || now() - scan.at >= TODAY_RESUME_MS) {
+      scan = { account, issues: new Map(), cursors: new Set(), after: null, finished: false, complete: false };
+      scans.set(workspace, scan);
+    }
+    scan.pending = advance(workspace, scan)
+      .catch((error) => {
+        if (scans.get(workspace) === scan) scans.delete(workspace);
+        throw error;
+      })
+      .finally(() => {
+        scan.pending = null;
+      });
+    return scan.pending;
+  };
+}
+
 function createLinearIssues({ linear, now = Date.now }) {
   const cache = new Map();
   const teams = new Map();
   const assigned = new Map();
+  const todayIssues = createTodayIssues(linear, now);
 
   function unavailable() {
     if (!linear.enabled()) return { error: OFF, notConnected: true };
@@ -163,21 +290,26 @@ function createLinearIssues({ linear, now = Date.now }) {
     return null;
   }
 
-  async function list(query, { fresh = false, workspace } = {}) {
+  async function list(query, { fresh = false, workspace, today = false } = {}) {
     const unready = unavailable();
     if (unready) return unready;
     const connected = linear.workspaces();
     const chosen = connected.find((item) => item.id === String(workspace ?? "").toLowerCase()) ?? connected[0];
-    const named = { workspace: chosen.id, workspaces: connected.map((item) => ({ id: item.id, name: item.organization.name })) };
+    const named = {
+      workspace: chosen.id,
+      ...(today ? { today: true } : {}),
+      workspaces: connected.map((item) => ({ id: item.id, name: item.organization.name })),
+    };
     const text = typeof query === "string" ? query.trim() : "";
     try {
       if (!text) {
         const account = chosen.viewer?.email ?? "";
-        const hit = assigned.get(chosen.id);
+        if (today) return { ...named, ...(await todayIssues(chosen.id, account, fresh)) };
+        const key = chosen.id;
+        const hit = assigned.get(key);
         if (!fresh && hit?.account === account && now() - hit.at < ISSUE_TTL_MS) return { issues: hit.issues, ...named };
-        const data = await linear.query(chosen.id, ASSIGNED);
-        const issues = (data?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
-        assigned.set(chosen.id, { at: now(), account, issues });
+        const issues = ((await linear.query(chosen.id, ASSIGNED))?.viewer?.assignedIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node));
+        assigned.set(key, { at: now(), account, issues });
         return { issues, ...named };
       }
       const exact = isIssueKey(text) ? await fetchOne(chosen.id, text.toUpperCase()) : null;
@@ -185,7 +317,8 @@ function createLinearIssues({ linear, now = Date.now }) {
       const matches = (data?.searchIssues?.nodes ?? []).map((node) => fromWorkspace(chosen.id, node)).filter((issue) => issue && issue.key !== exact?.key);
       return { issues: exact ? [exact, ...matches] : matches, ...named };
     } catch (error) {
-      return { error: error.message, ...(NOT_CONNECTED_CODES.has(error.code) ? { notConnected: true, ...named } : {}) };
+      if (NOT_CONNECTED_CODES.has(error.code)) return { error: error.message, notConnected: true, ...named };
+      return { error: error.message, ...(today ? named : {}) };
     }
   }
 

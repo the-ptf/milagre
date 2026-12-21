@@ -129,10 +129,28 @@ test("hides unavailable providers and labels segments for screen readers", () =>
     visibleProviders({ providers: [claude(), codexMissing] }).map((item) => item.provider),
     ["claude"],
   );
-  assert.equal(usageLabel(claude()), "Claude usage: Session 73% used, Weekly 61% used");
+  assert.equal(usageLabel(claude()), "Claude usage: Session 73% used, Weekly 61% used, Fable 66% used");
   assert.equal(usageLabel(claude({ status: "error", windows: [] })), "Claude usage unavailable");
-  assert.equal(usageLabel(claude({ status: "error", message: "Couldn't reach Claude." })), "Claude usage, last known: Session 73% used, Weekly 61% used");
-  assert.equal(usageLabel(claude(), "remaining"), "Claude usage: Session 27% left, Weekly 39% left");
+  assert.equal(
+    usageLabel(claude({ status: "error", message: "Couldn't reach Claude." })),
+    "Claude usage, last known: Session 73% used, Weekly 61% used, Fable 66% used",
+  );
+  assert.equal(usageLabel(claude(), "remaining"), "Claude usage: Session 27% left, Weekly 39% left, Fable 34% left");
+  const antigravity: ProviderUsage = {
+    provider: "antigravity",
+    status: "ok",
+    updatedAt: at(0),
+    windows: [
+      { id: "gemini:5h", label: "Gemini 5-hour", shortLabel: "5h", usedPercent: 10, resetsAt: at(5 * HOUR) },
+      { id: "gemini:weekly", label: "Gemini weekly", shortLabel: "wk", usedPercent: 20, resetsAt: at(7 * DAY) },
+      { id: "antigravity:claude-and-gpt:5h", label: "Claude and GPT 5-hour", shortLabel: "5h", usedPercent: 30, resetsAt: null },
+      { id: "antigravity:claude-and-gpt:weekly", label: "Claude and GPT weekly", shortLabel: "wk", usedPercent: 40, resetsAt: null },
+    ],
+  };
+  assert.equal(
+    usageLabel(antigravity),
+    "Antigravity usage: Gemini 5-hour 10% used, Gemini weekly 20% used, Claude and GPT 5-hour 30% used, Claude and GPT weekly 40% used",
+  );
 });
 
 test("the sidebar shows a provider only when it has numbers", () => {

@@ -15,7 +15,6 @@ use crate::ui::button::{IconButton, IconSide};
 use crate::ui::dot;
 
 use super::list::Grouping;
-use super::state::RowStyle;
 
 pub const FILTERS_MENU: &str = "sidebar/filters-menu";
 /// The Filters dot (`top-1 right-1 size-1.5`) inside its 32 point button.
@@ -43,7 +42,7 @@ impl State {
         self.sidebar.filters = None;
     }
 
-    /// Settings › Chat list: One list or Grouped by Project.
+    /// Settings › Chat list: List or By Project.
     pub fn sidebar_set_grouping(&mut self, grouping: Grouping) {
         self.sidebar.prefs.grouping = grouping;
         self.sidebar.rewind = true;
@@ -53,13 +52,6 @@ impl State {
     pub fn sidebar_set_order(&mut self, order: ChatOrder) {
         self.sidebar.prefs.order = order;
         self.sidebar.rewind = true;
-        self.sidebar.refresh();
-    }
-
-    /// Settings › Appearance › Sidebar rows.
-    pub fn sidebar_set_style(&mut self, style: RowStyle) {
-        self.sidebar.style = style;
-        self.sidebar.prefs.all_folded = style == RowStyle::TitleFirst;
         self.sidebar.refresh();
     }
 

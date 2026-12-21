@@ -30,11 +30,13 @@ export function TodayActionButton({
   primary,
   onAnswer,
   onOpenTask,
+  onOpen,
 }: {
   action: Action;
   primary: boolean;
   onAnswer: (taskId: string) => void;
   onOpenTask: (taskId: string) => void;
+  onOpen: () => void;
 }) {
   const [stage, setStage] = useState<Stage>("idle");
   const fail = (message: string) => (error: Error) => {
@@ -54,13 +56,9 @@ export function TodayActionButton({
       case "open-task":
         return onOpenTask(action.taskId);
       case "open-pr":
-        window.open(action.url, "_blank", "noopener,noreferrer");
-        return;
+        return onOpen();
       case "merge":
-        if (!action.cwd) {
-          window.open(action.url, "_blank", "noopener,noreferrer");
-          return;
-        }
+        if (!action.cwd) return onOpen();
         if (stage === "idle") return setStage("confirm");
         return run(merge(action), `Couldn't merge #${action.number}`, "done");
       case "start":

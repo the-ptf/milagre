@@ -12,6 +12,7 @@
 //!   sign-in session; [`Session`] keeps one per computer.
 
 pub mod address;
+pub mod comments;
 pub mod feed;
 pub mod listed;
 pub mod model;
@@ -62,6 +63,8 @@ pub struct BrowserState {
     proxy_reads: HashMap<String, Read<u16>>,
     /// The host reads behind [`Self::feeds`] and the asks taken.
     listing: listed::Listing,
+    /// Comments on the pages: drafts, sent ones and what runs in the shown page.
+    pub comments: comments::Comments,
     /// Maximize browser.
     pub expanded: bool,
     /// The page a Workspace tab shows over or beside the Chat: the card drops its own tab row.
@@ -364,13 +367,6 @@ impl State {
         self.browser.tabs.navigate(&key, &tab.id, &tab.url);
     }
 
-    /// Open in your default browser.
-    pub fn browser_open_external(&mut self, tx: &mut Tx) {
-        if let Some(url) = self.browser_tab().filter(|tab| !tab.blank()).map(|tab| tab.url.clone()) {
-            drop(tx.open_url(&url));
-        }
-    }
-
     /// `browser.reopenTab`: the last tab closed in the open Chat's panel.
     pub fn browser_reopen_closed(&mut self) -> bool {
         let Some(key) = self.browser_key() else { return false };
@@ -519,6 +515,7 @@ fn apply(s: &mut State, event: PageEvent, tx: &mut Tx) {
             }
         }
         PageEvent::External { url } => drop(tx.open_url(&url)),
+        PageEvent::Cdp { id, token, result } => comments::answered(s, &id, token, result),
     }
 }
 
@@ -589,6 +586,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= sync_address(s, tx);
+    changed |= comments::poll(s);
     flush(s);
     s.browser.tabs.save();
     let loading = s.browser.recent.iter().any(|id| s.browser.tab(id).is_some_and(|(_, tab)| tab.loading));

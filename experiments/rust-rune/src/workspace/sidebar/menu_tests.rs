@@ -1,7 +1,7 @@
 use rune::{Key, PathAction};
 
 use super::menu::{Line, MenuAction, MenuContext, lines};
-use super::tests::{CHILD, PINNED, PLAIN, REMOTE, Run, cmd, plain};
+use super::tests::{CHILD, PARENT, PINNED, PLAIN, REMOTE, Run, cmd, plain};
 use crate::data::{ChatPatch, HostWrite};
 
 fn actions(lines: &[Line]) -> Vec<String> {
@@ -109,6 +109,7 @@ fn reload_sends_its_write() {
 fn detach_takes_a_subchat_out_of_its_family() {
     let mut run = Run::new();
     run.apart(CHILD);
+    run.grouped_around(PARENT);
     run.open_menu(CHILD);
     run.press("menu/detach");
     assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: CHILD.into(), patch: ChatPatch::Detach }));
@@ -212,4 +213,12 @@ fn every_action_has_a_key() {
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
     assert_eq!(ids[12], "menu/editor-1");
+}
+
+#[test]
+fn a_links_chat_offers_delete_before_it_is_done() {
+    let plain = lines(&MenuContext::default(), None);
+    assert!(!plain.iter().any(|line| matches!(line, Line::Item { action: MenuAction::Delete, .. })));
+    let early = lines(&MenuContext { delete_early: true, ..MenuContext::default() }, None);
+    assert!(early.iter().any(|line| matches!(line, Line::Item { action: MenuAction::Delete, .. })));
 }

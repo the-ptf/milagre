@@ -154,3 +154,22 @@ fn compact_window_choices_keep_the_current_value() {
     assert_eq!(choices[3], Some(450_000));
     assert_eq!(compact_window_choices(Some(400_000)).len(), 6);
 }
+
+#[test]
+fn the_default_model_names_the_effort_a_new_chat_runs_at() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, _| s.settings_change(|store| store.default_model_id = "claude-opus-5-5".into()));
+    rt.frame(0.0);
+    assert!(tree(&rt).contains("Default model: Opus 5.5 \u{b7} High"), "{}", tree(&rt));
+    rt.update(|s, _| s.settings_change(|store| store.default_model_id = "claude-haiku-4-5".into()));
+    rt.frame(0.0);
+    assert!(tree(&rt).contains("Default model: Haiku 4.5\""), "a model without effort levels shows none");
+    rt.update(|s, _| {
+        s.settings_change(|store| store.default_model_id = "claude-opus-5-5".into());
+        s.composer_open_new_chat();
+        s.composer.effort = Some("low");
+    });
+    rt.frame(0.0);
+    assert!(tree(&rt).contains("Default model: Opus 5.5 \u{b7} Low"), "the new-Chat tray's own effort");
+}

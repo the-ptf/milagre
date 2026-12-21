@@ -331,9 +331,11 @@ pub fn quick_settings(store: &SettingsStore) -> Vec<Item> {
             change(move |s| s.appearance.provider_icons = value.into()),
         ));
     }
-    for (value, label, words) in
-        [("created", "Newest Chat first", "sidebar sort created date"), ("recent", "Latest message first", "sidebar sort recent activity")]
-    {
+    for (value, label, words) in [
+        ("created", "Newest Chat first", "sidebar sort created date"),
+        ("recent", "Latest message first", "sidebar sort recent activity"),
+        ("free", "Free", "sidebar sort manual drag drop arrange custom"),
+    ] {
         items.push(choice(
             format!("setting:chatOrder:{value}"),
             format!("Chat order: {label}"),

@@ -6,7 +6,7 @@ use rune::{El, HasPopup, Key, KeyEvent, Tx, col, el, row, text};
 use rune_kit::scrim_tx;
 use rune_kit::{Placement, popover};
 
-use super::types::{Connection, Device, Kind, Platform, SimlockModel};
+use super::types::{Device, Kind, Platform, SimlockModel};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::devices::model::this_computer;
@@ -23,7 +23,6 @@ use crate::workspace::{CHROME_HEIGHT, GUTTER};
 pub const PILL: &str = "pills/simulators";
 const POPOVER_WIDTH: f32 = 390.0;
 const POPOVER_HEIGHT: f32 = 650.0;
-const HEADER_HEIGHT: f32 = 48.0;
 const POPOVER_GAP: f32 = 8.0;
 
 /// `KIND_ICONS`.
@@ -72,22 +71,13 @@ pub fn pill_label(s: &State) -> String {
     format!("Simulators {}", s.simulator.attached())
 }
 
-fn list_header(s: &State, look: Look) -> El {
+fn list_header(look: Look) -> El {
     let t = look.t;
-    let attaching = s.simulator.attaching;
-    let lead = if attaching {
-        IconButton::new("simulator/back", &icons::ARROW_LEFT_01, "Back to devices")
-            .size(IconSide::S24)
-            .on_press(|s: &mut State, _| super::set_attaching(s, false))
-            .build(look)
-    } else {
-        icons::glyph(&icons::SMARTPHONE, IconSize::S16, t.ink)
-    };
-    let (title, subtitle) = if attaching {
-        ("Attach simulator", format!("Other devices on {}", this_computer()))
-    } else {
-        ("Simulators", "This Chat".to_owned())
-    };
+    let lead = IconButton::new("simulator/back", &icons::ARROW_LEFT_01, "Back to devices")
+        .size(IconSide::S24)
+        .on_press(|s: &mut State, _| super::set_attaching(s, false))
+        .build(look);
+    let (title, subtitle) = ("Attach simulator", format!("Other devices on {}", this_computer()));
     row()
         .key("simulator/list-header")
         .w_full()
@@ -277,6 +267,9 @@ fn list_body(s: &State, look: Look) -> El {
 
 /// The popover over the pill: the attached devices, or the others to attach. A device chosen docks beside the Chat.
 pub fn overlays(s: &State, look: Look, layer: &mut Layer) {
+    if s.simulator.picker && s.simulator.docked() {
+        picker(s, look, layer);
+    }
     if !s.simulator.opened || s.simulator.docked() {
         return;
     }
@@ -293,31 +286,21 @@ pub fn overlays(s: &State, look: Look, layer: &mut Layer) {
         .clip_rounded(RADIUS_CARD)
         .on_escape(|s: &mut State, _: &mut Tx| super::close(s))
         .focus_return(PILL)
-        .child(list_header(s, look))
+        .children(s.simulator.attaching.then(|| list_header(look)))
         .child(
             col()
                 .key("simulator/list-scroll")
                 .w_full()
                 .min_h(0.0)
-                .max_h(POPOVER_HEIGHT - HEADER_HEIGHT)
+                .max_h(POPOVER_HEIGHT)
                 .scroll(rune::ScrollSpec::default())
                 .child(list_body(s, look)),
         );
     layer.push(popover::anchored(&overlay_kit(look), with_shadows(surface, shadow_raised(t)), PILL, Placement::TopEnd, POPOVER_GAP));
 }
 
-fn connection(s: &State) -> Connection {
-    s.simulator.viewer.as_ref().map_or(Connection::Connecting, |v| v.connection)
-}
-
 fn docked_header(s: &State, look: Look, device: &Device) -> El {
     let t = look.t;
-    let state = connection(s);
-    let dot = match state {
-        Connection::Live => t.green,
-        Connection::Error => t.red,
-        _ => t.ink4,
-    };
     let leased = if device.leased() { " · Leased from Simlock" } else { "" };
     let name = row()
         .key("simulator/choose")
@@ -331,8 +314,10 @@ fn docked_header(s: &State, look: Look, device: &Device) -> El {
         .no_window_drag()
         .role("button")
         .label(format!("{}, choose simulator", device.name))
+        .has_popup(HasPopup::Menu)
+        .expanded(s.simulator.picker)
         .focusable(true)
-        .on_press(super::choose)
+        .on_press(|s: &mut State| s.simulator.picker = !s.simulator.picker)
         .child(text(device.name.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate().min_w(0.0))
         .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
     let runtime = row()
@@ -361,14 +346,7 @@ fn docked_header(s: &State, look: Look, device: &Device) -> El {
         .gap(12.0)
         .items_center()
         .child(col().grow(1.0).min_w(0.0).items_start().child(name).child(runtime))
-        .child(
-            row()
-                .key("simulator/connection")
-                .gap(6.0)
-                .items_center()
-                .child(crate::ui::dot(dot, 6.0))
-                .child(text(state.label()).font(font(look, TEXT_11)).color(t.ink2).nowrap()),
-        )
+        .children(super::comments::view::controls(s, look))
         .child(focus)
         .child(close_button(look, IconSide::S32))
 }
@@ -425,4 +403,88 @@ pub fn escape(s: &mut State, key: &KeyEvent) -> bool {
         return true;
     }
     false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picker_row(
+    look: Look,
+    key: String,
+    label: String,
+    lead: Option<El>,
+    trailing: Option<String>,
+    enabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let t = look.t;
+    let base = row()
+        .key(key)
+        .w_full()
+        .h(32.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
+        .role("menuitem")
+        .label(label.clone())
+        .children(lead)
+        .child(text(label).font(font(look, TEXT_13)).color(t.ink).truncate().grow(1.0).min_w(0.0))
+        .children(trailing.map(|words| text(words).font(font(look, TEXT_11)).color(t.ink3).nowrap()));
+    if enabled { base.hover(t.hover2).press_now(t.hover2).focusable(true).on_press(press) } else { base.disabled(true).opacity(0.6) }
+}
+
+/// `DevicePicker`: the attached devices (the chosen one checked, a stopped one disabled), All simulators and Attach
+/// simulator.
+fn picker(s: &State, look: Look, layer: &mut Layer) {
+    let t = look.t;
+    let selected = s.simulator.selected.as_ref().map(|device| device.id.clone());
+    let mut menu = col().key("simulator/picker").role("menu").label("Choose simulator").w(260.0).padding(4.0);
+    for device in &s.simulator.list.attached {
+        let live = s.simulator.list.running(&device.id);
+        let checked = selected.as_deref() == Some(device.id.as_str());
+        let lead = row().size(16.0, 16.0).center().child(icons::glyph(
+            if checked { &icons::TICK_02 } else { kind_icon(device.kind()) },
+            IconSize::S14,
+            t.ink,
+        ));
+        let trailing = if live { device.runtime_label() } else { "Stopped".to_owned() };
+        let picked = device.clone();
+        menu = menu.child(
+            picker_row(
+                look,
+                format!("simulator/picker/{}", device.id),
+                device.name.clone(),
+                Some(lead),
+                Some(trailing),
+                live,
+                move |s: &mut State| {
+                    s.simulator.picker = false;
+                    if s.simulator.selected.as_ref().map(|device| &device.id) != Some(&picked.id) {
+                        super::pick(s, picked.clone());
+                    }
+                },
+            )
+            .checked(checked),
+        );
+    }
+    menu = menu
+        .child(el().key("simulator/picker/rule").w_full().h(1.0).my(4.0).fill(t.line))
+        .child(picker_row(look, "simulator/picker/all".into(), "All simulators".into(), None, None, true, |s: &mut State| {
+            s.simulator.picker = false;
+            super::choose(s);
+        }))
+        .child(picker_row(look, "simulator/picker/attach".into(), "Attach simulator".into(), None, None, true, |s: &mut State| {
+            s.simulator.picker = false;
+            super::choose(s);
+            super::set_attaching(s, true);
+        }));
+    layer.push(scrim_tx("simulator/picker-scrim", |s: &mut State, _: &mut Tx| s.simulator.picker = false));
+    let surface = menu.fill(t.surface).radius(RADIUS_CARD).on_escape(|s: &mut State, _: &mut Tx| s.simulator.picker = false);
+    layer.push(popover::anchored(
+        &overlay_kit(look),
+        with_shadows(surface, shadow_raised(t)),
+        "simulator/choose",
+        Placement::BottomStart,
+        4.0,
+    ));
 }

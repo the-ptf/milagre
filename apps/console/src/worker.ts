@@ -19,6 +19,7 @@ interface Env {
   GITHUB_REPOSITORY: string;
   GITHUB_TOKEN: string;
   LOAD_CLIENT_ID: string;
+  LOAD_CLIENT_SECRET?: string;
   PUBLIC_ORIGIN: string;
 }
 
@@ -39,6 +40,8 @@ export class Console extends DurableObject<Env> {
     const check = accessCheck({ issuer: env.ACCESS_ISSUER, audience: env.ACCESS_AUDIENCE, loadClientId: env.LOAD_CLIENT_ID });
     this.answer = consoleService({
       origin: env.PUBLIC_ORIGIN,
+      repository: env.GITHUB_REPOSITORY,
+      loadToken: env.LOAD_CLIENT_SECRET ? { clientId: env.LOAD_CLIENT_ID, clientSecret: env.LOAD_CLIENT_SECRET } : null,
       identify: async (request) => (isLocal(request, env) ? { kind: "person" } : check(request)),
       github: github(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN),
       load: loadStore({ run: (query, ...values) => state.storage.sql.exec<Record<string, string | number | null>>(query, ...values).toArray() }),

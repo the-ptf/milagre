@@ -26,7 +26,7 @@ async function main() {
     const env = { ...process.env, MILAGRE_DATA_DIR: path.join(temp, "profile"), NODE_PATH: "" };
     const run = (args) => exec(bin, args, { cwd: temp, env, shell: process.platform === "win32" });
     const metadata = require("../apps/daemon/package.json");
-    assert.equal((await run(["--version"])).stdout.trim(), metadata.cliVersion ?? metadata.version);
+    assert.equal((await run(["--version"])).stdout.trim(), metadata.version);
     assert.match((await run(["--help"])).stdout, /milagre serve/);
     assert.equal((await run(["help"])).stdout, (await run(["--help"])).stdout);
     assert.match((await run(["help", "serve"])).stdout, /--no-pair/);

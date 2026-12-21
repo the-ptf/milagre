@@ -12,6 +12,7 @@ use crate::logic::prs::action::pr_action;
 use crate::logic::prs::blockers::Blocker;
 use crate::workspace::model::TranscriptItem;
 
+use super::signoff::{keep_range, shown_answer, signed_off_answer};
 use super::summary::activity_summary;
 
 /// One entry of a fold, in order: the next step, or text the agent wrote between steps.
@@ -106,7 +107,7 @@ pub enum Card {
     /// A design or HTML page the agent showed.
     Artifact { id: String, title: String, format: String, version: u64, group: Option<String> },
     /// A reply the plan's usage limit stopped.
-    Limit { provider: Provider },
+    Limit { provider: Provider, resets_at: Option<String>, notice: String },
     /// The last thinking of a finished reply, when no text came after it (`unspokenThought`).
     Thought(String),
     /// "Turn stopped" under a reply the user stopped.
@@ -293,6 +294,8 @@ pub struct ReplyActivity {
     pub before: (Vec<ChatStep>, Vec<FoldEntry>),
     pub after: (Vec<ChatStep>, Vec<FoldEntry>),
     pub answer: String,
+    /// A finished reply's substantial answer that a short sign-off followed, shown above the answer instead of folded.
+    pub kept: String,
 }
 
 fn entries_of(parts: &[Part]) -> (Vec<ChatStep>, Vec<FoldEntry>) {
@@ -309,23 +312,40 @@ fn entries_of(parts: &[Part]) -> (Vec<ChatStep>, Vec<FoldEntry>) {
     (steps, entries)
 }
 
-/// `replyActivity`.
-pub fn reply_activity(body: &str, all: &[ChatStep]) -> ReplyActivity {
+/// `replyActivity`: `settled` is a finished reply, which keeps the answer a short sign-off followed.
+pub fn reply_activity(body: &str, all: &[ChatStep], settled: bool) -> ReplyActivity {
     let setup = all.iter().filter(|step| step.kind == Some(StepKind::Setup)).cloned().collect();
     let tools: Vec<ChatStep> =
         all.iter().filter(|step| !matches!(step.kind, Some(StepKind::Setup | StepKind::Image)) && !artifact_card(step)).cloned().collect();
-    let parts = reply_parts(body, &tools);
+    let mut parts = reply_parts(body, &tools);
+    let kept_at = if settled {
+        let with_cards: Vec<ChatStep> = all.iter().filter(|step| step.kind != Some(StepKind::Setup)).cloned().collect();
+        let sign_off = parts.iter().rposition(|part| matches!(part, Part::Text(_)));
+        let range = signed_off_answer(body, &reply_parts(body, &with_cards), sign_off.map(|ix| &parts[ix]));
+        range.and_then(|range| keep_range(body, &mut parts, range))
+    } else {
+        None
+    };
     let answer_ix = parts.iter().rposition(|part| matches!(part, Part::Text(_)));
-    let answer = answer_ix.and_then(|ix| match &parts[ix] {
-        Part::Text(text) => Some(text.clone()),
-        Part::Steps(_) => None,
-    });
-    match (answer_ix, answer) {
-        (Some(ix), Some(answer)) if !answer.trim().is_empty() => {
-            ReplyActivity { setup, before: entries_of(&parts[..ix]), after: entries_of(&parts[ix + 1..]), answer }
-        }
-        _ => ReplyActivity { setup, before: entries_of(&parts), after: (Vec::new(), Vec::new()), answer: String::new() },
+    let text_at = |ix: usize| match &parts[ix] {
+        Part::Text(text) => text.clone(),
+        Part::Steps(_) => String::new(),
+    };
+    let answer = answer_ix.map(text_at).unwrap_or_default();
+    if answer.trim().is_empty() {
+        return ReplyActivity {
+            setup,
+            before: entries_of(&parts),
+            after: (Vec::new(), Vec::new()),
+            answer: String::new(),
+            kept: String::new(),
+        };
     }
+    let ix = answer_ix.unwrap_or_default();
+    let kept = kept_at.map(text_at).unwrap_or_default();
+    let without_kept: Vec<Part> =
+        parts[..ix].iter().enumerate().filter(|(at, _)| Some(*at) != kept_at).map(|(_, part)| part.clone()).collect();
+    ReplyActivity { setup, before: entries_of(&without_kept), after: entries_of(&parts[ix + 1..]), answer, kept }
 }
 
 /// `unspokenThought`: the last thinking, when no text came after it.
@@ -364,6 +384,13 @@ pub struct ReplySource<'a> {
     pub steps: &'a [ChatStep],
     pub credits: Option<f64>,
     pub failed: bool,
+    pub settled: bool,
+}
+
+/// What a reply the usage limit stopped shows besides its card (`limitReply`).
+pub fn limit_of(message: &ChatMessage) -> Option<crate::logic::usage::limit::LimitReply> {
+    let ChatContext::Limit { notice, .. } = message.context.as_ref()? else { return None };
+    Some(crate::logic::usage::limit::limit_reply(&message.body, notice.as_deref(), !message.steps.is_empty()))
 }
 
 fn reply(rows: &mut Rows, message: &ChatMessage) {
@@ -373,12 +400,15 @@ fn reply(rows: &mut Rows, message: &ChatMessage) {
         return;
     }
     let failed = message.outcome == Some(Outcome::Failed) && message.context.is_none() && message.steps.is_empty();
-    reply_rows(rows, &ReplySource { id: &id, body: &message.body, steps: &message.steps, credits: message.credits, failed }, None);
+    let limit = limit_of(message);
+    let body = limit.as_ref().map_or(&*message.body, |limit| limit.reply.as_str());
+    reply_rows(rows, &ReplySource { id: &id, body, steps: &message.steps, credits: message.credits, failed, settled: true }, None);
     if message.outcome == Some(Outcome::Cancelled) {
         rows.card(format!("{id}.x"), Card::Stopped);
     }
-    if let Some(ChatContext::Limit { provider, .. }) = &message.context {
-        rows.card(format!("{id}.l"), Card::Limit { provider: *provider });
+    if let Some(ChatContext::Limit { provider, resets_at, .. }) = &message.context {
+        let notice = limit.map(|limit| limit.notice).unwrap_or_default();
+        rows.card(format!("{id}.l"), Card::Limit { provider: *provider, resets_at: resets_at.as_deref().map(str::to_owned), notice });
     }
 }
 
@@ -386,8 +416,8 @@ fn reply(rows: &mut Rows, message: &ChatMessage) {
 /// activity after it and an unspoken thought. While the turn runs, the loader can hold the live calls and the thought
 /// waits for the turn to end or ask.
 fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
-    let ReplySource { id, body, steps, credits, failed } = *source;
-    let activity = reply_activity(body, steps);
+    let ReplySource { id, body, steps, credits, failed, settled } = *source;
+    let activity = reply_activity(body, steps, settled);
     for step in &activity.setup {
         rows.fold(format!("{id}.s{}", step.id), Fold::new(vec![step.clone()], None));
     }
@@ -411,7 +441,7 @@ fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
         rows.card(format!("{id}.m{n}"), card);
     }
     if answered {
-        rows.push(id.to_owned(), TranscriptItem::Assistant(activity.answer.clone()));
+        rows.push(id.to_owned(), TranscriptItem::Assistant(shown_answer(&activity.kept, &activity.answer)));
     } else if failed {
         rows.push(id.to_owned(), TranscriptItem::Assistant("_The turn failed._".into()));
     }
@@ -427,7 +457,7 @@ fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
 
 /// `liveActivity`: the calls the reply is running now, the steps after its last text while no text followed them.
 pub fn live_activity(body: &str, steps: &[ChatStep]) -> Vec<ChatStep> {
-    let activity = reply_activity(body, steps);
+    let activity = reply_activity(body, steps, false);
     if activity.answer.trim().is_empty() { activity.before.0 } else { activity.after.0 }
 }
 
@@ -442,7 +472,7 @@ pub fn loader_activity(body: &str, steps: &[ChatStep], waited: &BTreeSet<String>
 pub fn live_rows(run: &AgentRun, waited: &BTreeSet<String>, asking: bool) -> (Vec<TranscriptItem>, Vec<String>, Vec<ChatStep>) {
     let loader = if asking { Vec::new() } else { loader_activity(&run.text, &run.steps, waited) };
     let mut rows = Rows { items: Vec::new(), keys: Vec::new() };
-    let source = ReplySource { id: "live", body: &run.text, steps: &run.steps, credits: None, failed: false };
+    let source = ReplySource { id: "live", body: &run.text, steps: &run.steps, credits: None, failed: false, settled: false };
     reply_rows(&mut rows, &source, Some(Live { asking, holds: !loader.is_empty() }));
     (rows.items, rows.keys, loader)
 }

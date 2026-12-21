@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import { Findable } from "./settings-find";
-import { DIFF_PAIRS, MOTION_SPEEDS, PHONE_CODE_SIZES, PHONE_TEXT_SIZES, PROVIDER_ICON_STYLES } from "@milagre/shared/appearance";
+import { COMPOSER_STYLES, DIFF_PAIRS, MOTION_SPEEDS, PHONE_CODE_SIZES, PHONE_TEXT_SIZES, PROVIDER_ICON_STYLES } from "@milagre/shared/appearance";
 import { DEFAULT_THEME_ID, seedsFrom, themes, themeSwatch, type ThemeChoice, type ThemeGroup } from "@milagre/shared/themes";
 import { AppIconSection } from "./app-icon-section";
 import { CustomThemeSection } from "./custom-theme-section";
@@ -21,6 +21,7 @@ const CODE_SIZES = asOptions(PHONE_CODE_SIZES);
 const DIFF_COLORS = asOptions(DIFF_PAIRS);
 const MOTIONS = asOptions(MOTION_SPEEDS);
 const PROVIDER_ICONS = asOptions(PROVIDER_ICON_STYLES);
+const COMPOSERS = asOptions(COMPOSER_STYLES);
 
 function Choice({
   label,
@@ -139,6 +140,13 @@ export function AppearanceSection() {
             value={settings.textSize}
             options={TEXT_SIZES}
             onChange={(textSize) => set({ textSize: textSize as typeof settings.textSize })}
+          />
+          <Choice
+            label="Composer"
+            detail="Compact keeps the prompt on one row until it wraps."
+            value={settings.composer}
+            options={COMPOSERS}
+            onChange={(composer) => set({ composer: composer as typeof settings.composer })}
           />
           <Choice
             label="Code size"

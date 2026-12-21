@@ -99,12 +99,34 @@ pub fn send_after_uploads(
     method: &'static str,
     build: impl FnOnce(&OutgoingMessage) -> Value + Send + 'static,
 ) -> DataFuture<Value> {
+    send_to_task_after_uploads(commands, owner, None, message, method, build)
+}
+
+/// `chat:task-target` before a task Chat's attachments go up (`deliverOutbox`'s `checkTask`): the Chat must still be
+/// the task's current one. `task` is the Chat's session id and its task.
+pub const TASK_UNCONFIRMED: &str = "Angelo hasn't confirmed this as the task's current Chat. Your reply is still saved.";
+
+/// [`send_after_uploads`] to a Chat that runs an Angelo task, which is checked before anything is uploaded.
+pub fn send_to_task_after_uploads(
+    commands: &Calls,
+    owner: &str,
+    task: Option<(u64, String)>,
+    message: OutgoingMessage,
+    method: &'static str,
+    build: impl FnOnce(&OutgoingMessage) -> Value + Send + 'static,
+) -> DataFuture<Value> {
     let computer = computer_of_key(owner).to_owned();
     if !needed(owner, &message) {
         return worded(commands.send(WRITES, &computer, method, build(&message)), NOT_SENT);
     }
     let (commands, owner) = (commands.clone(), owner.to_owned());
     started(Box::pin(async move {
+        if let Some((session, task)) = task {
+            let confirmed = commands.request(WRITES, &computer, "chat:task-target", json!([owner, session, task])).await;
+            if !matches!(confirmed, Ok(Value::Bool(true))) {
+                anyhow::bail!(TASK_UNCONFIRMED);
+            }
+        }
         let message = prepare(&commands, &owner, message).await.map_err(|error| failed(NOT_UPLOADED, &error))?;
         commands.request(WRITES, &computer, method, build(&message)).await.map_err(|error| failed(NOT_SENT, &error))
     }))

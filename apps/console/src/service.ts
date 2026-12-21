@@ -3,8 +3,15 @@ import { GitHubError, type GitHub, type Job, type Run } from "./github.ts";
 import { parseLoadReport, type ComputerLoad, type LoadRange, type LoadStore } from "./load.ts";
 import type { Updates } from "./updates.ts";
 
+interface LoadToken {
+  clientId: string;
+  clientSecret: string;
+}
+
 export interface ServiceParts {
   origin: string;
+  repository: string;
+  loadToken: LoadToken | null;
   identify: (request: Request) => Promise<Caller | null>;
   github: GitHub;
   load: LoadStore;
@@ -15,8 +22,7 @@ export interface ServiceParts {
 
 const RUNS_FRESH = 20_000;
 const BUILDS_FRESH = 60_000;
-const LOCAL_BUILDS = "mobile-release-local.yml";
-const EAS_BUILDS = "mobile-release.yml";
+const BUILDS = "mobile-release.yml";
 const BODY_LIMIT = 4096;
 
 const HEADERS = {
@@ -32,16 +38,19 @@ const refuse = (status: number, error: string) => json({ error }, status);
 
 function kept<T>(fresh: number, now: () => number, read: () => Promise<T>) {
   let last: { at: number; value: Promise<T> } | null = null;
-  return () => {
-    if (last && now() - last.at < fresh) return last.value;
-    const value = read();
-    const entry = { at: now(), value };
-    last = entry;
-    value.catch(() => {
-      if (last === entry) last = null;
-    });
-    return value;
-  };
+  return Object.assign(
+    () => {
+      if (last && now() - last.at < fresh) return last.value;
+      const value = read();
+      const entry = { at: now(), value };
+      last = entry;
+      value.catch(() => {
+        if (last === entry) last = null;
+      });
+      return value;
+    },
+    { forget: () => (last = null) },
+  );
 }
 
 const jobsOn = (runs: Run[], computer: string): (Job & { run: Pick<Run, "title" | "branch" | "url"> })[] =>
@@ -66,16 +75,17 @@ function failure(error: unknown): Response {
   return refuse(500, "The console ran into a problem.");
 }
 
-export function consoleService({ origin, identify, github, load, updates, page, now = Date.now }: ServiceParts) {
+const JOIN_PREFIX = "milagre-join-";
+
+export function consoleService({ origin, repository, loadToken, identify, github, load, updates, page, now = Date.now }: ServiceParts) {
   const active = kept(RUNS_FRESH, now, async () => {
     const [runners, { runs, more }] = await Promise.all([github.runners(), github.activeRuns()]);
     return { runners, runs, more };
   });
-  const localBuilds = kept(BUILDS_FRESH, now, () => github.latestRuns(LOCAL_BUILDS, 8));
-  const easBuilds = kept(BUILDS_FRESH, now, () => github.latestRuns(EAS_BUILDS, 8));
+  const builds = kept(BUILDS_FRESH, now, () => github.latestRuns(BUILDS, 8));
 
   async function runnersPage(range: LoadRange) {
-    const [{ runners, runs, more }, finished] = await Promise.all([active(), localBuilds()]);
+    const [{ runners, runs, more }, finished] = await Promise.all([active(), builds()]);
     const loads = load.read(range, now());
     const computer = (name: string, online: boolean | null, busy: boolean, found: ComputerLoad | null) => ({
       name,
@@ -100,8 +110,7 @@ export function consoleService({ origin, identify, github, load, updates, page, 
   }
 
   async function buildsPage() {
-    const [local, eas] = await Promise.all([localBuilds(), easBuilds()]);
-    return { builds: [...local, ...eas].filter((run) => run.jobs.length > 0).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+    return { builds: (await builds()).filter((run) => run.jobs.length > 0) };
   }
 
   async function turnUpdate(request: Request, id: string) {
@@ -109,6 +118,22 @@ export function consoleService({ origin, identify, github, load, updates, page, 
     if (typeof enabled !== "boolean" || !Number.isSafeInteger(revision)) return refuse(400, "Say whether the update is on, and its revision.");
     await updates().turn(id, enabled, revision as number);
     return json({ updates: await updates().list() });
+  }
+
+  async function joinCode() {
+    if (!loadToken) return refuse(503, "Set LOAD_CLIENT_SECRET in the console's secrets to add a computer.");
+    const { token, expiresAt } = await github.registrationToken();
+    const code = { repository, console: origin, runnerToken: token, expiresAt, ...loadToken };
+    return json({ code: JOIN_PREFIX + btoa(JSON.stringify(code)), expiresAt });
+  }
+
+  async function removeComputer(name: string) {
+    const runner = (await github.runners()).find((candidate) => candidate.name === name);
+    if (runner?.busy) return refuse(409, `${name} is running a build. Remove it when the build ends.`);
+    if (runner) await github.removeRunner(runner.id);
+    load.forget(name);
+    active.forget();
+    return new Response(null, { status: 204 });
   }
 
   async function saveLoad(request: Request) {
@@ -127,6 +152,9 @@ export function consoleService({ origin, identify, github, load, updates, page, 
     if (path === "GET /api/runners") return json(await runnersPage(searchParams.get("range") === "day" ? "day" : "hour"));
     if (path === "GET /api/updates") return json({ updates: await updates().list() });
     if (path === "GET /api/builds") return json(await buildsPage());
+    if (path === "POST /api/join") return request.headers.get("origin") === origin ? joinCode() : refuse(403, "Open the console to add a computer.");
+    const computer = /^DELETE \/api\/computers\/([\w.-]{1,64})$/.exec(path);
+    if (computer) return request.headers.get("origin") === origin ? removeComputer(computer[1]!) : refuse(403, "Open the console to remove a computer.");
     const update = /^POST \/api\/updates\/([0-9a-f-]{36})$/.exec(path);
     if (update) return request.headers.get("origin") === origin ? turnUpdate(request, update[1]!) : refuse(403, "Open the console to change an update.");
     if (pathname.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) return refuse(404, "Not found.");

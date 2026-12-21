@@ -9,6 +9,7 @@
 
 mod actions;
 pub mod attachments;
+mod babysit;
 mod bar;
 pub mod btw;
 pub mod catalog;
@@ -28,6 +29,7 @@ mod queue;
 pub mod scenes;
 pub mod send;
 mod sent;
+pub mod suggestion;
 
 #[cfg(test)]
 mod btw_tests;
@@ -140,16 +142,7 @@ impl ChatRef {
     }
 }
 
-/// The model picker's own state: the provider tab it shows, its search, the row the arrow keys reached, the effort
-/// slider's drag and the permissions menu.
-#[derive(Clone, Debug, Default)]
-pub struct PickerState {
-    pub provider: Option<&'static str>,
-    pub search: TextEdit,
-    pub active: Option<usize>,
-    pub dragging: bool,
-    pub permissions: bool,
-}
+pub use picker::PickerState;
 
 /// Everything the composer draws from.
 #[derive(Clone, Debug)]
@@ -190,6 +183,7 @@ pub struct Composer {
     /// Claude's predicted follow-up, which Tab takes into an empty prompt.
     pub suggestion: Option<String>,
     pub picker: PickerState,
+    pub babysit: babysit::Babysit,
     pub context_card: bool,
     pub new_chat: Option<NewChat>,
     /// `/compact` waits for the running turn.
@@ -245,6 +239,7 @@ impl Default for Composer {
             follow_ups: Delivery::Now,
             suggestion: None,
             picker: PickerState::default(),
+            babysit: babysit::Babysit::default(),
             context_card: false,
             new_chat: None,
             compact_queued: false,
@@ -478,7 +473,8 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
 fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let ledge = queue::view(s, look).map(|queue| ledge::view(look, "composer/ledge", [queue]));
     let card = editor::card(s, look, layer);
-    let card = if ledge.is_some() { card.mt(-ledge::OVERLAP) } else { card };
+    let suggestion = suggestion::tray(s, look);
+    let card = if ledge.is_some() || suggestion.is_some() { card.mt(-ledge::OVERLAP) } else { card };
     col()
         .key("composer/dock")
         .on_layout_tx(Anchors::keep(|a| &mut a.dock))
@@ -488,6 +484,8 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .children(btw::overlay(s, look))
         .children(provider_setup::card(s, look))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
+        .children(babysit::tray(s, look))
+        .children(suggestion)
         .children(ledge)
         .child(card)
         .children(footer::note(s, look))

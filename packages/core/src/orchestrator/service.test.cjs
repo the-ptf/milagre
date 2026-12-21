@@ -627,7 +627,7 @@ test("a paired computer on an older Milagre shows online with its memory, but ca
   const remote = {
     enabled: () => true,
     list: () => [
-      { id: "old", name: "Old Mac", online: true },
+      { id: "old", name: "Old Mac", online: true, hostId: "host-old" },
       { id: "away", name: "Away", online: false },
     ],
     invoke: async (id, method) => {
@@ -637,8 +637,9 @@ test("a paired computer on an older Milagre shows online with its memory, but ca
   };
   const { orchestrator } = setup(t, { remote });
   const [old, away] = await orchestrator.computers();
-  assert.deepEqual(old, { id: "old", name: "Old Mac", online: true, cpu: null, memoryFree: 0.25, agents: null, takesTasks: false });
+  assert.deepEqual(old, { id: "old", name: "Old Mac", hostId: "host-old", online: true, cpu: null, memoryFree: 0.25, agents: null, takesTasks: false });
   assert.equal(away.online, false);
+  assert.equal("hostId" in away, false, "A computer without a hostId lists none, so the phone can't match it");
 });
 
 test("new tasks keep their outcome through settings edits, restarts and rerouting", async (t) => {

@@ -68,6 +68,9 @@ export function loadStore(sql: Sql) {
       sql.run("DELETE FROM load_hour WHERE name = ? AND at <= ?", report.computer, now - HOUR);
       sql.run("DELETE FROM load_day WHERE name = ? AND at <= ?", report.computer, now - DAY);
     },
+    forget(name: string) {
+      for (const table of ["computers", "load_hour", "load_day"]) sql.run(`DELETE FROM ${table} WHERE name = ?`, name);
+    },
     read(range: LoadRange, now: number): Map<string, ComputerLoad> {
       const rows = sql.run("SELECT name, at, report FROM computers ORDER BY name");
       return new Map(

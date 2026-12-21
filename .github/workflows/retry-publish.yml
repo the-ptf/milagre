@@ -1,0 +1,25 @@
+# GitHub drops a job it finds no hosted runner for within about 15 minutes, which macOS capacity shortages cause.
+# This reruns the jobs of a Publish run that failed that way and shipped nothing (scripts/retry-publish.cjs).
+name: Retry Publish
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: retry-publish-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rerun builds that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/retry-publish.cjs

@@ -13,7 +13,7 @@ use super::rows::{Opt, choice_group, group, page_title, select_opts, select_w, s
 use crate::app::State;
 use crate::data::{Polled, ScopeKey, poll_once};
 use crate::icons::{self, IconSize};
-use crate::logic::copy::model_copy::{PermissionIcon, PermissionMode};
+use crate::logic::copy::model_copy::{PermissionIcon, PermissionMode, effort_copy};
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::catalog::{self, ModelOption, PROVIDERS, provider_name};
@@ -95,17 +95,33 @@ fn permission_glyph(look: Look, mode: PermissionMode) -> El {
     icons::glyph(icon, IconSize::S14, if mode == PermissionMode::Full { look.t.orange_ink } else { look.t.ink2 })
 }
 
+/// `newChatEffortLabel`: what a new Chat on `model` runs at, after the name: "Ultra" with Ultracode on, else the effort.
+/// The open new-Chat tray's own choice counts while it is on that model; otherwise the model's default effort.
+pub fn new_chat_effort_label(s: &State, model: Option<&ModelOption>) -> Option<String> {
+    let model = model?;
+    let c = &s.composer;
+    let tray = c.new_chat.is_some() && c.model == model.id && c.provider == model.provider;
+    if model.ultracode && tray && c.ultracode {
+        return Some("Ultra".into());
+    }
+    let wanted = if tray { c.effort } else { None };
+    catalog::effort_for(model, wanted).map(|level| effort_copy(level).name)
+}
+
 fn default_model(s: &State, look: Look, layer: &mut Layer) -> El {
     let models = &s.settings.pages.models.models;
     let chosen = resolve_model(models, &s.settings.store.default_model_id).id;
     let ordered: Vec<&ModelOption> = PROVIDERS.iter().flat_map(|provider| catalog::models_of(models, provider)).collect();
     let selected = ordered.iter().position(|model| model.id == chosen).unwrap_or(0);
     let ids: Vec<&'static str> = ordered.iter().map(|model| model.id).collect();
+    let effort = new_chat_effort_label(s, ordered.get(selected).copied());
     let options = ordered
         .iter()
-        .map(|model| Opt {
+        .enumerate()
+        .map(|(i, model)| Opt {
             group: Some(provider_name(model.provider)),
             lead: Some(catalog::logo(model.provider, 14.0, look.t.ink)),
+            suffix: effort.clone().filter(|_| i == selected),
             ..Opt::new(model.name)
         })
         .collect();

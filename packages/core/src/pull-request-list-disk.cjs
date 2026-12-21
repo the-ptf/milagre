@@ -36,7 +36,7 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
         for (const url of query.rows.keys()) urls.add(url);
         return [q, { at: query.at, rows: [...query.rows.values()], sources: query.sources }];
       });
-      return [key, { at: entry.at, viewer: entry.viewer, repos: entry.repos, queries }];
+      return [key, { at: entry.at, viewer: entry.viewer, repos: entry.repos, refreshFailed: entry.refreshFailed, queries }];
     });
     for (const url of stats.keys()) if (!urls.has(url)) stats.delete(url);
     return { account, repos: [...repoCache], lists: saved, stats: [...stats] };

@@ -5,6 +5,7 @@ export const DOT_IDS = ["on", "off"];
 export const PROVIDER_ICON_IDS = ["original", "simplified"];
 export const DIFF_COLOR_IDS = ["red-green", "blue-orange", "purple-yellow"];
 export const MOTION_IDS = ["normal", "fast", "off"];
+export const COMPOSER_IDS = ["expanded", "compact"];
 
 export const DEFAULT_APPEARANCE = {
   uiFont: "system",
@@ -22,6 +23,7 @@ export const DEFAULT_APPEARANCE = {
   providerIcons: "original",
   diffColors: "red-green",
   motion: "normal",
+  composer: "expanded",
 };
 
 /** Sidebar rows grow by this many px per step from today's sizes. */
@@ -54,6 +56,11 @@ export const CHAT_WIDTHS = [
   { id: "wide", label: "Wide", px: 1024 },
   { id: "full", label: "Full", px: null },
   { id: "custom", label: "Custom", px: null },
+];
+
+export const COMPOSER_STYLES = [
+  { id: "expanded", label: "Expanded" },
+  { id: "compact", label: "Compact" },
 ];
 
 export const PROVIDER_ICON_STYLES = [
@@ -151,6 +158,7 @@ const VALID = {
   providerIcons: PROVIDER_ICON_IDS,
   diffColors: DIFF_COLOR_IDS,
   motion: MOTION_IDS,
+  composer: COMPOSER_IDS,
 };
 
 export const CHAT_WIDTH_PX_MIN = 600;

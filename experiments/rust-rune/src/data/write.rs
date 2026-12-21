@@ -23,6 +23,8 @@ pub enum ChatPatch {
     Unread(bool),
     /// `doneAt`: when it moved to Done, `None` for Reopen.
     DoneAt(Option<i64>),
+    /// `snoozed_until`: when a Snoozed Chat wakes, `None` to wake it now.
+    SnoozedUntil(Option<i64>),
     /// `parent: null`: a Subchat becomes a Chat of its own.
     Detach,
 }

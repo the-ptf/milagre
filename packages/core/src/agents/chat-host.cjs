@@ -35,7 +35,7 @@ const {
 } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, patchSession } = require("@milagre/shared/project-edits");
 const { catchUpStart, handoffKind, isHandoff, lastTurnProvider } = require("@milagre/shared/handoff");
-const { framedBrief, renderTranscript, turnPrompt, withLead } = require("./handover.cjs");
+const { framedBrief, renderTranscript, turnMessage, turnPrompt, withLead } = require("./handover.cjs");
 const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-activity");
 const { summarizeStep } = require("@milagre/shared/tool-activity");
@@ -97,6 +97,7 @@ function starterChat(latest, worktree) {
   const existing = Object.values(latest.sessions).find(
     (item) =>
       item.worktree_id === worktree.id &&
+      !item.archived &&
       !item.readOnlyReason &&
       !item.handoverPending &&
       item.handoverDraft === undefined &&
@@ -104,8 +105,7 @@ function starterChat(latest, worktree) {
       !item.forkedFrom &&
       !hasMessages(latest, item),
   );
-  if (existing) return { state: latest, session: existing };
-  return newChat(latest, worktree);
+  return existing ? { state: latest, session: existing } : newChat(latest, worktree);
 }
 
 function newChat(latest, worktree) {
@@ -179,7 +179,7 @@ class ChatHost {
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
-    this.turnHolds = createTurnHolds(this.pendingSends);
+    this.turnHolds = createTurnHolds(this.pendingSends, (request) => this.beforeTask(request));
     this.queueWaiters = new Map();
     this.pendingRemovals = new Map();
     this.sendNext = new Map();
@@ -994,7 +994,7 @@ class ChatHost {
     }
     try {
       await this.states.flush(projectPath);
-      if (newTask && !compaction) toolGate = (await this.beforeTask({ ...request, ...target, messageId: pendingId }))?.toolGate ?? null;
+      ({ toolGate } = await this.turnHolds.taskGate(newTask && !compaction, { ...request, ...target, messageId: pendingId }));
       if (request.limitResumeId) assertLimitResume(this, request, originalSession);
       admitted = !request.canStart || request.canStart(preparation);
       if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId, request);
@@ -1102,7 +1102,7 @@ class ChatHost {
           images,
           resumeId: target.resumeId,
           rewind: request.rewind,
-          messageId: pendingId,
+          ...turnMessage(pendingId, body, request),
           toolGate,
           ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId, claimStart: request.claimStart } : {}),
         });

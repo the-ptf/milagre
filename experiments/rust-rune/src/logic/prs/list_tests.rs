@@ -249,3 +249,45 @@ fn review_for_me_asks_for_findings_and_the_report_when_the_review_agent_is_on() 
     assert!(!mentions_url("see https://github.com/acme/web/pull/123", "https://github.com/acme/web/pull/12"));
     assert!(mentions_url("see https://github.com/acme/web/pull/12.", "https://github.com/acme/web/pull/12"));
 }
+
+#[test]
+fn the_state_badge_is_the_most_urgent_status_of_an_open_pr() {
+    let badge = |change: Value| pull_request_badge(&pr(1, change));
+    assert_eq!(badge(json!({ "mergeable": "CONFLICTING", "checks": checks(0, 1, 0, 0) })), Some(StateBadge::Conflict));
+    assert_eq!(badge(json!({ "checks": checks(1, 1, 0, 0), "reviewDecision": "CHANGES_REQUESTED" })), Some(StateBadge::Failed));
+    assert_eq!(badge(json!({ "reviewDecision": "CHANGES_REQUESTED", "checks": checks(0, 0, 1, 0) })), Some(StateBadge::Changes));
+    assert_eq!(badge(json!({ "checks": checks(0, 0, 1, 0) })), Some(StateBadge::Running));
+    assert_eq!(badge(json!({ "reviewDecision": "APPROVED" })), Some(StateBadge::Ready));
+    assert_eq!(badge(json!({})), None);
+    assert_eq!(badge(json!({ "state": "MERGED", "mergeable": "CONFLICTING" })), None);
+    assert_eq!(StateBadge::Ready.label(), "Approved, checks passed");
+}
+
+#[test]
+fn the_row_draws_each_status_once() {
+    assert_eq!(badge_shows(None), (false, false));
+    assert_eq!(badge_shows(Some(StateBadge::Conflict)), (false, false));
+    assert_eq!(badge_shows(Some(StateBadge::Failed)), (true, false));
+    assert_eq!(badge_shows(Some(StateBadge::Changes)), (false, true));
+    assert_eq!(badge_shows(Some(StateBadge::Running)), (true, false));
+    assert_eq!(badge_shows(Some(StateBadge::Ready)), (true, true));
+}
+
+#[test]
+fn the_badge_rules_match_the_typescript_source() {
+    let Some(source) = crate::logic::copy::source::shared("pull-request-list.mjs") else { return };
+    let pairs = crate::logic::copy::source::string_pairs(&source, "export const PULL_REQUEST_BADGES = {");
+    let ported = [
+        ("conflict", StateBadge::Conflict),
+        ("failed", StateBadge::Failed),
+        ("changes", StateBadge::Changes),
+        ("running", StateBadge::Running),
+        ("ready", StateBadge::Ready),
+    ];
+    assert_eq!(pairs.len(), ported.len());
+    for ((key, label), (id, badge)) in pairs.iter().zip(ported) {
+        assert_eq!((key.as_str(), label.as_str()), (id, badge.label()));
+    }
+    assert!(source.contains("checks: badge === \"failed\" || badge === \"running\" || badge === \"ready\""));
+    assert!(source.contains("review: badge === \"changes\" || badge === \"ready\""));
+}

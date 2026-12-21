@@ -119,11 +119,12 @@ async function browserChecks() {
     const row = (key) => `document.querySelector('[data-account-row="${key}"]')`;
     await waitFor(`!!${row("claude:default")}`);
     // Claude signed in to another plan in a terminal: opening Accounts rechecks it on the computer after the saved list.
-    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Pro"`);
+    await waitFor(`${row("claude:default")}.textContent === "Claude · Terminal, DefaultCLI login · Pro"`);
+    assert.ok(await evaluate(`!!${row("claude:default")}.querySelector("[data-default-badge]")`), "the default account wears the badge on its logo");
     await shot("accounts");
     assert.deepEqual(await evaluate("window.reads"), [false, "terminal"]);
     await evaluate("window.terminalPlan = 'max'; window.dispatchEvent(new Event('focus'))");
-    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Max"`);
+    await waitFor(`${row("claude:default")}.textContent === "Claude · Terminal, DefaultCLI login · Max"`);
     assert.deepEqual(await evaluate("window.reads"), [false, "terminal", false, "terminal"]);
     // An earlier opening that answers last can't replace what a later one showed.
     await evaluate("window.holdTerminal = true; window.dispatchEvent(new Event('focus'))");
@@ -131,9 +132,9 @@ async function browserChecks() {
     await evaluate(
       "window.releaseEarlier = window.releaseTerminal; window.holdTerminal = false; window.terminalPlan = 'ultra'; window.dispatchEvent(new Event('focus'))",
     );
-    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Ultra"`);
+    await waitFor(`${row("claude:default")}.textContent === "Claude · Terminal, DefaultCLI login · Ultra"`);
     await evaluate("window.releaseEarlier(); window.releaseTerminal = null; new Promise(resolve => setTimeout(resolve))");
-    assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · TerminalDefaultCLI login · Ultra", "an earlier opening put Max back");
+    assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · Terminal, DefaultCLI login · Ultra", "an earlier opening put Max back");
     // Nor can an earlier opening that fails last show an error over a later one's list.
     await evaluate("window.holdSaved = true; window.dispatchEvent(new Event('focus'))");
     await waitFor("!!window.failSaved");
@@ -146,8 +147,11 @@ async function browserChecks() {
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");
     await checkRename(evaluate, waitFor);
-    // Antigravity installs from its own detail, with the download's progress.
-    await evaluate(`${row("antigravity:default")}.click()`);
+    // Antigravity is not installed, so it stays out of the list; Add account installs it, with the download's progress.
+    assert.equal(await evaluate(`!!${row("antigravity:default")}`), false, "a provider that is not installed is listed");
+    await click("Add account");
+    await waitFor("!!document.querySelector('[data-add-account]')");
+    await evaluate("document.querySelector('[data-add-provider=antigravity]').click()");
     await waitFor(
       `!!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-antigravity-row]').textContent.includes('Not installed')`,
     );
@@ -157,9 +161,9 @@ async function browserChecks() {
     await waitFor(`document.querySelector('[data-antigravity-row]').textContent.includes('Downloading 44 of 106 MB')`);
     assert.equal(await evaluate(`document.querySelector('[data-antigravity-row] [role=progressbar]').getAttribute('aria-valuenow')`), "41");
     await evaluate(`window.finishInstall()`);
-    await waitFor(
-      `!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-account-detail]').textContent.includes('Make default') === false`,
-    );
+    await waitFor(`!document.querySelector('[data-antigravity-row]') && !!${row("antigravity:default")}`);
+    await click("Cancel");
+    await waitFor("!document.querySelector('[data-add-account]')");
     // A second account: make it the default, re-authenticate, cancel, then tick a Project onto it.
     await evaluate(`${row("codex:work")}.click()`);
     await waitFor(`!!document.querySelector('[data-account-detail="codex:work"]')`);

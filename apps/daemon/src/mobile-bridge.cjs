@@ -173,7 +173,23 @@ function bridgeProjectCache(client) {
   }
   return { changes, heldProjects, heldProject, readHeld, followState, numberSnapshot };
 }
-function bridgeFleetPolicy(fleetAccess) {
+function signal(entry, type, delay = LIVE_DELAY[type]) {
+  entry.kinds.add(type);
+  const due = Date.now() + delay;
+  if (entry.timer && entry.due <= due) return;
+  clearTimeout(entry.timer);
+  entry.due = due;
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    const types = SIGNAL_ORDER.filter((kind) => entry.kinds.has(kind));
+    if (entry.kinds.has("project")) types.push("project");
+    else if (entry.kinds.has("runs")) types.push("runs");
+    entry.kinds.clear();
+    if (entry.socket.readyState === WebSocket.OPEN) for (const type of types) entry.socket.send(JSON.stringify({ type }));
+  }, delay);
+}
+
+function bridgeFleetPolicy(fleetAccess, fleetPullRequests, notify) {
   const { HEADER: fleetHeader, createFleetPolicy } = require("./fleet-policy.cjs");
   const { isSealed } = require("./sealed-channel.cjs");
   const policies = new Map();
@@ -188,7 +204,11 @@ function bridgeFleetPolicy(fleetAccess) {
     if (!policies.has(key))
       policies.set(
         key,
-        createFleetPolicy(() => fleetAccess?.(key, "phone")),
+        createFleetPolicy(
+          () => fleetAccess?.(key, "phone"),
+          fleetPullRequests,
+          () => notify(policies.get(key)),
+        ),
       );
     return policies.get(key);
   }
@@ -221,6 +241,7 @@ async function startMobileBridge({
   attachmentQuota = ATTACHMENT_QUOTA,
   phoneRoutes,
   fleetAccess,
+  fleetPullRequests,
 }) {
   if (!/^[a-f0-9]{64}$/.test(token ?? "")) throw new Error("Bridge token must be 32 random bytes encoded as hex");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid bridge port");
@@ -334,21 +355,6 @@ async function startMobileBridge({
     perMessageDeflate: false,
     maxPayload: 4096,
   });
-  function signal(entry, type, delay = LIVE_DELAY[type]) {
-    entry.kinds.add(type);
-    const due = Date.now() + delay;
-    if (entry.timer && entry.due <= due) return;
-    clearTimeout(entry.timer);
-    entry.due = due;
-    entry.timer = setTimeout(() => {
-      entry.timer = null;
-      const types = SIGNAL_ORDER.filter((kind) => entry.kinds.has(kind));
-      if (entry.kinds.has("project")) types.push("project");
-      else if (entry.kinds.has("runs")) types.push("runs");
-      entry.kinds.clear();
-      if (entry.socket.readyState === WebSocket.OPEN) for (const type of types) entry.socket.send(JSON.stringify({ type }));
-    }, delay);
-  }
   function drop(entry) {
     live.delete(entry);
     clearTimeout(entry.timer);
@@ -450,7 +456,9 @@ async function startMobileBridge({
       throw error;
     }
   }
-  const fleetPolicy = bridgeFleetPolicy(fleetAccess);
+  const fleetPolicy = bridgeFleetPolicy(fleetAccess, fleetPullRequests, (policy) => {
+    for (const entry of live) if (entry.policy === policy) signal(entry, "pr-list", 0);
+  });
   const routes = createMobileRoutes({
     fleetPolicy,
     readScope,

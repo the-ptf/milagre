@@ -199,7 +199,10 @@ fn attaching_and_detaching_write_to_the_chat() {
     assert_eq!(rt.state.simulator.selected.as_ref().map(|d| d.id.as_str()), Some(ORBIT), "an attached device docks");
     assert!(rt.state.dock.is_open(PanelKind::Simulator));
     press(&mut rt, "simulator/choose");
-    assert!(!rt.state.simulator.docked());
+    assert!(rt.state.simulator.picker && rt.find("simulator/picker/all").is_some() && rt.find("simulator/picker/attach").is_some());
+    assert!(rt.find(&format!("simulator/picker/{ORBIT}")).is_some(), "the attached devices are in the menu");
+    press(&mut rt, "simulator/picker/all");
+    assert!(!rt.state.simulator.docked() && !rt.state.simulator.picker);
     press(&mut rt, &format!("simulator/detach/{LANTERN}"));
     let detach = fixture.settings_host().calls_of("simulator:detach");
     assert_eq!(detach.last().map(|call| call.args.clone()), Some(json!([{ "chatId": chat, "deviceId": LANTERN }])));
@@ -273,7 +276,7 @@ fn a_failure_shows_why_and_reconnects_with_backoff() {
     let mut rt = runtime(&fixture, scenes::error);
     let v = viewer(&rt);
     assert_eq!(v.connection, Connection::Error);
-    assert!(v.extras && v.retry == Some(viewer::Retry::Retry));
+    assert!(!v.extras && v.retry == Some(viewer::Retry::Retry));
     assert!(rt.find("simulator/failure").is_some() && rt.find("simulator/retry").is_some());
     let opens = fixture.settings_host().calls_of("simulator:open").len();
     rt.frame(1.1);
@@ -318,6 +321,7 @@ fn typing_sends_text_and_keys_while_the_screen_has_focus() {
     assert_eq!(viewer(&rt).typing.note, "Copied from the simulator.");
     press(&mut rt, "simulator/stage");
     assert!(viewer(&rt).typing.focused && typing::capturing(viewer(&rt)));
+    assert!(rt.find("simulator/notice").is_none(), "no \"Typing goes to the simulator\" callout while keys go to the screen");
     rt.key_with(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() }, PhysicalKeyCode::KeyA, Some('a'));
     rt.frame(0.1);
     let down = inputs(&fixture).last().cloned();
@@ -377,4 +381,82 @@ fn closing_the_dock_card_closes_the_panel() {
     press(&mut rt, "simulator/close");
     assert!(!rt.state.simulator.opened && !rt.state.dock.is_open(PanelKind::Simulator));
     assert!(rt.state.simulator.viewer.is_none());
+}
+
+#[test]
+fn a_chats_viewer_is_found_open_when_switching_back_to_it() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::docked);
+    let here = rt.state.open.as_deref().map(str::to_owned).expect("an open Chat");
+    let elsewhere = rt
+        .state
+        .sidebar
+        .lists
+        .entries
+        .iter()
+        .filter_map(|entry| entry.row())
+        .map(|row| row.key.clone())
+        .find(|key| *key != here)
+        .expect("another Chat");
+    rt.update(|s, _| s.open_chat(&elsewhere));
+    rt.frame(0.1);
+    rt.frame(0.2);
+    assert!(rt.state.simulator.viewer.is_none() && !rt.state.dock.is_open(PanelKind::Simulator));
+    rt.update(|s, _| s.open_chat(&here));
+    rt.frame(0.3);
+    rt.frame(0.4);
+    assert_eq!(rt.state.simulator.viewer.as_ref().map(|v| v.device.id.as_str()), Some(HARBOR));
+    assert!(rt.state.dock.is_open(PanelKind::Simulator));
+}
+
+#[test]
+fn the_controls_sit_under_the_screen_and_a_duo_gets_pose_buttons_and_a_hinge_slider() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::docked);
+    assert!(rt.find("simulator/hinge").is_none() && rt.find("simulator/pose/book").is_none());
+    let (_, stage_y) = rt.find("simulator/stage").expect("the stage");
+    let (_, rail_y) = rt.find("simulator/nav").expect("the controls");
+    assert!(rail_y > stage_y, "the controls are below the screen");
+    assert!(rt.find("simulator/connection").is_none(), "no Live label");
+    rt.poll = None;
+    rt.update(|s, _| {
+        if let Some(status) = s.simulator.viewer.as_mut().and_then(|v| v.status.as_mut()) {
+            status.supports_hinge = true;
+            status.hinge_angle = Some(120.0);
+            status.hinge_pose = Some("book".into());
+        }
+    });
+    rt.frame(0.1);
+    let supported = viewer(&rt).status.as_ref().map(|status| status.supports_hinge);
+    assert_eq!(supported, Some(true), "the status keeps what the test set");
+    assert!(rt.find("simulator/hinge").is_some() && rt.find("simulator/pose/laptop").is_some());
+    press(&mut rt, "simulator/pose/laptop");
+    let inputs = inputs(&fixture);
+    assert_eq!(inputs.last(), Some(&json!({ "kind": "pose", "pose": "laptop" })));
+}
+
+#[test]
+fn the_hinge_slider_sends_the_angle_when_the_handle_is_let_go() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::docked);
+    rt.update(|s, _| {
+        if let Some(status) = s.simulator.viewer.as_mut().and_then(|v| v.status.as_mut()) {
+            status.supports_hinge = true;
+            status.hinge_angle = Some(180.0);
+        }
+        viewer::hinge(s, 90.0, true);
+    });
+    assert!(inputs(&fixture).iter().all(|event| event["kind"] != "hinge"), "a drag in progress sends nothing");
+    assert_eq!(viewer(&rt).hinge_draft, Some((90.0, false)));
+    rt.update(|s, _| viewer::hinge(s, 90.0, false));
+    assert_eq!(inputs(&fixture).last(), Some(&json!({ "kind": "hinge", "angle": 90.0 })));
+    assert_eq!(viewer(&rt).hinge_draft, Some((90.0, true)));
+}
+
+#[test]
+fn a_failed_screen_offers_one_centred_reconnect() {
+    let fixture = FixtureSource::new();
+    let rt = runtime(&fixture, scenes::error);
+    assert!(rt.find("simulator/retry").is_some());
+    assert!(rt.find("simulator/reconnect").is_none(), "the extras don't offer a second one while the screen is failed");
 }

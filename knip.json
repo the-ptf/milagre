@@ -34,7 +34,8 @@
     "apps/mobile": {
       "entry": ["src/app/**/*.tsx", "src/*.test.ts"],
       "project": ["src/**"],
-      "ignoreDependencies": ["buffer"]
+      "ignoreDependencies": ["buffer"],
+      "expo": { "config": ["app.json"], "entry": ["app.config.ts"] }
     },
     "apps/site": {
       "entry": ["worker/worker.ts", "worker/*.test.mjs", "src/*.test.ts"],

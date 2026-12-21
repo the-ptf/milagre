@@ -1,16 +1,8 @@
 const { approvedBy } = require("./flow-autopilot.cjs");
 const { renderRoutinePrompt } = require("@milagre/shared/routine-prompt");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
-const {
-  checkOutput,
-  fillTemplate,
-  flattenSteps,
-  outputInstructions,
-  outputSummary,
-  stepTitle,
-  testCondition,
-  triggerValues,
-} = require("@milagre/shared/routine-flows");
+const { checkOutput, fillTemplate, flattenSteps, outputInstructions, outputSummary, stepTitle, triggerValues } = require("@milagre/shared/routine-flows");
+const { dispatchStep } = require("./flow-steps.cjs");
 
 const WAIT_CHECK_MS = 60_000;
 const DONE = new Set(["done", "skipped"]);
@@ -165,54 +157,24 @@ function createFlowRunner({ store, chats, actions = {}, now = Date.now, onChange
         return;
       }
       const at = now();
-      switch (next.kind) {
-        case "if": {
-          const taken = testCondition(next, values(run)) ? "yes" : "otherwise";
-          setStep(runId, next.id, { status: "done", startedAt: at, endedAt: at, taken, summary: taken === "yes" ? "Took Yes" : "Took Otherwise" });
-          continue;
-        }
-        case "agent":
-          if (flow.dryRun) {
-            setStep(runId, next.id, { status: "skipped", startedAt: at, endedAt: at, summary: state.summary ?? "Simulated without running an agent" });
-            continue;
-          }
-          await startAgent(routine, run, next, state);
-          return;
-        case "ask":
-          if (flow.dryRun) {
-            setStep(runId, next.id, { status: "done", startedAt: at, endedAt: at, summary: "Passed by itself in a test run" });
-            continue;
-          }
-          ask(routine, run, next, fillTemplate(next.message, values(run)));
-          return;
-        case "wait":
-          if (flow.dryRun) {
-            setStep(runId, next.id, { status: "skipped", startedAt: at, endedAt: at, summary: "Wait skipped in simulation" });
-            continue;
-          }
-          wait(run, next);
-          return;
-        case "pull-request":
-          if (flow.dryRun) {
-            setStep(runId, next.id, { status: "skipped", startedAt: at, endedAt: at, summary: "Skipped in a test run" });
-            continue;
-          }
-          if (next.askFirst && state.approval?.decision !== "approved") {
-            await askPullRequest(routine, run, next);
-            return;
-          }
-          await runAction(routine, run, next, state);
-          continue;
-        case "linear-comment":
-          if (flow.dryRun) {
-            setStep(runId, next.id, { status: "skipped", startedAt: at, endedAt: at, summary: "Skipped in a test run" });
-            continue;
-          }
-          await runAction(routine, run, next, state);
-          continue;
-        default:
-          throw new Error(`Unknown step type ${next.kind}`);
-      }
+      const outcome = await dispatchStep({
+        next,
+        flow,
+        state,
+        at,
+        runId,
+        run,
+        routine,
+        values: () => values(run),
+        setStep,
+        update,
+        startAgent,
+        ask,
+        wait,
+        runAction,
+        askPullRequest,
+      });
+      if (outcome === "return") return;
     }
   }
 

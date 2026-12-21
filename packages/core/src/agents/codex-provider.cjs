@@ -238,7 +238,7 @@ class CodexSession {
     }
   }
 
-  async beginTurn({ prompt, images = [], model, permissionMode, effort, fastMode = false, canStart, rewind }) {
+  async beginTurn({ prompt, images = [], model, permissionMode, effort, fastMode = false, canStart, rewind, toolGate }) {
     this.access.learned();
     this.permissions.setMode(permissionMode);
     const policy = this.analysisOnly ? advisorPolicy("codex", this.linked?.tools ?? []) : this.policyFor(permissionMode);
@@ -253,6 +253,7 @@ class CodexSession {
         ...this.startLimits,
       });
       await this.starting;
+      await toolGate;
       if (rewind?.beforeTurnId) await this.revert(rewind.beforeTurnId);
       if (this.cancelRequested) {
         await this.finishTurn([{ type: "turn-cancelled" }]);

@@ -1,8 +1,8 @@
-# Publishes an over-the-air update (Hot Updater, channel testflight, served from updates.milagre.cloud) from main or a
-# release/native-* branch to the phone builds already installed. An update reaches only the builds whose fingerprint is
-# the branch's apps/mobile/fingerprint.json, so main's updates keep reaching the current build while a release branch's
-# reach the build made from it. Each platform runs on its own. Every bundle is signed with HOT_UPDATER_BUNDLE_SIGNING_KEY
-# from the mobile-ota environment; builds reject an unsigned one.
+# Publishes an over-the-air update (Hot Updater, served from updates.milagre.cloud) from main or a release/native-* branch
+# to the phone builds already installed: channel testflight reaches Milagre, channel dev reaches Milagre Dev. An update
+# reaches only the builds whose fingerprint is the branch's apps/mobile/fingerprint.json, so main's updates keep reaching
+# the current build while a release branch's reach the build made from it. Each platform runs on its own. Every bundle is
+# signed with HOT_UPDATER_BUNDLE_SIGNING_KEY from the mobile-ota environment; builds reject an unsigned one.
 name: Mobile OTA
 on:
   workflow_dispatch:
@@ -12,6 +12,11 @@ on:
         type: choice
         options: [ios, android, both]
         default: ios
+      channel:
+        description: Channel to publish on (dev reaches Milagre Dev)
+        type: choice
+        options: [testflight, dev]
+        default: testflight
       message:
         description: What changed (shown in the console)
         type: string
@@ -20,19 +25,20 @@ permissions:
   contents: read
 jobs:
   update:
-    name: OTA ${{ matrix.platform }}
+    name: OTA ${{ inputs.channel }} ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'both' && '["ios","android"]' || format('["{0}"]', inputs.platform)) }}
     concurrency:
-      group: mobile-ota-${{ matrix.platform }}
+      group: mobile-ota-${{ inputs.channel }}-${{ matrix.platform }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: mobile-ota
     env:
       PLATFORM: ${{ matrix.platform }}
+      CHANNEL: ${{ inputs.channel }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - name: Only from main or a native release branch
@@ -86,5 +92,5 @@ jobs:
           fi
           EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD)
           export EXPO_PUBLIC_GIT_COMMIT
-          npx hot-updater deploy --platform "$PLATFORM" --channel testflight --message "$MESSAGE ($GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT)"
-          echo "$PLATFORM OTA on testflight, $GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT, signed" >> "$GITHUB_STEP_SUMMARY"
+          npx hot-updater deploy --platform "$PLATFORM" --channel "$CHANNEL" --message "$MESSAGE ($GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT)"
+          echo "$PLATFORM OTA on $CHANNEL, $GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT, signed" >> "$GITHUB_STEP_SUMMARY"

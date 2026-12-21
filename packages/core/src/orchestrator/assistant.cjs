@@ -236,6 +236,7 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
       body: entry.text,
       prompt: `${REASKED}\n\n${entry.prompt}`,
       clientMessageId: entry.chatMessageId,
+      notTyped: true,
       delivery: "now",
       images: entry.images,
       files: [],

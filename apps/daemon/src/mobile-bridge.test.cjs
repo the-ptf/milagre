@@ -2076,8 +2076,12 @@ test("phone checkpoint RPCs preview and restore a task with explicit confirmatio
   const sessionId = Object.values(state.sessions)[0].id,
     chatId = `${project}#${sessionId}`;
   await rpc("chat:send", [{ projectPath: project, sessionId, body: "hello", provider: "codex", model: "demo", permissionMode: "ask" }]);
-  await fs.writeFile(path.join(project, "draft.txt"), "agent");
   let items;
+  for (let i = 0; i < 150 && !items?.length; i++) {
+    items = (await (await rpc("checkpoint:list", [{ chatId }])).json()).result;
+    if (!items?.length) await delay(20);
+  }
+  await fs.writeFile(path.join(project, "draft.txt"), "agent");
   for (let i = 0; i < 150; i++) {
     items = (await (await rpc("checkpoint:list", [{ chatId }])).json()).result;
     if (items?.[0]?.completedAt) break;

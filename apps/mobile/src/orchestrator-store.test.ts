@@ -344,3 +344,23 @@ test("after a seed or hours away, Angelo shows no question until a read confirms
   assert.equal(store.get().error, "");
   release();
 });
+
+test("a host that ignores the Today opener setting cannot confirm a successful change", async () => {
+  const initial = snapshot({ enabled: true });
+  const mac = host(initial);
+  const store = createOrchestratorStore(
+    {
+      ...mac.client,
+      call: <T>(method: string, args: unknown[]) =>
+        method === "orchestrator:settings:save" ? Promise.resolve(initial.settings as T) : mac.client.call<T>(method, args),
+    },
+    appState,
+  );
+  await store.refresh();
+  await assert.rejects(store.saveSettings({ todayOpenOnGithub: true }), /Update Milagre/);
+  await store.refresh();
+  assert.equal(store.get().snapshot?.settings.todayOpenOnGithub, false);
+  assert.match(store.get().todaySaveError, /Update Milagre/);
+  await store.saveSettings({ todayOpenOnGithub: false });
+  assert.equal(store.get().todaySaveError, "");
+});

@@ -88,4 +88,11 @@ function createChatPlanTools({ read, update, now = Date.now }) {
   return { definitions };
 }
 
-module.exports = { PLAN_TOOL_NAMES, createChatPlanTools, formatPlan };
+function chatPlans(chats) {
+  return createChatPlanTools({
+    read: (chatId) => chats.plan(chatId),
+    update: (chatId, change) => chats.updatePlan(chatId, change),
+  });
+}
+
+module.exports = { chatPlans, PLAN_TOOL_NAMES, createChatPlanTools, formatPlan };

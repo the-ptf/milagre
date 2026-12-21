@@ -14,7 +14,7 @@
   "main": "apps/desktop/electron/main.cjs",
   "scripts": {
     "dev": "npm run dev --workspace milagre",
-    "build": "node scripts/prepare-simulator-helper.cjs && node scripts/prepare-node-pty.cjs && npm run typecheck --workspace @milagre/shared && npm run build --workspace milagre",
+    "build": "node scripts/prepare-simulator-helper.cjs && node scripts/prepare-node-pty.cjs && node scripts/prepare-haptics.cjs && npm run typecheck --workspace @milagre/shared && npm run build --workspace milagre",
     "start": "npm run start --workspace milagre",
     "typecheck": "npm run typecheck --workspace @milagre/shared && npm run typecheck --workspace milagre",
     "test": "node scripts/test.cjs",
@@ -45,6 +45,8 @@
     "review:demo": "node scripts/review-demo.cjs",
     "mobile:host": "node scripts/mobile-host.cjs",
     "mobile:cloudflare": "node scripts/mobile-cloudflare.cjs",
+    "runner:join": "node scripts/runner-join/join.mjs",
+    "runner:leave": "node scripts/runner-join/leave.mjs",
     "typecheck:console": "npm run typecheck --workspace @milagre/console",
     "typecheck:relay": "npm run typecheck --workspace @milagre/relay",
     "typecheck:mobile": "npm run typecheck --workspace @milagre/mobile",
@@ -115,7 +117,8 @@
       "node_modules/@resvg/resvg-wasm/**/*",
       "node_modules/harfbuzzjs/**/*",
       "node_modules/@fugood/**/*",
-      "node_modules/sherpa-onnx-*/**/*"
+      "node_modules/sherpa-onnx-*/**/*",
+      "electron/native/*.node"
     ],
     "files": [
       "dist/**/*",

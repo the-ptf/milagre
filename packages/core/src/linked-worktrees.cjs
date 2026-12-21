@@ -3,7 +3,9 @@ const path = require("node:path");
 const { chatKey, projectOfKey, runStatus, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { activeWorktrees } = require("./project-identity.cjs");
 const { linkedWorktrees } = require("./project-links.cjs");
-const { Delegations, jsonFileStore } = require("./delegations.cjs");
+const { createLinkedSides, remoteLinkIds, remoteLinkNote } = require("./linked-sides.cjs");
+const { Delegations } = require("./delegations.cjs");
+const { jsonFileStore } = require("./delegation-store.cjs");
 const { createDelegationDelivery } = require("./delegation-delivery.cjs");
 const { chatLabel, createLinkedReads, delegationReply, linkedToolDefinitions } = require("./linked-tools.cjs");
 const { chatTitle } = require("@milagre/shared/chats");
@@ -56,39 +58,7 @@ function createLinkedWorktrees({
     return paths;
   }
 
-  async function sides(chatId) {
-    const projectPath = projectOfKey(chatId);
-    const { projects, links } = await registry().snapshot();
-    const state = await project(projectPath);
-    const session = state.sessions[sessionIdFromKey(chatId)];
-    const ownBindings = isLinkScopeKey(projectPath)
-      ? (session?.worktrees ?? [])
-      : [{ projectId: projects.find((entry) => entry.path === projectPath)?.id, worktreePath: state.worktrees[session?.worktree_id]?.path }];
-    const owned = new Set(ownBindings.map((member) => member.worktreePath));
-    const found = new Map();
-    for (const member of ownBindings) {
-      const source = projects.find((entry) => entry.id === member.projectId);
-      if (!source || !member.worktreePath) continue;
-      const relevant = links.filter((link) => link.a.project_id === source.id || link.b.project_id === source.id);
-      if (!relevant.length) continue;
-      const ids = new Set([source.id, ...relevant.flatMap((link) => [link.a.project_id, link.b.project_id])]);
-      const reach = Object.fromEntries(
-        await Promise.all(
-          [...ids].map(async (id) => {
-            const entry = projects.find((item) => item.id === id);
-            return [id, entry ? await active(entry.path) : []];
-          }),
-        ),
-      );
-      for (const item of linkedWorktrees({ project_id: source.id, worktree_path: member.worktreePath }, relevant, reach)) {
-        if (owned.has(item.worktree_path)) continue;
-        const entry = projects.find((candidate) => candidate.id === item.project_id);
-        const key = `${item.project_id}\0${item.worktree_path}`;
-        if (!found.has(key)) found.set(key, { ...item, projectPath: entry.path, projectName: entry.name, sourceWorktree: member.worktreePath });
-      }
-    }
-    return [...found.values()];
-  }
+  const sides = createLinkedSides({ registry, project, active, remote });
 
   const ownerChat = (worktree) =>
     worktree?.sharedChat ? { linkChat: chatKey(scopeKey({ kind: "link", linkId: worktree.sharedChat.linkId }), worktree.sharedChat.sessionId) } : {};
@@ -225,7 +195,7 @@ function createLinkedWorktrees({
       async target(fromChat, worktreePath) {
         const own = await ownWorktree(fromChat, worktreePath);
         if (own) return own;
-        const side = (await sides(fromChat)).find((item) => item.worktree_path === worktreePath);
+        const side = (await sides(fromChat)).find((item) => !item.remote && item.worktree_path === worktreePath);
         if (!side) return null;
         const state = await project(side.projectPath);
         const worktree = Object.values(state.worktrees).find((item) => item.path === worktreePath);
@@ -266,6 +236,7 @@ function createLinkedWorktrees({
       approve: (key, request, options) => agents.askApproval(key, request, options),
       changed: () => emit("linked:changed", snapshot()),
       remote,
+      remoteLinkIds: async (fromChat, computerId, worktree) => remoteLinkIds(await sides(fromChat), computerId, worktree),
       hostTarget,
       hostProject,
       newWorktree: (projectPath, prompt) => createWorktree(projectPath, prompt).finally(() => activeCache.delete(projectPath)),
@@ -281,20 +252,23 @@ function createLinkedWorktrees({
     const { projects } = await registry().snapshot();
     const byId = new Map(projects.map((entry) => [entry.id, entry]));
     for (const endpoint of [link.a, link.b]) {
-      const source = byId.get(endpoint.project_id);
+      const source = endpoint.host === undefined && byId.get(endpoint.project_id);
       if (!source) continue;
       const state = await project(source.path);
       const paths = endpoint.worktree_path === undefined ? (reach[source.id] ?? []) : [endpoint.worktree_path];
       for (const worktreePath of paths) {
         const reached = linkedWorktrees({ project_id: source.id, worktree_path: worktreePath }, [link], reach);
-        const target = reached.length ? byId.get(reached[0].project_id) : null;
         const worktree = Object.values(state.worktrees ?? {}).find((item) => item.path === worktreePath);
+        const remoteEnd = reached[0]?.remote && (await remoteLinkNote(reached[0], remote));
+        const target = remoteEnd || (reached.length ? byId.get(reached[0].project_id) : null);
         if (!target || !worktree) continue;
-        const targetState = target.path === source.path ? state : await project(target.path);
-        const branches = reached.map(
-          (item) =>
-            Object.values(targetState.worktrees ?? {}).find((candidate) => candidate.path === item.worktree_path)?.name ?? path.basename(item.worktree_path),
-        );
+        const targetState = remoteEnd || target.path === source.path ? state : await project(target.path);
+        const branches =
+          remoteEnd?.branches ??
+          reached.map(
+            (item) =>
+              Object.values(targetState.worktrees ?? {}).find((candidate) => candidate.path === item.worktree_path)?.name ?? path.basename(item.worktree_path),
+          );
         for (const session of Object.values(state.sessions)) {
           if (session.worktree_id !== worktree.id || session.archived || session.readOnlyReason) continue;
           if (!((session.summary?.count ?? 0) > 0 || state.messages.some((message) => message.session_id === session.id))) continue;
@@ -304,7 +278,7 @@ function createLinkedWorktrees({
             kind: "worktree-linked",
             linkId: link.id,
             project: { name: target.name, path: target.path },
-            sameProject: target.path === source.path,
+            sameProject: !remoteEnd && target.path === source.path,
             branches,
             ...(summary ? { summary } : {}),
           };

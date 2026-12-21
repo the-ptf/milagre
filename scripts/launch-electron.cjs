@@ -3,6 +3,7 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { launchOptions } = require("./launch-env.cjs");
+const { prepareHaptics } = require("./prepare-haptics.cjs");
 
 const projectRoot = path.resolve(__dirname, "..");
 const desktopRoot = path.join(projectRoot, "apps", "desktop");
@@ -59,6 +60,11 @@ async function prepareMacBundle() {
 
 async function main() {
   if (process.platform === "darwin") await prepareMacBundle();
+  try {
+    prepareHaptics();
+  } catch (error) {
+    console.warn(`Trackpad haptics are off: ${error.message}`);
+  }
 
   const executable = process.platform === "darwin" ? appExecutable : electronBinary;
   const { args, env } = launchOptions(process.argv.slice(2), process.env);

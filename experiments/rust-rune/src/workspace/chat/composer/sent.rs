@@ -79,7 +79,7 @@ impl State {
 /// `AppSpec::poll`: reads the skills again once they land while they were loading, and opens the new Chat a send
 /// started once the window lists it.
 pub fn poll(s: &mut State) -> bool {
-    skills_landed(s) | opened(s)
+    skills_landed(s) | opened(s) | super::babysit::poll(s)
 }
 
 fn skills_landed(s: &mut State) -> bool {
