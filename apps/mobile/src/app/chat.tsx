@@ -113,6 +113,7 @@ import { useReadOpenChat } from "../read-open-chat";
 import { ChatTranscriptNotices } from "../chat-transcript-notices";
 import { TaskStrip, chatTopLayout } from "../orchestrator-task-strip";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
+import { drawnRows, useChatPlacing } from "../opening-rows";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
 import {
@@ -387,15 +388,14 @@ function ChatPane({
   const showJumpToBottom = jumpState.key === scrollKey && jumpState.visible;
   const phone = isPhoneHeader(split.widthClass, paired);
   const headerAutoHide = useHeaderAutoHide(phone, columnActions, insets, scrollKey);
-  const [placedKey, setPlacedKey] = useState<string | null>(null);
-  const placed = placedKey === scrollKey;
+  const { placed, filled, markPlaced, fill } = useChatPlacing(scrollKey);
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onEndVisible = useCallback(
     (visible: boolean) => {
       setJumpState((current) => (current.key === scrollKey && current.visible === !visible ? current : { key: scrollKey, visible: !visible }));
-      if (visible) setPlacedKey(scrollKey);
+      if (visible) markPlaced();
     },
-    [scrollKey],
+    [scrollKey, markPlaced],
   );
   const jumpToBottom = useCallback(() => {
     following.current = true;
@@ -419,12 +419,10 @@ function ChatPane({
   const viewport = useRef(0);
   const place = () => {
     if (placed || !viewport.current || !contentHeight.current) return;
-    if (contentHeight.current <= viewport.current) {
-      setPlacedKey(scrollKey);
-      return;
-    }
-    scrollToBottom(false);
-    placeTimer.current ??= setTimeout(() => setPlacedKey(scrollKey), PLACE_FALLBACK_MS);
+    if (contentHeight.current > viewport.current) scrollToBottom(false);
+    else if (drawn < visible) fill();
+    else return markPlaced();
+    placeTimer.current ??= setTimeout(markPlaced, PLACE_FALLBACK_MS);
   };
   const worktreeOf =
     session.snapshot?.project.state.worktrees[
@@ -556,7 +554,8 @@ function ChatPane({
   // view then moves the offset to keep what is on screen (maintainVisibleContentPosition) and reports that as a scroll,
   // with the new rows' height left to the end. When as much leaves as arrives, the content size doesn't change and
   // onContentSizeChange never jumps to the end (#972). The first row a scroll event last saw tells onScroll so.
-  const firstRowId = groupedMessages[Math.max(0, groupedMessages.length - visible)]?.message.id;
+  const drawn = drawnRows(groupedMessages, visible, filled, window);
+  const firstRowId = groupedMessages[Math.max(0, groupedMessages.length - drawn)]?.message.id;
   const scrolledFirstRow = useRef(firstRowId);
   async function showEarlier() {
     if (historyRead.current || historyAnchor.current || messages.length + remote <= visible) return;
@@ -567,10 +566,11 @@ function ChatPane({
     try {
       if (messages.length <= visible) await historyPage.loadEarlier();
       if (currentScrollKey.current !== scrollKey) return;
-      const first = groupedMessages.slice(Math.max(0, messages.length - visible)).find((entry) => !entry.hidden)?.message;
+      const first = groupedMessages.slice(-drawn).find((entry) => !entry.hidden)?.message;
       const y = first && messagePositions.current.get(first.id);
       historyAnchor.current = first && y !== undefined ? { id: first.id, y, offset: scrollOffset.current, key: scrollKey } : null;
       setShown({ key: scrollKey, count: visible + PAGE });
+      fill();
     } catch (error) {
       if (currentScrollKey.current === scrollKey) setHistoryState({ key: scrollKey, loading: false, error: (error as Error).message });
     } finally {
@@ -1820,7 +1820,7 @@ function ChatPane({
                     const previous = scrollOffset.current;
                     scrollOffset.current = e.contentOffset.y;
                     const distance = e.contentSize.height + (e.contentInset?.bottom ?? 0) - e.contentOffset.y - e.layoutMeasurement.height;
-                    if (!placed && distance <= 1) setPlacedKey(scrollKey);
+                    if (!placed && distance <= 1) markPlaced();
                     headerAutoHide.onScroll({ offset: e.contentOffset.y, previous, distance, user: dragging.current });
                     // Native scroll events can arrive before the jump catches up with image layout.
                     const step = nextFollow(
@@ -1884,7 +1884,7 @@ function ChatPane({
                       style={{ alignSelf: "center" }}
                     />
                   )}
-                  {groupedMessages.slice(-visible).flatMap(({ message, hidden, merged, exchange }) => [
+                  {groupedMessages.slice(-drawn).flatMap(({ message, hidden, merged, exchange }) => [
                     ...(liveReply && message === pendingInput ? [liveReply] : []),
                     ...(hidden || notes.silent.has(message.id)
                       ? []

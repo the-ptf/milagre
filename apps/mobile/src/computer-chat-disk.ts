@@ -66,9 +66,11 @@ export function compactProject(copy: ProjectCopy, list = false): Snapshot {
   const messages = list && copy.previewOnly ? state.messages : [];
   return {
     project: { ...project, state: { ...state, messages, messagesInChats: true } },
-    runs: { runs: {} },
+    runs: copy.runs,
   };
 }
+
+const withoutRuns = (copy: Snapshot): Snapshot => ({ ...copy, runs: { runs: {} } });
 
 const lists = new WeakMap<SavedHost, Promise<ComputerChatList | null>>();
 export const computerChatDisk = {
@@ -84,7 +86,7 @@ export const computerChatDisk = {
     lists.delete(host);
     write(host, "list", {
       ...value,
-      copies: value.copies.map(([path, copy]) => [path, { ...compactProject(copy, true), previewOnly: true }]),
+      copies: value.copies.map(([path, copy]) => [path, { ...withoutRuns(compactProject(copy, true)), previewOnly: true }]),
     });
   },
   readProject: (host: SavedHost) => read<Snapshot>(host, "project"),
@@ -98,7 +100,7 @@ export function usePhoneChatCache(client: Client | null, hosts: SavedHost[], sna
   useEffect(() => {
     if (!snapshot || snapshot === unconfirmed.current?.snapshot || !client) return;
     const host = hosts.find((entry) => entry.id === client.url);
-    if (host) computerChatDisk.writeProject(host, compactProject(snapshot));
+    if (host) computerChatDisk.writeProject(host, withoutRuns(compactProject(snapshot)));
   }, [client, hosts, snapshot, unconfirmed]);
   useEffect(() => {
     if (!client || !snapshot || snapshot === unconfirmed.current?.snapshot || !projectPath || process.env.EXPO_PUBLIC_DEMO === "1") return;

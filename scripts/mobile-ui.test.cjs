@@ -82,6 +82,9 @@ function hookHost({ effects = false } = {}) {
     useDeferredValue(value) {
       return value;
     },
+    startTransition(update) {
+      update();
+    },
     useSyncExternalStore(_subscribe, read) {
       return read();
     },
@@ -636,6 +639,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-transcript-notices",
           "orchestrator-task-strip",
           "chat-follow",
+          "opening-rows",
           "use-header-autohide",
           "chat-composer-dock",
           "new-chat-tray",
@@ -3835,7 +3839,9 @@ function sessionHost(
       "./client": {
         createClient: (...args) => {
           created.push(args);
-          return clientFactory ? clientFactory(...args) : client;
+          const made = clientFactory ? clientFactory(...args) : client;
+          made.runs ??= async () => ({ runs: {} });
+          return made;
         },
       },
       "./relay-native": { relayRuntime },
@@ -9342,6 +9348,117 @@ test("New Chat uses a listed Project before its online computer refreshes it", a
   }
 });
 
+const asked = (id) => ({ startedAt: 1, approvals: [], questions: [{ requestId: id }], text: "", steps: [] });
+const withChat = (path, seq, runs) => ({ project: { path, state: { sessions: { 7: { id: 7 } } } }, runs: { seq, runs } });
+
+test("a Chat that asks a question opens with it before its computer answers", async () => {
+  const whole = deferred();
+  const reads = [];
+  let waiting = false;
+  const client = {
+    url: "mac",
+    call: async () => [],
+    snapshot: (path) => (waiting ? whole.promise : Promise.resolve(withChat(path, 1, { "/a#7": { ...asked("old"), questions: [], text: "Working" } }))),
+    runs: async (path, chats) => {
+      reads.push([path, ...chats]);
+      return { seq: 3, runs: { "/a#7": { ...asked("later"), text: "Working on it" } }, summaries: {}, detailChats: [7] };
+    },
+  };
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  render().seedPreview(client, "/a", { ...withChat("/a", 2, { "/a#7": asked("listed") }), previewOnly: true });
+  waiting = true;
+  const shown = () => render().runsStore.runsFor("mac|/a", render().snapshot).runs["/a#7"];
+  assert.equal(render().openCachedChat("/a", 7), client);
+  assert.equal(shown().questions[0].requestId, "listed", "the list already holds the question");
+  assert.equal(shown().text, "Working", "the text read before stays");
+  await settle();
+  assert.deepEqual(reads, [["/a", 7]]);
+  assert.equal(shown().questions[0].requestId, "later", "the Chat's own turns land before the whole Project");
+  whole.resolve(withChat("/a", 4, {}));
+  await settle();
+  assert.equal(shown(), undefined, "a question answered elsewhere goes with the whole read");
+});
+
+test("a Chat the last whole read predates opens from the newer list", async () => {
+  const whole = deferred();
+  let waiting = false;
+  const client = { url: "mac", call: async () => [], snapshot: async (path) => (waiting ? whole.promise : snapshot(path)) };
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  render().seedPreview(client, "/a", { ...withChat("/a", 2, { "/a#7": asked("new") }), previewOnly: true });
+  waiting = true;
+  assert.equal(render().openCachedChat("/a", 7), client);
+  assert.equal(render().snapshot.runs.runs["/a#7"].questions[0].requestId, "new");
+});
+
+test("a Chat archived in the last whole read doesn't reopen from an older list", async () => {
+  const client = {
+    url: "mac",
+    call: async () => [],
+    snapshot: async (path) => ({ project: { path, state: { sessions: { 7: { id: 7, archived: 1 } } } }, runs: { seq: 3, runs: {} } }),
+  };
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  render().seedPreview(client, "/a", { ...withChat("/a", 2, {}), previewOnly: true });
+  assert.equal(render().openCachedChat("/a", 7), null);
+});
+
+test("a Chat's turns answered after another Chat opened don't replace that Chat's", async () => {
+  const answers = {};
+  const both = { project: { path: "/a", state: { sessions: { 7: { id: 7 }, 8: { id: 8 } } } }, runs: { seq: 1, runs: {} } };
+  const whole = deferred();
+  let waiting = false;
+  const client = {
+    url: "mac",
+    call: async () => [],
+    snapshot: (path) => (waiting ? whole.promise : Promise.resolve(path === "/a" ? both : snapshot(path))),
+    runs: (_path, [chat]) => (answers[chat] = deferred()).promise,
+  };
+  const reply = (chat, other) => ({
+    seq: 2,
+    runs: { [`/a#${chat}`]: { ...asked("q"), text: `Chat ${chat}` } },
+    summaries: { [`/a#${other}`]: { startedAt: 1, approvals: [], questions: [] } },
+    detailChats: [chat],
+  });
+  const render = sessionHost(client, { computerState: "online" });
+  await render().connect({ address: "mac", token: "token" });
+  await render().open("/a");
+  await render().open("/b");
+  waiting = true;
+  render().openCachedChat("/a", 7);
+  render().openCachedChat("/a", 8);
+  answers[8].resolve(reply(8, 7));
+  await settle();
+  answers[7].resolve(reply(7, 8));
+  await settle();
+  assert.equal(render().runsStore.runsFor("mac|/a", render().snapshot).runs["/a#8"].text, "Chat 8");
+  waiting = false;
+  await render().open("/b");
+  waiting = true;
+  render().openCachedChat("/a", 8);
+  assert.equal(render().snapshot.runs.runs["/a#8"].text, "Chat 8", "coming back starts from the turns read on their own");
+});
+
+test("a notification opens its Chat from the saved list before its computer answers", async () => {
+  const whole = deferred();
+  const host = { id: "https://mac.example", address: "https://mac.example", token: "a".repeat(64), name: "Mac" };
+  const client = { url: host.id, call: async () => [], snapshot: () => whole.promise };
+  const saved = { ...withChat("/target", 0, {}), previewOnly: true };
+  const render = sessionHost(client, {
+    computerChatDisk: { readList: async () => ({ projects: [], copies: [["/target", saved]] }), readProject: async () => null },
+  });
+  assert.equal(await render().openNotificationTarget(host, "/target", 7), true);
+  assert.equal(render().snapshot.project.path, "/target");
+  assert.equal(render().hostName, "Mac");
+});
+
 test("returning to the visible cached Chat cancels a cold open and restores its active selection", async () => {
   const cold = deferred();
   const client = {
@@ -9521,7 +9638,11 @@ test("a Chat list preview qualifies for cached navigation only on its own comput
   const render = sessionHost(client, { clientFactory: (host) => (host.address === "one" ? client : { ...client, url: "two" }) });
   await render().connect({ address: "one", token: "token" });
   await render().open("/a");
-  render().seedPreview(client, "/summary", { project: { path: "/summary", state: { sessions: { 7: { id: 7 } } } }, previewOnly: true });
+  render().seedPreview(client, "/summary", {
+    ...snapshot("/summary"),
+    project: { path: "/summary", state: { sessions: { 7: { id: 7 } } } },
+    previewOnly: true,
+  });
   assert.equal(render().openCachedChat("/a", 7), null);
   assert.equal(render().openCachedChat("/summary", 7, { address: "two", token: "token", name: "Two" }), null);
   assert.equal(render().openCachedChat("/summary", 7), client);
@@ -10498,13 +10619,14 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   assert.equal(b.resumed, 2, "a forgotten transport is not checked again");
 });
 
-test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
+function computersScreen({ claimed = false, focus = true } = {}) {
   const react = hookHost();
   react.useEffect = react.effect;
   const host = { id: "mac", address: "mac", name: "Mac", token: "token" };
   const opened = [],
-    routes = [];
-  let claimed = false;
+    routes = [],
+    pinged = [];
+  const focused = new Set();
   const session = {
     booted: true,
     hosts: [host],
@@ -10545,7 +10667,12 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
         }),
       },
       router: { replace: (route) => routes.push(route), dismissTo() {}, push: (route) => routes.push(route) },
-      useFocusEffect() {},
+      useFocusEffect(effect) {
+        react.useEffect(() => {
+          if (focus) effect();
+          else focused.add(effect);
+        }, [effect]);
+      },
     },
     "@hugeicons/core-free-icons": {},
     "react-native-safe-area-context": {
@@ -10555,7 +10682,15 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     "../session": { useSession: () => session },
     "../push": { usePush: () => ({}) },
     "../fleet-native": { useFleetEmpty: () => null },
-    "../computer-actions": { forgetComputer() {}, renameComputer() {}, pingComputer: async () => "online", isDesktopComputer: () => false },
+    "../computer-actions": {
+      forgetComputer() {},
+      renameComputer() {},
+      pingComputer: async (value) => {
+        pinged.push(value.id);
+        return "online";
+      },
+      isDesktopComputer: () => false,
+    },
     "../routes-native": routesNative(),
     "../icons": { Icon: "Icon" },
     "../ui": {
@@ -10566,6 +10701,15 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
       PageScroll: "PageScroll",
     },
   });
+  const show = () => {
+    for (const effect of focused) effect();
+    focused.clear();
+  };
+  return { react, session, host, opened, routes, pinged, Screen, show };
+}
+
+test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
+  const { react, session, opened, routes, Screen } = computersScreen();
   react.begin();
   Screen();
   react.flush();
@@ -10580,6 +10724,21 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
   assert.equal(routes[0].params.projectPath, "/p");
   assert.equal(routes[0].params.id, "1");
   react.cleanup();
+});
+
+test("Computers checks its computers when a link that launched the app took the auto-open", async () => {
+  for (const focus of [true, false]) {
+    const { react, opened, pinged, Screen, show } = computersScreen({ claimed: true, focus });
+    react.begin();
+    Screen();
+    react.flush();
+    await settle();
+    if (!focus) assert.deepEqual(pinged, [], "a screen under the link waits until it shows");
+    show();
+    await settle();
+    assert.deepEqual([opened, pinged], [[], ["mac"]]);
+    react.cleanup();
+  }
 });
 
 test("first send immediately shows input and a running Chat in the drawer before uploads or setup finish", async () => {
@@ -11876,6 +12035,9 @@ test("offline task follow-ups honor Queue without showing saved run activity", a
   );
 });
 
+/** The Chat is on screen, so the messages above what it opened with are drawn too. */
+const placeTranscript = (screen) => find(screen.render(), (node) => node.props?.onEndVisible).props.onEndVisible(true);
+
 function transcriptMessages(screen) {
   const messages = [];
   find(screen.render(), (node) => {
@@ -12019,6 +12181,10 @@ test("mobile opens a long Chat with its newest 40 messages and loads another pag
     body: "Message " + index,
     context: null,
   }));
+  const opened = transcriptMessages(screen);
+  assert.ok(opened.length >= 10 && opened.length < 40, "the Chat opens with what its screen shows");
+  assert.equal(opened.at(-1).id, 1000);
+  placeTranscript(screen);
   assert.equal(transcriptMessages(screen).length, 40);
   assert.equal(transcriptMessages(screen)[0].id, 961);
   find(screen.render(), (node) => node.type === "PillButton" && node.props.title?.startsWith("Show earlier messages")).props.onPress();
@@ -12072,6 +12238,8 @@ test("scrolling up loads older mobile messages once and preserves the reading po
       },
     });
   move(3400);
+  placeTranscript(screen);
+  move(3400);
   assert.equal(reads, 0, "opening at the newest message must not fetch history");
   find(screen.render(), (node) => node.props?.nativeID === "chat-message-61").props.onLayout({ nativeEvent: { layout: { y: 100 } } });
   move(100);
@@ -12110,6 +12278,8 @@ test("a native position correction before the anchor's layout does not move olde
   const move = (y, height = 4000) =>
     scroller().props.onScroll({ nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 600 } } });
   move(3400);
+  placeTranscript(screen);
+  move(3400);
   find(screen.render(), (node) => node.props?.nativeID === "chat-message-61").props.onLayout({ nativeEvent: { layout: { y: 100 } } });
   move(100);
   move(50);
@@ -12144,6 +12314,7 @@ test("failed mobile history stays retryable without dropping the current message
         }
       : undefined;
   t.after(() => delete globalThis.chatPage);
+  placeTranscript(screen);
   await find(screen.render(), (node) => node.props?.title?.startsWith("Show earlier messages")).props.onPress();
   const notice = find(screen.render(), (node) => node.type === "ErrorNotice" && node.props.message.includes("Computer offline"));
   assert.ok(notice?.props.retry, "history failure needs a visible retry");
@@ -12765,6 +12936,7 @@ test("with a host that keeps messages by Chat, the screen shows its Chat's page 
         }
       : undefined;
   t.after(() => delete globalThis.chatPage);
+  placeTranscript(screen);
   assert.deepEqual([transcriptMessages(screen).length, transcriptMessages(screen)[0].id], [40, 961]);
   const earlier = () => find(screen.render(), (node) => node.type === "PillButton" && node.props.title?.startsWith("Show earlier messages"));
   assert.equal(earlier().props.title, "Show earlier messages (960)");
@@ -25863,6 +26035,44 @@ test("calling Angelo from a closed app takes over the launch, and returns to Ang
     },
   });
   assert.deepEqual(offline, { went: ["cancel", "restore:mac"], error: "Your computer didn't answer." });
+});
+
+test("a Chat link and a Live Activity take over a cold launch before the last Chat can reopen", () => {
+  for (const file of ["app/open-chat.tsx", "app/live-activity.tsx"]) {
+    const react = hookHost({ effects: true });
+    let claims = 0;
+    const { default: Screen } = load(file, {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+      "expo-router": { Stack: { Screen: "Screen" }, router: {}, useLocalSearchParams: () => ({}) },
+      "../link-screen": { LinkScreen: "LinkScreen" },
+      "../tab-navigation": { openChat() {} },
+      "@milagre/shared/chat-link": { parseChatLink: () => null },
+      "../client": { createClient() {} },
+      "../hosts-native": { savedHosts: {} },
+      "../session": { useSession: () => ({ booted: false, claimAutoOpen: () => claims++ }) },
+      "../relay-native": { relayRuntime: {} },
+      "../push-native": { pushStore: {} },
+      "../chat-link-open": { findChatOnPhone() {} },
+      "../activity-drafts": { holdActivityDraft() {} },
+      "../ui": { ErrorNotice: "ErrorNotice", PageScroll: "PageScroll", PillButton: "PillButton" },
+    });
+    react.begin();
+    Screen();
+    assert.equal(claims, 1, file);
+  }
+});
+
+test("an opening Chat draws the last rows that cover the screen, then all of them", () => {
+  const { drawnRows } = load("opening-rows.ts", { react: hookHost() });
+  const phone = { width: 390, height: 800 };
+  const rows = (count, body = "short", extra = {}) => Array.from({ length: count }, () => ({ message: { body }, ...extra }));
+  assert.equal(drawnRows(rows(100), 60, true, phone), 60);
+  const short = drawnRows(rows(100), 60, false, phone);
+  assert.ok(short * 62 >= phone.height && short < 60, `${short} short rows`);
+  assert.equal(drawnRows(rows(100, "word ".repeat(2000)), 60, false, phone), 3);
+  assert.equal(drawnRows([...rows(10, "word ".repeat(2000)), ...rows(5, "", { hidden: true })], 15, false, phone), 8, "hidden rows cover nothing");
+  assert.equal(drawnRows(rows(4), 60, false, phone), 60, "a short Chat is drawn whole");
 });
 
 test("the Usage widget opens Usage on the computer it shows", async () => {
