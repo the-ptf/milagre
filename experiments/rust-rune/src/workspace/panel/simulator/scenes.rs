@@ -68,6 +68,7 @@ pub fn connecting(s: &mut State) {
 /// A device whose video won't start: the failure, and the extras with Retry.
 pub fn error(s: &mut State) {
     dock(s, EMBER);
+    s.simulator.stage = [370.0, 600.0];
 }
 
 /// An iPad another viewer controls: View only, with Take control on the rail.
@@ -87,4 +88,28 @@ pub fn landscape(s: &mut State) {
 pub fn focus(s: &mut State) {
     dock(s, HARBOR);
     super::toggle_focus(s);
+}
+
+/// The device menu open under the docked header's name.
+pub fn picker(s: &mut State) {
+    attach(s, &[HARBOR, LANTERN]);
+    s.simulator.list.attached.push(
+        Device::parse(&json!({ "id": TIDE, "name": "Tide Phone", "platform": "ios", "version": "26.0", "productFamily": "iPhone" }))
+            .expect("a device"),
+    );
+    super::toggle(s);
+    super::pick(s, s.simulator.list.attached[0].clone());
+    s.simulator.stage = [370.0, 600.0];
+    s.simulator.picker = true;
+}
+
+/// A foldable with its pose buttons and hinge slider.
+pub fn duo(s: &mut State) {
+    dock(s, HARBOR);
+    s.simulator.stage = [370.0, 560.0];
+    if let Some(status) = s.simulator.viewer.as_mut().and_then(|v| v.status.as_mut()) {
+        status.supports_hinge = true;
+        status.hinge_angle = Some(130.0);
+        status.hinge_pose = Some("book".into());
+    }
 }

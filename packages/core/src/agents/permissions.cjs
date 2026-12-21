@@ -174,6 +174,7 @@ function codexMcpRequest(id, params) {
 const SELF_GATED_TOOLS = [
   "request_secret",
   "report_milagre_bug",
+  "request_merge_approval",
   "project_add",
   "import_run",
   "worktree_link",

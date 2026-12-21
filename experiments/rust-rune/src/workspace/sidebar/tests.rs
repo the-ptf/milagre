@@ -102,6 +102,26 @@ impl Run {
         self.fixture.writes()
     }
 
+    /// Groups the list by Project with every group folded but `key`'s, so its rows are all drawn.
+    pub fn grouped_around(&mut self, key: &str) {
+        self.act(|s, _| s.sidebar_set_grouping(super::list::Grouping::Project));
+        let (groups, home) = self.read(|s| {
+            let mut groups = Vec::new();
+            let mut home = None;
+            for entry in &s.sidebar.lists.entries {
+                match entry {
+                    super::list::Entry::Group(group) => groups.push(group.id.clone()),
+                    super::list::Entry::Chat { row, .. } if row.key == key => home = groups.last().cloned(),
+                    _ => {}
+                }
+            }
+            (groups, home)
+        });
+        for id in groups.into_iter().filter(|id| Some(id) != home.as_ref()) {
+            self.act(move |s, _| s.sidebar_toggle_group(&id));
+        }
+    }
+
     /// Moves Chat `key` out of its Worktree into its Project's own checkout. A Subchat there nests under its parent
     /// instead of riding in the Worktree's folded row.
     pub fn apart(&mut self, key: &str) {
@@ -154,6 +174,7 @@ fn the_list_holds_every_listed_chat_with_pins_first() {
 fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
     let mut run = Run::new();
     run.apart(CHILD);
+    run.grouped_around(PARENT);
     let depth = |run: &mut Run, key: &str| {
         run.read(|s| {
             s.sidebar.lists.entries.iter().find_map(|entry| match entry {
@@ -171,14 +192,13 @@ fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
 }
 
 #[test]
-fn title_first_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
+fn list_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
     let mut run = Run::new();
     run.apart(CHILD);
     run.act(|s, _| *s.open = Some(CHILD.into()));
-    run.act(|s, _| s.sidebar_set_style(super::RowStyle::TitleFirst));
     assert!(!run.keys().contains(&CHILD.to_string()));
     assert_eq!(run.read(|s| s.sidebar_stand_in()).as_deref(), Some(PARENT));
-    run.act(|s, _| s.sidebar_set_style(super::RowStyle::Classic));
+    run.act(|s, _| s.sidebar_set_grouping(super::list::Grouping::Project));
     assert!(run.keys().contains(&CHILD.to_string()));
     assert_eq!(run.read(|s| s.sidebar_stand_in()), None);
 }
@@ -435,4 +455,29 @@ fn an_idle_window_wakes_only_for_its_spinners_steps_and_its_clocks() {
     }
     let most = 5.0 * (f64::from(crate::ui::SPIN_FPS) + 1.0) + 4.0;
     assert!(f64::from(wakes) <= most, "{wakes} wakes in 5 s of idle, more than a spinner's steps and a clock's ticks ({most})");
+}
+
+#[test]
+fn the_first_row_sits_below_the_card_edge_when_angelo_is_off() {
+    let mut run = Run::new();
+    run.rt.update(|s, _| s.angelo.snapshot.enabled = false);
+    run.frame();
+    run.frame();
+    let list = run.rt.presented(super::LIST_SCROLL).expect("the list").0;
+    let first = run.rt.presented(&format!("sidebar/item/{PINNED}")).or_else(|| run.rt.presented("sidebar/rows")).expect("the rows").0;
+    assert!(first[1] >= list[1] + super::LIST_TOP_INSET - 0.5, "{first:?} under {list:?}");
+}
+
+#[test]
+fn a_fact_that_does_not_fit_the_second_line_is_out_of_it_whole() {
+    let mut run = Run::new();
+    run.act(|s, _| super::scenes::long_lines(s));
+    let line = run.rt.presented("sidebar/fact-line").expect("a second line").0;
+    for key in ["sidebar/diff", "sidebar/linear"] {
+        let Some(rect) = run.rt.presented(key).map(|found| found.0) else { continue };
+        let inside =
+            rect[1] >= line[1] - 0.5 && rect[1] + rect[3] <= line[1] + line[3] + 0.5 && rect[0] + rect[2] <= line[0] + line[2] + 0.5;
+        let outside = rect[1] >= line[1] + line[3] - 0.5;
+        assert!(inside || outside, "{key} is cut by the line instead of showing whole or not at all");
+    }
 }

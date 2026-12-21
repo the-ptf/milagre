@@ -106,7 +106,9 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
   const linearIssues = createLinearIssues({ linear });
   const linearTools = createLinearTools({ linear, issues: linearIssues });
   commands.handle("routines:linear-options", (_event, value) => linearIssues.routineOptions({ workspace: value?.workspace, team: value?.team }));
-  commands.handle("linear:issues", (_event, value) => linearIssues.list(value?.query, { fresh: value?.fresh === true, workspace: value?.workspace }));
+  commands.handle("linear:issues", (_event, value) =>
+    linearIssues.list(value?.query, { today: value?.today === true, fresh: value?.fresh === true, workspace: value?.workspace }),
+  );
   commands.handle("linear:worktree-issues", async (_event, projectPath) => {
     try {
       await environmentReady;

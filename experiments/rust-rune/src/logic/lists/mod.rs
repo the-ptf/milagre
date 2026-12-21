@@ -11,6 +11,7 @@ pub mod jsstr;
 pub mod order;
 pub mod pins;
 pub mod raw;
+pub mod snooze;
 pub mod stable_order;
 pub mod subchats;
 pub mod undo_history;

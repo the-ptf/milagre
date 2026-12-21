@@ -37,7 +37,9 @@ import { showImages, type MediaValue, type ThumbRect } from "./viewer-store";
 
 import { resolveMarkdownImage } from "./markdown-image";
 import { useTheme, type Palette } from "./theme";
-import type { messageActionProps } from "./message-action-props";
+import { MessageActions } from "./message-actions";
+import { cellSelection } from "./selection-document";
+import { messageActionProps } from "./message-action-props";
 import { Icon } from "./icons";
 import { tap } from "./primitives/tap";
 import { markdownCellText, markdownColumnWidths, markdownTableRows, type MarkdownNode as Node } from "./markdown-table";
@@ -58,6 +60,7 @@ type MarkdownTheme = {
   /** False where a long press switches the message to an inline selection view (chat replies on iOS). */
   selectable: boolean;
   messageActions?: ReturnType<typeof messageActionProps>;
+  onShowActions?: () => void;
   tableHeader?: boolean;
   tone: TextTone;
 };
@@ -374,6 +377,21 @@ const CodeBlock = memo(function CodeBlock({ code, language, t }: { code: string;
   );
 });
 
+function tableCell(cell: Node, text: string, images: ImageOptions, t: MarkdownTheme) {
+  const header = cell.token.type === "th_open";
+  const theme = { ...t, tableHeader: header };
+  if (t.selectable || !text.trim()) return blocks(cell.children, images, theme);
+  const paragraphs = () => {
+    const tokens = cell.children.flatMap(({ token }) => token.children ?? []);
+    return cellSelection(tokens, header);
+  };
+  return (
+    <MessageActions text={text} onPress={t.onShowActions} selectionParagraphs={paragraphs}>
+      {(open, swap) => swap(blocks(cell.children, images, { ...theme, messageActions: messageActionProps(open, undefined, t.onShowActions) }))}
+    </MessageActions>
+  );
+}
+
 const MarkdownTable = memo(function MarkdownTable({ nodes, images, t }: { nodes: Node[]; images: ImageOptions; t: MarkdownTheme }) {
   const [available, setAvailable] = useState(0);
   const rows = useMemo(() => markdownTableRows(nodes), [nodes]);
@@ -403,7 +421,7 @@ const MarkdownTable = memo(function MarkdownTable({ nodes, images, t }: { nodes:
                       backgroundColor: header ? t.colors.field : undefined,
                     }}
                   >
-                    {cell && blocks(cell.children, images, { ...t, tableHeader: header })}
+                    {cell && tableCell(cell, text[index]![column]!, images, t)}
                   </View>
                 );
               })}
@@ -501,7 +519,7 @@ function blocks(nodes: Node[], images: ImageOptions, t: MarkdownTheme): React.Re
     );
   });
 }
-const Chunk = memo(function Chunk({ text, streaming, media, basePath, remote, selectable, messageActions, tone }: BlockProps) {
+const Chunk = memo(function Chunk({ text, streaming, media, basePath, remote, selectable, messageActions, onShowActions, tone }: BlockProps) {
   const { colors, textPx, codeSize } = useTheme();
   const styles = useStyles();
   const reachable = useContext(ReachableHostContext);
@@ -512,12 +530,27 @@ const Chunk = memo(function Chunk({ text, streaming, media, basePath, remote, se
   const nodes = useMemo(() => tree(streaming ? markdownTokens(text, true) : cachedMarkdownTokens(text)), [text, streaming]);
   const images = useMemo(() => ({ media, basePath, remote }), [media, basePath, remote]);
   const theme = useMemo(
-    () => ({ colors, styles, basePath, textPx, codeSize, reachable, openChatLink, openFile, linkActions, steps, selectable, messageActions, tone }),
-    [colors, styles, basePath, textPx, codeSize, reachable, openChatLink, openFile, linkActions, steps, selectable, messageActions, tone],
+    () => ({
+      colors,
+      styles,
+      basePath,
+      textPx,
+      codeSize,
+      reachable,
+      openChatLink,
+      openFile,
+      linkActions,
+      steps,
+      selectable,
+      messageActions,
+      onShowActions,
+      tone,
+    }),
+    [colors, styles, basePath, textPx, codeSize, reachable, openChatLink, openFile, linkActions, steps, selectable, messageActions, onShowActions, tone],
   );
   return <MarkdownStreamingContext value={streaming}>{blocks(nodes, images, theme)}</MarkdownStreamingContext>;
 });
-type BlockProps = { text: string; streaming: boolean; selectable: boolean; messageActions?: MarkdownTheme["messageActions"]; tone: TextTone } & ImageOptions;
+type BlockProps = { text: string; streaming: boolean } & Pick<MarkdownTheme, "selectable" | "messageActions" | "onShowActions" | "tone"> & ImageOptions;
 const Block = memo(function Block({ text, streaming, ...props }: BlockProps) {
   const chunks = useMemo(() => markdownChunks(text), [text]);
   return chunks.map((chunk, index) => <Chunk key={index} {...props} text={chunk} streaming={streaming && index === chunks.length - 1} />);
@@ -550,8 +583,9 @@ export const Markdown = memo(function Markdown({
   remote,
   selectable = true,
   messageActions,
+  onShowActions,
   tone = "ink",
-}: { text: string; streaming?: boolean; selectable?: boolean; messageActions?: MarkdownTheme["messageActions"]; tone?: TextTone } & ImageOptions) {
+}: { text: string } & Partial<BlockProps>) {
   const shown = useThrottledText(text, streaming);
   const parts = useMemo(() => splitStreamingBlocks(shown), [shown]);
   return (
@@ -565,6 +599,7 @@ export const Markdown = memo(function Markdown({
           remote={remote}
           selectable={selectable}
           messageActions={messageActions}
+          onShowActions={onShowActions}
           tone={tone}
           streaming={streaming && index === parts.length - 1}
         />

@@ -4,8 +4,8 @@ import {
   canLinkProjects,
   endpointCovers,
   findLink,
+  hasRemoteEnd,
   LINK_PROBLEM_LABEL,
-  linkAskMessage,
   linkBetween,
   linkedEndLabel,
   linkedEnds,
@@ -73,19 +73,38 @@ test("linkProblem and linkedEndLabel say why a Chat can't be picked and name the
   assert.equal(linkedEndLabel({ project_id: "p9" }), "All of Unavailable Project");
 });
 
-test("linkAskMessage names the destination in the body and gives the agent its Chat ref and Worktree", () => {
-  const { body, prompt } = linkAskMessage("  Wire the new endpoint into the form \n", {
-    label: "Login form",
-    chatRef: "/p2#4",
-    worktreePath: "/p2/web",
-    projectName: "web",
-    branch: "login-form",
-  });
-  assert.equal(body, "Wire the new endpoint into the form\n\nDestination: “Login form” (web / login-form), in a linked Worktree.");
-  assert.ok(prompt.startsWith(body));
-  assert.match(prompt, /\/p2#4/);
-  assert.match(prompt, /\/p2\/web/);
-  assert.match(prompt, /Delegation/);
+test("an end on another computer counts its host: the same Project id and path there is another Worktree", () => {
+  const studio = { ...web, host: "studio-host" };
+  const studioWeb = { id: "r", a: alpha, b: studio, created_at: "" };
+  const fleet = [...links, studioWeb, { id: "rp", a: { project_id: "p1" }, b: { project_id: "p2", host: "studio-host" }, created_at: "" }];
+  assert.equal(endpointCovers(studio, web), false);
+  assert.equal(endpointCovers({ project_id: "p2", host: "studio-host" }, studio), true);
+  assert.equal(linkBetween(fleet, studio, alpha)?.id, "r");
+  assert.equal(linkBetween([studioWeb], web, alpha), undefined);
+  assert.deepEqual(
+    linkedEnds(fleet, studio).map(({ link, other }) => [link.id, other]),
+    [
+      ["r", alpha],
+      ["rp", { project_id: "p1" }],
+    ],
+  );
+  assert.deepEqual(
+    linkedEnds(fleet, bravo).map(({ link }) => link.id),
+    ["w", "rp"],
+  );
+  assert.equal(findLink(fleet, studio, alpha)?.id, "r");
+  assert.equal(findLink(fleet, web, alpha), undefined);
+  assert.equal(linkProblem(fleet, web, studio), null);
+  assert.equal(linkProblem(fleet, studio, { ...studio }), "same-worktree");
+  assert.equal(linkProblem(fleet, alpha, studio), "linked");
+  assert.equal(canLinkProjects(web, studio), true, "the same Project on two computers");
+  assert.deepEqual(linkEndpoints(alpha, studio), [alpha, studio]);
+  assert.deepEqual(linkEndpoints(alpha, studio, "projects"), [{ project_id: "p1" }, { project_id: "p2", host: "studio-host" }]);
+  assert.deepEqual(linkEndpoints(web, studio, "projects"), [{ project_id: "p2" }, { project_id: "p2", host: "studio-host" }]);
+  assert.equal(linkedEndLabel(studio, { project: "web", branch: "login-form", computer: "studio" }), "web / login-form on studio");
+  assert.equal(linkedEndLabel({ project_id: "p2", host: "studio-host" }, { project: "web", computer: "studio" }), "All of web on studio");
+  assert.equal(hasRemoteEnd(studioWeb), true);
+  assert.equal(hasRemoteEnd(links[0]), false);
 });
 
 test("Chat mode actions enforce isolated cross-Project eligibility, labels, and explicit recovery", async () => {
@@ -106,4 +125,7 @@ test("Chat mode actions enforce isolated cross-Project eligibility, labels, and 
   assert.equal(chatModeActions({ ...active, chatModeTransition: "shared" }, projects)[0].label, "Finish switching");
   assert.match(chatModeLabel({ ...active, chatModeTransition: "shared" }), /Switching/);
   assert.equal(chatModeEndLabel(alpha, projects, "feature/cart"), "Frontend / feature/cart");
+  const remote = { ...pair, b: { ...web, host: "studio-host" } };
+  assert.equal(sharedChatEligibility(remote, projects), "Shared Chat needs both Worktrees on this computer.");
+  assert.deepEqual(chatModeActions(remote, projects), []);
 });

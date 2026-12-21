@@ -1,14 +1,12 @@
 import {
   LINK_PROBLEM_LABEL,
   findLink,
-  linkAskMessage,
   linkEndpoints,
   linkProblem,
   linkedEndLabel,
   linkedEnds,
   type CanvasLink,
   type LinkEnd,
-  type LinkScope,
   type LinkWorktree,
 } from "@milagre/shared/chat-links";
 import type { RegisteredProject } from "./client";
@@ -22,24 +20,50 @@ export type LinkChat = {
   title: string;
   branch?: string;
   worktreePath: string;
+  /** Set for a Chat on another computer of the current one's Fleet: its global hostId, name, and id on the current computer. */
+  remote?: LinkComputer;
 };
-export type LinkChoice = { scope: LinkScope; grant: boolean; text: string };
+export type LinkComputer = { host: string; name: string; computerId: string };
 type Call = <T>(method: string, args: unknown[]) => Promise<T>;
 
-export const linkChatKey = (chat: Pick<LinkChat, "projectPath" | "chatId">) => `${chat.projectPath}#${chat.chatId}`;
-export const linkWorktree = (chat: Pick<LinkChat, "projectId" | "worktreePath">): LinkWorktree => ({
-  project_id: chat.projectId,
-  worktree_path: chat.worktreePath,
-});
+const linkChatKey = (chat: Pick<LinkChat, "projectPath" | "chatId">) => `${chat.projectPath}#${chat.chatId}`;
+const pickerKey = (chat: Pick<LinkChat, "projectPath" | "chatId" | "remote">) => (chat.remote ? `${chat.remote.host}|${linkChatKey(chat)}` : linkChatKey(chat));
+export const linkWorktree = (chat: Pick<LinkChat, "projectId" | "worktreePath" | "remote">): LinkWorktree =>
+  chat.remote
+    ? { host: chat.remote.host, project_id: chat.projectId, worktree_path: chat.worktreePath }
+    : { project_id: chat.projectId, worktree_path: chat.worktreePath };
+const onComputer = (chat: Pick<LinkChat, "remote">) => (chat.remote ? ` on ${chat.remote.name}` : "");
 
-export function endNamer(projects: readonly RegisteredProject[], branchOf: (projectPath: string, worktreePath: string) => string | undefined) {
+type BranchOf = (projectPath: string, worktreePath: string) => string | undefined;
+/** What the phone knows of another computer a Link reaches: its name, and its Projects and branches when the phone is paired with it. */
+export type RemoteNames = { computer?: string; projects: readonly RegisteredProject[]; branchOf: BranchOf };
+
+export function endNamer(projects: readonly RegisteredProject[], branchOf: BranchOf, remoteOf: (host: string) => RemoteNames | undefined = () => undefined) {
   return (end: LinkEnd) => {
-    const project = projects.find((item) => item.id === end.project_id);
+    const remote = end.host ? remoteOf(end.host) : undefined;
+    const where = end.host ? (remote ?? { projects: [], branchOf: () => undefined }) : { projects, branchOf };
+    const project = where.projects.find((item) => item.id === end.project_id);
     return {
       project: project?.name,
-      branch: project && end.worktree_path !== undefined ? branchOf(project.path, end.worktree_path) : undefined,
+      branch: project && end.worktree_path !== undefined ? where.branchOf(project.path, end.worktree_path) : undefined,
+      ...(end.host ? { computer: remote?.computer || "another computer" } : {}),
     };
   };
+}
+
+/**
+ * The phone's other computers whose Chats can be Linked from the current one: those the current computer lists among
+ * its own paired computers, matched by global hostId. A computer paired with the phone over the LAN only has none.
+ */
+export function fleetLinkHosts(
+  computers: readonly { id: string; name: string; hostId?: string }[],
+  hosts: readonly { id: string; name: string; relay?: { hostId: string } }[],
+  currentHostId: string | undefined,
+): { hostId: string; remote: LinkComputer }[] {
+  return hosts.flatMap((host) => {
+    const computer = host.id !== currentHostId && host.relay ? computers.find((item) => item.hostId === host.relay?.hostId) : undefined;
+    return computer && host.relay ? [{ hostId: host.id, remote: { host: host.relay.hostId, name: host.name || computer.name, computerId: computer.id } }] : [];
+  });
 }
 
 export function linkedLabels(links: readonly CanvasLink[], worktree: LinkWorktree | undefined, names: ReturnType<typeof endNamer>) {
@@ -60,14 +84,14 @@ export function linkMenuSection({ available, worktreePath, linked }: { available
 }
 
 export function linkPickerItems(links: readonly CanvasLink[], source: LinkChat, chats: readonly LinkChat[]) {
-  const sourceKey = linkChatKey(source);
+  const sourceKey = pickerKey(source);
   return chats
-    .filter((chat) => linkChatKey(chat) !== sourceKey)
+    .filter((chat) => pickerKey(chat) !== sourceKey)
     .map((chat) => {
       const problem = linkProblem(links, linkWorktree(source), linkWorktree(chat));
-      const where = [chat.projectName, chat.branch].filter(Boolean).join(" / ");
+      const where = [chat.projectName, chat.branch].filter(Boolean).join(" / ") + onComputer(chat);
       const item: { id: string; title: string; subtitle: string; keywords: string; disabled?: boolean } = {
-        id: linkChatKey(chat),
+        id: pickerKey(chat),
         title: chat.title,
         subtitle: problem ? `${where} · ${LINK_PROBLEM_LABEL[problem]}` : where,
         keywords: where,
@@ -76,26 +100,19 @@ export function linkPickerItems(links: readonly CanvasLink[], source: LinkChat, 
       return item;
     });
 }
+export const linkPickerChat = (chats: readonly LinkChat[], id: string) => chats.find((chat) => pickerKey(chat) === id);
 
-export const linkSummary = (source: LinkChat, target: LinkChat, scope: LinkScope = "worktrees") =>
-  scope === "projects" ? `${source.projectName} ⇄ ${target.projectName}` : `${source.branch || source.title} ⇄ ${target.branch || target.title}`;
-export const projectsScopeSubtitle = (source: LinkChat, target: LinkChat) => `Every Worktree of ${source.projectName} and ${target.projectName}, new ones too`;
-export const createLinkTitle = (text: string) => (text.trim() ? "Create Link and ask" : "Create Link");
-
+/** Links two Chats' Worktrees and always allows Delegations from every Chat on this computer's ends; Undo removes it. */
 export async function createChatLink({
   call,
   source,
   target,
-  choice,
-  send,
 }: {
   call: Call;
   source: LinkChat;
   target: LinkChat;
-  choice: LinkChoice;
-  send: (message: { body: string; prompt: string }) => Promise<unknown>;
-}): Promise<{ links: CanvasLink[] | null; notice: string }> {
-  const [a, b] = linkEndpoints(linkWorktree(source), linkWorktree(target), choice.scope);
+}): Promise<{ links: CanvasLink[] | null; link?: CanvasLink; notice: string }> {
+  const [a, b] = linkEndpoints(linkWorktree(source), linkWorktree(target), "worktrees");
   let links: CanvasLink[];
   try {
     links = await call<CanvasLink[]>("canvas:link-add", [a, b]);
@@ -103,29 +120,13 @@ export async function createChatLink({
     return { links: null, notice: `Could not create the Link: ${(error as Error).message}` };
   }
   const link = Array.isArray(links) ? findLink(links, a, b) : undefined;
-  if (choice.grant && link) {
-    try {
-      await call("linked:grant", [linkChatKey(source), link.id]);
-    } catch (error) {
-      return { links, notice: `Link created. Could not always allow Delegations: ${(error as Error).message}` };
-    }
-  }
-  const text = choice.text.trim();
-  if (!text) return { links, notice: "Link created" };
+  if (!link) return { links, notice: "Link created" };
   try {
-    await send(
-      linkAskMessage(text, {
-        label: target.title,
-        chatRef: linkChatKey(target),
-        worktreePath: target.worktreePath,
-        projectName: target.projectName,
-        branch: target.branch,
-      }),
-    );
+    for (const chat of [source, target]) if (!chat.remote) await call("linked:grant", [linkChatKey(chat), link.id]);
   } catch (error) {
-    return { links, notice: `Link created. Could not ask “${source.title}”: ${(error as Error).message}` };
+    return { links, link, notice: `Linked. Could not always allow Delegations: ${(error as Error).message}` };
   }
-  return { links, notice: `Link created. Asked “${source.title}”.` };
+  return { links, link, notice: `Linked “${source.title}” and “${target.title}”` };
 }
 
 export const REMOVE_LINK = {

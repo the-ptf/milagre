@@ -102,7 +102,7 @@ export function orderChats<T extends Orderable>(chats: T[], order: ChatOrdering,
 
 export type DropZone = "before" | "after" | "on";
 /** `move`: a Chat dropped among unpinned Chats in Free order takes that place, leaving the pins if it was one. */
-export type DropIntent = "reorder" | "pin" | "unpin" | "move" | "link" | "none" | { invalid: "same-worktree" | "linked" };
+export type DropIntent = "reorder" | "pin" | "unpin" | "move" | "link" | "none" | { invalid: "same-worktree" | "linked" | "both-remote" };
 
 export function dropIntent(
   source: { pinned?: boolean; worktree?: string },

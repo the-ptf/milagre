@@ -7,7 +7,7 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::{Composer, ready_now};
 use crate::app::State;
-use crate::data::{Action, Delivery, OutgoingMessage, PrActionSend};
+use crate::data::{Action, Delivery, OutgoingImage, OutgoingMessage, PrActionSend};
 use crate::logic::copy::js;
 use crate::logic::prs::action::{pull_request_action_body, pull_request_action_prompt};
 use crate::logic::prs::blockers::update_blocker_dismissals;
@@ -99,6 +99,11 @@ impl State {
     /// agent) goes to the open Chat by the composer's rules, now when it is idle and queued or steered while a turn
     /// runs, and the prompt stays as typed. `false` when it couldn't go; a refused send says why under the prompt.
     pub fn composer_send_text(&mut self, text: &str) -> bool {
+        self.composer_send_with(text, Vec::new())
+    }
+
+    /// [`State::composer_send_text`] with pictures that go up with the message, named in `images`.
+    pub fn composer_send_with(&mut self, text: &str, images: Vec<OutgoingImage>) -> bool {
         let c = &self.composer;
         let Some(chat) = c.chat.clone() else { return false };
         if c.new_chat.is_some() || c.block.is_some() || js::trim(text).is_empty() {
@@ -106,7 +111,8 @@ impl State {
         }
         let state = c.send_state();
         let queue = state.running && state.queues_follow_up();
-        let message = message(c, text, if queue { Delivery::Queue } else { Delivery::Now });
+        let mut message = message(c, text, if queue { Delivery::Queue } else { Delivery::Now });
+        message.images = images;
         let was_running = c.running;
         let queued = queue.then(|| self.composer.queued(&message));
         let unsent = super::sent::Unsent {

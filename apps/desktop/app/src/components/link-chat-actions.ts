@@ -1,22 +1,25 @@
 import { openDesignLibrary } from "../lib/design-library-page";
+import { patchChatShowingDone } from "../lib/done-pending";
+import { snoozeChat } from "../lib/snooze-pending";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import type { MilagreBridge } from "../electron";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { ChatRowActions } from "./sidebar/ChatRow";
 
-export function linkConversationActions(
-  bridge: MilagreBridge,
-  owner: string,
-  error: (text: string) => void,
-  notice: (text: string) => void,
-): Pick<ChatRowActions, "onRename" | "onReload" | "onDesignLibrary"> {
+export function linkConversationActions(bridge: MilagreBridge, owner: string, error: (text: string) => void, notice: (text: string) => void): ChatRowActions {
+  const report = (cause: unknown) => error(ipcErrorMessage(cause));
   return {
-    onRename: (id, title) => void bridge.patchChat(owner, Number(id), { title }).catch((cause) => error(ipcErrorMessage(cause))),
+    allowDeleteBeforeDone: true,
+    onRename: (id, title) => void bridge.patchChat(owner, Number(id), { title }).catch(report),
+    onDone: (id) => void patchChatShowingDone(owner, Number(id), { done: true, unread: false }).catch(report),
+    onReopen: (id) => void patchChatShowingDone(owner, Number(id), { done: false }).catch(report),
+    onSnooze: (id, until) => void snoozeChat(owner, Number(id), until).catch(report),
+    onWake: (id) => void snoozeChat(owner, Number(id), null).catch(report),
     onReload: (id) =>
       void bridge
         .reloadChat(`${owner}#${id}`)
         .then(() => notice("Chat reloaded. Your next message starts a fresh agent."))
-        .catch((cause) => error(ipcErrorMessage(cause))),
+        .catch(report),
     onDesignLibrary: () => openDesignLibrary(owner),
   };
 }

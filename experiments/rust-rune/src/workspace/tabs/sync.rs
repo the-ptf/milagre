@@ -85,8 +85,14 @@ pub fn update(s: &mut State, clock: f64) -> bool {
     reconcile(s, &ws, &open, &mut next);
     if next != before {
         let at = s.sidebar_clock() as f64;
+        let forwarded = before.front().is_some_and(|front| matches!(front.tab, Tab::Browser { .. }) && next.get(&front.id()).is_none())
+            && next.active != before.active;
         s.tabs.put(&ws.key, next, at, clock);
         changed = true;
+        if forwarded {
+            s.tabs_show_front(&ws);
+            return update(s, clock) | changed;
+        }
     }
     if !s.tabs.is_settled(&ws.key) {
         s.tabs.settle(&ws.key);
@@ -205,13 +211,6 @@ fn refollow(s: &mut State, ws: &Workspace, front: Option<&OpenTab>) -> bool {
     let target = match tab {
         Some(Tab::Browser { chat, .. }) if !docked => Tab::Chat { chat: *chat },
         Some(Tab::Browser { .. }) => return false,
-        Some(Tab::Terminal { terminal: id, .. })
-            if s.terminals.sessions.contains_key(id.as_str())
-                && s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.as_deref()) != Some(id.as_str()) =>
-        {
-            crate::workspace::panel::terminal::stage(s, id);
-            return true;
-        }
         Some(Tab::Designs { .. }) if s.dock.is_open(PanelKind::Artifacts) => {
             let expanded = !front.expect("design tab").beside;
             if s.designs.expanded == expanded {

@@ -51,7 +51,7 @@ export function markAnswered(runs: AgentRuns, chatId: string, requestId: string,
 
 export function sentDecision(run: Pick<AgentRun, "answered"> | undefined, requestId: string): PermissionDecision | null {
   const sent = run?.answered[requestId];
-  return sent === "allow" || sent === "allow-for-chat" || sent === "deny" ? sent : null;
+  return sent === "approve-merge" || sent === "allow" || sent === "allow-for-chat" || sent === "deny" ? sent : null;
 }
 
 export function sentReply(run: Pick<AgentRun, "answered"> | undefined, requestId: string): "answered" | "dismissed" | null {

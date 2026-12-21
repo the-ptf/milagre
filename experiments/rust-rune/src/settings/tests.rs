@@ -466,8 +466,8 @@ fn the_page_column_moves_half_a_scroll_bar_left_while_it_overflows() {
 #[test]
 fn choice_cards_share_a_row_height_with_main_s_gap() {
     let rt = runtime(|_| {});
-    let one = rt.presented(&row_key("One list")).expect("One list").0;
-    let title = rt.presented(&row_key("Title first")).expect("Title first").0;
+    let one = rt.presented(&row_key("List")).expect("List").0;
+    let title = rt.presented(&row_key("By Project")).expect("By Project").0;
     assert_eq!(title[0] - (one[0] + one[2]), 12.0, "gap-3 between the columns");
     assert_eq!([one[2], one[3]], [title[2], title[3]], "a row of cards takes its tallest card's height");
 }

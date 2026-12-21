@@ -10,6 +10,7 @@
 //! - `view.rs`: the pill, popover, headers and list. `stage.rs`: the screen, rail, extras and typing section.
 
 pub mod calls;
+pub mod comments;
 pub mod geometry;
 pub mod queue;
 pub mod scenes;
@@ -63,6 +64,8 @@ pub struct SimulatorState {
     pub leasing: Option<String>,
     /// The viewer fills the window.
     pub focused: bool,
+    /// The device menu under the docked header's name is open.
+    pub picker: bool,
     pub viewer: Option<Viewer>,
     /// The screen area's size, from its last layout.
     pub stage: [f32; 2],
@@ -72,6 +75,9 @@ pub struct SimulatorState {
     /// What Type and paste edits while no viewer is open.
     pub spare: rune::TextEdit,
     pub calls: calls::Calls,
+    pub comments: comments::Comments,
+    /// The Chats whose panel was open when the window left them, and the device each showed (`simulator-panel-state.ts`).
+    pub shown: std::collections::HashMap<String, Option<Device>>,
     /// The panel's clock, from its last poll.
     pub clock: f64,
     /// Text copied from the simulator, for the next poll to put on the clipboard.
@@ -298,6 +304,7 @@ pub fn pick(s: &mut State, device: Device) {
 
 /// The device name in the docked header: back to the list.
 pub fn choose(s: &mut State) {
+    s.simulator.picker = false;
     s.simulator.selected = None;
     sync(s);
 }
@@ -315,6 +322,7 @@ pub fn toggle(s: &mut State) {
 
 /// Closes the panel, its list and its viewer.
 pub fn close(s: &mut State) {
+    s.simulator.picker = false;
     s.simulator.opened = false;
     s.simulator.selected = None;
     s.simulator.attaching = false;
@@ -375,8 +383,24 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         if s.dock.is_open(PanelKind::Simulator) {
             s.dock.close(PanelKind::Simulator);
         }
-        *s.simulator = SimulatorState { chat: (*s.open).clone(), loading: true, ..SimulatorState::default() };
+        let mut shown = std::mem::take(&mut s.simulator.shown);
+        if let Some(left) = s.simulator.chat.clone() {
+            if s.simulator.opened {
+                shown.insert(left, s.simulator.selected.clone());
+            } else {
+                shown.remove(&left);
+            }
+        }
+        let mut comments = std::mem::take(&mut s.simulator.comments);
+        comments.reset_view();
+        let back = (*s.open).as_ref().and_then(|chat| shown.get(chat).cloned());
+        *s.simulator = SimulatorState { chat: (*s.open).clone(), loading: true, shown, comments, ..SimulatorState::default() };
         s.simulator.next_list = Some(clock);
+        if let Some(selected) = back {
+            s.simulator.opened = true;
+            s.simulator.selected = selected;
+            sync(s);
+        }
         changed = true;
     }
     s.simulator.clock = clock;

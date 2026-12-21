@@ -110,6 +110,7 @@ function createTaskStart({ store, ports, settings, access, accounts, imagesOf, t
       prompt: `${analysis ? analysisPrompt(task.prompt) : withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
       images,
       files: (task.videos ?? []).map((video) => video.path),
+      ...(task.routine ? { notTyped: true } : {}),
     };
     await sendFirst(chatKey, () => ports.send(request));
     access.forget(taskId);

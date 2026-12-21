@@ -153,18 +153,15 @@ async function browserChecks() {
     await screenshot("same-worktree");
     mouse("mouseUp", three2.x, three2.y);
     await delay(250);
-    assert.equal(await evaluate('!!document.querySelector("[data-link-popover]")'), false);
+    assert.equal((await calls()).added.length, 0, "a drop on the same Worktree links nothing");
 
     const two = await row(2);
     await drag(await row(4), two, { release: false });
     await waitFor('document.querySelector("[data-drop-target]")?.dataset.dropTarget === "link"');
     await screenshot("link-target");
     mouse("mouseUp", two.x, two.y);
-    await waitFor('!!document.querySelector("[data-link-popover]")');
-    assert.equal((await calls()).added.length, 0, "nothing is created before confirming");
-    await screenshot("link-popover");
-    await evaluate('document.querySelector("[data-link-confirm]").click()');
-    await waitFor('/Link created/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    await waitFor('/Linked “/.test(document.querySelector("[data-chat-toast]")?.textContent ?? "")');
+    await screenshot("linked-toast");
     assert.deepEqual((await calls()).added, [
       [
         { project_id: "p1", worktree_path: "/repo/.w/charlie" },
@@ -177,7 +174,7 @@ async function browserChecks() {
     await delay(200);
     mouse("mouseUp", two.x, two.y);
     await delay(200);
-    assert.equal(await evaluate('!!document.querySelector("[data-link-popover]")'), false, "Escape cancelled the drag");
+    assert.equal((await calls()).added.length, 1, "Escape cancelled the drag");
     await evaluate('document.querySelector("[data-chat-toast-undo]").click()');
     await delay(200);
     assert.deepEqual((await calls()).removed, ["l0"], "Undo removes the Link");

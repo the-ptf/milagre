@@ -57,9 +57,9 @@ const makeS = (colors: Palette) =>
     doneRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 8,
       minHeight: 44,
-      paddingHorizontal: 16,
+      paddingLeft: 16,
     },
     projectTitle: {
       flex: 1,

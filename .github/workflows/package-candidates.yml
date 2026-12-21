@@ -28,6 +28,7 @@ on:
       - "licenses/**"
       - "scripts/prepare-simulator-helper.cjs"
       - "scripts/prepare-node-pty.cjs"
+      - "scripts/prepare-haptics.cjs"
       - "scripts/package-cloudflared.cjs"
       - "scripts/finalize-update-feeds.cjs"
       - "scripts/*linux-repository*.cjs"

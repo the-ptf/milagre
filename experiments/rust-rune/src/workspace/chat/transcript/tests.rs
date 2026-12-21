@@ -352,6 +352,14 @@ fn a_clock_that_takes_another_shape_builds_the_transcript_for_its_wider_box() {
 }
 
 #[test]
+fn a_fold_header_hugs_its_content_instead_of_filling_the_column() {
+    let (rt, _) = runtime_with(|_| {});
+    let header = rt.presented("chat/fold/live.f/header").expect("the folded calls").0;
+    let column = rt.presented("chat/scroll").expect("the transcript").0;
+    assert!(header[2] < column[2] / 2.0, "the header {header:?} ends with its content, not at the column's edge {column:?}");
+}
+
+#[test]
 fn a_fold_header_is_named_by_what_it_shows() {
     let (mut rt, _) = runtime_with(|_| {});
     press(&mut rt, "chat/fold/live.f/header");
@@ -674,4 +682,138 @@ fn a_document_change_is_a_divider_in_the_transcript() {
     assert_eq!((kind, text.as_str()), (DividerKind::Document, "Document attached: Spec"));
     let Some(Card::Divider { text, .. }) = super::dividers::divider(&note("detached", "")) else { panic!() };
     assert_eq!(text, "Document detached: https://notion.so/a");
+}
+
+fn two_questions() -> Vec<AgentQuestion> {
+    vec![question("q1", &["Silent", "Say so"], false), question("q2", &["Yes", "No"], false)]
+}
+
+fn asking_everywhere(s: &mut State) {
+    asking(two_questions())(s);
+    let (key, run) = (s.model.chat.key.clone(), s.model.chat.thread.run.clone().expect("a run"));
+    s.sidebar.data.runs.runs.insert(key, run);
+}
+
+#[test]
+fn a_pending_questions_choices_come_back_when_its_chat_opens_again() {
+    let (mut rt, source) = runtime_with(asking_everywhere);
+    press(&mut rt, "chat/question/question-9/q1/Say so");
+    assert_eq!(rt.state.chat_column.question_tab, 1);
+    let open = rt.state.model.chat.key.clone();
+    let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
+    rt.update(|s, _| s.open_chat(&other));
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.question_tab, 0, "the other Chat starts on its first tab");
+    rt.update(|s, _| {
+        s.open_chat(&open);
+        asking(two_questions())(s);
+    });
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.question_tab, 1);
+    assert!(rt.presented("chat/question/question-9/q2/Yes").is_some());
+    press(&mut rt, "chat/question/question-9/q2/No");
+    press(&mut rt, "chat/question/question-9/send");
+    let answers = answers_sent(&source).expect("answers");
+    assert_eq!(answers[0].1, vec![Arc::<str>::from("Say so")], "the pick made before leaving is kept");
+}
+
+#[test]
+fn a_resolved_question_leaves_no_choices_behind() {
+    use crate::workspace::chat::transcript::question_memory::Selection;
+    let (mut rt, _) = runtime_with(asking_everywhere);
+    press(&mut rt, "chat/question/question-9/q1/Say so");
+    let open = rt.state.model.chat.key.clone();
+    assert!(rt.state.chat_column.remembered.get(&open, "question-9").is_some());
+    rt.update(|s, _| {
+        s.model.edit_chat(|chat| chat.thread.run.as_mut().expect("a run").questions.clear());
+        s.sidebar.data.runs.runs.clear();
+    });
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.remembered.get(&open, "question-9"), None::<&Selection>);
+}
+
+#[test]
+fn only_the_thirty_two_newest_selections_are_kept() {
+    use crate::workspace::chat::transcript::question_memory::{Remembered, Selection};
+    let mut kept = Remembered::default();
+    let selection = Selection { page: 1, ..Selection::default() };
+    for n in 0..33 {
+        kept.save("chat", &format!("q{n}"), Some(selection.clone()));
+    }
+    assert!(kept.get("chat", "q0").is_none());
+    assert!(kept.get("chat", "q32").is_some());
+    kept.save("chat", "q1", Some(Selection::default()));
+    assert!(kept.get("chat", "q1").is_none(), "page 0 with nothing picked is not kept");
+}
+
+fn limited(id: u64, body: &str, notice: Option<&str>) -> crate::data::ChatMessage {
+    let mut message = crate::data::ChatMessage::text(id, 1, Role::Assistant, body);
+    message.outcome = Some(crate::data::Outcome::Failed);
+    message.context = Some(crate::data::ChatContext::Limit {
+        provider: crate::data::Provider::Codex,
+        account_id: None,
+        window: None,
+        resets_at: None,
+        notice: notice.map(Into::into),
+    });
+    message
+}
+
+#[test]
+fn a_reply_the_usage_limit_stopped_shows_its_card_and_not_the_providers_message() {
+    let notice = "You've hit your usage limit. Try again at 3:05 PM.";
+    let (items, keys) = rows(&[limited(1, notice, Some(notice))]);
+    assert_eq!(keys, ["m1.l"], "only the card is left");
+    assert!(matches!(&items[0], TranscriptItem::Card(card) if matches!(&**card, Card::Limit { notice: shown, .. } if shown == notice)));
+    let (items, keys) = rows(&[limited(2, &format!("Half done\n\n{notice}"), None)]);
+    assert_eq!(keys, ["m2", "m2.l"]);
+    assert!(matches!(&items[0], TranscriptItem::Assistant(body) if body == "Half done"));
+}
+
+#[test]
+fn the_limit_card_names_the_providers_reset_and_has_no_copy_or_fork_row() {
+    let notice = "You've hit your usage limit. Try again at 3:05 PM.";
+    let (mut rt, _) = runtime_with(move |s| {
+        s.model.edit_chat(|chat| {
+            let id = chat.thread.messages.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+            chat.thread.messages.push(limited(id, notice, Some(notice)));
+            let (items, keys) = rows(&chat.thread.messages);
+            chat.items = items;
+            chat.thread.keys = keys;
+        });
+    });
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(texts.iter().any(|text| text == notice), "the card's detail reads the provider's notice: {texts:?}");
+    let last = rt.state.model.chat.thread.messages.last().expect("the limited reply").id;
+    assert!(rt.presented(&format!("chat/row/m{last}/actions")).is_none(), "no empty action row under the card");
+}
+
+#[test]
+fn the_live_thought_line_shows_only_with_expanded_reasoning() {
+    let steps = |s: &mut State| {
+        s.model.edit_chat(|chat| {
+            let run = chat.thread.run.as_mut().expect("a run");
+            run.approvals.clear();
+            let mut thought = ChatStep {
+                id: "t".into(),
+                kind: Some(StepKind::Thinking),
+                detail: Some("Checking the daemon. Then more.".into()),
+                ..ChatStep::default()
+            };
+            thought.status = StepStatus::Done;
+            let call = ChatStep { id: "c".into(), kind: Some(StepKind::Other), status: StepStatus::Running, ..ChatStep::default() };
+            run.steps = vec![thought, call];
+            run.text = "".into();
+        });
+    };
+    let (rt, _) = runtime_with(steps);
+    assert!(rt.presented("chat/run/thought").is_none(), "folded reasoning keeps the line away");
+    let (rt, _) = runtime_with(|s| {
+        steps(s);
+        s.settings.store.expand_reasoning = true;
+    });
+    assert!(rt.presented("chat/run/thought").is_some());
 }

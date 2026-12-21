@@ -30,10 +30,6 @@ const root = repoRoot();
 const load = createRequire(path.join(root, "apps/daemon/package.json"));
 const help = load("./src/command-help.cjs") as { COMMANDS: Record<string, Omit<BuiltinCommand, "name">> };
 const products = load("./src/product-commands.cjs") as { offlineCatalogue(): { name: string; command: string; requires?: string[] }[] };
-const daemonPackage = load("./package.json") as { cliVersion: string };
-
-export const CLI_VERSION = daemonPackage.cliVersion;
-
 export const BUILTIN_COMMANDS: BuiltinCommand[] = Object.entries(help.COMMANDS).map(([name, info]) => ({ name, ...info }));
 
 export const FAMILIES: Family[] = (() => {

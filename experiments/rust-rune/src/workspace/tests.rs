@@ -1,7 +1,7 @@
 use rune::{Env, Runtime};
 
 use super::layout::{Layout, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH};
-use super::sidebar::{CLASSIC_HEIGHT, ROW_INSET};
+use super::sidebar::{ROW_HEIGHT, ROW_INSET};
 use super::*;
 use crate::app::{State, WINDOW_SIZE};
 use crate::logic::marks::ChatMark;
@@ -88,7 +88,7 @@ fn rows_sit_inset_in_the_sidebar() {
     let rt = runtime(|_| {});
     let first = rt.state.model.rows[0].key.clone();
     let r = rect(&rt, &first);
-    assert_eq!([r[0], r[2], r[3]], [GUTTER + ROW_INSET, SIDEBAR_MIN_WIDTH - 2.0 * ROW_INSET, CLASSIC_HEIGHT]);
+    assert_eq!([r[0], r[2], r[3]], [GUTTER + ROW_INSET, SIDEBAR_MIN_WIDTH - 2.0 * ROW_INSET, ROW_HEIGHT]);
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn the_composer_keeps_what_it_draws_over_the_window_through_a_streamed_token() {
     use crate::workspace::chat::composer::{dictation, scenes};
     type Open = fn(&mut State);
     let cases: [(Open, &str); 3] = [
-        (scenes::picker, "composer/picker/model/0"),
+        (scenes::picker, "composer/picker/row/claude:claude-opus-5-5"),
         (scenes::context_card, "composer/context-body"),
         (dictation::scenes::permission, "composer/dictation/open-settings"),
     ];

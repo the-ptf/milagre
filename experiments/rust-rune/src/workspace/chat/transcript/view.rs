@@ -241,6 +241,11 @@ fn fork_message(look: Look, key: &str, id: crate::data::MessageId) -> El {
     )
 }
 
+/// A reply the usage limit stopped with nothing but its card to show: no Copy or Fork row under it.
+fn limit_only(s: &State, id: crate::data::MessageId) -> bool {
+    s.model.chat.thread.messages.iter().rev().find(|m| m.id == id).and_then(super::build::limit_of).is_some_and(|limit| limit.only)
+}
+
 /// `ReplyActions`: the 28 px row under a reply, Copy and Fork on the active message.
 fn reply_actions(s: &State, look: Look, key: &str, message: &str, answer: &str) -> El {
     let shown = active_message(s).as_deref() == Some(message);
@@ -347,7 +352,7 @@ fn footer_at(keys: &[String], ix: usize) -> bool {
 
 fn with_footer(s: &State, look: Look, element: El, items: &[TranscriptItem], keys: &[String], ix: usize) -> El {
     let message = message_of(&keys[ix]);
-    if !footer_at(keys, ix) || !is_reply(s, message) {
+    if !footer_at(keys, ix) || !is_reply(s, message) || message_id(message).is_some_and(|id| limit_only(s, id)) {
         return element;
     }
     let answer = answer_of(items, keys, message);

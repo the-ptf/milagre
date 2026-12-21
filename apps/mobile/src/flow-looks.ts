@@ -11,12 +11,22 @@ import {
   HourglassIcon,
   MinusSignCircleIcon,
   PauseCircleIcon,
+  RepeatIcon,
   SecurityCheckIcon,
   StopCircleIcon,
   UnavailableIcon,
 } from "./icon-data.ts";
 import { clock, runDuration, runTitle } from "@milagre/shared/routines";
-import { autopilotPlan, durationText, flattenSteps, flowRunText, needsAnswer, stepSubtitle, type FlowRunRow } from "@milagre/shared/routine-flows";
+import {
+  autopilotPlan,
+  durationText,
+  flattenSteps,
+  flowRunText,
+  needsAnswer,
+  stepSubtitle,
+  type FlowReadable,
+  type FlowRunRow,
+} from "@milagre/shared/routine-flows";
 import type { FlowApproval, FlowStep, FlowStepKind, FlowStepRun, Routine, RoutineRun, RoutineTrigger } from "@milagre/shared/model";
 import type { IconData, Tone } from "./icons";
 
@@ -25,6 +35,7 @@ export type StepLook = { icon: IconData; tone: Tone; tint: Tone };
 const LOOKS: Record<FlowStepKind, StepLook> = {
   agent: { icon: BotIcon, tone: "accent", tint: "accentTint" },
   if: { icon: GitForkIcon, tone: "ink2", tint: "field" },
+  loop: { icon: RepeatIcon, tone: "purple", tint: "purpleTint" },
   ask: { icon: SecurityCheckIcon, tone: "orange", tint: "orangeTint" },
   wait: { icon: HourglassIcon, tone: "purple", tint: "purpleTint" },
   "pull-request": { icon: GitPullRequestIcon, tone: "green", tint: "greenTint" },
@@ -37,12 +48,23 @@ export const TRIGGER_LOOK: StepLook = { icon: FlashIcon, tone: "purple", tint: "
 export function triggerTitle(trigger: RoutineTrigger | { kind: string }): string {
   if (trigger.kind === "schedule") return "On a schedule";
   if (trigger.kind === "webhook") return "Webhook";
+  if (trigger.kind === "skill") return "Skill";
   if (trigger.kind !== "linear") return "Trigger";
   const event = (trigger as Extract<RoutineTrigger, { kind: "linear" }>).event;
   if (event === "label-added") return "Linear label added";
   if (event === "assigned") return "Linear issue assigned";
   if (event === "state") return "Linear issue moved";
   return "Linear comment";
+}
+
+/** What a test's value can be for a field that takes only some values; empty when any text goes. */
+export function valueOptions(field: FlowReadable | undefined): { id: string; title: string }[] {
+  if (field?.type === "choice") return (field.choices ?? []).map((choice) => ({ id: choice, title: choice }));
+  if (field?.type !== "yes-no") return [];
+  return [
+    { id: "true", title: "yes" },
+    { id: "false", title: "no" },
+  ];
 }
 
 const own = (step: FlowStep) => {
@@ -114,6 +136,7 @@ export function triggerRunLine(run: RoutineRun) {
     return event.issue.state ? `Moved to ${event.issue.state} at ${at}` : `Moved at ${at}`;
   }
   if (event?.kind === "webhook") return `Delivery at ${at}`;
+  if (event?.kind === "skill") return `/${event.name} at ${at}`;
   return `Started at ${at}`;
 }
 

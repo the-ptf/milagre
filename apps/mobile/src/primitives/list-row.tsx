@@ -34,6 +34,7 @@ export function ListRow({
   leading,
   trailing,
   badge,
+  accessibilityLabel,
 }: {
   title: string;
   subtitle?: string;
@@ -56,6 +57,8 @@ export function ListRow({
   trailing?: React.ReactNode;
   /** A dot before the value that says something here waits for the person, such as an update to install. */
   badge?: { label: string; color: string };
+  /** What a screen reader says for the row, when the visible text leaves out something `leading` shows. */
+  accessibilityLabel?: string;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -82,7 +85,7 @@ export function ListRow({
         {...(interactive ? pointer : {})}
         accessible={interactive}
         accessibilityRole={toggle ? "checkbox" : onPress ? "button" : undefined}
-        accessibilityLabel={spokenLabel(toggle?.label ?? title, badge, subtitle, value)}
+        accessibilityLabel={spokenLabel(accessibilityLabel, toggle?.label ?? title, badge, subtitle, value)}
         accessibilityState={toggle ? { checked: toggle.value, disabled } : { disabled, selected }}
         disabled={disabled || !interactive}
         onPress={
@@ -146,5 +149,5 @@ function RowBadge({ badge }: { badge?: { color: string } }) {
   return badge ? <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: badge.color }} /> : null;
 }
 
-const spokenLabel = (title: string, badge: { label: string } | undefined, subtitle?: string, value?: string) =>
-  [title, badge?.label, subtitle, value].filter(Boolean).join(". ");
+const spokenLabel = (label: string | undefined, title: string, badge: { label: string } | undefined, subtitle?: string, value?: string) =>
+  label ?? [title, badge?.label, subtitle, value].filter(Boolean).join(". ");

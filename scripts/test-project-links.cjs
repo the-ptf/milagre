@@ -258,6 +258,19 @@ async function main() {
     assert.equal(await evaluate(`document.querySelector('[data-chat-pane]').textContent.includes('RDFood / Link')`), false);
     assert.ok(await evaluate(`document.body.textContent.includes('2 Worktrees')`));
     await shot("shared-chat");
+    const activeRow = `${linkScope} [data-chat-id="${session.id}"]:has([data-row][aria-current="page"])`;
+    await waitFor(() => evaluate(`!!document.querySelector('${activeRow}')`), "selected Link Chat");
+    const point = await evaluate(`(() => {
+      const rect = document.querySelector('${activeRow} [data-row]').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await connection.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    await waitFor(
+      () =>
+        evaluate(`["[data-chat-done]", "[data-chat-snooze=snooze]"].every(action =>
+        document.querySelector('${activeRow}:hover ' + action)?.checkVisibility({ opacityProperty: true }))`),
+      "Done and Snooze on first hover over the selected Link Chat",
+    );
     await evaluate(`[...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Settings').click()`);
     await waitFor(() => evaluate(`!!document.querySelector('dialog[data-settings-modal]')?.open`), "Settings over the Link");
     const mod = process.platform === "darwin" ? "metaKey" : "ctrlKey";

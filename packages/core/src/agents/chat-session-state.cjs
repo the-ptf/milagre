@@ -129,7 +129,7 @@ function queueEntry(request, { images, provider, queuedAt }) {
     ...(typeof request.clientMessageId === "string" ? { clientMessageId: request.clientMessageId } : {}),
     ...(request.operationId ? { operationId: request.operationId } : {}),
     ...(request.prompt !== undefined && request.prompt !== body ? { prompt: request.prompt } : {}),
-    turn: turnOptions(request),
+    turn: { ...turnOptions(request), ...(request.notTyped ? { notTyped: true } : {}) },
   };
 }
 

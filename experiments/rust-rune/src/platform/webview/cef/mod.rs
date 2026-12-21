@@ -23,8 +23,8 @@ use cef::*;
 
 use super::cdp::{self, Bridge, Endpoint, PageInfo};
 use super::profiles::Profiles;
-use super::{Host, PageCommand, PageEvent, Session, Waker, WebSource, WebSpec};
-use client::{Inbox, PageClient, PageDevTools, Sink};
+use super::{Host, PageCommand, PageEvent, Session, Waker, WebSource, WebSpec, own};
+use client::{Inbox, PageClient, PageDevTools, PageOwnDevTools, Sink};
 
 const FRAMEWORK: &str = "Chromium Embedded Framework.framework/Chromium Embedded Framework";
 /// What `/json/version` names the endpoint's browser.
@@ -81,6 +81,7 @@ struct Page {
     title: String,
     url: String,
     observer: Option<Registration>,
+    own: Option<Registration>,
     placed: Option<([f32; 4], f64)>,
 }
 
@@ -199,7 +200,7 @@ impl CefHost {
             }
         };
         let sink = Sink::new(&spec.id, self.inbox.clone(), self.wake.clone(), spec.session.proxy.is_some());
-        let mut client = PageClient::new(sink);
+        let mut client = PageClient::new(sink.clone());
         let [x, y, w, h] = spec.rect;
         let info = WindowInfo {
             bounds: Rect { x: x as i32, y: y as i32, width: w.max(1.0) as i32, height: h.max(1.0) as i32 },
@@ -224,14 +225,21 @@ impl CefHost {
             title: String::new(),
             url: url.clone(),
             observer: None,
+            own: None,
             placed: None,
         };
+        if let Some(host) = page.browser.host() {
+            let mut own = PageOwnDevTools::new(sink.clone());
+            page.own = host.add_dev_tools_message_observer(Some(&mut own));
+            host.send_dev_tools_message(Some(own::history_message().as_bytes()));
+        }
         place(&mut page, spec, parent);
         Some(page)
     }
 
     fn close(&mut self, mut page: Page) {
         page.observer = None;
+        page.own = None;
         if let WebSource::Html(_) = page.applied.source {
             self.documents.lock().unwrap_or_else(PoisonError::into_inner).remove(&artifact::host(&page.applied.id));
         }
@@ -370,6 +378,18 @@ impl Host for CefHost {
             PageCommand::Focus => {
                 if let Some(host) = page.browser.host() {
                     host.set_focus(1);
+                }
+            }
+            PageCommand::Cdp { token, method, params } => {
+                let sent = own::message(token, &method, &params)
+                    .and_then(|message| page.browser.host().map(|host| host.send_dev_tools_message(Some(message.as_bytes()))));
+                if sent.is_none_or(|sent| sent == 0) {
+                    self.inbox.lock().unwrap_or_else(PoisonError::into_inner).push(PageEvent::Cdp {
+                        id: id.to_owned(),
+                        token,
+                        result: Err("The page didn't take the message.".to_owned()),
+                    });
+                    (self.wake)();
                 }
             }
         }

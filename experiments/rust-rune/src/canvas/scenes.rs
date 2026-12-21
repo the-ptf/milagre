@@ -41,6 +41,12 @@ pub fn link(s: &mut State) {
     s.open_link_workspace(PAIRING, Some(1));
 }
 
+/// A new Chat in the Pairing Link: no Chat picked, so the composer starts one.
+pub fn link_new_chat(s: &mut State) {
+    s.open_link_workspace(PAIRING, Some(1));
+    s.link_pick(None);
+}
+
 /// The Checkout Link's workspace with Changes open: each member Project's files.
 pub fn link_changes(s: &mut State) {
     s.open_link_workspace(CHECKOUT, Some(1));

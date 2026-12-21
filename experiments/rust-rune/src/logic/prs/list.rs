@@ -674,6 +674,56 @@ pub fn review_badge(row: &PrRow) -> (&'static str, Tone) {
     }
 }
 
+/// The one status an open PR's state icon carries in its corner (`PullRequestBadge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateBadge {
+    Conflict,
+    Failed,
+    Changes,
+    Running,
+    Ready,
+}
+
+impl StateBadge {
+    /// `PULL_REQUEST_BADGES`.
+    pub fn label(self) -> &'static str {
+        match self {
+            StateBadge::Conflict => "Conflicts",
+            StateBadge::Failed => "Checks failed",
+            StateBadge::Changes => "Changes requested",
+            StateBadge::Running => "Checks running",
+            StateBadge::Ready => "Approved, checks passed",
+        }
+    }
+}
+
+/// `pullRequestBadge`: the most urgent status of an open PR; `None` when nothing stands out.
+pub fn pull_request_badge(row: &PrRow) -> Option<StateBadge> {
+    if row.state != PrState::Open {
+        return None;
+    }
+    if row.mergeable == Some(Mergeable::Conflicting) {
+        return Some(StateBadge::Conflict);
+    }
+    if row.checks.state == ChecksState::Fail {
+        return Some(StateBadge::Failed);
+    }
+    if row.review_decision == Some(ReviewDecision::ChangesRequested) {
+        return Some(StateBadge::Changes);
+    }
+    if row.checks.state == ChecksState::Running {
+        return Some(StateBadge::Running);
+    }
+    (row.review_decision == Some(ReviewDecision::Approved) && row.checks.state == ChecksState::Pass).then_some(StateBadge::Ready)
+}
+
+/// What a row's trailing icons the state badge already shows (`pullRequestBadgeShows`): checks and review.
+pub fn badge_shows(badge: Option<StateBadge>) -> (bool, bool) {
+    let checks = matches!(badge, Some(StateBadge::Failed | StateBadge::Running | StateBadge::Ready));
+    let review = matches!(badge, Some(StateBadge::Changes | StateBadge::Ready));
+    (checks, review)
+}
+
 /// What the Author, Labels and Project submenus offer, from the PRs loaded (`pullRequestFilterValues`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FilterValues {

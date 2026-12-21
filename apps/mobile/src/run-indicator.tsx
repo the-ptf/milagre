@@ -5,7 +5,7 @@ import { Text, View } from "react-native";
 import { liveThoughtLine, loaderActivity } from "@milagre/shared/reply-parts";
 import { currentActivityStep, stepDisplayTitle, waitingStepIds } from "@milagre/shared/tool-activity";
 import { ActivityTitle } from "./activity-item";
-import { useToolCallDisplay } from "./chat-display-setting";
+import { useExpandReasoning, useToolCallDisplay } from "./chat-display-setting";
 import { lineHeight, radius, type } from "./design-tokens";
 import { ThinkingIndicator } from "./running-logo";
 import { useRun } from "./session";
@@ -20,6 +20,7 @@ export function RunIndicator({ chatKey, startedAt, phase, model }: { chatKey: st
   const openPage = useOpenPage();
   const onPress = () => openPage("/activity", { id: String(sessionIdFromKey(chatKey)), message: "run" }, "Activity");
   const [toolCallDisplay] = useToolCallDisplay();
+  const [expandReasoning] = useExpandReasoning();
   const steps = useMemo(
     () => (run && !run.questions.length && toolCallDisplay !== "full" ? loaderActivity(run.text, run.steps, waitingStepIds(run.approvals)) : []),
     [run, toolCallDisplay],
@@ -30,7 +31,7 @@ export function RunIndicator({ chatKey, startedAt, phase, model }: { chatKey: st
   const title = running > 1 ? `Running ${running} calls` : current ? stepDisplayTitle(current, current.status === "running") : label;
   const caption = { color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 };
   const dot = <View style={{ width: 3, height: 3, borderRadius: radius.full, backgroundColor: colors.ink4 }} />;
-  const thought = liveThoughtLine(steps);
+  const thought = expandReasoning ? liveThoughtLine(steps) : "";
   const indicator = (
     <ThinkingIndicator
       label={`${title.replace(/`/g, "")}, ${steps.length === 1 ? "1 call" : `${steps.length} calls`}`}

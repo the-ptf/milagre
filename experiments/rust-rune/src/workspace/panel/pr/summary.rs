@@ -13,7 +13,9 @@ use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_XS, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13};
 use crate::ui::overlay::{Layer, Spot};
-use crate::workspace::panel::changes::kit::{PickRow, hairline, ic, label_chip, mono, picker_empty, picker_popover, picker_search, ui};
+use crate::workspace::panel::changes::kit::{
+    PickRow, hairline, ic, label_chip, mono, picker_empty, picker_popover, picker_search, spinner_ring, ui,
+};
 use crate::workspace::panel::changes::surfaces;
 
 pub const REVIEWERS_KEY: &str = "pr/reviewers-add";
@@ -267,7 +269,7 @@ fn check_icon(look: Look, outcome: Outcome) -> El {
     match outcome {
         Outcome::Pass => ic(&icons::CHECKMARK_CIRCLE_02, 13.0, t.green_ink),
         Outcome::Fail => ic(&icons::CANCEL_CIRCLE, 13.0, t.red_ink),
-        Outcome::Running => ic(&icons::LOADING_03, 13.0, t.orange_ink),
+        Outcome::Running => spinner_ring(look, 13.0, t.orange),
         Outcome::Skipped => ic(&icons::MINUS_SIGN_CIRCLE, 13.0, t.ink3),
         Outcome::Neutral => ic(&icons::CIRCLE, 13.0, t.ink3),
     }

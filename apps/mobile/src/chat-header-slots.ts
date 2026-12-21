@@ -1,3 +1,5 @@
+import { isBrainChat } from "@milagre/shared/chats";
+import type { AgentSession } from "@milagre/shared/model";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages.ts";
 import type { MenuSection } from "./primitives/menu.ts";
 
@@ -66,7 +68,7 @@ export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: numbe
 /** The Chat info the phone title opens: rename, the changes, the branch and the PR. */
 export function chatInfoSection(input: {
   phone: boolean;
-  hasChat: boolean;
+  chat: Pick<AgentSession, "orchestrator"> | null | undefined;
   home: boolean;
   diff: { added: number; removed: number } | null | undefined;
   branch: string;
@@ -74,7 +76,7 @@ export function chatInfoSection(input: {
 }): MenuSection[] {
   if (!input.phone) return [];
   const items: MenuSection["items"] = [
-    ...(input.hasChat ? [{ id: "rename", title: "Rename", systemImage: "pencil" }] : []),
+    ...(input.chat && !isBrainChat(input.chat) ? [{ id: "rename", title: "Rename", systemImage: "pencil" }] : []),
     ...(input.home
       ? []
       : [

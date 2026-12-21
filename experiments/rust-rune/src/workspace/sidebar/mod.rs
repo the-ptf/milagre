@@ -6,13 +6,14 @@
 //! | ------------- | ----------------------------------------------------------------------------- |
 //! | `list.rs`     | The data it reads and the lists drawn from it (pins, order, groups, Subchats) |
 //! | `state.rs`    | [`SidebarState`] and the actions, each applied at once and sent as a write    |
-//! | `row.rs`      | A Chat row in both styles, its marks, its rename field, drag and drop         |
+//! | `row.rs`      | A Chat row, its marks, its rename field, drag and drop         |
 //! | `menu.rs`     | A row's context menu                                                          |
 //! | `undo.rs`     | The undo book and its toast                                                   |
 //! | `drag.rs`     | Drag and drop, by pointer and by keyboard                                     |
 //! | `done.rs`     | The Done section: its toggle, countdowns, computer lines and Reopen           |
 //! | `links.rs`    | Canvas Links: the rules, the Create Link popover and the pickers              |
 //! | `filters.rs`  | The footer's Filters button and its menu                                      |
+//! | `layout_menu.rs` | Right-click the sidebar: the Chat list layout and Chat order                |
 //! | `new_menu.rs` | The footer's +: New Chat and Add Project…                                     |
 //! | `scope.rs`    | A Project heading, its More menu and the Remove Project dialog                |
 //! | `scenes.rs`   | Its snapshot scenes                                                           |
@@ -21,15 +22,19 @@ pub mod done;
 pub mod drag;
 pub mod filters;
 pub(crate) mod fold;
+pub mod free;
 pub mod kept;
+pub mod layout_menu;
 pub mod link_popover;
 pub mod links;
 pub mod list;
 pub mod menu;
 pub mod new_menu;
+pub mod rail;
 pub mod row;
 pub mod scenes;
 pub mod scope;
+pub mod snooze;
 pub mod state;
 pub mod undo;
 
@@ -38,11 +43,19 @@ mod drag_tests;
 #[cfg(test)]
 mod footer_tests;
 #[cfg(test)]
+mod free_tests;
+#[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod layout_menu_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod rail_tests;
+#[cfg(test)]
 mod scope_tests;
+#[cfg(test)]
+mod snooze_tests;
 #[cfg(test)]
 mod tests;
 
@@ -50,8 +63,8 @@ use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 
-pub use self::row::{CLASSIC_HEIGHT, ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row, row_height};
-pub use self::state::{RowStyle, SidebarState};
+pub use self::row::{ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row};
+pub use self::state::SidebarState;
 
 use self::list::Entry;
 use crate::app::State;
@@ -64,6 +77,8 @@ use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_GAP: f32 = 1.0;
+/// `.sidebar-scroll:first-child`'s `padding-top`: the list's room above its first row when Angelo's row isn't there.
+pub const LIST_TOP_INSET: f32 = 8.0;
 /// A heading's height (`h-8`), and the room under the "Pinned" label and the pin zone (`mb-1`) and under a grouped
 /// list's pinned rows (`mb-2`, less the row gap).
 pub const GROUP_ROW: f32 = 32.0;
@@ -129,15 +144,17 @@ fn entry(s: &State, look: Look, entry: &Entry) -> El {
         Entry::PinnedLabel => pinned_label(look).key(list::PINNED_LABEL),
         Entry::PinnedGap => el().key(list::PINNED_GAP).h(PINNED_GAP),
         Entry::Chat { row, depth, family } => chat_row(s, look, row, *depth, *family),
+        Entry::Gap => free::gap_row(s, look),
     }
 }
 
 fn list(s: &State, look: Look) -> El {
     let lists = &s.sidebar.lists;
     let count = lists.entries.len();
-    let version = (s.sidebar.generation, s.sidebar.style as u8, s.sidebar.show.branch, look.ap.sidebar_delta.to_bits());
+    let version = (s.sidebar.generation, s.sidebar.show.branch, look.ap.sidebar_delta.to_bits());
     let scroll = col().key(LIST_SCROLL).grow(1.0).w_full().clip_fade(0.0, 0.0, 0.0, LIST_FADE).scroll(ScrollSpec::default());
-    scroll.child(
+    let top = (!s.angelo_enabled()).then(|| el().key("sidebar/top-inset").h(LIST_TOP_INSET));
+    scroll.children(top).child(
         col()
             .key("sidebar/rows")
             .role("list")
@@ -147,7 +164,7 @@ fn list(s: &State, look: Look) -> El {
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
-                row::row_pitch(look, s.sidebar.style) + ROW_GAP,
+                row::row_pitch() + ROW_GAP,
                 |s: &State, i| Cow::Owned(item_key(&s.sidebar.lists.entries[i])),
                 move |s: &State, i| entry(s, look, &s.sidebar.lists.entries[i]),
             )
@@ -242,6 +259,7 @@ pub fn view(s: &State, look: Look, footer: El) -> El {
         .children(crate::angelo::row::view(s, look))
         .children(pin_zone(s, look))
         .child(list(s, look))
+        .children(snooze::section(s, look))
         .children(done::section(s, look))
         .children(usage(s, look))
         .child(footer)
@@ -262,6 +280,9 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     new_menu::overlay(s, look, &mut layer);
     let right = s.window()[0] - super::chat_right(s);
     layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
+    layout_menu::overlay(s, &kit, &mut layer);
+    snooze::overlay(s, &kit, &mut layer);
+    rail::overlay(s, look, &mut layer);
     if !*s.sidebar_open {
         return layer;
     }

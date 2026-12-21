@@ -38,7 +38,7 @@ impl State {
     }
 
     /// Opens the Chat behind the tab in front, or a New Chat when the set has no tab left (`onNewChat`).
-    fn tabs_show_front(&mut self, ws: &Workspace) {
+    pub(super) fn tabs_show_front(&mut self, ws: &Workspace) {
         let set = self.tabs.set(&ws.key);
         let Some(front) = set.front() else {
             if self.link.open.is_some() {

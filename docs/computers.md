@@ -12,9 +12,9 @@ A Fleet invitation pairs a device once. Settings on desktop, iPad and phone show
 
 The Fleet directory is a Durable Object served by the relay. It holds member names, public transport keys, advertised routes, access levels and pending requests. The client keeps a private directory credential separate from every computer's pairing token. A one-use QR or link expires after ten minutes. Both devices show a matching code before an approver selects the computers and access level. “All computers” includes computers added later. An approver can delegate only their own access. Administrators appoint approvers, change access and remove members. A second administrator can manage the Fleet when the first is unavailable.
 
-Each sharing computer refreshes the directory independently and closes affected sessions when access changes. Its last successful check permits up to 24 hours of disconnected operation. The directory is required to accept new members. “Chats only” lets a device read and reply to existing Chats in shared Projects. Terminals, Browser access, files and permission decisions require full control. A local reset discards this device’s Fleet credentials. An administrator can remove its old membership from another device.
+Each sharing computer refreshes the directory independently and closes affected sessions when access changes. Its last successful check permits up to 24 hours of disconnected operation. The directory is required to accept new members. “Chats only” lets a device read and reply to existing Chats in shared Projects. Full access matches a direct pairing (Angelo, accounts, permission modes, terminals, Browser access, files, Chats outside a Project, links and ports), except for the Projects a computer keeps to itself. That includes approving or declining a Chat's merge request and answering its secret request. A local reset discards this device’s Fleet credentials. An administrator can remove its old membership from another device.
 
-Existing pairings keep their previous scope. A computer can review its previously paired encrypted devices and move selected devices to Fleet permissions after they join. Separate tunnel credentials remain governed by the computer’s Phone & sharing settings.
+Existing pairings keep their previous scope. A computer can review its previously paired encrypted devices and move selected devices to Fleet permissions after they join; a moved device loses its direct pairing on that computer, and pairing again keeps it on Fleet. Separate tunnel credentials remain governed by the computer’s Phone & sharing settings.
 
 For an isolated development directory, run Wrangler locally and point the daemon’s `MILAGRE_FLEET_DIRECTORY_URL` and the mobile development client’s `EXPO_PUBLIC_FLEET_DIRECTORY_URL` at its HTTP loopback origin.
 
@@ -24,7 +24,7 @@ Settings › This Mac and the phone's Computers screen show a Map beside the Lis
 
 - **Routes are the real ones.** A driven computer's line names the route in use (`ComputerView.route`): LAN, Tailscale when the LAN address is in 100.64.0.0/10, else the relay's host. A paired device's line uses `PairedDevice.route`; on the phone, the current `lanRoutes` route. Not connected is gray, offline dashed, refused red.
 - **Two-way is joined by name.** A paired computer and a driven computer share no id (a device is keyed by its pairing key, a driven computer by this Mac's own id), so the map folds them into one two-way machine only when the name the device gave matches the driven computer's name. Renaming one side on this Mac splits them again. Phones never join.
-- Worktree Links aren't drawn: they never span computers.
+- Worktree Links aren't drawn, not even a Link to another computer's Worktree: the computer that stores it is the only one that knows it ([links](links.md#links-to-another-computer)).
 
 ## Browser pages on another computer
 

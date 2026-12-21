@@ -71,6 +71,8 @@ pub struct Viewer {
     pub deadline: Option<f64>,
     pub rotation_deadline: Option<f64>,
     pub rotating: Option<u64>,
+    /// A Duo's hinge angle being dragged or sent, and whether it was sent: the slider shows it until the display settles.
+    pub hinge_draft: Option<(f64, bool)>,
     pub frames: bool,
     pub active: bool,
     pub stopped: bool,
@@ -131,6 +133,7 @@ impl Viewer {
             failure: None,
             retry: None,
             extras: false,
+            hinge_draft: None,
             tried_control: false,
             worker: None,
             touching: None,
@@ -147,6 +150,11 @@ impl Viewer {
     /// Ready, and not restarting input.
     pub fn ready(&self) -> bool {
         self.display_ready() && !self.repairing
+    }
+
+    /// Whether the host can send a still picture of the screen.
+    pub fn offers_image(&self) -> bool {
+        self.formats.iter().any(|format| format == "image")
     }
 
     /// Ready, with this viewer in control: what Home, Back, Rotate and touches need.
@@ -238,6 +246,7 @@ impl Viewer {
         self.deadline = None;
         self.rotation_deadline = None;
         self.rotating = None;
+        self.hinge_draft = None;
         self.status = None;
         self.typing.held.clear();
         self.id.take()
@@ -551,7 +560,7 @@ pub fn fail(s: &mut State, message: &str) {
     v.connection = Connection::Error;
     v.failure = Some(if message.is_empty() { LOST.to_owned() } else { message.to_owned() });
     v.retry = Some(Retry::Retry);
-    v.extras = true;
+    v.extras = false;
     if v.reconnect_attempts < 5 {
         let delay = (2f64.powi(v.reconnect_attempts as i32)).min(15.0);
         v.reconnect_attempts += 1;
@@ -559,7 +568,7 @@ pub fn fail(s: &mut State, message: &str) {
     }
 }
 
-/// The extras' Retry or Reconnect.
+/// Reconnect: the pill over a failed screen, or the extras' button.
 pub fn retry(s: &mut State) {
     if let Some(v) = s.simulator.viewer.as_mut() {
         v.extras = false;
@@ -626,7 +635,7 @@ fn drain(s: &mut State) {
 }
 
 /// `changeGeometry`: a rotation, pose or hinge change. Touches wait for the display's next generation.
-fn change_geometry(s: &mut State, event: Input) -> bool {
+pub fn change_geometry(s: &mut State, event: Input) -> bool {
     let at = now(s);
     let Some(v) = s.simulator.viewer.as_mut() else { return false };
     if v.queue.is_none() || v.touching.is_some() || !v.controls() {
@@ -634,7 +643,7 @@ fn change_geometry(s: &mut State, event: Input) -> bool {
     }
     let Some(generation) = v.status.as_ref().map(|status| status.generation) else { return false };
     v.rotating = Some(generation);
-    v.rotation_deadline = Some(at + 8.0);
+    v.rotation_deadline = Some(at + if matches!(event, Input::Rotate(_)) { 8.0 } else { 30.0 });
     let epoch = v.epoch;
     push(s, event);
     if let Some(v) = current(s, epoch) {
@@ -712,6 +721,10 @@ pub fn tick(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         return true;
     }
     let mut changed = false;
+    if v.hinge_draft.is_some_and(|(_, sent)| sent) && v.rotating.is_none() {
+        v.hinge_draft = None;
+        changed = true;
+    }
     if due(v.confirm_repair) {
         v.confirm_repair = None;
         changed = true;
@@ -737,4 +750,31 @@ pub fn tick(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
         }
     }
     changed
+}
+
+/// A Duo's pose button.
+pub fn pose(s: &mut State, pose: &str) {
+    let supported = s.simulator.viewer.as_ref().and_then(|v| v.status.as_ref()).is_some_and(|status| status.supports_hinge);
+    if supported
+        && change_geometry(s, Input::Pose(pose.to_owned()))
+        && let Some(v) = s.simulator.viewer.as_mut()
+    {
+        v.hinge_draft = None;
+    }
+}
+
+/// The hinge slider: `held` while the handle is dragged, then the angle goes to the device when it moved by a degree.
+pub fn hinge(s: &mut State, angle: f64, held: bool) {
+    let Some(v) = s.simulator.viewer.as_mut() else { return };
+    let current = v.status.as_ref().and_then(|status| status.hinge_angle);
+    if held {
+        v.hinge_draft = Some((angle, false));
+        return;
+    }
+    let supported = v.status.as_ref().is_some_and(|status| status.supports_hinge);
+    let moved = current.is_none_or(|current| (current - angle).abs() >= 1.0);
+    let sent = supported && moved && (0.0..=180.0).contains(&angle) && change_geometry(s, Input::Hinge(angle));
+    if let Some(v) = s.simulator.viewer.as_mut() {
+        v.hinge_draft = sent.then_some((angle, true));
+    }
 }

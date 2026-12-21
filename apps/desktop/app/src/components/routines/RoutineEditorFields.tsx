@@ -5,6 +5,7 @@ import {
   ArrowRight01Icon,
   Clock01Icon,
   Copy01Icon,
+  MagicWand01Icon,
   RefreshIcon,
   SecurityCheckIcon,
   SparklesIcon,
@@ -206,6 +207,27 @@ function RunNote({ form }: { form: RoutineFormApi }) {
     <p data-routine-orchestrator-note className="mt-3 text-12 text-ink-2">
       Each Run sends the prompt to Angelo as a new task. It picks the Project, role and model, as it does for your own messages.
     </p>
+  );
+}
+
+function SkillRows({ form }: { form: RoutineFormApi }) {
+  const { state, update } = form;
+  const value = state.skill.name;
+  return (
+    <div data-routine-skill className="space-y-2">
+      <input
+        aria-label="Skill"
+        placeholder="New skill name"
+        autoCapitalize="off"
+        spellCheck={false}
+        className={FIELD}
+        value={value}
+        onChange={(event) => update({ skill: { name: event.target.value.trim() } })}
+      />
+      <p className="text-12 text-ink-2">
+        Creates /{value || "name"} for this {form.flow ? "flow" : "Routine"}. The name can't match a skill you already have. A Chat that uses it starts a Run.
+      </p>
+    </div>
   );
 }
 
@@ -449,7 +471,15 @@ export function StartStep({
   problem?: string;
 }) {
   const { state, update, errors, editing } = form;
-  const triggerIcon = initial ? routineIcon(initial) : state.trigger === "linear" ? Tag01Icon : state.trigger === "webhook" ? ApiIcon : Clock01Icon;
+  const triggerIcon = initial
+    ? routineIcon(initial)
+    : state.trigger === "linear"
+      ? Tag01Icon
+      : state.trigger === "webhook"
+        ? ApiIcon
+        : state.trigger === "skill"
+          ? MagicWand01Icon
+          : Clock01Icon;
   return (
     <div className="space-y-3">
       <input
@@ -487,6 +517,7 @@ export function StartStep({
               { value: "schedule", label: "On a schedule", icon: Clock01Icon },
               { value: "linear", label: "Linear event", icon: Tag01Icon },
               { value: "webhook", label: "Webhook", icon: ApiIcon },
+              { value: "skill", label: "Skill", icon: MagicWand01Icon },
             ]}
             onChange={form.setTrigger}
           />
@@ -505,7 +536,8 @@ export function StartStep({
       )}
       {state.trigger === "linear" && <LinearRows form={form} />}
       {state.trigger === "webhook" && <WebhookRows form={form} initial={initial} />}
-      <FieldError text={errors.schedule || errors.timezone || problem} />
+      {state.trigger === "skill" && <SkillRows form={form} />}
+      <FieldError text={errors.schedule || errors.timezone || errors.skill || problem} />
     </div>
   );
 }

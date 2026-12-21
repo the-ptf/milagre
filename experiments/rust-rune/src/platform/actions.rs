@@ -38,8 +38,18 @@ impl State {
             Command::ToggleTerminal => self.toggle_terminal(),
             Command::NewTerminal => crate::workspace::panel::terminal::open_new(self, None, None),
             Command::JumpToChat(index) => {
-                let key =
-                    self.sidebar.lists.entries.iter().filter_map(|entry| entry.row()).nth(usize::from(index)).map(|row| row.key.clone());
+                let rail = !*self.sidebar_open;
+                let key = self
+                    .sidebar
+                    .lists
+                    .entries
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        crate::workspace::sidebar::list::Entry::Chat { depth, .. } if rail && *depth > 0 => None,
+                        entry => entry.row(),
+                    })
+                    .nth(usize::from(index))
+                    .map(|row| row.key.clone());
                 if let Some(key) = key {
                     crate::workspace::sidebar::fold::pick(self, &key, tx);
                 }
@@ -63,7 +73,11 @@ impl State {
             Command::Minimize => tx.minimize(),
             Command::Zoom => tx.toggle_maximized(),
             Command::ToggleFullScreen => tx.toggle_full_screen(),
-            Command::CloseWindow => tx.close_window(),
+            Command::CloseWindow => {
+                if !self.tabs_close_front_page() {
+                    tx.close_window();
+                }
+            }
             Command::Quit => tx.quit(),
             Command::Help => {
                 if !super::background()

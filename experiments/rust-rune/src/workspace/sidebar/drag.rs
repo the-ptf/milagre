@@ -11,7 +11,7 @@ use rune::{PayloadHover, PayloadHoverPhase};
 use super::links::{LinkProblem, link_between};
 use crate::app::State;
 use crate::logic::lists::chats::pin_order_at;
-use crate::logic::lists::order::{DropChat, DropIntent, DropZone, InvalidDrop, drop_intent};
+use crate::logic::lists::order::{DropChat, DropIntent, DropZone, InvalidDrop, drop_intent, free_drop};
 
 /// What a row's drag carries: its Chat's key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +84,7 @@ impl State {
         let Some(target) = &drag.target else { return DropIntent::None };
         if target.key == PIN_ZONE {
             let source = DropChat { pinned: self.sidebar_drop_chat(&drag.key), worktree: None };
-            return drop_intent(source, None, DropZone::Before, false);
+            return drop_intent(source, None, DropZone::Before, false, false);
         }
         if target.key == drag.key {
             return DropIntent::None;
@@ -101,7 +101,8 @@ impl State {
         let (source_path, target_path) = (path(&source_end), path(&target_end));
         let source = DropChat { pinned: self.sidebar_drop_chat(&drag.key), worktree: source_path.as_deref() };
         let onto = DropChat { pinned: self.sidebar_drop_chat(&target.key), worktree: target_path.as_deref() };
-        drop_intent(source, Some(onto), target.zone, linked)
+        let free = self.sidebar_free() && self.sidebar_free_stretch(&target.key, &drag.key).is_some();
+        drop_intent(source, Some(onto), target.zone, linked, free)
     }
 
     /// `pinSlot`: the pin orders of the dragged Chat's scope other than its own, and its index among them.
@@ -131,6 +132,10 @@ impl State {
                 let (orders, index) = self.sidebar_pin_slot();
                 format!("Pinned, position {} of {}", index + 1, orders.len() + 1)
             }
+            DropIntent::Move => match self.sidebar_free_slot() {
+                Some((list, index)) => format!("Chats, position {} of {}", index + 1, list.len() + 1),
+                None => "No change".into(),
+            },
             DropIntent::Unpin => "Chats: unpin".into(),
             DropIntent::None => "No change".into(),
         }
@@ -139,6 +144,8 @@ impl State {
     pub fn sidebar_begin_drag(&mut self, key: &str, keyboard: bool) {
         self.sidebar.menu = None;
         self.sidebar.drag = Some(DragState { key: key.to_owned(), keyboard, target: None, top: 0.0 });
+        self.sidebar.gap = (!keyboard && self.sidebar_free() && self.sidebar.pin_of(key).is_none())
+            .then(|| super::free::GapAt { dragged: key.to_owned(), at: None });
         if keyboard {
             let title = self.sidebar.row(key).map(|row| row.title.clone()).unwrap_or_default();
             self.sidebar.announcement = format!("Picked up {title}. Arrow keys move it, Space drops it, Escape cancels.");
@@ -148,9 +155,10 @@ impl State {
     /// The pointer moved over a row during a drag.
     pub fn sidebar_drag_over(&mut self, key: &str, hover: &PayloadHover) {
         let linkable = self.sidebar_link_end(key).is_some();
+        let gapped = self.sidebar.gap.is_some();
         let Some(drag) = self.sidebar.drag.as_mut() else { return };
         if hover.phase() == PayloadHoverPhase::Leave {
-            if drag.target.as_ref().is_some_and(|target| target.key == key) {
+            if !gapped && drag.target.as_ref().is_some_and(|target| target.key == key) {
                 drag.target = None;
             }
             return;
@@ -159,6 +167,7 @@ impl State {
         let fraction = if point.h > 0.0 { point.y / point.h } else { 0.5 };
         drag.top = point.window_y - point.y;
         drag.target = Some(DropTarget { key: key.to_owned(), zone: zone_at(fraction, linkable) });
+        self.sidebar_sync_gap();
     }
 
     /// The pointer moved over the pin zone during a drag.
@@ -192,6 +201,9 @@ impl State {
 
     /// Calls the drag off: nothing changes.
     pub fn sidebar_cancel_drag(&mut self) {
+        if self.sidebar.gap.take().is_some() {
+            self.sidebar.refresh();
+        }
         if let Some(drag) = self.sidebar.drag.take()
             && drag.keyboard
         {
@@ -204,6 +216,10 @@ impl State {
         let intent = self.sidebar_drop_intent();
         let (orders, index) = self.sidebar_pin_slot();
         let described = self.sidebar_describe_drop();
+        let slot = self.sidebar_free_slot();
+        if self.sidebar.gap.take().is_some() {
+            self.sidebar.refresh();
+        }
         let Some(drag) = self.sidebar.drag.take() else { return };
         if drag.keyboard {
             self.sidebar.announcement = match intent {
@@ -216,6 +232,14 @@ impl State {
         match intent {
             DropIntent::Pin | DropIntent::Reorder => self.sidebar_pin_at(&drag.key, Some(pin_order_at(&orders, index))),
             DropIntent::Unpin => self.sidebar_pin_at(&drag.key, None),
+            DropIntent::Move => {
+                if let Some((list, index)) = slot {
+                    if self.sidebar.pin_of(&drag.key).is_some() {
+                        self.sidebar_pin_at(&drag.key, None);
+                    }
+                    self.sidebar_place_chats(free_drop(&list, index, &drag.key));
+                }
+            }
             DropIntent::Link => {
                 if let Some(target) = &drag.target {
                     self.sidebar_ask_link(&drag.key, &target.key, drag.top);
@@ -249,6 +273,29 @@ impl State {
         if let Some(last) = pins.last() {
             out.push(DropTarget { key: last.clone(), zone: DropZone::After });
         }
+        if self.sidebar_free() {
+            let rest: Vec<String> = self
+                .sidebar
+                .lists
+                .entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    super::list::Entry::Chat { row, depth: 0, .. } if !row.pinned && row.scope == scope && row.key != key => {
+                        Some(row.key.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            for chat in &rest {
+                out.push(DropTarget { key: chat.clone(), zone: DropZone::Before });
+                if linkable {
+                    out.push(DropTarget { key: chat.clone(), zone: DropZone::On });
+                }
+            }
+            if let Some(last) = rest.last() {
+                out.push(DropTarget { key: last.clone(), zone: DropZone::After });
+            }
+        }
         out
     }
 
@@ -258,7 +305,7 @@ impl State {
         use rune::Key;
         let space = matches!(&event.key, Key::Text(t) if t == " ") && !event.mods.cmd;
         let Some(drag) = self.sidebar.drag.clone() else {
-            if space && self.sidebar.pin_of(key).is_some() {
+            if space && (self.sidebar.pin_of(key).is_some() || self.sidebar_free()) {
                 self.sidebar_begin_drag(key, true);
                 return true;
             }

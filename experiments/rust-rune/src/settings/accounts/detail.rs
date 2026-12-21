@@ -172,7 +172,7 @@ pub fn view(s: &State, look: Look, provider: &str, id: &str) -> Option<El> {
         )
     };
     let default_control = if is_default {
-        row().justify_end().child(default_chip(look))
+        row().justify_end().center_y().child(default_chip(look))
     } else {
         let (p, a) = (provider.to_string(), account.id.clone());
         row().justify_end().child(

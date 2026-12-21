@@ -298,7 +298,7 @@ fn limit_text(task: &Task, now: Millis) -> Option<String> {
     let limit = task.limit.as_ref()?;
     let provider = crate::data::Provider::from_id(&limit.provider)?;
     let usage = crate::logic::usage::limit::UsageLimit { provider, account_id: None, resets_at: limit.resets_at.clone() };
-    let headline = crate::logic::usage::limit::limit_headline(&usage, now, &crate::logic::usage::time::SystemZone);
+    let headline = crate::logic::usage::limit::limit_headline(&usage, now, &crate::logic::usage::time::SystemZone, "");
     Some(format!("{}. {}", headline.title, headline.detail))
 }
 

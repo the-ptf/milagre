@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { chatTitle } = require("@milagre/shared/chats");
 const { compactionText } = require("@milagre/shared/compaction");
-const { routineRunText } = require("@milagre/shared/routines");
+const { routineRunOf, routineRunText } = require("@milagre/shared/routines");
 const { neutralizeTags } = require("@milagre/shared/untrusted-text");
 const { claudeModel, codexModel, antigravityModel, kiroModel, grokModel, openCodeModel } = require("../git-text.cjs");
 const { extractJson } = require("./antigravity-text.cjs");
@@ -210,9 +210,13 @@ function createHandoverModels({ cli, clientVersion }) {
   };
 }
 
+/** A turn's message, and what was typed in it, unless a Routine sent it or the host asks again. */
+const turnMessage = (messageId, body, request) => ({ messageId, ...(routineRunOf(request) || request.notTyped ? {} : { typed: body }) });
+
 module.exports = {
   renderTranscript,
   framedBrief,
+  turnMessage,
   turnPrompt,
   withLead,
   cutTranscript,

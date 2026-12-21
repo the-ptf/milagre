@@ -114,27 +114,21 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);
-    let stage = tabs::stage::terminal_stage(s);
-    let full_terminal = stage == Some(false);
-    let terminal = !page && (stage == Some(true) || (*s.terminal_open && !tabs::sync::strip_shown(s)));
+    let terminal = !page && *s.terminal_open;
     let chat = col()
         .key("main/chat")
         .h_full()
         .w(chat_area_width(s, room))
-        .pb(if terminal || full_terminal { GUTTER } else { 0.0 })
-        .child(if full_terminal {
-            panel::terminal::full_stage(s, look, layer)
-        } else {
-            panel::diff::card(s, look, layer).unwrap_or_else(|| {
-                if s.designs_page_open() {
-                    panel::designs::page::view(s, look, layer)
-                } else if s.routines.open {
-                    crate::routines::view(s, look, layer)
-                } else {
-                    chat::card(s, look, layer)
-                }
-            })
-        })
+        .pb(if terminal { GUTTER } else { 0.0 })
+        .child(panel::diff::card(s, look, layer).unwrap_or_else(|| {
+            if s.designs_page_open() {
+                panel::designs::page::view(s, look, layer)
+            } else if s.routines.open {
+                crate::routines::view(s, look, layer)
+            } else {
+                chat::card(s, look, layer)
+            }
+        }))
         .children(terminal.then(|| panel::terminal::drawer(s, look, layer)));
     if page {
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(chat);
@@ -154,13 +148,13 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
                     Some(panel::changes::header(s, look)),
                     crate::link::changes::panel(s, look).unwrap_or_else(|| panel::changes::panel(s, look, layer)),
                 ),
-                PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
+                PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded, layer),
                 PanelKind::Simulator => panel::simulator::content(s, look),
                 PanelKind::Artifacts => panel::designs::content(s, look, layer, !s.designs.expanded),
             },
             |s: &mut State| &mut s.dock,
         )))
-        .children(panel::browser::expanded_card(s, look))
+        .children(panel::browser::expanded_card(s, look, layer))
         .children(panel::designs::expanded_card(s, look, layer))
 }
 

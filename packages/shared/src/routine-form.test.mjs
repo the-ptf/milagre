@@ -11,6 +11,7 @@ import {
   isCommentRoutine,
   formToInput,
   formToUpdate,
+  routineStepProblem,
   scheduleCron,
   scheduleFromCron,
   withRunIn,
@@ -461,6 +462,29 @@ test("Runs as Angelo tasks: the target names no Project, the model and fallback 
   assert.deepEqual(formToUpdate(loaded, routine, NOW).patch.target, { kind: "orchestrator" });
   assert.equal(formToUpdate({ ...loaded, runIn: "worktree", projectPath: "/p" }, routine, NOW).field, "runIn");
   assert.match(deleteWarning(routine), /Angelo tasks it started stay/);
+});
+
+test("a skill trigger names the skill and starts a new Chat", () => {
+  const form = {
+    ...emptyRoutineForm("UTC", NOW),
+    name: "Review on /review",
+    trigger: "skill",
+    skill: { name: "not a skill" },
+    projectPath: "/code/milagre",
+    prompt: "Look at {{skill.text}}",
+  };
+  assert.equal(formToInput(form, NOW).field, "skill");
+  form.skill = { name: "review" };
+  const { input } = formToInput(form, NOW);
+  assert.deepEqual(input.trigger, { kind: "skill", name: "review" });
+  assert.deepEqual(input.target, { kind: "new-chat", projectPath: "/code/milagre", workspace: "worktree" });
+  const routine = { id: "r1", ...input, enabled: true, createdBy: { kind: "user" }, runCount: 0, createdAt: NOW, updatedAt: NOW };
+  const loaded = formFromRoutine(routine, "UTC", NOW);
+  assert.equal(loaded.trigger, "skill");
+  assert.equal(loaded.skill.name, "review");
+  assert.deepEqual(formToUpdate(loaded, routine, NOW).patch.trigger, { kind: "skill", name: "review" });
+  assert.equal(routineStepProblem(form, "Start", { skillNames: ["Review"] }).error, "A skill named Review already exists");
+  assert.equal(routineStepProblem(form, "Start", { routine, skillNames: ["review"] }), null);
 });
 
 test("a comment Routine can run as Angelo tasks instead of going into the issue's Chat", () => {

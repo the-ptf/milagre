@@ -69,7 +69,7 @@ fn the_strip_takes_the_title_place_and_its_panel_toggles() {
     let rt = runtime(scenes::family);
     let strip = rt.presented("tabs/strip").expect("the strip is drawn").0;
     assert_eq!(strip[0], super::view::strip_left(&rt.state));
-    assert!(rt.find("corner/terminal").is_none(), "Terminals open as tabs");
+    assert!(rt.find("corner/terminal").is_none(), "the Terminal is a drawer, not a corner button");
     assert!(rt.find("corner/browser").is_none(), "pages open as tabs");
     assert!(rt.find("corner/details").is_some());
     assert!(rt.find("tabs/new").is_some());
@@ -138,6 +138,34 @@ fn closing_a_page_tab_closes_the_page() {
     assert!(!rt.state.dock.is_open(PanelKind::Browser));
     assert_eq!(front(&rt), Some(chat_tab(&rt.state, ALIGN)));
     assert!(rt.state.browser.staged.is_none());
+}
+
+#[test]
+fn a_page_closed_outside_the_strip_brings_the_left_tab_forward_with_its_chat() {
+    let mut rt = runtime(scenes::family);
+    key(&mut rt, cmd('9'));
+    let page = page_tab(&rt);
+    let main = key_of(&rt.state, MAIN);
+    let id = rt.state.browser.tabs.chat(&main).tabs[0].id.clone();
+    rt.update(|s, _| s.browser.tabs.close_tab(&main, &id));
+    step(&mut rt);
+    step(&mut rt);
+    assert!(!ids(&rt).contains(&page));
+    assert_eq!(front(&rt), Some(chat_tab(&rt.state, ALIGN)));
+    assert!(open_is(&rt, ALIGN));
+    assert!(rt.state.browser.staged.is_none());
+}
+
+#[test]
+fn close_window_closes_the_page_in_front_first() {
+    let mut rt = runtime(scenes::family);
+    key(&mut rt, cmd('9'));
+    let page = page_tab(&rt);
+    assert!(rt.state.tabs_close_front_page());
+    step(&mut rt);
+    assert!(!ids(&rt).contains(&page));
+    assert!(open_is(&rt, ALIGN));
+    assert!(!rt.state.tabs_close_front_page());
 }
 
 #[test]
@@ -277,20 +305,15 @@ fn launch_from_new_tab(rt: &mut Runtime<State>, launch: Launch) {
 }
 
 #[test]
-fn terminal_launch_fills_the_chat_area_and_keeps_the_shell_when_closed() {
+fn terminal_launch_opens_the_drawer_below_the_tabs_instead_of_a_tab() {
     let mut rt = runtime(scenes::family);
+    let before = rt.state.tabs.current.as_ref().map(|ws| rt.state.tabs.set(&ws.key).tabs.len());
     launch_from_new_tab(&mut rt, Launch::Terminal);
-    let terminal = front(&rt).unwrap();
-    assert!(terminal.starts_with("terminal:"));
-    let stage = rt.presented("terminal/stage").unwrap().0;
-    assert_eq!(stage[1], crate::workspace::CHROME_HEIGHT);
-    assert!(stage[3] > 700.0);
-    rt.update(|s, _| s.tabs_set_beside(&terminal, true));
-    step(&mut rt);
-    assert!(rt.find("terminal/stage").is_none());
+    let after = rt.state.tabs.current.as_ref().map(|ws| rt.state.tabs.set(&ws.key).tabs.len());
+    assert_eq!(before, after, "a Terminal is not a Workspace tab");
+    assert!(rt.find("terminal/section").is_some());
     assert!(rt.find("terminal/resize").is_some());
-    press(&mut rt, &format!("tabs/close/{terminal}"));
-    assert!(rt.find("terminal/section").is_none());
+    assert!(rt.find("terminal/stage").is_none());
     assert_eq!(rt.state.terminals.sessions.len(), 1);
 }
 

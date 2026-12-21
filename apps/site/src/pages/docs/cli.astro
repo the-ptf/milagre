@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import Nav from "../../components/Nav.astro";
 import { REPO_URL } from "../../links";
-import { BUILTIN_COMMANDS, CLI_VERSION, FAMILIES, OWNER_COMMAND_COUNT } from "../../cli-reference";
+import { BUILTIN_COMMANDS, FAMILIES, OWNER_COMMAND_COUNT } from "../../cli-reference";
 
 const title = "Milagre CLI docs";
 const description =
@@ -46,7 +46,7 @@ const schema = [
     "@type": "TechArticle",
     headline: title,
     description,
-    about: { "@type": "SoftwareApplication", name: "milagre", applicationCategory: "DeveloperApplication", softwareVersion: CLI_VERSION },
+    about: { "@type": "SoftwareApplication", name: "milagre", applicationCategory: "DeveloperApplication" },
   },
 ];
 ---
@@ -70,7 +70,7 @@ const schema = [
 
     <main class="content" id="top">
       <header class="intro">
-        <p class="eyebrow"><a href="/docs">Docs</a> <span aria-hidden="true">/</span> CLI {CLI_VERSION}</p>
+        <p class="eyebrow"><a href="/docs">Docs</a> <span aria-hidden="true">/</span> CLI</p>
         <h1>The Milagre CLI</h1>
         <p class="lede">
           <code>milagre</code> runs the same host as the desktop app, without a window. Use it to keep agents running on a server or a spare Mac,

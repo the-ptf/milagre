@@ -313,6 +313,7 @@ pub fn poll(s: &mut State) -> bool {
     }
     row::poll(s);
     today::poll(s);
+    changed |= crate::workspace::chat::composer::suggestion::poll(s);
     s.angelo_tour_refresh();
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);

@@ -104,6 +104,9 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
   apply({ ...snapshot, settings: { ...snapshot.settings, ...patch } });
   const settings = await window.milagre.saveOrchestratorSettings(patch);
   apply({ ...snapshot, settings });
+  if (patch.todayOpenOnGithub !== undefined && settings?.todayOpenOnGithub !== patch.todayOpenOnGithub) {
+    throw new Error("Update Milagre on Angelo’s computer to change how Today opens GitHub links.");
+  }
   return settings;
 }
 

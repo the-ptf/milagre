@@ -5,7 +5,7 @@ const { createKeybindings } = require("../keybindings.cjs");
 const { createBabysitSettings } = require("../babysit-settings.cjs");
 const { createDoneSettings } = require("../done-settings.cjs");
 
-function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, chats, scopeStates, heldState, routines }) {
+function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, busyChats, scopeStates, heldState, routines }) {
   const autoUpdate = createAutoUpdate({ file: path.join(dataDir, "app-update.json"), emit });
   commands.handle("app-update:auto:read", () => autoUpdate.read());
   commands.handle("app-update:auto:save", (_event, value) => autoUpdate.save(value === true));
@@ -33,7 +33,7 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
   commands.handle("done:settings:save", (_event, patch) => doneSettings.save(patch));
   commands.handle("app-update:activity", () =>
     hostActivity({
-      busy: chats.busyChats(),
+      busy: busyChats(),
       scopes: scopeStates.projects().map((key) => ({ key, state: heldState(key) })),
       routines: routines().runningCount(),
     }),

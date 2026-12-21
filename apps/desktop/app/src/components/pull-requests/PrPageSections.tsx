@@ -8,7 +8,6 @@ import {
   CheckmarkCircle02Icon,
   CircleIcon,
   Comment01Icon,
-  DashedLineCircleIcon,
   GitCommitIcon,
   GitPullRequestIcon,
   Message01Icon,
@@ -30,6 +29,7 @@ import { Counts } from "../changes/DiffIndicators";
 import { FileKindIcon } from "../PromptChip";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
+import { SpinnerRing } from "../primitives/SpinnerRing";
 
 const FILES_SHOWN = 12;
 const COMMITS_SHOWN = 5;
@@ -163,17 +163,17 @@ const VERB = {
   DISMISSED: "had a review dismissed",
   REQUESTED: "was asked to review",
 } as const;
-const CHECKS: Record<string, { icon: IconSvgElement; className: string }> = {
+const CHECKS: Record<string, { icon: IconSvgElement | null; className: string }> = {
   pass: { icon: CheckmarkCircle02Icon, className: "text-green" },
   fail: { icon: CancelCircleIcon, className: "text-red" },
-  running: { icon: DashedLineCircleIcon, className: "text-orange" },
+  running: { icon: null, className: "text-orange" },
   none: { icon: CircleIcon, className: "text-ink-3" },
 };
 
-function Node({ icon, className }: { icon: IconSvgElement; className: string }) {
+function Node({ icon, className }: { icon: IconSvgElement | null; className: string }) {
   return (
     <span className={`flex size-7 shrink-0 items-center justify-center rounded-full bg-surface shadow-btn ${className}`}>
-      <Icon icon={icon} size={14} />
+      {icon ? <Icon icon={icon} size={14} /> : <SpinnerRing size={14} color="currentColor" />}
     </span>
   );
 }

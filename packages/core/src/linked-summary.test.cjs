@@ -31,6 +31,19 @@ test("the summary names each Worktree, its Chats with status and the start of th
   assert.match(text, /- Open: Delegation from api \/ main \/ Endpoint/);
 });
 
+test("a side on another computer names the computer and what to delegate with, and no Chats", () => {
+  const text = buildLinkedSummary([
+    { remote: true, project: "shop", computer: "studio", worktree: "id|/repos/shop", chats: [] },
+    { remote: true, project: "a Project", computer: "studio", worktree: null, chats: [] },
+  ]);
+  assert.match(text, /## shop on studio · worktree id\|\/repos\/shop\n- On another computer: .* delegate with worktree "id\|\/repos\/shop"\./);
+  assert.match(
+    text,
+    /## All of a Project on studio\n- On another computer: .* delegate with computer "studio" and one of its Worktrees from linked_overview\./,
+  );
+  assert.doesNotMatch(text, /No Chats yet/);
+});
+
 test("archived Chats are left out and nothing linked gives no summary", () => {
   const text = buildLinkedSummary([side([chat("/repos/web#1", 1), chat("/repos/web#2", 2, { archived: true })])]);
   assert.match(text, /#1/);

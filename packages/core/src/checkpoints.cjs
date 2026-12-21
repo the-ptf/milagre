@@ -115,23 +115,72 @@ function rewindPreview(items, ids, result, token) {
     excluded: result.excluded,
   };
 }
+const overlaps = (a, b) => {
+  const inside = (child, parent) => {
+    const relative = path.relative(parent, child);
+    return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+  };
+  return inside(a, b) || inside(b, a);
+};
+const CAPTURE_WORKERS = 4;
+function workerLimit(size) {
+  let active = 0;
+  const waiting = [];
+  return async (work) => {
+    if (active < size) active++;
+    else await new Promise((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
+/**
+ * Captures of unrelated Worktrees run side by side, at most CAPTURE_WORKERS at once; captures whose Worktrees are the
+ * same or nest run in the order they were asked for, so a closing capture queued before another Chat's opening capture
+ * reads the files first. Every other operation waits for the running captures and runs alone.
+ */
+function checkpointQueue() {
+  let queue = Promise.resolve();
+  const captures = new Set();
+  const lastByRoot = new Map();
+  const limit = workerLimit(CAPTURE_WORKERS);
+  return {
+    serial: (work) => {
+      const next = Promise.all([queue, ...captures]).then(work);
+      queue = next.catch(() => {});
+      return next;
+    },
+    capture: (roots, work) => {
+      const earlier = [...lastByRoot].filter(([root]) => roots.some((own) => overlaps(own, root))).map(([, last]) => last);
+      const next = Promise.all([queue, ...earlier]).then(() => limit(work));
+      const settled = next.catch(() => {});
+      captures.add(settled);
+      for (const root of roots) lastByRoot.set(root, settled);
+      void settled.then(() => {
+        captures.delete(settled);
+        for (const root of roots) if (lastByRoot.get(root) === settled) lastByRoot.delete(root);
+      });
+      return next;
+    },
+  };
+}
 function createCheckpoints({
   directory,
   budget = 100 * 1024 * 1024,
   assertIdle = async () => {},
   validateRoots = async () => {},
   assertWritable = async () => {},
+  scan = fileOperation,
 }) {
   const running = new Map(),
     previews = new Map(),
     stamps = new Map();
   const stampsKey = (id) => JSON.stringify([id.root, id.dev, id.ino, id.gitDir]);
-  let queue = Promise.resolve();
-  const serial = (work) => {
-    const next = queue.then(work);
-    queue = next.catch(() => {});
-    return next;
-  };
+  const { serial, capture } = checkpointQueue();
   const manifestPath = (id) => {
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid checkpoint");
     return path.join(directory, id, "manifest.json");
@@ -150,7 +199,7 @@ function createCheckpoints({
     for (const [index, root] of roots.entries()) {
       const id = await identity(root);
       const key = stampsKey(id);
-      const captured = await fileOperation({
+      const captured = await scan({
         op: "scan",
         root,
         identity: id,
@@ -229,7 +278,7 @@ function createCheckpoints({
   const remember = (chatId, ids, digest) => rememberPreview(previews, chatId, ids, digest);
   return {
     begin: (request) =>
-      serial(async () => {
+      capture(request.roots, async () => {
         if (running.has(request.chatId)) return summary(await load(request.chatId, running.get(request.chatId).id));
         const roots = [...new Set(request.roots)],
           captured = await snapshot(roots);
@@ -258,7 +307,7 @@ function createCheckpoints({
         return true;
       }),
     finish: (chatId) =>
-      serial(async () => {
+      capture(running.get(chatId)?.roots ?? [], async () => {
         const task = running.get(chatId);
         if (!task) return;
         try {
@@ -374,4 +423,4 @@ function createCheckpoints({
       }),
   };
 }
-module.exports = { createCheckpoints };
+module.exports = { createCheckpoints, fileOperation, CAPTURE_WORKERS };

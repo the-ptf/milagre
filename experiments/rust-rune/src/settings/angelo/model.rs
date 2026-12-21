@@ -95,6 +95,12 @@ pub fn defaults() -> Map<String, Value> {
         "ideasQuiet": { "from": 22, "to": 8 },
         "ideasNotify": true,
         "ideasVoice": true,
+        "babysitTasks": true,
+        "babysitSidebarChats": false,
+        "babysitTakeOver": "idle",
+        "babysitMemory": true,
+        "babysitLearn": false,
+        "babysitNotifyReady": true,
         "tourDone": false,
     });
     value.as_object().cloned().unwrap_or_default()

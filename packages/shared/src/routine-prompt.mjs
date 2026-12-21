@@ -26,6 +26,10 @@ const WEBHOOK = [
   ["headers.<name>", "value"],
   ["query.<name>", "value"],
 ];
+const SKILL = [
+  ["skill.name", "review"],
+  ["skill.text", "the pull request"],
+];
 
 const entries = (pairs) => pairs.map(([name, example]) => ({ name, example }));
 
@@ -37,6 +41,8 @@ export function placeholdersFor(trigger) {
       return entries(trigger.event === "comment" ? [...ISSUE, ...COMMENT] : ISSUE);
     case "webhook":
       return entries(WEBHOOK);
+    case "skill":
+      return entries(SKILL);
     default:
       return [];
   }
@@ -44,7 +50,7 @@ export function placeholdersFor(trigger) {
 
 const PLACEHOLDER = /\{\{\s*([^{}\s]+)\s*\}\}/g;
 const INLINE_LIMIT = 200;
-const BLOCKS = new Set(["issue.description", "comment.body", "body", "request"]);
+const BLOCKS = new Set(["issue.description", "comment.body", "body", "request", "skill.text"]);
 // \n, \r, U+2028 and U+2029 end a line.
 const LINE_BREAKS = ["\n", "\r", String.fromCharCode(0x2028), String.fromCharCode(0x2029)];
 const hasLineBreak = (text) => LINE_BREAKS.some((char) => text.includes(char));

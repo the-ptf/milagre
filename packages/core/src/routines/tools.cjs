@@ -5,6 +5,8 @@ const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { everyToCron } = require("./cron.cjs");
+const { saveWithSkill } = require("./routine-skill.cjs");
+const { LINEAR_EVENTS, checkTrigger } = require("./trigger.cjs");
 
 const ROUTINE_TOOL_NAMES = Object.freeze(["routine_list", "heartbeat_create", "routine_create", "routine_update", "routine_delete", "routine_run_now"]);
 const [ROUTINE_LIST, HEARTBEAT_CREATE, ROUTINE_CREATE, ROUTINE_UPDATE, ROUTINE_DELETE, ROUTINE_RUN_NOW] = ROUTINE_TOOL_NAMES;
@@ -82,8 +84,6 @@ function summary(routine) {
   return `${triggerText(routine.trigger)}, ${next}, ${endText(routine)}`;
 }
 
-const LINEAR_EVENTS = ["assigned", "label-added", "state", "comment"];
-
 const FALLBACK_HINT =
   "When a Run fails for a provider-side reason (model at capacity, rate or usage limit, the agent exiting unexpectedly), Milagre retries it once, right away, on this model. Without one it retries on another installed provider's recommended model.";
 const fallbackFields = (clearable) => ({
@@ -129,7 +129,11 @@ function linearTrigger(trigger, { linearEvent, team, label, state }) {
   return next;
 }
 
-function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace }, { defaultTimezone, linearWorkspaces }) {
+function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace, skill }, { defaultTimezone, linearWorkspaces }) {
+  if (trigger === "skill") {
+    if (skill === undefined) throw new Error("A skill trigger needs skill: the skill's name, without the slash.");
+    return checkTrigger({ kind: "skill", name: skill });
+  }
   if (trigger === "schedule") {
     if ((cron === undefined) === (every === undefined)) throw new Error("Give exactly one of cron or every, not both and not neither.");
     const zone = timezone ?? defaultTimezone();
@@ -153,6 +157,14 @@ function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, lab
     ...(linearEvent === "label-added" ? { label } : {}),
     ...(linearEvent === "state" ? { state } : {}),
   };
+}
+
+function createdText(routine) {
+  const { target } = routine;
+  const set = `Routine "${routine.name}" set: ${triggerText(routine.trigger)}`;
+  if (target.kind === "orchestrator") return `${set}, each Run starts an Angelo task.`;
+  const where = target.workspace === "project" ? "in the Project folder" : "in a new Worktree";
+  return `${set}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
 }
 
 function flowOutputTool(chatId, scheduler) {
@@ -315,14 +327,15 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_CREATE,
-        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
+        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule, when something happens in Linear, or when a skill is used in that Project. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. trigger "skill" needs skill, a new skill name that does not already exist; Milagre creates that skill for the Routine. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
         input: {
           ...(linkChat
             ? { projectPath: z.string().min(1).max(8192).optional().describe("The Project each Run starts in; not needed for an Angelo task.") }
             : {}),
           name: z.string().min(1).max(80).describe("Short name."),
           prompt: z.string().min(1).max(4000).describe("What each Run's Chat should do."),
-          trigger: z.enum(["schedule", "linear"]).describe("What starts a Run."),
+          trigger: z.enum(["schedule", "linear", "skill"]).describe("What starts a Run."),
+          skill: z.string().min(1).max(64).optional().describe("For a skill trigger: the skill's name, without the slash."),
           cron: cronField.optional(),
           every: everyField.optional(),
           timezone: timezoneField.optional(),
@@ -342,8 +355,7 @@ function createRoutineTools({
           const fallback = fallbackOf(input);
           const built = routineTrigger(input, { defaultTimezone, linearWorkspaces });
           const settings = chatSettings(chatId) ?? {};
-          const mode = projectWorkspace ?? "worktree";
-          const orchestrated = mode === "orchestrator";
+          const orchestrated = projectWorkspace === "orchestrator";
           if (orchestrated && fallback) throw new Error("Angelo picks each Run's model: leave out the fallback.");
           const home = linkChat ? projectPath : project;
           if (!orchestrated && linkChat) {
@@ -351,8 +363,10 @@ function createRoutineTools({
             if (!(await linkProjects()).includes(home)) throw new Error(`${home} isn't one of this Link's Projects. Give one of them as projectPath.`);
             await reachProject(home);
           }
-          const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: home, workspace: mode });
-          const routine = store.create({
+          const target = orchestrated
+            ? { kind: "orchestrator" }
+            : await checkTarget({ kind: "new-chat", projectPath: home, workspace: projectWorkspace ?? "worktree" });
+          const draft = {
             name,
             prompt,
             trigger: built,
@@ -361,10 +375,8 @@ function createRoutineTools({
             permissionMode: settings.permissionMode,
             ...(fallback ? { fallback } : {}),
             createdBy: { kind: "agent", chatId },
-          });
-          if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Angelo task.`;
-          const where = mode === "project" ? "in the Project folder" : "in a new Worktree";
-          return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
+          };
+          return createdText(await saveWithSkill(draft, () => store.create(draft)));
         },
       },
       {
@@ -401,7 +413,7 @@ function createRoutineTools({
           if (fallback !== undefined) patch.fallback = fallback;
           if (!togglesOnly(patch)) await approved(current, "Change the Routine", patch);
           assertUnchanged(current, store.get(id), "the change wasn't saved");
-          const routine = store.update(id, patch);
+          const routine = await saveWithSkill({ ...current, ...patch }, () => store.update(id, patch), { previous: current });
           if (routine.target?.kind === "chat") await keepChat(routine.target.chatId);
           return `Updated "${routine.name}": ${summary(routine)}${fallback !== undefined ? `, retries on ${fallbackText(routine)}` : ""}.`;
         },

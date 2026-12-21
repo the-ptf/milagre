@@ -208,7 +208,71 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
-test("full control keeps files and Browser page leases within the shared Project, and never opens a terminal", async (t) => {
+test("Fleet checks all-Projects access again before delivering Today assignments", async () => {
+  const permission = { access: "full", projects: ["/shared"], allProjects: true };
+  const policy = require("./fleet-policy.cjs").createFleetPolicy(() => permission);
+  const pages = require("./daemon-connection.cjs").createResultPages(8192);
+  const { pageId } = await pages.capture("x".repeat(12000), policy.pageAccess("linear:issues", [{ today: true }]));
+  assert.ok(pages.page(pageId, 0));
+  await assert.rejects(
+    policy.call("linear:issues", [{ today: true }], () => {
+      permission.allProjects = false;
+      return { issues: [{ title: "Private" }] };
+    }),
+    { status: 403 },
+  );
+  assert.throws(() => pages.page(pageId, 1), { status: 403 });
+  assert.equal(pages.usage().slots, 0);
+});
+
+test("Fleet refreshes and signals only PR readers with a matching live grant", async () => {
+  const { createFleetPolicy, createFleetPullRequests } = require("./fleet-policy.cjs");
+  const readers = createFleetPullRequests();
+  const events = [];
+  const permission = { access: "full", projects: ["/a"] };
+  const a = createFleetPolicy(
+    () => permission,
+    readers,
+    (state) => events.push(["a", state]),
+  );
+  const b = createFleetPolicy(
+    () => ({ access: "full", projects: ["/b"] }),
+    readers,
+    (state) => events.push(["b", state]),
+  );
+  const paths = new Set(["/a"]);
+  for (const policy of [a, b]) {
+    await policy.call("pull-requests:list", [{}], async () => ({ items: [] }));
+    assert.equal(policy.event("pull-requests:list-changed", { state: "merged" }), false);
+  }
+  assert.equal(readers.active(paths), true);
+  readers.changed(paths, "merged");
+  permission.projects = [];
+  assert.equal(readers.active(paths), false);
+  readers.changed(paths, "open");
+  b.close();
+  assert.equal(readers.active(new Set(["/b"])), false);
+  readers.changed(new Set(["/b"]), "open");
+  assert.deepEqual(events, [["a", "merged"]]);
+  a.close();
+});
+
+test("Fleet supplies the PR scope and rechecks it before returning a list", async () => {
+  let projects = ["/shared"];
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects }));
+  const request = { state: "merged", updatedSince: 100, projectPaths: ["/private"] };
+  const read = (invoke) => full.call("pull-requests:list", [request], invoke);
+  assert.deepEqual(await read((_, args) => args[0]), { ...request, projectPaths: ["/shared"] });
+  await assert.rejects(
+    read(() => {
+      projects = [];
+      return { items: [] };
+    }),
+    { status: 403 },
+  );
+});
+
+test("full Fleet access matches a direct pairing outside the Projects a computer keeps; chats-only stays limited", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
@@ -231,13 +295,60 @@ test("full control keeps files and Browser page leases within the shared Project
     return true;
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
+  await assert.rejects(call("linear:issues", { today: true, workspace: "other" }), { status: 403 });
+  assert.ok(!calls.includes("linear:issues"));
+  assert.equal(await call("linear:issues", { query: "ENG" }), true);
+  const all = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project], allProjects: true }));
+  assert.equal(await all.call("linear:issues", [{ today: true }], invoke), true);
+  const permission = { chatId: project + "#1", requestId: "merge:1" };
+  for (const decision of ["approve-merge", "deny"]) assert.equal(await call("agent:respond-permission", { ...permission, decision }), true);
+  await assert.rejects(call("agent:respond-permission", { ...permission, chatId: path.join(home, "private") + "#1", decision: "approve-merge" }), {
+    status: 403,
+  });
+  assert.equal(calls.filter((method) => method === "agent:respond-permission").length, 2);
+  assert.equal(await call("agent:respond-permission", { ...permission, requestId: "edit:1", decision: "allow" }), true);
   assert.equal(await call("attachment:read", file), "shared");
   await assert.rejects(call("attachment:read", other), /Outside/);
   await assert.rejects(call("attachment:read", path.join(project, "shortcut.txt")), /Outside/);
   assert.deepEqual((await call("browser:list", { chatId: project + "#1" })).others, []);
-  for (const method of ["terminal:open", "terminal:list", "terminal:read", "terminal:input", "terminal:profiles"])
-    await assert.rejects(call(method, { chatId: project + "#1", terminalId: "shared-terminal" }), /Terminals aren't available through Fleet/);
-  assert.ok(!calls.some((method) => method.startsWith("terminal:")));
+  const direct = [
+    "terminal:open",
+    "terminal:list",
+    "orchestrator:read",
+    "orchestrator:send",
+    "accounts:list",
+    "accounts:select",
+    "agent:set-permission-mode",
+    "chats:home",
+    "link:list",
+    "canvas:links",
+    "agent:ports",
+    "daemon:status",
+  ];
+  for (const method of direct) assert.equal(await call(method, { chatId: project + "#1" }), true, method);
+  assert.deepEqual(calls.slice(-direct.length), direct);
+  const keptHere = path.join(home, "kept-here");
+  await assert.rejects(call("project:snapshot", keptHere), /Outside/);
+  assert.deepEqual(
+    (await policy.call("project:recent", [], async () => [{ path: project }, { path: keptHere }])).map((p) => p.path),
+    [project],
+  );
+  assert.deepEqual(
+    Object.keys(
+      policy.snapshot({
+        projects: [{ path: project }, { path: keptHere }],
+        links: [],
+        ports: {},
+        runs: { runs: { [keptHere + "#1"]: {}, [project + "#1"]: {} } },
+      }).runs.runs,
+    ),
+    [project + "#1"],
+  );
+  assert.equal(policy.event("agent:event", { chatId: keptHere + "#1" }), false);
+  assert.equal(policy.event("orchestrator:changed", {}), true);
+  assert.doesNotThrow(() => policy.route("GET", new URL("http://bridge/inbox")));
+  assert.throws(() => policy.route("GET", new URL("http://bridge/snapshot?projectPath=" + encodeURIComponent(keptHere))), /Outside/);
+  assert.equal(policy.streams(), true);
   await assert.rejects(call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4071/" }), /Outside/);
   await call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4070/" });
   await assert.rejects(call("browser:keep-page-url", { id: "another-device" }), /Outside/);
@@ -293,15 +404,58 @@ test("full control keeps files and Browser page leases within the shared Project
     };
     assert.equal(await access.call("chat:task-target", target, verify), true);
     await assert.rejects(access.call("chat:task-target", [home, 1, "task"], verify), /Outside/);
-    await assert.rejects(access.call("orchestrator:read", [], verify), /Outside|unavailable with this Fleet access/);
     const reply = { projectPath: project, sessionId: 1, body: "reply", expectedTaskId: "task" };
     await access.call("chat:send", [reply], sending);
     assert.equal(sent.at(-1).expectedTaskId, "task");
     await assert.rejects(access.call("chat:send", [{ ...reply, expectedTaskId: 1 }], sending), /Outside/);
   }
   await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
+  for (const method of ["orchestrator:read", "accounts:list", "agent:set-permission-mode", "agent:respond-permission", "terminal:open"])
+    await assert.rejects(chatsOnly.call(method, [{ chatId: project + "#1" }], invoke), /Outside|Terminals need full/, method);
+  assert.equal(await chatsOnly.call("chats:home", [], invoke), null);
+  assert.deepEqual(await chatsOnly.call("link:list", [], invoke), []);
+  assert.equal(chatsOnly.event("orchestrator:changed", {}), false);
+  assert.throws(() => chatsOnly.route("GET", new URL("http://bridge/inbox")), /Outside/);
+  assert.equal(chatsOnly.streams(), false);
+  await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "ask", permissionMode: "full" }], sending);
+  assert.equal(sent.at(-1).permissionMode, "ask");
+  await policy.call("chat:send", [{ projectPath: project, sessionId: 1, body: "auto", permissionMode: "auto", effort: "high" }], sending);
+  assert.deepEqual([sent.at(-1).permissionMode, sent.at(-1).effort], ["auto", "high"]);
   await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", files: [file], prompt: "other" }], sending);
   assert.deepEqual({ files: sent.at(-1).files, prompt: sent.at(-1).prompt }, { files: [], prompt: "hi" });
   policy.close();
   assert.equal(calls.at(-1), "browser:release-page-url");
+});
+
+test("full control answers a secret request in a shared Project's Chat; chats-only and other Projects can't", async () => {
+  const project = "/shared";
+  const answer = { chatId: `${project}#1`, requestId: "milagre-secret-1", answers: { secret: ["value"], save: ["none"] } };
+  const answered = [];
+  const invoke = async (method, args) => {
+    if (method === "chat:runs") return { runs: {} };
+    answered.push([method, args[0]]);
+    return true;
+  };
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  assert.equal(await full.call("agent:answer-question", [answer], invoke), true);
+  assert.deepEqual(answered, [["agent:answer-question", answer]]);
+  await assert.rejects(full.call("agent:answer-question", [{ ...answer, chatId: "/other#1" }], invoke), /Outside/);
+  const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  await assert.rejects(chatsOnly.call("agent:answer-question", [answer], invoke), /Outside/);
+  assert.equal(answered.length, 1);
+});
+
+test("through Fleet full control saves a secret answer like a direct pairing: replacing one or for every Project", async () => {
+  const project = "/shared";
+  const chatId = `${project}#1`;
+  const answered = [];
+  const invoke = async (_method, args) => {
+    answered.push(args[0].requestId + ":" + (args[0].answers?.save?.[0] ?? "declined"));
+    return true;
+  };
+  const full = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  const answer = (requestId, save) => full.call("agent:answer-question", [{ chatId, requestId, answers: { secret: ["value"], save: [save] } }], invoke);
+  for (const save of ["project", "all", "none"]) assert.equal(await answer("milagre-secret-old", save), true);
+  await full.call("agent:answer-question", [{ chatId, requestId: "milagre-secret-old", answers: null }], invoke);
+  assert.deepEqual(answered, ["milagre-secret-old:project", "milagre-secret-old:all", "milagre-secret-old:none", "milagre-secret-old:declined"]);
 });

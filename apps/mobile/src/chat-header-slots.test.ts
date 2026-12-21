@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ASSISTANT_TASK_ID } from "@milagre/shared/orchestrator";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages.ts";
 import { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, phoneMenu } from "./chat-header-slots.ts";
 
@@ -56,8 +57,15 @@ test("the menu drops pages that have a button and lists the overflowed actions f
   assert.deepEqual(ids, [[OPEN_BROWSER, "changes", OPEN_PARADISE, OPEN_ARTIFACT], ["rename"]]);
 });
 
+test("Brain has a fixed title while Angelo's Project runners can still be renamed", () => {
+  const info = (hidden: boolean) =>
+    chatInfoSection({ phone: true, chat: { orchestrator: { taskId: ASSISTANT_TASK_ID, hidden } }, home: true, diff: null, branch: "", pr: null });
+  assert.deepEqual(info(true), []);
+  assert.equal(info(false)[0]?.items[0]?.id, "rename");
+});
+
 test("the phone title opens rename, the changes, the branch and the PR", () => {
-  const sections = chatInfoSection({ phone: true, hasChat: true, home: false, diff: { added: 148, removed: 32 }, branch: "main", pr: { number: 812 } });
+  const sections = chatInfoSection({ phone: true, chat: {}, home: false, diff: { added: 148, removed: 32 }, branch: "main", pr: { number: 812 } });
   assert.deepEqual(
     sections[0]?.items.map((item) => [item.id, item.title]),
     [
@@ -67,5 +75,5 @@ test("the phone title opens rename, the changes, the branch and the PR", () => {
       ["pr", "Pull request #812"],
     ],
   );
-  assert.deepEqual(chatInfoSection({ phone: false, hasChat: true, home: false, diff: null, branch: "main", pr: null }), []);
+  assert.deepEqual(chatInfoSection({ phone: false, chat: {}, home: false, diff: null, branch: "main", pr: null }), []);
 });

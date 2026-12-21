@@ -583,7 +583,7 @@ export function PromptField({
           </View>
         </Pressable>
       )}
-      <FieldRow pill={pill} mic={mic} dictate={startDictation} dictating={dictating}>
+      <FieldRow pill={pill} oneLine={fieldStyle(inputSize, true, true, cap).maxHeight} mic={mic} dictate={startDictation} dictating={dictating}>
         <Field
           bare
           {...paste}
@@ -741,9 +741,24 @@ type Pill = {
   /** The text on its own full-width row, the buttons on a row under it: what the pill does once the text wraps. */
   stacked?: boolean;
   onRowHeight?: (height: number) => void;
+  onWrap?: () => void;
 };
 
-function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mic: ReactNode; dictate: () => void; dictating: boolean; children: ReactNode }) {
+function FieldRow({
+  pill,
+  oneLine,
+  mic,
+  dictate,
+  dictating,
+  children,
+}: {
+  pill?: Pill;
+  oneLine: number;
+  mic: ReactNode;
+  dictate: () => void;
+  dictating: boolean;
+  children: ReactNode;
+}) {
   if (!pill) return <View>{children}</View>;
   const leading = pill.leading;
   const trailing = pill.renderTrailing(mic, dictate, dictating);
@@ -752,7 +767,14 @@ function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mi
     <View style={{ gap: space.sm }}>
       <View onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)} style={row}>
         {pill.stacked ? null : leading}
-        <View style={{ flex: 1, minWidth: 0, paddingHorizontal: pill.stacked ? space.sm : 0 }}>{children}</View>
+        <View
+          onLayout={(event) => {
+            if (event.nativeEvent.layout.height > oneLine + 4) pill.onWrap?.();
+          }}
+          style={{ flex: 1, minWidth: 0, paddingHorizontal: pill.stacked ? space.sm : 0 }}
+        >
+          {children}
+        </View>
         {pill.stacked ? null : trailing}
       </View>
       {pill.stacked ? (

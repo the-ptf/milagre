@@ -16,7 +16,7 @@ test("the Peel lists desktop's Angelo menu with Chat as the checked view", () =>
   );
   assert.deepEqual(
     sections[2]?.items.map((item) => item.title),
-    ["Open Angelo's Chat", "Angelo settings"],
+    ["Brain", "Angelo settings"],
   );
 });
 
@@ -27,6 +27,8 @@ test("a hidden board drops Board, and waiting work adds its count and a way to i
     ["chat", "today", "routines"],
     ["assistant", "settings"],
   ]);
+  assert.deepEqual(sections[2]?.items[0], { id: "assistant", title: "Brain", systemImage: "brain" });
+  assert.equal(sections[2]?.items[1]?.title, "Nina settings");
   assert.equal(profile(sections), "1 Project · 2 waiting for you");
 });
 

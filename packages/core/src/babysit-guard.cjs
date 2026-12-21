@@ -2,7 +2,7 @@ const path = require("node:path");
 const { BABYSIT_LEVELS } = require("@milagre/shared/babysit");
 
 const NEVER_MERGES =
-  "A babysit Run never merges on its own. If the PR is ready, ask the user whether to merge with your question tool: once they answer, this turn can merge.";
+  "A babysit Run never merges on its own. When only owner approval remains, use milagre request_merge_approval in the originating Chat. An Angelo runner leaves merging to the owner.";
 const NEVER_CLOSES = "Babysitting never closes or reopens the PR.";
 const UNREADABLE_GRAPHQL = "Babysitting can't check a GraphQL request read from a file, so it's blocked.";
 const UNREADABLE_BODY = "Babysitting can't check a request body read from a file, so it's blocked.";

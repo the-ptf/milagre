@@ -226,7 +226,7 @@ const PATHS = Object.freeze({
   "routines:create": denied,
   "routines:hook": denied,
   "routines:rotate-hook": denied,
-  "linear:issues": none,
+  "linear:issues": ([value]) => (value?.today === true ? denied() : []),
   "linear:worktree-issues": ([projectPath]) => [projectPath],
   "github:issues": ([value]) => [value?.projectPath],
   "chat:task-target": ([projectPath]) => [projectPath],

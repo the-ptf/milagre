@@ -6,6 +6,7 @@ export type DotsMode = "on" | "off";
 export type ProviderIconStyle = "original" | "simplified";
 export type DiffColors = "red-green" | "blue-orange" | "purple-yellow";
 export type MotionSpeed = "normal" | "fast" | "off";
+export type ComposerStyle = "expanded" | "compact";
 
 export type Appearance = {
   uiFont: string;
@@ -21,6 +22,7 @@ export type Appearance = {
   providerIcons: ProviderIconStyle;
   diffColors: DiffColors;
   motion: MotionSpeed;
+  composer: ComposerStyle;
 };
 
 export type FontOption = { id: string; label: string; stack: string; bundled: boolean };
@@ -38,11 +40,13 @@ export const DOT_IDS: readonly DotsMode[];
 export const PROVIDER_ICON_IDS: readonly ProviderIconStyle[];
 export const DIFF_COLOR_IDS: readonly DiffColors[];
 export const MOTION_IDS: readonly MotionSpeed[];
+export const COMPOSER_IDS: readonly ComposerStyle[];
 export const DEFAULT_APPEARANCE: Appearance;
 export const SIDEBAR_SIZES: readonly { id: SizeStep; label: string; delta: number }[];
 export const CHAT_SIZES: readonly { id: SizeStep; label: string; px: number }[];
 export const CODE_SIZES: readonly { id: SizeStep; label: string; px: number }[];
 export const CHAT_WIDTHS: readonly { id: ChatWidth; label: string; px: number | null }[];
+export const COMPOSER_STYLES: readonly { id: ComposerStyle; label: string }[];
 export const PROVIDER_ICON_STYLES: readonly { id: ProviderIconStyle; label: string }[];
 export const DIFF_PAIRS: readonly DiffPair[];
 export const MOTION_SPEEDS: readonly { id: MotionSpeed; label: string; scale: number }[];
