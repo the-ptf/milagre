@@ -44,11 +44,9 @@ const RING = 2;
 /** A PR's lifecycle glyph with its most urgent status in a ringed badge at the bottom right (shared `pullRequestBadge`). */
 export function StateMark({
   pr,
-  size = 20,
   ring,
 }: {
   pr: Lifecycle & Pick<PullRequestListItem, "mergeable" | "checks" | "reviewDecision">;
-  size?: 18 | 20;
   /** The colour behind the mark, which rings the badge. */
   ring?: string;
 }) {
@@ -59,8 +57,8 @@ export function StateMark({
   const outer = BADGE_SIZE + RING * 2;
   const behind = ring ?? colors.page;
   return (
-    <View style={{ width: size, height: size }}>
-      <Icon icon={state.icon} tone={state.tone} size={size} />
+    <View style={{ width: 20, height: 20 }}>
+      <Icon icon={state.icon} tone={state.tone} size={20} />
       {look ? (
         <View
           style={{

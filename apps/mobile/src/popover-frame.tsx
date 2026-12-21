@@ -27,13 +27,11 @@ export const usePopover = () => useWidthClass() !== "compact";
  */
 export function PopoverFrame({
   height,
-  center = false,
   end = false,
   onDismiss,
   children,
 }: {
   height?: number;
-  center?: boolean;
   /** Anchored to the composer's trailing edge, for a control on its right. */
   end?: boolean;
   onDismiss: () => void;
@@ -43,19 +41,19 @@ export function PopoverFrame({
   const frame = useFrame();
   const insets = useSafeAreaInsets();
   if (!usePopover()) return children;
-  const left = frame.left;
   const width = Math.min(WIDTH, frame.width - 32);
-  const bottom = Math.max(insets.bottom, CARD_MARGIN) + (center ? 0 : ABOVE_COMPOSER);
+  const bottom = Math.max(insets.bottom, CARD_MARGIN) + ABOVE_COMPOSER;
   const room = frame.height - bottom - insets.top - chrome.header - CARD_MARGIN;
-  const edge = end ? { right: frame.right + 16 } : { left: left + 16 };
-  const place = center ? { marginLeft: left + (frame.width - width) / 2 } : { position: "absolute" as const, bottom, ...edge };
+  const edge = end ? { right: frame.right + 16 } : { left: frame.left + 16 };
   return (
-    <View style={[StyleSheet.absoluteFill, center && { justifyContent: "center" }]}>
+    <View style={StyleSheet.absoluteFill}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onDismiss} />
       <View
         accessibilityViewIsModal
         style={{
-          ...place,
+          position: "absolute",
+          bottom,
+          ...edge,
           width,
           ...(height ? { height: Math.min(height, room) } : { maxHeight: room }),
           borderRadius: radius.sheet,

@@ -17,6 +17,7 @@ import { StatusPill } from "./status-pill";
 import { useInternalBrowser } from "./browser-setting";
 import { openBrowserLink } from "./browser-link";
 import { useChatPanelTabs } from "./side-panels";
+import { repeatWork } from "./app-activity.ts";
 
 function samePorts(a: readonly AgentPort[], b: readonly AgentPort[]) {
   return a === b || (a.length === b.length && JSON.stringify(a) === JSON.stringify(b));
@@ -55,14 +56,11 @@ export function useChatPorts(client: Client | null, chatId?: string) {
         }
       };
       reload.current = () => refresh(true);
-      void refresh();
-      const timer = setInterval(() => void refresh(), 5000);
-      const subscription = AppState.addEventListener("change", () => void refresh());
+      const stop = repeatWork(refresh, 5000);
       return () => {
         disposed = true;
         reload.current = null;
-        clearInterval(timer);
-        subscription.remove();
+        stop();
       };
     }, [client, chatId]),
   );

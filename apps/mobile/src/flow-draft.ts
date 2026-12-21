@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { FlowStep, Routine } from "@milagre/shared/model";
+import { listenerSet } from "./shared-value.ts";
 
 type Save = (id: string, patch: Record<string, unknown>) => Promise<void>;
 type Entry = {
@@ -16,18 +17,13 @@ type Entry = {
 const SAVE_AFTER = 700;
 
 const drafts = new WeakMap<object, Map<string, Entry>>();
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 let tick = 0;
 const emit = () => {
   tick++;
-  for (const listener of listeners) listener();
+  listeners.notify();
 };
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const subscribe = listeners.subscribe;
 const snapshot = () => tick;
 
 function mapFor(client: object) {

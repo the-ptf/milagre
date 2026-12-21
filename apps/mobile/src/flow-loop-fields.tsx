@@ -2,9 +2,9 @@ import { Text } from "react-native";
 import { RepeatIcon } from "./icon-data";
 import { FLOW_LIMITS, stepsBefore, type FlowReadable } from "@milagre/shared/routine-flows";
 import type { FlowLoopStep, FlowStep } from "@milagre/shared/model";
-import { PullDown, Toggle, useStyles } from "./ui";
+import { Toggle, useStyles } from "./ui";
 import { space } from "./design-tokens";
-import { Card, ConditionCard, Label, NumberField, Row } from "./flow-step-parts";
+import { Card, ChoiceMenu, ConditionCard, Label, NumberField, Row } from "./flow-step-parts";
 
 export function LoopFields({
   step,
@@ -30,15 +30,14 @@ export function LoopFields({
         fieldLabel="While"
         onChange={set}
         before={
-          <PullDown
+          <ChoiceMenu
             key="to"
+            icon={RepeatIcon}
             label="Return to"
-            title="Return to"
-            sections={[{ items: targets.map((item) => ({ id: item.id, title: item.name || item.id, checked: item.id === step.to })) }]}
+            value={target}
+            items={targets.map((item) => ({ id: item.id, title: item.name || item.id, checked: item.id === step.to }))}
             onSelect={(to) => set({ to })}
-          >
-            <Row icon={RepeatIcon} label="Return to" value={target} />
-          </PullDown>
+          />
         }
       />
       <Label text="Limit" />
@@ -46,7 +45,7 @@ export function LoopFields({
         <Toggle title="No limit" selected={step.max == null} onPress={() => set({ max: step.max == null ? 3 : null })} />
         {step.max == null ? null : (
           <Row icon={RepeatIcon} label="Maximum repeats">
-            <NumberField label="Maximum repeats" value={step.max} min={1} max={FLOW_LIMITS.loop} onChange={(max) => set({ max })} />
+            <NumberField label="Maximum repeats" value={step.max} max={FLOW_LIMITS.loop} onChange={(max) => set({ max })} />
           </Row>
         )}
       </Card>

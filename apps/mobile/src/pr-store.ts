@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import type { PullRequestDetail, PullRequestDetailResult, PullRequestWriteResult } from "@milagre/shared/pull-request-review";
 import type { Client } from "./client";
 import { pullRequestDetailDisk, rememberDetail } from "./pull-request-disk";
+import { appActive, repeatWork } from "./app-activity.ts";
 
 // One PR's detail, shared by every page of the PR sheet and the iPad panel, so going from the overview
 
@@ -177,17 +177,11 @@ export function usePrDetail(client: Client | null, cwd: string | undefined, numb
   useEffect(() => {
     if (!client || !cwd || !active || !Number.isSafeInteger(number)) return;
     const refresh = () => {
-      if (AppState.currentState !== "active") return;
+      if (!appActive()) return;
       if (Date.now() - (readAt.get(prKey(client, cwd, number)) ?? 0) < POLL_MS - 5000) return;
       void loadDetail(client, cwd, number);
     };
-    refresh();
-    const timer = setInterval(refresh, POLL_MS);
-    const subscription = AppState.addEventListener("change", refresh);
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
+    return repeatWork(refresh, POLL_MS);
   }, [client, cwd, number, active]);
   const refresh = useCallback(() => {
     if (client && cwd) void loadDetail(client, cwd, number);

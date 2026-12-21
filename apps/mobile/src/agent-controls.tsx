@@ -17,7 +17,6 @@ export function AgentControls({
   effort,
   fastMode,
   ultracode,
-  disabled,
   compact = false,
   onToggle,
 }: {
@@ -25,7 +24,6 @@ export function AgentControls({
   effort?: string;
   fastMode?: boolean;
   ultracode?: boolean;
-  disabled?: boolean;
   compact?: boolean;
   onToggle: () => void;
 }) {
@@ -40,7 +38,6 @@ export function AgentControls({
       accessibilityRole="button"
       accessibilityLabel={["Model", model.name, label, fast ? "fast mode" : ""].filter(Boolean).join(", ")}
       accessibilityHint="Opens model, effort and speed settings"
-      disabled={disabled}
       onPress={onToggle}
       // A 32pt chip in the dense composer tray still takes a 44pt touch.
       hitSlop={hitSlopFor(32)}
@@ -54,7 +51,7 @@ export function AgentControls({
           alignItems: "center",
           gap: 6,
         },
-        pressStyle({ pressed, disabled }),
+        pressStyle({ pressed }),
       ]}
     >
       <ProviderLogo provider={model.provider} size={16} />
@@ -87,7 +84,7 @@ export function useChatPermissionMode(chatId: string): PermissionMode {
 
 /** The model sheet's permission chip, in its footer as on desktop (Full in orange); it opens the permission sheet. A plain
  * button, so nothing React sits in a native menu. */
-export function PermissionChip({ mode, disabled, onPress }: { mode: PermissionMode; disabled?: boolean; onPress: () => void }) {
+export function PermissionChip({ mode, onPress }: { mode: PermissionMode; onPress: () => void }) {
   const { colors } = useTheme();
   const { ink } = permissionPresentation(mode);
   return (
@@ -95,7 +92,6 @@ export function PermissionChip({ mode, disabled, onPress }: { mode: PermissionMo
       accessibilityRole="button"
       accessibilityLabel={`Permissions, ${PERMISSION_MODES.find((item) => item.id === mode)?.name ?? PERMISSION_MODE_LABEL[mode]}`}
       accessibilityHint="Opens permission modes"
-      disabled={disabled}
       onPress={onPress}
       hitSlop={hitSlopFor(32)}
       style={({ pressed }) => [
@@ -110,7 +106,7 @@ export function PermissionChip({ mode, disabled, onPress }: { mode: PermissionMo
           alignItems: "center",
           gap: 4,
         },
-        pressStyle({ pressed, disabled }),
+        pressStyle({ pressed }),
       ]}
     >
       <PermissionIcon mode={mode} size={16} />

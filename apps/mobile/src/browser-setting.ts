@@ -1,22 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { readInternalBrowser, saveInternalBrowser } from "./hosts-native";
+import { listenerSet } from "./shared-value.ts";
 
 let enabled = true;
 let revision = 0;
 let writes = Promise.resolve();
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+const { notify, subscribe } = listenerSet();
 void readInternalBrowser().then((saved) => {
   if (revision) return;
   enabled = saved;
   notify();
 });
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
 
 export function useInternalBrowser(): [boolean, (next: boolean) => Promise<void>] {
   return [

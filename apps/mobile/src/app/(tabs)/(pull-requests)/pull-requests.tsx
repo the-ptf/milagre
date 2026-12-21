@@ -9,7 +9,8 @@ import { showListedPullRequests, usePullRequests } from "../../../use-pull-reque
 import { useActivityClock } from "../../../chat-row-store";
 import { openPullRequestRow as open, prefetchPullRequest as prefetch } from "../../../pull-request-open";
 import { PullRequestRowDivider, PullRequestRowSkeleton, PullRequestRowView } from "../../../pull-request-row";
-import { PullRequestPane, prRouteOf, usePrPaneWidth } from "../../../pull-request-pane";
+import { useDetailPaneWidth } from "../../../detail-pane";
+import { PullRequestPane, prRouteOf } from "../../../pull-request-pane";
 import { PullRequestFilterChips } from "../../../pr-filter-chips";
 import {
   PULL_REQUESTS_DEFAULTS,
@@ -50,7 +51,7 @@ export default function PullRequestsScreen() {
   const [settings, setSettings] = useState<PullRequestsSettings>(remembered);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const paneWidth = usePrPaneWidth();
+  const paneWidth = useDetailPaneWidth();
   const { enabled: report } = useReviewAgent(session.client);
   const data = usePullRequests(settings.filters.state, !!report);
   const scrolled = useRef({ offset: 0, height: 0, content: 0 });

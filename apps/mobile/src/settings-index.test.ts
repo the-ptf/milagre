@@ -120,7 +120,7 @@ const sourceOf = (route: keyof typeof SETTINGS_PAGES) => flat(SOURCES[route].map
 function staticTitles(file: string): string[] {
   const tree = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   // Rows and controls the find param lights up: the first six by `title`, the last three by `label`.
-  const primitives = new Set(["Row", "ListRow", "Toggle", "ChoiceRow", "Findable", "MenuRow"]);
+  const primitives = new Set(["Row", "ListRow", "Toggle", "ChoiceRow", "Findable", "MenuRow", "SettingPickerCard", "CaptionToggle"]);
   const labelled = new Set(["Choice", "Segmented", "ChoiceCards"]);
   const helpers = new Set(["toggle", "permission"]);
   const found: string[] = [];

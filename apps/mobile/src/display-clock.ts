@@ -1,26 +1,21 @@
 import { useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import { useIsFocused } from "expo-router";
 import { createDisplayClock } from "@milagre/shared/display-clock";
+import { appActive, onAppState } from "./app-activity.ts";
 
-const subscribeActive = (listener: () => void) => {
-  const subscription = AppState.addEventListener("change", listener);
-  return () => subscription.remove();
-};
-const isActive = () => AppState.currentState === "active";
 const clocks = new Map<number, ReturnType<typeof createDisplayClock>>();
 const NO_CLOCK = () => () => {};
 
 export function useScreenActive() {
   const focused = useIsFocused();
-  const active = useSyncExternalStore(subscribeActive, isActive, isActive);
+  const active = useSyncExternalStore(onAppState, appActive, appActive);
   return focused && active;
 }
 
 function clockFor(intervalMs: number) {
   let clock = clocks.get(intervalMs);
   if (!clock) {
-    clock = createDisplayClock({ intervalMs, isVisible: isActive, onVisibility: subscribeActive });
+    clock = createDisplayClock({ intervalMs, isVisible: appActive, onVisibility: onAppState });
     clocks.set(intervalMs, clock);
   }
   return clock;

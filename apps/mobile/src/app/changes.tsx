@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { RefreshControl, Text } from "react-native";
 import { Redirect, Stack, router, useLocalSearchParams } from "expo-router";
 import type { DiffTarget } from "./diff";
@@ -19,16 +19,12 @@ export default function Changes() {
   );
 }
 
-export function ChangesView(props: { worktreeId: number; header?: React.ReactNode; onOpen?: (target: DiffTarget) => void }) {
+export function ChangesView(props: { worktreeId: number; onOpen?: (target: DiffTarget) => void }) {
   const session = useSession();
-  return session.snapshot?.project.link ? (
-    <LinkChangesView chatId={props.worktreeId} header={props.header} onOpen={props.onOpen} />
-  ) : (
-    <ProjectChangesView {...props} />
-  );
+  return session.snapshot?.project.link ? <LinkChangesView chatId={props.worktreeId} onOpen={props.onOpen} /> : <ProjectChangesView {...props} />;
 }
 
-function ProjectChangesView({ worktreeId, header, onOpen }: { worktreeId: number; header?: React.ReactNode; onOpen?: (target: DiffTarget) => void }) {
+function ProjectChangesView({ worktreeId, onOpen }: { worktreeId: number; onOpen?: (target: DiffTarget) => void }) {
   const styles = useStyles();
   const session = useSession();
   const worktree = session.snapshot?.project.state.worktrees[worktreeId];
@@ -49,7 +45,6 @@ function ProjectChangesView({ worktreeId, header, onOpen }: { worktreeId: number
       }
       contentContainerStyle={{ gap: 12 }}
     >
-      {header}
       <Text numberOfLines={1} style={styles.caption}>
         {worktree.name}
       </Text>

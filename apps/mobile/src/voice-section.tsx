@@ -1,6 +1,6 @@
 import { Platform, Text, View } from "react-native";
 import { router } from "expo-router";
-import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, speechModelFor, type DictationFixModel } from "@milagre/shared/dictation";
+import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, speechModelFor } from "@milagre/shared/dictation";
 import { DICTATION_ACTION_OPTIONS } from "@milagre/shared/voice-dictation";
 import {
   useDictationEnabled,
@@ -12,8 +12,8 @@ import {
   useDictationModel,
 } from "./chat-display-setting";
 import { ChoiceCards, DictationPreview } from "./chat-display-choices";
-import { ListRow, PullDown, Toggle, useStyles } from "./ui";
-import { Findable } from "./settings-find";
+import { ListRow, Toggle, useStyles } from "./ui";
+import { SettingPickerCard } from "./setting-picker";
 import { radius, space } from "./design-tokens";
 
 export function VoiceSection() {
@@ -25,7 +25,6 @@ export function VoiceSection() {
   const [symbols, setSymbols] = useDictationSymbols();
   const [fixUp, setFixUp] = useDictationFixUp();
   const [fixModel, setFixModel] = useDictationFixModel();
-  const fixModelLabel = DICTATION_FIX_MODELS.find((model) => model.value === fixModel)?.label ?? fixModel;
   return (
     <View style={{ gap: space.md }}>
       <View style={styles.card}>
@@ -65,24 +64,7 @@ export function VoiceSection() {
         <Toggle title="Spoken symbols" selected={symbols} onPress={() => setSymbols(!symbols)} />
         <Toggle title="Fix names with AI" selected={fixUp} onPress={() => setFixUp(!fixUp)} />
       </View>
-      {fixUp && (
-        <Findable title="Fix-up model">
-          <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
-            <Text style={[styles.text, { flex: 1 }]}>Fix-up model</Text>
-            <PullDown
-              label="Fix-up model"
-              title="Fix-up model"
-              sections={[{ items: DICTATION_FIX_MODELS.map((model) => ({ id: model.value, title: model.label, checked: model.value === fixModel })) }]}
-              nativeTrigger={{ title: fixModelLabel, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 180 }}
-              onSelect={(value) => {
-                if (DICTATION_FIX_MODELS.some((model) => model.value === value)) setFixModel(value as DictationFixModel);
-              }}
-            >
-              <Text style={styles.text}>{fixModelLabel}</Text>
-            </PullDown>
-          </View>
-        </Findable>
-      )}
+      {fixUp && <SettingPickerCard title="Fix-up model" value={fixModel} options={DICTATION_FIX_MODELS} onChange={setFixModel} />}
     </View>
   );
 }

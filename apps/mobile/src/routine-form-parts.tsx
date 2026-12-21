@@ -23,6 +23,7 @@ import type { RoutineWithRuns } from "./use-routines";
 import type { modelsFor } from "./turn-options";
 import type { IconData } from "./icons";
 import { Field, Group, InlineError, ListRow, PillButton, PullDown, RowCheckbox, useStyles } from "./ui";
+import { choiceMenu } from "./choice-menu";
 import { type } from "./design-tokens";
 import type { useTheme } from "./theme";
 
@@ -58,7 +59,6 @@ export type FormContext = {
 };
 
 export const DAY_MS = 864e5;
-export const DEFAULT = "__default";
 const ANY_TEAM = "__any";
 export const TRIGGERS: { id: RoutineFormState["trigger"]; label: string; icon: IconData }[] = [
   { id: "schedule", label: "On a schedule", icon: Clock01Icon },
@@ -132,7 +132,6 @@ function timezones(): string[] {
   zoneList = zones.includes(own) ? zones : [own, ...zones];
   return zoneList;
 }
-export const shows = (value: string, disabled = false) => ({ systemImage: "chevron.right", title: value, disabled });
 const daysText = (days: number[]) => {
   if (days.length === 7) return "Every day";
   if (days.length === 5 && WEEKDAYS.every((day) => days.includes(day))) return "Weekdays";
@@ -172,6 +171,8 @@ export function FormRow({
     />
   );
 }
+
+export const ChoiceMenu = choiceMenu(FormRow);
 
 export function Problem({ text }: { text: string }) {
   return <InlineError message={text} />;
@@ -230,9 +231,10 @@ export function scheduleCard({ form, colors, change }: FormContext) {
         </FormRow>
       ) : null}
       {form.schedule.mode === "at" ? (
-        <PullDown
+        <ChoiceMenu
+          icon={Calendar01Icon}
           label="Days"
-          title="Days"
+          value={daysText(form.schedule.days)}
           sections={[
             {
               items: [
@@ -251,9 +253,7 @@ export function scheduleCard({ form, colors, change }: FormContext) {
               changeSchedule({ days });
             }
           }}
-        >
-          <FormRow icon={Calendar01Icon} label="Days" value={daysText(form.schedule.days)} />
-        </PullDown>
+        />
       ) : null}
       {form.schedule.mode === "cron" ? (
         <FormRow icon={Clock01Icon} label="Cron">
@@ -269,16 +269,14 @@ export function scheduleCard({ form, colors, change }: FormContext) {
         </FormRow>
       ) : null}
       {zones.length ? (
-        <PullDown
+        <ChoiceMenu
+          icon={Globe02Icon}
           label="Timezone"
-          title="Timezone"
-          searchable={{ placeholder: "Search timezones", emptyLabel: "No matching timezones" }}
-          nativeTrigger={shows(form.schedule.timezone)}
-          sections={[{ items: zones.map((zone) => ({ id: zone, title: zone, checked: zone === form.schedule.timezone })) }]}
+          value={form.schedule.timezone}
+          search="timezones"
+          items={zones.map((zone) => ({ id: zone, title: zone, checked: zone === form.schedule.timezone }))}
           onSelect={(timezone) => changeSchedule({ timezone })}
-        >
-          <FormRow icon={Globe02Icon} label="Timezone" value={form.schedule.timezone} />
-        </PullDown>
+        />
       ) : (
         <FormRow icon={Globe02Icon} label="Timezone" value={form.schedule.timezone} readOnly />
       )}
@@ -294,78 +292,62 @@ export function linearCard({ form, resolved, linearOptions, change }: FormContex
   return (
     <Card>
       {(linearOptions?.workspaces.length ?? 0) > 1 ? (
-        <PullDown
+        <ChoiceMenu
+          icon={Link02Icon}
           label="Workspace"
           title="Linear workspace"
-          searchable={{ placeholder: "Search workspaces", emptyLabel: "No matching workspaces" }}
-          nativeTrigger={shows(workspaceName)}
-          sections={[
-            {
-              items: (linearOptions?.workspaces ?? []).map((item) => ({
-                id: item.id,
-                title: item.name,
-                checked: item.id === resolved.linear.workspace,
-              })),
-            },
-          ]}
+          value={workspaceName}
+          search="workspaces"
+          items={(linearOptions?.workspaces ?? []).map((item) => ({
+            id: item.id,
+            title: item.name,
+            checked: item.id === resolved.linear.workspace,
+          }))}
           onSelect={(workspace) => changeLinear({ workspace, team: "", label: "", state: "" })}
-        >
-          <FormRow icon={Link02Icon} label="Workspace" value={workspaceName} />
-        </PullDown>
+        />
       ) : null}
-      <PullDown
+      <ChoiceMenu
+        icon={FlashIcon}
         label="When"
-        title="When"
-        sections={[{ items: EVENTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === form.linear.event })) }]}
+        value={EVENTS.find((item) => item.id === form.linear.event)?.title ?? ""}
+        items={EVENTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === form.linear.event }))}
         onSelect={(event) => changeLinear({ event: event as RoutineLinearEvent })}
-      >
-        <FormRow icon={FlashIcon} label="When" value={EVENTS.find((item) => item.id === form.linear.event)?.title ?? ""} />
-      </PullDown>
+      />
       {form.linear.event === "label-added" ? (
-        <PullDown
+        <ChoiceMenu
+          icon={Tag01Icon}
           label="Label"
-          title="Label"
-          searchable={{ placeholder: "Search labels", emptyLabel: "No matching labels" }}
-          nativeTrigger={shows(form.linear.label || "Choose")}
-          sections={[{ items: (linearOptions?.labels ?? []).map((label) => ({ id: label, title: label, checked: label === form.linear.label })) }]}
+          value={form.linear.label || "Choose"}
+          search="labels"
+          items={(linearOptions?.labels ?? []).map((label) => ({ id: label, title: label, checked: label === form.linear.label }))}
           onSelect={(label) => changeLinear({ label })}
-        >
-          <FormRow icon={Tag01Icon} label="Label" value={form.linear.label || "Choose"} />
-        </PullDown>
+        />
       ) : null}
       {form.linear.event === "state" ? (
-        <PullDown
+        <ChoiceMenu
+          icon={Exchange01Icon}
           label="State"
-          title="State"
-          searchable={{ placeholder: "Search states", emptyLabel: "No matching states" }}
-          nativeTrigger={shows(form.linear.state || "Choose")}
-          sections={[{ items: (linearOptions?.states ?? []).map((item) => ({ id: item.name, title: item.name, checked: item.name === form.linear.state })) }]}
+          value={form.linear.state || "Choose"}
+          search="states"
+          items={(linearOptions?.states ?? []).map((item) => ({ id: item.name, title: item.name, checked: item.name === form.linear.state }))}
           onSelect={(state) => changeLinear({ state })}
-        >
-          <FormRow icon={Exchange01Icon} label="State" value={form.linear.state || "Choose"} />
-        </PullDown>
+        />
       ) : null}
-      <PullDown
+      <ChoiceMenu
+        icon={UserMultipleIcon}
         label="Team"
-        title="Team"
-        searchable={{ placeholder: "Search teams", emptyLabel: "No matching teams" }}
-        nativeTrigger={shows(teamText)}
-        sections={[
-          {
-            items: [
-              { id: ANY_TEAM, title: "Any team", checked: !form.linear.team },
-              ...(linearOptions?.teams ?? []).map((item) => ({
-                id: item.key,
-                title: `${item.key} · ${item.name}`,
-                checked: item.key === form.linear.team,
-              })),
-            ],
-          },
+        value={teamText}
+        search="teams"
+        items={[
+          { id: ANY_TEAM, title: "Any team", checked: !form.linear.team },
+          ...(linearOptions?.teams ?? []).map((item) => ({
+            id: item.key,
+            title: `${item.key} · ${item.name}`,
+            checked: item.key === form.linear.team,
+          })),
         ]}
         onSelect={(key) => changeLinear({ team: key === ANY_TEAM ? "" : key, label: "", state: "" })}
-      >
-        <FormRow icon={UserMultipleIcon} label="Team" value={teamText} />
-      </PullDown>
+      />
     </Card>
   );
 }

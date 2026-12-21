@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { DesignPageShareSheet } from "../design-page-share";
 import type { ShareScope } from "../design-page-sharing";
 import { shareAvailabilityChanged } from "../share-availability";
@@ -37,8 +37,6 @@ export default function DesignShareScreen() {
       client={source}
       chatId={chatId}
       scope={scope}
-      inSheet
-      onClose={() => router.back()}
       onAvailabilityChange={(available) => shareAvailabilityChanged(source.url, chatId, available)}
     />
   );

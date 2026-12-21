@@ -19,7 +19,7 @@ export default function PublishedPagesScreen() {
       <Stack.Screen options={{ title: "Published pages", gestureEnabled: !busy, headerBackVisible: !busy }} />
       <View style={{ flex: 1, paddingBottom: insets.bottom }}>
         {session.client ? (
-          <DesignPageShareSheet key={session.client.url} client={session.client} inSheet onClose={() => router.back()} onBusyChange={setBusy} />
+          <DesignPageShareSheet key={session.client.url} client={session.client} onBusyChange={setBusy} />
         ) : (
           <View style={{ padding: 16, gap: 16 }}>
             <Text style={styles.muted}>Connect to a computer to manage its published pages.</Text>

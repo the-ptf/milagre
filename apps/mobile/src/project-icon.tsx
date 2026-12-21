@@ -6,21 +6,17 @@ import type { Client } from "./client";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
+import { listenerSet } from "./shared-value.ts";
 
 const images = new Map<string, Promise<string | null>>();
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 let version = 0;
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const subscribe = listeners.subscribe;
 
 export function setProjectImage(client: Client, path: string, uri: string | null) {
   images.set(`${client.url}|${path}`, Promise.resolve(uri));
   version++;
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function projectImage(client: Client, path: string) {

@@ -511,7 +511,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 502,
+            "max": 497,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -659,12 +659,6 @@
       }
     },
     {
-      "files": ["apps/mobile/src/primitives/list-row.tsx"],
-      "rules": {
-        "complexity": ["error", 45]
-      }
-    },
-    {
       "files": ["apps/mobile/src/project-navigation.tsx"],
       "rules": {
         "max-lines-per-function": [
@@ -697,12 +691,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 434,
+            "max": 400,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 46]
+        "complexity": ["error", 44]
       }
     },
     {

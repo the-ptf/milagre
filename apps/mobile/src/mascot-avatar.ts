@@ -1,24 +1,10 @@
-import { useSyncExternalStore } from "react";
 import { ORCHESTRATOR_DEFAULTS } from "@milagre/shared/orchestrator";
+import { sharedValue } from "./shared-value.ts";
 
-let picked = ORCHESTRATOR_DEFAULTS.mascotAvatar;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-const read = () => picked;
+const picked = sharedValue(ORCHESTRATOR_DEFAULTS.mascotAvatar);
 
 /** Shows the home Orchestrator's mascot shape everywhere a Mascot draws without an `avatar` of its own. */
-export function showMascotAvatar(id: string) {
-  if (id === picked) return;
-  picked = id;
-  listeners.forEach((listener) => listener());
-}
+export const showMascotAvatar = picked.set;
 
 /** The home Orchestrator's mascot shape, an id from MASCOT_AVATARS. */
-export function useMascotAvatar(): string {
-  return useSyncExternalStore(subscribe, read);
-}
+export const useMascotAvatar = picked.useValue;

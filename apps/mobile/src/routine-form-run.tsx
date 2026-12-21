@@ -14,12 +14,12 @@ import {
 import { fallbackApplies, isCommentRoutine, PROMPT_PLACEHOLDER, type RoutineFormState } from "@milagre/shared/routine-form";
 import { placeholdersFor } from "@milagre/shared/routine-prompt";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
-import { providerName } from "@milagre/shared/providers";
 import type { ModelProvider, RoutineTrigger } from "@milagre/shared/model";
 import { PlaceholderField } from "./placeholder-field";
-import { Field, ListRow, PullDown } from "./ui";
+import { Field, ListRow } from "./ui";
+import { DEFAULT, modelItems, pickedModel } from "./choice-menu";
 import { showChoiceSheet } from "./choice-store";
-import { Card, DAY_MS, DEFAULT, FormRow, Problem, dateText, inlineField, shows, type FormContext, type Targets } from "./routine-form-parts";
+import { Card, ChoiceMenu, DAY_MS, FormRow, Problem, dateText, inlineField, type FormContext, type Targets } from "./routine-form-parts";
 
 const ENDS_IN = [1, 3, 7, 14, 30];
 const ORCHESTRATOR_RUN = { id: "orchestrator" as const, title: "Angelo task", subtitle: "It picks the Project, role and model" };
@@ -101,37 +101,31 @@ function whereRows({ form, targets, editing, flow, change, changeRunIn }: FormCo
         }
       />
     ),
-    <PullDown
+    <ChoiceMenu
       key="runIn"
+      icon={orchestrated ? AiChat02Icon : GitBranchIcon}
       label="Works in"
       title="Each Run works in"
-      sections={[
-        {
-          items: choices.map((item) => ({
-            id: item.id,
-            title: item.title,
-            ...(item.subtitle ? { subtitle: item.subtitle } : {}),
-            checked: item.id === form.runIn,
-            disabled: (item.id === "chat" && (form.trigger !== "schedule" || flow)) || (item.id === "orchestrator" && flow) || (editing && lockedTo(item.id)),
-          })),
-        },
-      ]}
+      value={choices.find((item) => item.id === form.runIn)?.title ?? ""}
+      items={choices.map((item) => ({
+        id: item.id,
+        title: item.title,
+        ...(item.subtitle ? { subtitle: item.subtitle } : {}),
+        checked: item.id === form.runIn,
+        disabled: (item.id === "chat" && (form.trigger !== "schedule" || flow)) || (item.id === "orchestrator" && flow) || (editing && lockedTo(item.id)),
+      }))}
       onSelect={(runIn) => changeRunIn(runIn as RoutineFormState["runIn"])}
-    >
-      <FormRow icon={orchestrated ? AiChat02Icon : GitBranchIcon} label="Works in" value={choices.find((item) => item.id === form.runIn)?.title ?? ""} />
-    </PullDown>,
+    />,
     heartbeat ? (
-      <PullDown
+      <ChoiceMenu
         key="chat"
+        icon={BubbleChatIcon}
         label="Chat"
-        title="Chat"
-        searchable={{ placeholder: "Search Chats", emptyLabel: project ? "No Chats in this Project" : "Choose a Project first" }}
-        nativeTrigger={shows(chat?.title ?? "Choose")}
-        sections={[{ items: (project?.chats ?? []).map((item) => ({ id: item.chatId, title: item.title, checked: item.chatId === form.chatId })) }]}
+        value={chat?.title ?? "Choose"}
+        search={{ placeholder: "Search Chats", emptyLabel: project ? "No Chats in this Project" : "Choose a Project first" }}
+        items={(project?.chats ?? []).map((item) => ({ id: item.chatId, title: item.title, checked: item.chatId === form.chatId }))}
         onSelect={(chatId) => change({ chatId })}
-      >
-        <FormRow icon={BubbleChatIcon} label="Chat" value={chat?.title ?? "Choose"} />
-      </PullDown>
+      />
     ) : null,
   ];
 }
@@ -140,30 +134,18 @@ function modelRows({ form, models, change }: FormContext) {
   const model = models.find((item) => item.provider === form.provider && item.id === form.model);
   const choose = (choice: string) => {
     if (choice === DEFAULT) change({ provider: "", model: "" });
-    else {
-      const split = choice.indexOf(":");
-      change({ provider: choice.slice(0, split) as ModelProvider, model: choice.slice(split + 1) });
-    }
+    else change(pickedModel<ModelProvider>(choice));
   };
   return (
-    <PullDown
+    <ChoiceMenu
       key="model"
+      icon={SparklesIcon}
       label="Model"
-      title="Model"
-      searchable={{ placeholder: "Search models", emptyLabel: "No matching models" }}
-      nativeTrigger={shows(model?.name ?? (form.model || "Default"))}
-      sections={[
-        {
-          items: [
-            { id: DEFAULT, title: "Default", subtitle: "Your computer's default model", checked: !form.model },
-            ...models.map((item) => ({ id: `${item.provider}:${item.id}`, title: item.name, subtitle: providerName(item.provider), checked: item === model })),
-          ],
-        },
-      ]}
+      value={model?.name ?? (form.model || "Default")}
+      search="models"
+      items={[{ id: DEFAULT, title: "Default", subtitle: "Your computer's default model", checked: !form.model }, ...modelItems(models, model)]}
       onSelect={choose}
-    >
-      <FormRow icon={SparklesIcon} label="Model" value={model?.name ?? (form.model || "Default")} />
-    </PullDown>
+    />
   );
 }
 
@@ -176,58 +158,45 @@ function fallbackRows({ form, models, change }: FormContext) {
       change({ fallbackProvider: "", fallbackModel: "", fallbackEffort: "" });
       return;
     }
-    const split = choice.indexOf(":");
-    const provider = choice.slice(0, split) as ModelProvider;
-    const modelId = choice.slice(split + 1);
-    const efforts = models.find((item) => item.provider === provider && item.id === modelId)?.efforts ?? [];
-    change({ fallbackProvider: provider, fallbackModel: modelId, fallbackEffort: efforts.includes(form.fallbackEffort) ? form.fallbackEffort : "" });
+    const picked = pickedModel<ModelProvider>(choice);
+    const efforts = models.find((item) => item.provider === picked.provider && item.id === picked.model)?.efforts ?? [];
+    change({
+      fallbackProvider: picked.provider,
+      fallbackModel: picked.model,
+      fallbackEffort: efforts.includes(form.fallbackEffort) ? form.fallbackEffort : "",
+    });
   };
   return [
-    <PullDown
+    <ChoiceMenu
       key="fallback"
+      icon={Refresh01Icon}
       label="Fallback"
       title="Retry on"
-      searchable={{ placeholder: "Search models", emptyLabel: "No matching models" }}
-      nativeTrigger={shows(fallbackName)}
-      sections={[
+      value={fallbackName}
+      search="models"
+      items={[
         {
-          items: [
-            {
-              id: DEFAULT,
-              title: "Another provider",
-              subtitle: "When a Run fails on its model, it retries once on another installed provider",
-              checked: !form.fallbackModel,
-            },
-            ...models.map((item) => ({
-              id: `${item.provider}:${item.id}`,
-              title: item.name,
-              subtitle: providerName(item.provider),
-              checked: item === fallbackModel,
-            })),
-          ],
+          id: DEFAULT,
+          title: "Another provider",
+          subtitle: "When a Run fails on its model, it retries once on another installed provider",
+          checked: !form.fallbackModel,
         },
+        ...modelItems(models, fallbackModel),
       ]}
       onSelect={choose}
-    >
-      <FormRow icon={Refresh01Icon} label="Fallback" value={fallbackName} />
-    </PullDown>,
+    />,
     form.fallbackModel && (fallbackEfforts.length > 0 || form.fallbackEffort) ? (
-      <PullDown
+      <ChoiceMenu
         key="effort"
+        icon={Refresh01Icon}
         label="Fallback effort"
-        title="Fallback effort"
-        sections={[
-          {
-            items: [
-              { id: DEFAULT, title: "Default", subtitle: "The model's own default", checked: !form.fallbackEffort },
-              ...fallbackEfforts.map((effort) => ({ id: effort, title: effortName(effort), checked: effort === form.fallbackEffort })),
-            ],
-          },
+        value={form.fallbackEffort ? effortName(form.fallbackEffort) : "Default"}
+        items={[
+          { id: DEFAULT, title: "Default", subtitle: "The model's own default", checked: !form.fallbackEffort },
+          ...fallbackEfforts.map((effort) => ({ id: effort, title: effortName(effort), checked: effort === form.fallbackEffort })),
         ]}
         onSelect={(choice) => change({ fallbackEffort: choice === DEFAULT ? "" : choice })}
-      >
-        <FormRow icon={Refresh01Icon} label="Fallback effort" value={form.fallbackEffort ? effortName(form.fallbackEffort) : "Default"} />
-      </PullDown>
+      />
     ) : null,
   ];
 }
@@ -235,22 +204,18 @@ function fallbackRows({ form, models, change }: FormContext) {
 function modeRow({ form, change }: FormContext) {
   const mode = PERMISSION_MODES.find((item) => item.id === form.permissionMode);
   return (
-    <PullDown
+    <ChoiceMenu
       key="mode"
+      icon={Shield01Icon}
       label="Mode"
       title="Permissions"
-      sections={[
-        {
-          items: [
-            { id: DEFAULT, title: "Default", checked: !form.permissionMode },
-            ...PERMISSION_MODES.map((item) => ({ id: item.id, title: item.name, subtitle: item.description, checked: item.id === form.permissionMode })),
-          ],
-        },
+      value={mode?.name ?? "Default"}
+      items={[
+        { id: DEFAULT, title: "Default", checked: !form.permissionMode },
+        ...PERMISSION_MODES.map((item) => ({ id: item.id, title: item.name, subtitle: item.description, checked: item.id === form.permissionMode })),
       ]}
       onSelect={(choice) => change({ permissionMode: choice === DEFAULT ? "" : choice })}
-    >
-      <FormRow icon={Shield01Icon} label="Mode" value={mode?.name ?? "Default"} />
-    </PullDown>
+    />
   );
 }
 
@@ -312,22 +277,17 @@ export function stopSection({ form, colors, change, problemFor }: FormContext) {
   return (
     <>
       <Card>
-        <PullDown
+        <ChoiceMenu
+          icon={Flag02Icon}
           label="Stop after"
-          title="Stop after"
-          sections={[
-            {
-              items: [
-                { id: "never", title: "Never", checked: form.stop.kind === "never", disabled: form.runIn === "chat" },
-                { id: "runs", title: "A number of Runs", checked: form.stop.kind === "runs" },
-                { id: "date", title: "A date", checked: form.stop.kind === "date" },
-              ],
-            },
+          value={stopText(form.stop)}
+          items={[
+            { id: "never", title: "Never", checked: form.stop.kind === "never", disabled: form.runIn === "chat" },
+            { id: "runs", title: "A number of Runs", checked: form.stop.kind === "runs" },
+            { id: "date", title: "A date", checked: form.stop.kind === "date" },
           ]}
           onSelect={(picked) => change({ stop: { ...form.stop, kind: picked as RoutineFormState["stop"]["kind"] } })}
-        >
-          <FormRow icon={Flag02Icon} label="Stop after" value={stopText(form.stop)} />
-        </PullDown>
+        />
         {form.stop.kind === "runs" ? (
           <FormRow icon={RepeatIcon} label="Runs">
             <Field
@@ -342,14 +302,13 @@ export function stopSection({ form, colors, change, problemFor }: FormContext) {
           </FormRow>
         ) : null}
         {form.stop.kind === "date" ? (
-          <PullDown
+          <ChoiceMenu
+            icon={Calendar01Icon}
             label="Ends"
-            title="Ends"
-            sections={[{ items: ENDS_IN.map((days) => ({ id: String(days), title: days === 1 ? "In 1 day" : `In ${days} days` })) }]}
+            value={dateText(form.stop.at)}
+            items={ENDS_IN.map((days) => ({ id: String(days), title: days === 1 ? "In 1 day" : `In ${days} days` }))}
             onSelect={(days) => change({ stop: { ...form.stop, at: Date.now() + Number(days) * DAY_MS } })}
-          >
-            <FormRow icon={Calendar01Icon} label="Ends" value={dateText(form.stop.at)} />
-          </PullDown>
+          />
         ) : null}
       </Card>
       <Problem text={problemFor("stop")} />

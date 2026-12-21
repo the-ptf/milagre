@@ -4,9 +4,10 @@ import type { ArtifactSummary } from "@milagre/shared/artifact";
 import type { DesignOption, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { ArrowRight01Icon, PaintBoardIcon } from "./icon-data";
+import { PaintBoardIcon } from "./icon-data";
 import { Icon } from "./icons";
 import { taskChatKey, taskClient } from "./orchestrator-actions";
+import { PageRow } from "./page-row";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { useOrchestratorClient } from "./use-orchestrator-client";
@@ -126,26 +127,7 @@ export function TaskDesigns({
             backgroundColor: pressed ? over(colors.hover, colors.surface) : colors.surface,
           })}
         >
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: radius.control,
-              borderCurve: "continuous",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: colors.canvas,
-            }}
-          >
-            <Icon icon={PaintBoardIcon} tone="ink2" size={16} />
-          </View>
-          <View style={{ flex: 1, gap: space.xxs }}>
-            <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
-              {design.title}
-            </Text>
-            <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>Design · version {design.version}</Text>
-          </View>
-          <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
+          <PageRow icon={PaintBoardIcon} size={32} title={design.title} caption={`Design · version ${design.version}`} />
         </Pressable>
       ))}
     </View>

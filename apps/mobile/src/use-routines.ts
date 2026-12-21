@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import type { Routine, RoutineRun } from "@milagre/shared/model";
 import type { LiveOptions } from "./live";
+import { onAppActive } from "./app-activity.ts";
+import { oneAtATime, watchSignal } from "./live-signal.ts";
+import { listenerSet, perClient, useStoreState } from "./shared-value.ts";
 
 export type RoutineWithRuns = Routine & { runs: RoutineRun[] };
 export type RoutinesUnavailable = "older" | "confined";
@@ -17,7 +19,6 @@ export type RoutinesClient = {
   call: <T>(method: string, args: unknown[]) => Promise<T>;
   live: (path: string, options: Pick<LiveOptions, "onSignal" | "onStatus">) => { close(): void };
 };
-type AppStateLike = { subscribe: (listener: (active: boolean) => void) => () => void };
 
 const EMPTY: RoutinesState = { routines: [], enabled: null, unavailable: null, error: "", loading: true };
 const IDLE: RoutinesState = { routines: [], enabled: null, unavailable: null, error: "", loading: false };
@@ -35,26 +36,14 @@ async function readSwitch(client: Pick<RoutinesClient, "call">): Promise<{ enabl
   return typeof enabled === "boolean" && !Array.isArray(answer) ? { enabled } : { unavailable: "confined" };
 }
 
-const nativeAppState: AppStateLike = {
-  subscribe(listener) {
-    const watch = AppState.addEventListener("change", (status) => {
-      if (status === "active") listener(true);
-      else if (status === "background") listener(false);
-    });
-    return () => watch.remove();
-  },
-};
-
-function createRoutinesStore(client: RoutinesClient, appState: AppStateLike = nativeAppState) {
+function createRoutinesStore(client: RoutinesClient) {
   let state = EMPTY;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const flipped = new Map<string, { enabled: boolean; write: number }>();
   let writes = 0;
   let refs = 0;
   let live: { close(): void } | null = null;
   let unwatch: (() => void) | null = null;
-  let reading: Promise<void> | null = null;
-  let again = false;
   const view = (): RoutinesState =>
     flipped.size
       ? { ...state, routines: state.routines.map((routine) => (flipped.has(routine.id) ? { ...routine, enabled: flipped.get(routine.id)!.enabled } : routine)) }
@@ -62,7 +51,7 @@ function createRoutinesStore(client: RoutinesClient, appState: AppStateLike = na
   let shown = view();
   const emit = () => {
     shown = view();
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   const set = (next: Partial<RoutinesState>) => {
     state = { ...state, ...next };
@@ -70,16 +59,7 @@ function createRoutinesStore(client: RoutinesClient, appState: AppStateLike = na
   };
   function openLive() {
     if (live || refs === 0) return;
-    let down = false;
-    live = client.live("", {
-      onSignal: (signal) => {
-        if (signal === "routines") void refresh();
-      },
-      onStatus: (up) => {
-        if (up && down) void refresh();
-        down = !up;
-      },
-    });
+    live = watchSignal(client, "routines", () => void refresh());
   }
   async function read() {
     try {
@@ -95,37 +75,14 @@ function createRoutinesStore(client: RoutinesClient, appState: AppStateLike = na
       set({ error: failure instanceof Error ? failure.message : "Could not read Routines.", loading: false });
     }
   }
-  function refresh(): Promise<void> {
-    if (reading) {
-      again = true;
-      return reading;
-    }
-    reading = (async () => {
-      try {
-        do {
-          again = false;
-          await read();
-        } while (again);
-      } finally {
-        reading = null;
-      }
-    })();
-    return reading;
-  }
+  const { refresh } = oneAtATime(read);
   return {
     get: () => shown,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     acquire() {
       refs++;
       if (refs === 1) {
-        unwatch = appState.subscribe((active) => {
-          if (active) void refresh();
-        });
+        unwatch = onAppActive(() => void refresh());
         if (state.unavailable === null && state.enabled !== null) openLive();
       }
       return () => {
@@ -157,23 +114,11 @@ function createRoutinesStore(client: RoutinesClient, appState: AppStateLike = na
   };
 }
 
-type RoutinesStore = ReturnType<typeof createRoutinesStore>;
-const stores = new WeakMap<object, RoutinesStore>();
-function routinesStore(client: RoutinesClient): RoutinesStore {
-  let store = stores.get(client);
-  if (!store) {
-    store = createRoutinesStore(client);
-    stores.set(client, store);
-  }
-  return store;
-}
-
-const subscribeNone = () => () => {};
-const idle = () => IDLE;
+const routinesStore = perClient((client: RoutinesClient) => createRoutinesStore(client));
 
 export function useRoutines(client: RoutinesClient | null) {
   const store = client ? routinesStore(client) : null;
-  const state = useSyncExternalStore(store?.subscribe ?? subscribeNone, store?.get ?? idle);
+  const state = useStoreState(store, IDLE);
   useEffect(() => store?.acquire(), [store]);
   useFocusEffect(
     useCallback(() => {

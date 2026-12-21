@@ -4,15 +4,15 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { AiBrain01Icon, BookOpen01Icon, ChartColumnIcon, FolderTreeIcon, LaptopIcon, Plug01Icon, SmartphoneIcon, UserCircleIcon } from "../../../icon-data";
 import { useSession } from "../../../session";
 import { usePush } from "../../../push";
-import { savedHosts } from "../../../hosts-native";
 import { forgetComputer, renameComputer, routeLabel } from "../../../computer-actions";
 import { useComputerStatus, useRouteChanges } from "../../../use-computer-status";
 import { Group, Row } from "../../../settings-list";
-import { ErrorNotice, PageScroll, RowCheckbox } from "../../../ui";
+import { ErrorNotice, PageScroll } from "../../../ui";
 import { ComputerResourcesGroup } from "../../../computer-resources-group";
 import { useTheme } from "../../../theme";
 import { radius } from "../../../design-tokens";
 import { presenceTone } from "@milagre/shared/chat-scopes";
+import { ShowChatsCheckbox } from "../../../show-chats-checkbox";
 
 type MacPage = "models" | "accounts" | "usage" | "skills" | "mcp" | "worktrees" | "phone-sharing" | "this-mac";
 
@@ -37,7 +37,6 @@ export default function ComputerScreen() {
   }, [pending, currentUrl]);
   if (!host) return <Stack.Screen options={{ title: "" }} />;
   const state = reachability[host.id] ?? "checking";
-  const shown = !host.hidden;
   const dot = colors[presenceTone(state)];
   const connected = currentUrl === host.id;
   async function open(page: MacPage) {
@@ -69,25 +68,7 @@ export default function ComputerScreen() {
             value={routeLabel(host, state)}
             chevron={false}
           />
-          <Row
-            title="Show its Chats"
-            chevron={false}
-            trailing={
-              <RowCheckbox
-                label={`Show ${host.name} Chats`}
-                selected={shown}
-                onPress={() =>
-                  void savedHosts
-                    .setHidden(host.id, shown)
-                    .then(() => session.loadHosts())
-                    .then(
-                      () => setError(""),
-                      (e: Error) => setError(e.message),
-                    )
-                }
-              />
-            }
-          />
+          <Row title="Show its Chats" chevron={false} trailing={<ShowChatsCheckbox host={host} onSaved={setError} />} />
         </Group>
         <ComputerResourcesGroup host={host} online={state === "online"} />
         <Group title="Settings on this computer" footer={connecting ? "Connecting…" : undefined}>

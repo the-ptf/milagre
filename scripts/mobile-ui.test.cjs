@@ -162,6 +162,22 @@ function undoHistoryModule() {
 }
 
 const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRetry: () => () => {} };
+const SHARED_PIECES = [
+  "account-usage-source.ts",
+  "app-activity.ts",
+  "choice-menu.tsx",
+  "host-disk.ts",
+  "live-signal.ts",
+  "menu-value.tsx",
+  "notice-card.tsx",
+  "orchestrator-failed-actions.tsx",
+  "page-row.tsx",
+  "photo-picker.tsx",
+  "setting-picker.tsx",
+  "shared-value.ts",
+  "show-chats-checkbox.tsx",
+  "toolbar-action.tsx",
+];
 function load(file, modules, extra = "", cache = new Map(), reactCompiler = false) {
   if (cache.has(file)) return cache.get(file);
   // These helpers stay private in production; the source harness exposes them only to tests.
@@ -986,6 +1002,15 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return "expo-router" in modules ? load("tab-navigation.ts", modules, "", cache) : { backToList() {}, openChat() {}, openFromList() {} };
       // The header height tells the iPhone Duo's top strip from a bar below it; tests render no native header.
       if (id === "expo-router/react-navigation" && !(id in modules)) return { HeaderHeightContext: modules.react?.createContext?.(undefined) ?? {} };
+      // The pieces several screens share hold no fakes of their own: they load for real, over the screen's.
+      const shared = SHARED_PIECES.find((name) => name.replace(/\.tsx?$/, "") === base.replace(/\.ts$/, ""));
+      if (shared && !(id in modules))
+        return load(
+          shared,
+          { react: {}, ...Object.fromEntries(Object.entries(modules).map(([key, value]) => [key.replace(/^(\.\.\/)+/, "./"), value])) },
+          "",
+          cache,
+        );
       assert.ok(id in modules, `Unexpected import: ${id}`);
       return modules[id];
     },
@@ -1097,6 +1122,24 @@ const DRAWN = {
   EmptyState: "empty-state",
   ProgressBar: "progress-bar",
 };
+const DRAWN_IN_PLACE = new Set([
+  "ComposerMicrophone",
+  "ViewerHeader",
+  "CaptionToggle",
+  "ChoiceMenu",
+  "FailedTaskActions",
+  "IconTile",
+  "MenuValue",
+  "NoticeCard",
+  "PageRow",
+  "PhotoPicker",
+  "PhotoStrip",
+  "SettingPicker",
+  "SettingPickerCard",
+  "ShowChatsCheckbox",
+  "ToolbarAction",
+  "TrayValue",
+]);
 const realPrimitives = new Map();
 let primitiveCache;
 const primitive = (name, file) => {
@@ -1106,7 +1149,7 @@ const primitive = (name, file) => {
   return fn;
 };
 const jsx = (type, props, key) => {
-  if (typeof type === "function" && ["ComposerMicrophone", "ViewerHeader"].includes(type.name)) return type(props);
+  if (typeof type === "function" && DRAWN_IN_PLACE.has(type.name)) return type(props);
   if (type === messageActionsStub) return messageActionsStub(props);
   // A primitive drawing a sibling (Group's SectionLabel, CheckRow's CheckboxBox) reads as that sibling's name.
   type = realPrimitives.get(type) ?? type;
@@ -1202,7 +1245,7 @@ test("context settings stay safe and unavailable on both clients without a host 
     }).createContextSettingsStore(client);
     const stop = phoneStore.subscribe(() => {});
     await phoneStore.refresh();
-    const phone = phoneStore.getSnapshot();
+    const phone = phoneStore.get();
     stop();
     assert.deepEqual(value.settings, phone.settings);
     assert.equal(value.ready, phone.ready);

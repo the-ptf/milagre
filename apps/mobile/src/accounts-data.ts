@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, UsageSnapshot } from "@milagre/shared/model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
 import { applyAccountAssignment, type AccountAssignment, openAccounts, type AccountTone } from "@milagre/shared/account-list";
 import { useAccountUsage } from "@milagre/shared/use-account-usage";
 import { allComputers, useComputerViews } from "./all-computers";
 import { useSession } from "./session";
 import type { Client } from "./client";
+import { accountUsageSource } from "./account-usage-source";
 import type { Tone } from "./icons";
 
 export type AccountAction = "select" | "login" | "cancel" | "remove";
@@ -128,25 +129,6 @@ export function useAccountScopes(client: Client | null) {
 }
 
 export function useClientUsage(client: Client | null) {
-  const source = useMemo(() => {
-    if (!client) return null;
-    return {
-      read: () => client.call<UsageSnapshot>("usage:accounts:read"),
-      cached: () => client.call<UsageSnapshot>("usage:accounts:cached"),
-      isActive: () => AppState.currentState === "active",
-      subscribe: (usageChanged: () => void, accountsChanged: () => void) => {
-        const live = client.live("", {
-          onSignal: (signal) => {
-            if (signal === "usage") usageChanged();
-            if (signal === "accounts") accountsChanged();
-          },
-          onStatus: (open) => {
-            if (open) usageChanged();
-          },
-        });
-        return () => live.close();
-      },
-    };
-  }, [client]);
+  const source = useMemo(() => client && accountUsageSource(client), [client]);
   return useAccountUsage(source).snapshot;
 }

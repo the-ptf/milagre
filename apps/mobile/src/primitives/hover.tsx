@@ -1,19 +1,17 @@
 import { useState, useSyncExternalStore } from "react";
 import { View, type PointerEvent, type StyleProp, type ViewProps, type ViewStyle } from "react-native";
+import { listenerSet } from "../shared-value.ts";
 
 /** Pointer events also come from touches (pointerType "touch"); only a trackpad, mouse or pencil hovers. */
 const hovers = (event: { nativeEvent: { pointerType?: string } }) => event.nativeEvent.pointerType !== "touch";
 
 let pointing = false;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+const listeners = listenerSet();
+const subscribe = listeners.subscribe;
 const notePointer = (next: boolean) => {
   if (next === pointing) return;
   pointing = next;
-  for (const listener of listeners) listener();
+  listeners.notify();
 };
 
 /** Records the kind of pointer pressing anywhere below the view that takes it, so a finger on any control brings touch layouts back. */

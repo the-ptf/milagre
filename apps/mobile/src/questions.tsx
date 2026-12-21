@@ -1,8 +1,8 @@
 import { SecretQuestion } from "./secret-question";
 import { BugReportQuestion } from "./bug-report-question";
 import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, Text, TextInput, View } from "react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, Cancel01Icon, Image01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
+import { Pressable, Text, TextInput, View } from "react-native";
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
@@ -15,10 +15,10 @@ import { Icon } from "./icons";
 import { InboxPage, InboxPager } from "./inbox-motion";
 import { ComposerMicrophone } from "./composer-microphone";
 import { useVoiceDictation, type DictationChat } from "./voice-dictation-hook";
-import { IconButton, InlineError, PillButton, pressStyle, PullDown, Tag, useStyles } from "./ui";
+import { IconButton, InlineError, PillButton, pressStyle, Tag, useStyles } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
-import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
+import { type PhotoSource, PhotoPicker, PhotoStrip } from "./photo-picker";
 
 export type InboxQuestionDraft = {
   page: number;
@@ -165,7 +165,7 @@ export function Questions({
     ];
     submit(answers, questions.map((q) => `${q.header || q.question}: ${shown(q).join(", ")}`).join("\n"), Object.keys(attached).length ? attached : undefined);
   }
-  async function attach(kind: "photos" | "camera" | "paste") {
+  async function attach(kind: PhotoSource) {
     if (!question || picking.current) return;
     picking.current = true;
     setPickError("");
@@ -374,47 +374,13 @@ export function Questions({
                 discardDictation={() => void dictation.cancel()}
               />
             )}
-            {!question.secret && !dictating && (
-              <PullDown
-                label="Attach photos to your answer"
-                nativeTrigger={{ systemImage: "photo", disabled: busy }}
-                sections={[
-                  {
-                    items: [
-                      { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled: busy },
-                      { id: "camera", title: "Take Photo", systemImage: "camera", disabled: busy },
-                      { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled: busy },
-                    ],
-                  },
-                ]}
-                onSelect={(kind) => void attach(kind as "photos" | "camera" | "paste")}
-              >
-                <View style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", opacity: busy ? DISABLED_OPACITY.control : 1 }}>
-                  <Icon icon={Image01Icon} tone="ink2" size={18} />
-                </View>
-              </PullDown>
-            )}
+            {!question.secret && !dictating && <PhotoPicker small disabled={busy} onPick={(kind) => void attach(kind)} />}
             {(!!typed[question.id]?.trim() || imagesOf(question).length > 0) && !question.multiSelect && !dictating && (
               <IconButton label="Send answer" icon={ArrowUp01Icon} filled size={32} onPress={sendTyped} disabled={busy} />
             )}
           </View>
         )}
-        {imagesOf(question).length > 0 && (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 }}>
-            {imagesOf(question).map((item) => (
-              <View key={item.id} style={{ width: 64, height: 64 }}>
-                <Image
-                  source={{ uri: item.uri }}
-                  accessibilityLabel={item.name}
-                  style={{ width: 64, height: 64, borderRadius: radius.control, backgroundColor: colors.field }}
-                />
-                <View style={{ position: "absolute", top: -10, right: -10 }}>
-                  <IconButton label={`Remove ${item.name}`} icon={Cancel01Icon} filled size={32} disabled={busy} onPress={() => removeImage(item.id)} />
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
+        <PhotoStrip photos={imagesOf(question)} disabled={busy} style={{ paddingTop: 4 }} onRemove={removeImage} />
         <InlineError message={pickError} style={{ paddingHorizontal: inline ? 0 : 4 }} />
       </View>
       {(question.multiSelect || (confirmLast && page === questions.length - 1)) && (

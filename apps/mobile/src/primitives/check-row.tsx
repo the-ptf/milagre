@@ -24,7 +24,6 @@ export function CheckRow({
   trailingAction,
   titleLines = 2,
   subtitleLines,
-  destructive = false,
 }: {
   title: string;
   subtitle?: string;
@@ -39,14 +38,13 @@ export function CheckRow({
   trailingAction?: React.ReactNode;
   titleLines?: number;
   subtitleLines?: number;
-  destructive?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const { hovered, ...pointer } = useHover();
   const metrics = rowMetrics({ compact, subtitle: !!subtitle });
   const titleText = (
-    <Text numberOfLines={titleLines} style={[{ color: destructive ? colors.redInk : colors.ink, flexShrink: 1 }, metrics.title]}>
+    <Text numberOfLines={titleLines} style={[{ color: colors.ink, flexShrink: 1 }, metrics.title]}>
       {title}
     </Text>
   );

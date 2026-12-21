@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, router, useIsFocused } from "expo-router";
 import { Add01Icon, ClipboardPasteIcon, ComputerIcon, LaptopIcon, QrCodeIcon, UserGroupIcon, UserRemove01Icon } from "./icon-data";
 import { useSession } from "./session";
@@ -11,9 +11,10 @@ import { confirm } from "./confirm-store";
 import { fleetCommand, useFleetEmpty, useFleetPoll, useFleetState } from "./fleet-native";
 import { canInvite, fleetCardDetail, fleetDirectory, fleetMemberFor, fleetNode, fleetSelf, isFleetHost } from "./fleet-choices";
 import { FLEET_EMPTY, FLEET_HIDDEN, thisDevice } from "./fleet-copy";
-import { EmptyState, ErrorNotice, Group, HeaderButton, ListRow, PageScroll, PillButton, useStyles } from "./ui";
+import { EmptyState, ErrorNotice, Group, ListRow, PageScroll, PillButton, useStyles } from "./ui";
 import { space } from "./design-tokens";
 import type { SavedHost } from "./hosts-store";
+import { ToolbarAction } from "./toolbar-action";
 
 const scanFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1" } });
 const pasteFleetInvite = () => router.push({ pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
@@ -51,15 +52,14 @@ function FleetJoinState({ removed, waiting, inline }: { removed: boolean; waitin
   );
 }
 
-/** Computers paired with this device directly, which stay reachable outside a fleet and open their own settings. */
-function PairedMap({ hosts }: { hosts: SavedHost[] }) {
+/** Computers paired with this device directly, which stay reachable outside a fleet and open their own settings, around `hub`. */
+export function PairedMap({ hosts, hub }: { hosts: SavedHost[]; hub: string }) {
   const reachability = useComputerStatus(hosts);
   useRouteChanges(hosts);
-  const here = `Paired with this ${thisDevice()}`;
   return (
     <ComputerMap
-      hubName={phoneName || here}
-      hubLabel={here}
+      hubName={phoneName || hub}
+      hubLabel={hub}
       machines={hosts.map((host) =>
         hostMachine(host, reachability[host.id] ?? "checking", { lan: lanRoutes.kind(host.id) === "lan", address: lanRoutes.address(host.id) }),
       )}
@@ -131,17 +131,7 @@ export function FleetComputers() {
   return (
     <>
       <Stack.Screen options={{ title: "Computers" }} />
-      {canInvite(me) && (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add a device" onPress={addDevice} />
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="Add a device" icon={Add01Icon} onPress={addDevice} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      )}
+      {canInvite(me) && <ToolbarAction label="Add a device" symbol="plus" icon={Add01Icon} onPress={addDevice} />}
       {me && directory ? (
         <PageScroll>
           <Text style={styles.muted}>{`Everything your fleet shares with this ${thisDevice()}.`}</Text>
@@ -155,7 +145,7 @@ export function FleetComputers() {
       ) : paired.length ? (
         <PageScroll>
           <FleetJoinState removed={removed} waiting={waiting} inline />
-          <PairedMap hosts={paired} />
+          <PairedMap hosts={paired} hub={`Paired with this ${thisDevice()}`} />
         </PageScroll>
       ) : (
         <FleetJoinState removed={removed} waiting={waiting} inline={false} />

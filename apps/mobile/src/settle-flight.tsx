@@ -16,6 +16,7 @@ import { Icon } from "./icons";
 import { scaledTiming, useMotionScale } from "./motion";
 import { duration, easing, radius } from "./design-tokens";
 import { useTheme } from "./theme";
+import { listenerSet } from "./shared-value.ts";
 
 export { settleActions } from "./chat-done";
 
@@ -33,13 +34,8 @@ const FlightContext = createContext<Fly | null>(null);
 export const useSettleFlight = () => useContext(FlightContext);
 
 let settledAt = 0;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const listeners = listenerSet();
+const subscribe = listeners.subscribe;
 
 /** Done from within (design C): the Chat lifts into a card under a green check, then flies off toward the list, and
  * only then is it marked Done. The list's Done count flashes green when it lands. */
@@ -56,7 +52,7 @@ export function SettleFlight({ children, style, ...view }: ViewProps & { childre
       away.set(0);
       if (!ok) return;
       settledAt = Date.now();
-      listeners.forEach((listener) => listener());
+      listeners.notify();
     },
     [lift, away],
   );

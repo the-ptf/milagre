@@ -20,13 +20,14 @@ import { editLibraryDesign, libraryEditSections, renameLibraryPage, useDesignLib
 import { BottomToast } from "./primitives/toast";
 import { confirm } from "./confirm-store";
 import { Icon } from "./icons";
-import { lineHeight, radius, space, type } from "./design-tokens";
+import { lineHeight, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { LibrarySheet } from "./library-sheet";
 import { useSplitLayout } from "./split-context";
 import { useFrame } from "./safe-frame";
 import { PANEL_MIN_WIDTH } from "./split-width";
 import { CircleButton, EmptyState, ErrorNotice, Group, PageScroll, PullDown, Segmented, SheetHeader, useStyles, type MenuSection } from "./ui";
+import { IconTile } from "./page-row";
 
 const RECENT = 6;
 const LIST_WIDTH = 340;
@@ -222,19 +223,7 @@ function LibraryRow({
         selected && { backgroundColor: colors.hover, marginHorizontal: -space.lg, paddingHorizontal: space.lg },
       ]}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.canvas,
-        }}
-      >
-        <Icon icon={icon} tone="ink2" size={18} />
-      </View>
+      <IconTile icon={icon} />
       <View style={{ flex: 1, gap: 2 }}>
         <Text numberOfLines={1} style={[styles.text, { fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "500" }]}>
           {title}

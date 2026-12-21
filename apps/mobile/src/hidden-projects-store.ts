@@ -1,4 +1,4 @@
-import { keyFor } from "./secure-store-keys.ts";
+import { keyFor, parsePaths } from "./secure-store-keys.ts";
 
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 const keyPrefix = "milagre.hidden-projects.v1.";
@@ -9,16 +9,6 @@ export function applyHiddenProjects<T extends { path: string; hidden?: boolean }
     const { hidden: _hidden, ...rest } = project;
     return (hidden.has(project.path) ? { ...rest, hidden: true } : rest) as T;
   });
-}
-
-function parse(raw: string | null, hostId: string): string[] {
-  try {
-    const value = JSON.parse(raw || "null");
-    if (!value || value.h !== hostId || !Array.isArray(value.p)) return [];
-    return value.p.filter((path: unknown): path is string => typeof path === "string");
-  } catch {
-    return [];
-  }
 }
 
 export function createHiddenProjectsStore(storage: Storage) {
@@ -46,7 +36,7 @@ export function createHiddenProjectsStore(storage: Storage) {
         .then((raw) => {
           const current = hidden.get(hostId);
           if (current) return current;
-          const loaded = new Set(parse(raw, hostId));
+          const loaded = new Set(parsePaths(raw, hostId, "p"));
           hidden.set(hostId, loaded);
           return loaded;
         });

@@ -25,7 +25,7 @@ function Band({ color, width }: { color: string; width: number }) {
 }
 
 /** A ProgressBar's track for work with no measurable progress: a band sweeps it instead of filling it. */
-export function ProgressSweep({ size = 6, accessibilityLabel, valueText }: { size?: 4 | 6; accessibilityLabel?: string; valueText?: string }) {
+export function ProgressSweep({ accessibilityLabel, valueText }: { accessibilityLabel?: string; valueText?: string }) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   return (
@@ -35,7 +35,7 @@ export function ProgressSweep({ size = 6, accessibilityLabel, valueText }: { siz
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={valueText ? { text: valueText } : undefined}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      style={{ height: size, borderRadius: radius.full, backgroundColor: colors.lineStrong, overflow: "hidden" }}
+      style={{ height: 6, borderRadius: radius.full, backgroundColor: colors.lineStrong, overflow: "hidden" }}
     >
       {width > 0 && <Band color={colors.ink} width={width} />}
     </View>

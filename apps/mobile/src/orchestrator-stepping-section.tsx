@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { SIDEBAR_BABYSIT_DESCRIPTION } from "@milagre/shared/angelo-babysit";
 import type { BabysitTakeOver, OrchestratorSettings } from "@milagre/shared/orchestrator";
 import { space } from "./design-tokens";
-import { dimmed, MenuRow } from "./orchestrator-section";
+import { dimmed, MenuRow, CaptionToggle } from "./orchestrator-section";
 import { Group } from "./settings-list";
 import { Toggle, useStyles } from "./ui";
 
@@ -18,14 +18,12 @@ export function SteppingSection({ settings, save }: { settings: OrchestratorSett
   const styles = useStyles();
   return (
     <Group inset={0}>
-      <View style={{ gap: space.xs, paddingVertical: space.md }}>
-        <Toggle
-          title="Suggest separate work in Chats"
-          selected={!!settings.suggestSeparateWorkInChats}
-          onPress={() => save({ suggestSeparateWorkInChats: !settings.suggestSeparateWorkInChats })}
-        />
-        <Text style={styles.caption}>When an agent finds work outside its Chat, Angelo offers to take it as a separate task. You approve each suggestion.</Text>
-      </View>
+      <CaptionToggle
+        title="Suggest separate work in Chats"
+        selected={!!settings.suggestSeparateWorkInChats}
+        onPress={() => save({ suggestSeparateWorkInChats: !settings.suggestSeparateWorkInChats })}
+        caption="When an agent finds work outside its Chat, Angelo offers to take it as a separate task. You approve each suggestion."
+      />
       <View
         pointerEvents={settings.suggestSeparateWorkInChats ? "auto" : "none"}
         accessibilityElementsHidden={!settings.suggestSeparateWorkInChats}

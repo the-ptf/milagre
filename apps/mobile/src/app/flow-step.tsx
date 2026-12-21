@@ -33,7 +33,7 @@ import {
   type FlowReadable,
 } from "@milagre/shared/routine-flows";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
-import { pickerProviders, providerName } from "@milagre/shared/providers";
+import { pickerProviders } from "@milagre/shared/providers";
 import type {
   FlowAgentStep,
   FlowAskStep,
@@ -57,9 +57,9 @@ import { lineHeight, radius, space, type } from "../design-tokens";
 import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, SheetHeader, Toggle, useStyles } from "../ui";
 import { useTheme } from "../theme";
 import { LoopFields } from "../flow-loop-fields";
-import { Card, ConditionCard, FIELD_TYPES, Label, NumberField, Row, fieldTypeName, shows } from "../flow-step-parts";
+import { DEFAULT, modelItems, pickedModel, shows } from "../choice-menu";
+import { Card, ChoiceMenu, ConditionCard, FIELD_TYPES, Label, NumberField, Row, fieldTypeName } from "../flow-step-parts";
 
-const DEFAULT = "__default";
 const WAITS: { id: FlowWaitStep["until"]["kind"]; title: string }[] = [
   { id: "time", title: "A time" },
   { id: "linear-state", title: "A Linear state" },
@@ -248,47 +248,29 @@ function AgentFields({
       />
       <Text style={[styles.caption, { paddingHorizontal: 4 }]}>Type {"{{"} to read a field from the trigger or an earlier step.</Text>
       <Card>
-        <PullDown
+        <ChoiceMenu
+          icon={SparklesIcon}
           label="Model"
-          title="Model"
-          searchable={{ placeholder: "Search models", emptyLabel: "No matching models" }}
-          nativeTrigger={shows(modelText)}
-          sections={[
-            {
-              items: [
-                { id: DEFAULT, title: "Default", subtitle: "Your computer's default model", checked: !step.model },
-                ...models.map((item) => ({
-                  id: `${item.provider}:${item.id}`,
-                  title: item.name,
-                  subtitle: providerName(item.provider),
-                  checked: item === model,
-                })),
-              ],
-            },
-          ]}
+          value={modelText}
+          search="models"
+          items={[{ id: DEFAULT, title: "Default", subtitle: "Your computer's default model", checked: !step.model }, ...modelItems(models, model)]}
           onSelect={(choice) => {
             if (choice === DEFAULT) {
               const { provider: _provider, model: _model, effort: _effort, ...rest } = step;
               onChange(rest as FlowAgentStep);
             } else {
-              const split = choice.indexOf(":");
               const { effort: _effort, ...rest } = step;
-              onChange({ ...rest, provider: choice.slice(0, split) as ModelProvider, model: choice.slice(split + 1) });
+              onChange({ ...rest, ...pickedModel<ModelProvider>(choice) });
             }
           }}
-        >
-          <Row icon={SparklesIcon} label="Model" value={modelText} />
-        </PullDown>
-        <PullDown
+        />
+        <ChoiceMenu
+          icon={Shield01Icon}
           label="Permissions"
-          title="Permissions"
-          sections={[
-            {
-              items: [
-                { id: DEFAULT, title: "Default", checked: !step.permissionMode },
-                ...PERMISSION_MODES.map((item) => ({ id: item.id, title: item.name, subtitle: item.description, checked: item.id === step.permissionMode })),
-              ],
-            },
+          value={mode?.name ?? "Default"}
+          items={[
+            { id: DEFAULT, title: "Default", checked: !step.permissionMode },
+            ...PERMISSION_MODES.map((item) => ({ id: item.id, title: item.name, subtitle: item.description, checked: item.id === step.permissionMode })),
           ]}
           onSelect={(choice) => {
             if (choice === DEFAULT) {
@@ -296,55 +278,41 @@ function AgentFields({
               onChange(rest as FlowAgentStep);
             } else set({ permissionMode: choice as PermissionMode });
           }}
-        >
-          <Row icon={Shield01Icon} label="Permissions" value={mode?.name ?? "Default"} />
-        </PullDown>
-        <PullDown
+        />
+        <ChoiceMenu
+          icon={BubbleChatIcon}
           label="Chat"
           title="Works in"
-          sections={[
-            {
-              items: [
-                { id: "run", title: "The Run's Chat", subtitle: "Shares the Run's Worktree and history", checked: step.chat !== "own" },
-                { id: "own", title: "A Chat of its own", subtitle: "Same Worktree, a fresh Chat", checked: step.chat === "own" },
-              ],
-            },
+          value={step.chat === "own" ? "Its own Chat" : "Run Chat"}
+          items={[
+            { id: "run", title: "The Run's Chat", subtitle: "Shares the Run's Worktree and history", checked: step.chat !== "own" },
+            { id: "own", title: "A Chat of its own", subtitle: "Same Worktree, a fresh Chat", checked: step.chat === "own" },
           ]}
           onSelect={(chat) => set({ chat: chat === "own" ? "own" : "run" })}
-        >
-          <Row icon={BubbleChatIcon} label="Chat" value={step.chat === "own" ? "Its own Chat" : "Run Chat"} />
-        </PullDown>
-        <PullDown
+        />
+        <ChoiceMenu
+          icon={Refresh01Icon}
           label="Retries"
           title="Retries after a failed turn"
-          sections={[
-            {
-              items: Array.from({ length: FLOW_LIMITS.retries + 1 }, (_, count) => ({
-                id: String(count),
-                title: count === 0 ? "None" : count === 1 ? "1 retry" : `${count} retries`,
-                checked: step.retries === count,
-              })),
-            },
-          ]}
+          value={step.retries === 0 ? "None" : String(step.retries)}
+          items={Array.from({ length: FLOW_LIMITS.retries + 1 }, (_, count) => ({
+            id: String(count),
+            title: count === 0 ? "None" : count === 1 ? "1 retry" : `${count} retries`,
+            checked: step.retries === count,
+          }))}
           onSelect={(count) => set({ retries: Number(count) })}
-        >
-          <Row icon={Refresh01Icon} label="Retries" value={step.retries === 0 ? "None" : String(step.retries)} />
-        </PullDown>
-        <PullDown
-          label="If the output is invalid"
-          title="If the output is invalid"
-          sections={[
-            {
-              items: [
-                { id: "ask-once", title: "Ask once more", subtitle: "Sends one follow-up asking for the fields", checked: step.onInvalid !== "stop" },
-                { id: "stop", title: "Stop the step", subtitle: "Counts as a failed turn", checked: step.onInvalid === "stop" },
-              ],
-            },
+        />
+        <ChoiceMenu
+          icon={Alert02Icon}
+          label="If invalid"
+          menuLabel="If the output is invalid"
+          value={step.onInvalid === "stop" ? "Stop" : "Ask once more"}
+          items={[
+            { id: "ask-once", title: "Ask once more", subtitle: "Sends one follow-up asking for the fields", checked: step.onInvalid !== "stop" },
+            { id: "stop", title: "Stop the step", subtitle: "Counts as a failed turn", checked: step.onInvalid === "stop" },
           ]}
           onSelect={(choice) => set({ onInvalid: choice === "stop" ? "stop" : "ask-once" })}
-        >
-          <Row icon={Alert02Icon} label="If invalid" value={step.onInvalid === "stop" ? "Stop" : "Ask once more"} />
-        </PullDown>
+        />
       </Card>
 
       <Label text="Output fields" />
@@ -465,13 +433,7 @@ function AskFields({
       />
       <Card>
         <Row icon={Clock01Icon} label="Hours to answer">
-          <NumberField
-            label="Hours to answer"
-            value={step.expiresInHours}
-            min={1}
-            max={FLOW_LIMITS.askHours}
-            onChange={(expiresInHours) => set({ expiresInHours })}
-          />
+          <NumberField label="Hours to answer" value={step.expiresInHours} max={FLOW_LIMITS.askHours} onChange={(expiresInHours) => set({ expiresInHours })} />
         </Row>
       </Card>
       <Text style={[styles.footnote, { paddingHorizontal: space.xs }]}>
@@ -489,25 +451,23 @@ function WaitFields({ step, onChange }: { step: FlowWaitStep; onChange: (next: F
     <>
       <Label text="Wait for" />
       <Card>
-        <PullDown
+        <ChoiceMenu
+          icon={HourglassIcon}
           label="Wait for"
-          title="Wait for"
-          sections={[{ items: WAITS.map((item) => ({ id: item.id, title: item.title, checked: item.id === until.kind })) }]}
+          value={WAITS.find((item) => item.id === until.kind)?.title ?? ""}
+          items={WAITS.map((item) => ({ id: item.id, title: item.title, checked: item.id === until.kind }))}
           onSelect={(kind) =>
             onChange({
               ...step,
               until: kind === "time" ? { kind: "time", minutes: 60 } : kind === "linear-state" ? { kind: "linear-state", state: "" } : { kind: "pr-review" },
             })
           }
-        >
-          <Row icon={HourglassIcon} label="Wait for" value={WAITS.find((item) => item.id === until.kind)?.title ?? ""} />
-        </PullDown>
+        />
         {until.kind === "time" ? (
           <Row icon={Clock01Icon} label="Minutes">
             <NumberField
               label="Minutes"
               value={until.minutes}
-              min={1}
               max={FLOW_LIMITS.waitMinutes}
               onChange={(minutes) => onChange({ ...step, until: { kind: "time", minutes } })}
             />
@@ -538,7 +498,6 @@ function WaitFields({ step, onChange }: { step: FlowWaitStep; onChange: (next: F
             <NumberField
               label="Time limit in hours"
               value={step.timeoutHours}
-              min={1}
               max={FLOW_LIMITS.timeoutHours}
               onChange={(timeoutHours) => onChange({ ...step, timeoutHours })}
             />

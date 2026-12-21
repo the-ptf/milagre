@@ -3,10 +3,11 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { ArrowRight01Icon, GitBranchIcon, TextIcon } from "./icon-data";
 import type { FlowField, FlowIfStep } from "@milagre/shared/model";
 import type { FlowReadable } from "@milagre/shared/routine-flows";
+import { choiceMenu } from "./choice-menu";
 import { valueOptions } from "./flow-looks";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, space, type } from "./design-tokens";
-import { Field, PullDown, useStyles } from "./ui";
+import { Field, useStyles } from "./ui";
 import { useTheme } from "./theme";
 
 type Condition = Pick<FlowIfStep, "field" | "test" | "value">;
@@ -27,7 +28,6 @@ export const FIELD_TYPES: { id: FlowField["type"]; title: string }[] = [
 ];
 
 export const fieldTypeName = (kind: FlowField["type"]) => FIELD_TYPES.find((item) => item.id === kind)?.title.toLowerCase() ?? kind;
-export const shows = (value: string) => ({ systemImage: "chevron.right", title: value });
 
 export function Label({ text, trailing }: { text: string; trailing?: ReactNode }) {
   const styles = useStyles();
@@ -80,19 +80,9 @@ export function Row({ icon, label, value, children }: { icon: IconData; label: s
   );
 }
 
-export function NumberField({
-  label,
-  value,
-  onChange,
-  min,
-  max,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-  min: number;
-  max: number;
-}) {
+export const ChoiceMenu = choiceMenu(Row);
+
+export function NumberField({ label, value, onChange, max }: { label: string; value: number; onChange: (value: number) => void; max: number }) {
   const { colors } = useTheme();
   const [text, setText] = useState(String(value));
   const [shownFor, setShownFor] = useState(value);
@@ -111,7 +101,7 @@ export function NumberField({
         const digits = next.replace(/\D/g, "");
         setText(digits);
         const number = Number(digits);
-        if (digits && number >= min && number <= max) {
+        if (digits && number >= 1 && number <= max) {
           setShownFor(number);
           onChange(number);
         }
@@ -128,56 +118,46 @@ export function ConditionCard({
   fieldLabel = "Field",
   onChange,
   before,
-  children,
 }: {
   condition: Condition;
   fields: FlowReadable[];
   fieldLabel?: string;
   onChange: (patch: Partial<Condition>) => void;
   before?: ReactNode;
-  children?: ReactNode;
 }) {
   const { colors } = useTheme();
   const options = condition.test === "contains" ? [] : valueOptions(fields.find((item) => item.ref === condition.field));
   return (
     <Card>
       {before}
-      <PullDown
+      <ChoiceMenu
+        icon={TextIcon}
         label={fieldLabel}
-        title={fieldLabel}
-        searchable={{ placeholder: "Search fields", emptyLabel: "No earlier step gives a field yet" }}
-        nativeTrigger={shows(condition.field || "Choose")}
-        sections={[
-          {
-            items: fields.map((item) => ({
-              id: item.ref,
-              title: item.ref,
-              subtitle: `${item.stepName}, ${fieldTypeName(item.type)}`,
-              checked: item.ref === condition.field,
-            })),
-          },
-        ]}
+        value={condition.field || "Choose"}
+        search={{ placeholder: "Search fields", emptyLabel: "No earlier step gives a field yet" }}
+        items={fields.map((item) => ({
+          id: item.ref,
+          title: item.ref,
+          subtitle: `${item.stepName}, ${fieldTypeName(item.type)}`,
+          checked: item.ref === condition.field,
+        }))}
         onSelect={(field) => onChange({ field, value: "" })}
-      >
-        <Row icon={TextIcon} label={fieldLabel} value={condition.field || "Choose"} />
-      </PullDown>
-      <PullDown
+      />
+      <ChoiceMenu
+        icon={GitBranchIcon}
         label="Test"
-        title="Test"
-        sections={[{ items: TESTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === condition.test })) }]}
+        value={TESTS.find((item) => item.id === condition.test)?.title ?? condition.test}
+        items={TESTS.map((item) => ({ id: item.id, title: item.title, checked: item.id === condition.test }))}
         onSelect={(test) => onChange({ test: test as Condition["test"], value: test === "is-set" ? undefined : (condition.value ?? "") })}
-      >
-        <Row icon={GitBranchIcon} label="Test" value={TESTS.find((item) => item.id === condition.test)?.title ?? condition.test} />
-      </PullDown>
+      />
       {condition.test === "is-set" ? null : options.length ? (
-        <PullDown
+        <ChoiceMenu
+          icon={TextIcon}
           label="Value"
-          title="Value"
-          sections={[{ items: options.map((option) => ({ ...option, checked: option.id === condition.value })) }]}
+          value={options.find((option) => option.id === condition.value)?.title ?? (condition.value || "Choose")}
+          items={options.map((option) => ({ ...option, checked: option.id === condition.value }))}
           onSelect={(value) => onChange({ value })}
-        >
-          <Row icon={TextIcon} label="Value" value={options.find((option) => option.id === condition.value)?.title ?? (condition.value || "Choose")} />
-        </PullDown>
+        />
       ) : (
         <Row icon={TextIcon} label="Value">
           <Field
@@ -198,7 +178,6 @@ export function ConditionCard({
           />
         </Row>
       )}
-      {children}
     </Card>
   );
 }

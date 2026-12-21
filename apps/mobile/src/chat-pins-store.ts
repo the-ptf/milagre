@@ -1,5 +1,6 @@
 import { parseDevicePins, setPin, type DevicePins } from "@milagre/shared/chat-pins";
 import { keyFor, utf8Length, MAX_BYTES } from "./secure-store-keys.ts";
+import { listenerSet } from "./shared-value.ts";
 
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 type Sessions = Iterable<{ id: number; pinned?: boolean; pin_order?: number }>;
@@ -25,11 +26,11 @@ function parse(raw: string | null, hostId: string): DevicePins {
 export function createChatPinsStore(storage: Storage) {
   const pins = new Map<string, DevicePins>();
   const loading = new Map<string, Promise<void>>();
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let version = 0;
   const notify = () => {
     version++;
-    listeners.forEach((listener) => listener());
+    listeners.notify();
   };
   let pending = Promise.resolve();
   const save = (hostId: string, value: DevicePins) => {
@@ -37,12 +38,7 @@ export function createChatPinsStore(storage: Storage) {
     return pending;
   };
   const store = {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     version: () => version,
     pins: (hostId: string): DevicePins => pins.get(hostId) ?? NONE,
     load(hostId: string): Promise<void> {

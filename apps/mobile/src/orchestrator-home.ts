@@ -1,18 +1,16 @@
 import type { BoardColumn } from "@milagre/shared/orchestrator";
+import { listenerSet } from "./shared-value.ts";
 
 const boards = new Map<string, BoardColumn>();
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
-export function subscribeAngeloView(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
+export const subscribeAngeloView = listeners.subscribe;
 
 export function rememberAngeloView(hostId: string | null, tab: BoardColumn | null) {
   if (!hostId || (boards.get(hostId) ?? null) === tab) return;
   if (tab) boards.set(hostId, tab);
   else boards.delete(hostId);
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 export function lastAngeloBoard(hostId: string | null, boardHidden: boolean) {

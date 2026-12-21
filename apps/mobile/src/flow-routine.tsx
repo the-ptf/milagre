@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, GitBranchIcon, PauseCircleIcon, PencilEdit02Icon, TestTube01Icon } from "./icon-data";
@@ -18,25 +18,14 @@ import { modelsFor } from "./turn-options";
 import { confirm } from "./confirm-store";
 import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { Chip, ErrorNotice, HeaderButton, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
+import { Chip, ErrorNotice, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { HEADER_MORE_ICON } from "./primitives/header-action-group";
+import { ToolbarAction } from "./toolbar-action";
 
 /** A flow page's ⋯ button: in the native header, or down the side rail where the window has one. */
 export function MoreToolbar({ onPress }: { onPress: () => void }) {
-  return (
-    <>
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onPress} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="More" icon={HEADER_MORE_ICON} onPress={onPress} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
-    </>
-  );
+  return <ToolbarAction label="More" symbol="ellipsis" icon={HEADER_MORE_ICON} onPress={onPress} />;
 }
 
 export type FlowTab = "steps" | "runs" | "settings";

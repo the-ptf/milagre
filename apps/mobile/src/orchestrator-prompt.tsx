@@ -11,17 +11,11 @@ import { ComposerGlass } from "./composer-glass";
 import { radius, space } from "./design-tokens";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
-import {
-  OrchestratorAttachButton,
-  OrchestratorImageStrip,
-  OrchestratorVideoStrip,
-  useOrchestratorImages,
-  type OrchestratorImage,
-  type OrchestratorVideoItem,
-} from "./orchestrator-images";
+import { OrchestratorVideoStrip, useOrchestratorImages, type OrchestratorImage, type OrchestratorVideoItem } from "./orchestrator-images";
 import { PromptField } from "./prompt-field";
 import { ReplyBar, type ReplyDraft } from "./orchestrator-reply";
 import { IconButton, InlineError, pressStyle } from "./ui";
+import { PhotoStrip, PhotoPicker } from "./photo-picker";
 
 /** Taller than the pill's one row of buttons: the field wrapped, so the text takes its own row. */
 const ONE_LINE = 48;
@@ -126,7 +120,13 @@ export function OrchestratorPrompt({
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>
           {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
           {reply && onClearReply ? <ReplyBar draft={reply} onClear={onClearReply} /> : null}
-          <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={removeImage} />
+          <PhotoStrip
+            photos={attached.items}
+            disabled={busy}
+            inset={-space.xs}
+            style={{ gap: space.lg, paddingHorizontal: space.md, paddingVertical: space.xs }}
+            onRemove={removeImage}
+          />
           <OrchestratorVideoStrip videos={attached.videos} uploads={attached.uploads} disabled={busy} onRemove={attached.removeVideo} />
         </View>
       ) : null}
@@ -156,7 +156,7 @@ export function OrchestratorPrompt({
           onRowHeight: (height) => {
             if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
           },
-          leading: <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={attach} />,
+          leading: <PhotoPicker label="Attach photos or videos" disabled={busy || attached.picking} onPick={attach} onRecord={() => attach("video")} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               {dictating ? mic : <View style={[ROUND, { backgroundColor: colors.field, overflow: "hidden" }]}>{mic}</View>}

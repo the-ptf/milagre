@@ -1,27 +1,6 @@
-import { useSyncExternalStore } from "react";
 import type { UsageDisplay } from "@milagre/shared/usage";
+import { phoneSetting } from "./device-setting";
 import { readUsageDisplay, saveUsageDisplay } from "./hosts-native";
 
-let display: UsageDisplay = "used";
-let changed = false;
-const listeners = new Set<() => void>();
-void readUsageDisplay().then((saved) => {
-  if (changed) return;
-  display = saved;
-  listeners.forEach((listener) => listener());
-});
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-function setDisplay(next: UsageDisplay) {
-  changed = true;
-  display = next;
-  listeners.forEach((listener) => listener());
-  void saveUsageDisplay(next);
-}
-export function useUsageDisplay(): [UsageDisplay, (next: UsageDisplay) => void] {
-  return [useSyncExternalStore(subscribe, () => display), setDisplay];
-}
+export const useUsageDisplay = phoneSetting<UsageDisplay>("used", readUsageDisplay, saveUsageDisplay);
+void useUsageDisplay.load();
