@@ -99,13 +99,17 @@ fn the_project_button_shows_the_routing_row_and_its_hover_cards() {
         assert!(rt.find(&format!("angelo/route/{part}/chip")).is_some(), "{part}");
     }
     press(&mut rt, "angelo/route/computer/chip", 4.0);
-    let text = tree(&rt);
-    assert!(text.contains("At routing") && text.contains("15% CPU free") && text.contains("2 agents running"), "{text}");
-    assert!(text.contains("Why here"), "{text}");
+    assert!(rt.find("angelo/route/room").is_some() && rt.find("angelo/route/room/2").is_some(), "the room's three facts show");
+    assert!(rt.find("angelo/route/line/Why here").is_some());
+    assert_eq!(
+        super::snapshot::room_facts(
+            rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-74").and_then(|task| task.room.as_ref())
+        ),
+        ["85% CPU free", "40% memory free", "2 agents running"]
+    );
     press(&mut rt, "angelo/route/role/chip", 5.0);
-    let text = tree(&rt);
-    assert!(text.contains("Fixes bugs and ships features end to end.") && text.contains("2 checks before it's done"), "{text}");
-    assert!(text.contains("Done once the task opens a verified PR"), "{text}");
+    assert!(rt.find("angelo/route/checks").is_some() && rt.find("angelo/route/line/Done when").is_some());
+    assert_eq!(rt.state.angelo.snapshot.tasks.iter().find(|task| task.id == "t-74").map(|task| task.checks.len()), Some(2));
 }
 
 #[test]

@@ -67,7 +67,8 @@ impl State {
 
 fn lines(look: Look, lines: Vec<(String, Option<String>)>) -> Option<El> {
     let t = look.t;
-    let shown: Vec<(String, String)> = lines.into_iter().filter_map(|(label, value)| Some((label, value.filter(|v| !v.is_empty())?))).collect();
+    let shown: Vec<(String, String)> =
+        lines.into_iter().filter_map(|(label, value)| Some((label, value.filter(|v| !v.is_empty())?))).collect();
     if shown.is_empty() {
         return None;
     }
@@ -84,8 +85,12 @@ fn lines(look: Look, lines: Vec<(String, Option<String>)>) -> Option<El> {
     Some(list)
 }
 
-fn section(look: Look, label: String, body: El) -> El {
-    col().gap(4.0).child(text(label).font(look.ui(weight(TEXT_11, REGULAR))).color(look.t.ink3)).child(body)
+fn section(look: Look, key: &str, label: String, body: El) -> El {
+    col()
+        .key(format!("angelo/route/{key}"))
+        .gap(4.0)
+        .child(text(label).font(look.ui(weight(TEXT_11, REGULAR))).color(look.t.ink3))
+        .child(body)
 }
 
 fn chip(s: &State, look: Look, part: Part, label: String, chip: El, title: El, body: Vec<El>, layer: &mut crate::ui::overlay::Layer) -> El {
@@ -110,13 +115,7 @@ fn chip(s: &State, look: Look, part: Part, label: String, chip: El, title: El, b
         .on_press(move |s: &mut State| s.surfaces.toggle(&key(part)))
         .child(chip);
     let button = if open { button.fill(t.hover) } else { button };
-    let card = col()
-        .w(CARD_WIDTH - 16.0)
-        .gap(10.0)
-        .px(6.0)
-        .py(4.0)
-        .child(row().gap(6.0).center_y().min_w(0.0).child(title))
-        .children(body);
+    let card = col().w(CARD_WIDTH - 16.0).gap(10.0).px(6.0).py(4.0).child(row().gap(6.0).center_y().min_w(0.0).child(title)).children(body);
     HoverCard::new(id)
         .label(label)
         .trigger(button)
@@ -171,9 +170,8 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
                         .child(text(check.text.clone()).font(font).color(t.ink2).wrap().max_lines(2).min_w(0.0).shrink()),
                 );
             }
-            let label =
-                if count == 1 { "1 check before it's done".to_string() } else { format!("{count} checks before it's done") };
-            body.push(section(look, label, list));
+            let label = if count == 1 { "1 check before it's done".to_string() } else { format!("{count} checks before it's done") };
+            body.push(section(look, "checks", label, list));
         }
         route = route
             .child(chip(
@@ -181,11 +179,7 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
                 look,
                 Part::Role,
                 format!("Role: {role_name}. Show what it will do"),
-                row()
-                    .gap(6.0)
-                    .center_y()
-                    .child(mascot(14.0))
-                    .child(text(role_name.clone()).font(font).color(t.ink2).truncate().shrink()),
+                row().gap(6.0).center_y().child(mascot(14.0)).child(text(role_name.clone()).font(font).color(t.ink2).truncate().shrink()),
                 row()
                     .gap(6.0)
                     .center_y()
@@ -222,18 +216,20 @@ pub fn view(s: &State, look: Look, task: &Task, layer: &mut crate::ui::overlay::
         let facts = room_facts(task.room.as_ref());
         if !facts.is_empty() {
             let mut wrap = row().gap(4.0).wrap();
-            for fact in facts {
+            for (i, fact) in facts.into_iter().enumerate() {
                 wrap = wrap.child(
-                    el().px(6.0).py(2.0).radius(RADIUS_CHIP).fill(t.hover).child(text(fact).font(font).color(t.ink2).nowrap()),
+                    el().key(format!("angelo/route/room/{i}"))
+                        .px(6.0)
+                        .py(2.0)
+                        .radius(RADIUS_CHIP)
+                        .fill(t.hover)
+                        .child(text(fact).font(font).color(t.ink2).nowrap()),
                 );
             }
-            body.push(section(look, "At routing".into(), wrap));
+            body.push(section(look, "room", "At routing".into(), wrap));
         }
     }
-    body.extend(lines(
-        look,
-        vec![(if task.computer.is_some() { "Why there" } else { "Why here" }.into(), task.reason.computer.clone())],
-    ));
+    body.extend(lines(look, vec![(if task.computer.is_some() { "Why there" } else { "Why here" }.into(), task.reason.computer.clone())]));
     let title_words = text(computer.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate().shrink();
     route = route.child(chip(
         s,

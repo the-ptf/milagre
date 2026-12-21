@@ -168,7 +168,11 @@ pub fn pane(s: &mut State) {
 pub fn pane_why(s: &mut State) {
     pane(s);
     s.angelo.why = true;
-    s.surfaces.open("angelo/pane/menu");
+}
+
+pub fn pane_route_card(s: &mut State) {
+    pane_why(s);
+    s.surfaces.open("angelo/route/role");
 }
 
 pub fn pane_reroute(s: &mut State) {
