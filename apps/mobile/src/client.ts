@@ -1,4 +1,5 @@
 import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
+import { githubImageFixed } from "@milagre/shared/github-image";
 import { carriesSecretValue } from "@milagre/shared/secrets";
 import { ATTACHMENT_PART_TYPE, RAW_PARTS, attachmentPartBody, uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -443,6 +444,54 @@ function chunkedUpload(request: PartRequest, carrier: () => Promise<RelayTranspo
     );
 }
 
+type InTurn = <T>(work: () => Promise<T>) => Promise<T>;
+function createTurns(atOnce: number): InTurn {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return <T>(work: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const run = () => {
+        running++;
+        work()
+          .then(resolve, reject)
+          .finally(() => {
+            running--;
+            waiting.shift()?.();
+          });
+      };
+      if (running < atOnce) run();
+      else waiting.push(run);
+    });
+}
+
+const PR_IMAGE = "pr:image";
+type PullRequestImage = Uint8Array | { ok: true; dataUrl: string } | { ok: false; message: string };
+const isFixedPullRequestImage = (body: unknown) => {
+  const { method, args } = (body ?? {}) as { method?: string; args?: { url: string }[] };
+  return method === PR_IMAGE && githubImageFixed(args?.[0]?.url ?? "");
+};
+const imageHeader = (body: unknown): Record<string, string> => (isFixedPullRequestImage(body) ? { "X-Milagre-Image": "bytes" } : {});
+
+/** An image in a PR, read with the computer's GitHub login. One that can't change comes as bytes and stays in the cache folder. */
+function pullRequestImages(
+  url: string,
+  request: (route: string, body: unknown, deadlineMs: number) => Promise<unknown>,
+  inTurn: InTurn,
+  files: RelayRuntime["files"] | undefined,
+  timeoutMs: number,
+) {
+  return async (cwd: string, image: string): Promise<{ uri: string }> => {
+    const name = mediaName(`${url}\n${image}`, "");
+    const found = githubImageFixed(image) ? await files?.find(name) : null;
+    if (found) return { uri: found };
+    const body = { v: 1, method: PR_IMAGE, args: [{ cwd, url: image }] };
+    const answer = (await inTurn(() => request("/rpc", body, rpcDeadline(PR_IMAGE, timeoutMs)))) as PullRequestImage;
+    if (answer instanceof Uint8Array) return { uri: await files!.write(name, answer) };
+    if (!answer.ok) throw new Error(answer.message);
+    return { uri: answer.dataUrl };
+  };
+}
+
 /** The address a client for `host` talks to: what the phone keys a computer by once connected. */
 export function hostUrl(host: ClientHost): string {
   const relay = host.relay ? validRelay(host.relay) : undefined;
@@ -514,13 +563,19 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     if (retired) throw replaced();
     if (opening) opening.replied = false;
     const previous = body === undefined ? cached.get(route) : undefined;
-    const headers = { "Content-Type": "application/json", ...extraHeaders, ...(previous ? { "If-None-Match": previous.etag } : {}) };
+    const through = carrier();
+    const headers = {
+      "Content-Type": "application/json",
+      ...extraHeaders,
+      ...(through ? imageHeader(body) : {}),
+      ...(previous ? { "If-None-Match": previous.etag } : {}),
+    };
     const sent = body === undefined ? undefined : JSON.stringify(body);
     let response: Answer;
-    const through = carrier();
     if (!through && route === "/rpc" && refusesPlain(body, url)) throw new Error(PLAIN_SECRET);
     if (through) {
       const relayed = await overRelay(through, sent === undefined ? "GET" : "POST", route, headers, sent, signal, rawPart(body, headers));
+      if (relayed.headers["content-type"]?.startsWith("image/")) return relayed.body as T;
       response = {
         status: relayed.status,
         ok: relayed.status >= 200 && relayed.status < 300,
@@ -546,23 +601,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     return { uri: url + mediaRoute(projectPath, path), headers: auth };
   }
   const images = new Map<string, Promise<{ uri: string }>>();
-  let fetching = 0;
-  const waiting: (() => void)[] = [];
-  function inTurn<T>(work: () => Promise<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const run = () => {
-        fetching++;
-        work()
-          .then(resolve, reject)
-          .finally(() => {
-            fetching--;
-            waiting.shift()?.();
-          });
-      };
-      if (fetching < MEDIA_AT_ONCE) run();
-      else waiting.push(run);
-    });
-  }
+  const inTurn = createTurns(MEDIA_AT_ONCE);
   function relayImage(projectPath: string, path: string): Promise<{ uri: string }> {
     const name = mediaName(`${url}\n${projectPath}\n${path}`, path);
     const known = images.get(name);
@@ -644,6 +683,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));
     },
     media,
+    pullRequestImage: pullRequestImages(url, request, inTurn, runtime?.files, timeoutMs),
     mediaFile: (projectPath: string, path: string) => relayImage(projectPath, path).then((source) => source.uri),
     image: (projectPath: string, path: string): { uri: string; headers?: Record<string, string> } | Promise<{ uri: string }> =>
       relay || lanNow() ? relayImage(projectPath, path) : media(projectPath, path),

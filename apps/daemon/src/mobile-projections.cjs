@@ -199,7 +199,15 @@ function requestedRunChats(params) {
     throw failure(400, "Choose a valid array of Chat ids");
   return [...new Set(chats)].sort((a, b) => a - b);
 }
+
+/** The image in a reply that holds one as a data URL, for a phone that asked for bytes (X-Milagre-Image); null for any other reply. */
+function imageBytes(result) {
+  const found = typeof result?.dataUrl === "string" && /^data:(image\/[\w.+-]+);base64,/.exec(result.dataUrl);
+  return found ? { type: found[1], bytes: Buffer.from(result.dataUrl.slice(found[0].length), "base64") } : null;
+}
+
 module.exports = {
+  imageBytes,
   runMarks,
   failure,
   forPhone,

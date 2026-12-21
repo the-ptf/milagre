@@ -1,5 +1,18 @@
 import { fromB64url, phoneFinish, phoneHello, phonePairingCode, type Channel, type KeyPair } from "@milagre/shared/relay-crypto";
-import { createAssembler, encodeBinary, splitBody, splitBodyBytes, type RelayMessage, type RelayRequest } from "@milagre/shared/relay-rpc";
+import {
+  createAssembler,
+  encodeBinary,
+  GCM_CAP,
+  GCM_OVERHEAD,
+  MAX_RESPONSE,
+  readSealedPart,
+  SEALED_PART,
+  splitBody,
+  splitBodyBytes,
+  type RelayMessage,
+  type RelayRequest,
+  type RelayResponsePart,
+} from "@milagre/shared/relay-rpc";
 import { connectDeviceRoutes, PROBE_TIMEOUT } from "@milagre/shared/route-supervisor";
 import { inflateSync } from "fflate";
 
@@ -55,6 +68,8 @@ export type RelayTransportOptions = {
    */
   onPending?: (code: string | null) => void;
   waitForApproval?: boolean;
+  /** Opens a body the computer sealed with AES-256-GCM (nonce, ciphertext, tag). Without it large bodies come through the channel's own cipher. */
+  openBody?: (key: Uint8Array, sealed: Uint8Array) => Promise<Uint8Array>;
 };
 
 export type RelayErrorCode = "host-offline" | "bad-token" | "host-reset" | "unknown-phone" | "denied" | "expired" | "bad-host" | "lost";
@@ -136,6 +151,7 @@ type Pending = {
   frames: number;
   timeout: unknown;
 };
+type SealedBody = { part: RelayResponsePart; key: Uint8Array; bytes: Uint8Array; filled: number };
 type LiveState = {
   path: string;
   onData: (data: string) => void;
@@ -155,6 +171,8 @@ type Conn = {
   pending: Map<number, Pending>;
   lives: Map<number, LiveState>;
   assembler: ReturnType<typeof createAssembler>;
+  /** The reply whose parts are arriving. The computer sends them back to back, so any other frame before the last one means some were lost. */
+  sealed: SealedBody | null;
   ping: unknown;
   silence: unknown;
   frames: number;
@@ -221,6 +239,7 @@ type OpenHooks = {
   teardown(c: Conn, error: RelayTransportError): void;
   heard(c: Conn): void;
   dispatch(c: Conn, message: RelayMessage): void;
+  sealedPart(c: Conn, frame: Uint8Array): void;
 };
 
 function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promise<Conn> {
@@ -238,7 +257,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         token: options.token,
         random: options.random ?? platformRandom,
         name: options.name ?? undefined,
-        caps: [BATCH_CAP, DEFLATE_CAP, BIN_CAP],
+        caps: [BATCH_CAP, DEFLATE_CAP, BIN_CAP, ...(options.openBody ? [GCM_CAP] : [])],
       });
     } catch {
       return reject(fail("lost"));
@@ -315,7 +334,9 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         c.frames++;
         hooks.heard(c);
         try {
-          hooks.dispatch(c, decodeMessage(c.channel, bytes));
+          if (bytes[0] === SEALED_PART) hooks.sealedPart(c, bytes);
+          else if (c.sealed) end(fail("lost"));
+          else hooks.dispatch(c, decodeMessage(c.channel, bytes));
         } catch {
           end(fail("lost"));
         }
@@ -348,6 +369,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         pending: new Map(),
         lives: new Map(),
         assembler: createAssembler(),
+        sealed: null,
         ping: undefined,
         silence: undefined,
         frames: 0,
@@ -372,6 +394,37 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
       resolve(next);
     });
   });
+}
+
+function sealedBody(part: RelayResponsePart, { key, size }: { key: string; size: number }): SealedBody {
+  if (!Number.isSafeInteger(size) || size <= GCM_OVERHEAD || size > MAX_RESPONSE + GCM_OVERHEAD) throw new Error("Not a sealed body");
+  return { part, key: fromB64url(key), bytes: new Uint8Array(size), filled: 0 };
+}
+
+function answer(c: Conn, id: number, { status, headers, body, z }: RelayResponse & { z?: 1 }, timers: RelayTimers) {
+  const request = c.pending.get(id);
+  if (!request) return;
+  c.pending.delete(id);
+  timers.clearTimeout(request.timeout);
+  try {
+    request.resolve({ status, headers, body: z ? inflateSync(body) : body });
+  } catch (error) {
+    request.reject(error as Error);
+  }
+}
+
+function takeSealedPart(c: Conn, frame: Uint8Array, openBody: RelayTransportOptions["openBody"], timers: RelayTimers) {
+  const { id, bytes } = readSealedPart(frame);
+  const sealed = c.sealed;
+  if (sealed?.part.id !== id || !openBody) return;
+  sealed.bytes.set(bytes, sealed.filled);
+  sealed.filled += bytes.length;
+  if (sealed.filled < sealed.bytes.length) return;
+  c.sealed = null;
+  openBody(sealed.key, sealed.bytes).then(
+    (body) => answer(c, id, { ...sealed.part, body }, timers),
+    () => c.end(fail("lost")),
+  );
 }
 
 function answersPing(c: Conn | null, timers: RelayTimers): Promise<boolean> {
@@ -550,6 +603,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
     timers.clearTimeout(c.silence);
     const pending = [...c.pending.values()];
     c.pending.clear();
+    c.sealed = null;
     for (const live of Array.from(c.lives.values())) down(live, c, true);
     for (const request of pending) {
       timers.clearTimeout(request.timeout);
@@ -567,12 +621,10 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
       case "res": {
         const request = c.pending.get(message.id);
         if (!request) return;
+        if (message.sealed) return void (c.sealed = sealedBody(message, message.sealed));
         try {
           const done = c.assembler.add(message);
-          if (!done.done) return;
-          c.pending.delete(message.id);
-          timers.clearTimeout(request.timeout);
-          request.resolve({ status: done.status, headers: done.headers, body: done.z ? inflateSync(done.body) : done.body });
+          if (done.done) answer(c, message.id, done, timers);
         } catch (error) {
           c.pending.delete(message.id);
           timers.clearTimeout(request.timeout);
@@ -615,6 +667,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
       teardown,
       heard,
       dispatch,
+      sealedPart: (c, frame) => takeSealedPart(c, frame, options.openBody, timers),
       closing: () => closing,
       refuse: (error) => {
         refused = error;
