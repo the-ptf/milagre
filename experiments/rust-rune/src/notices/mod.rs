@@ -255,7 +255,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
     layer.push(region(
         look,
         &s.notices.toasts,
-        |_: &mut State, _, _: &mut Tx| {},
+        |s: &mut State, id, _: &mut Tx| s.fleet_undo_toast(id),
         |s: &mut State, id, _: &mut Tx| s.notices.toasts.dismiss(id),
     ));
 }

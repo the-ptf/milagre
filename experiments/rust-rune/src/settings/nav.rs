@@ -38,6 +38,7 @@ pub enum Section {
     Worktrees,
     Devices,
     ThisMac,
+    Fleet,
     Computer,
     Project,
     Experimental,
@@ -46,7 +47,7 @@ pub enum Section {
 
 impl Section {
     /// The pages with a fixed row, in nav order.
-    pub const FIXED: [Section; 18] = [
+    pub const FIXED: [Section; 19] = [
         Section::General,
         Section::Appearance,
         Section::Chat,
@@ -63,6 +64,7 @@ impl Section {
         Section::Worktrees,
         Section::Devices,
         Section::ThisMac,
+        Section::Fleet,
         Section::Experimental,
         Section::About,
     ];
@@ -86,6 +88,7 @@ impl Section {
             Section::Worktrees => "worktrees",
             Section::Devices => "devices",
             Section::ThisMac => "this-mac",
+            Section::Fleet => "fleet",
             Section::Computer => "computer",
             Section::Project => "project",
             Section::Experimental => "experimental",
@@ -115,6 +118,7 @@ impl Section {
             Section::Worktrees => "Worktrees",
             Section::Devices => "Phone & sharing",
             Section::ThisMac => "This Mac",
+            Section::Fleet => "Devices",
             Section::Computer => "Computer",
             Section::Project => "Project",
             Section::Experimental => "Church",
@@ -140,6 +144,7 @@ impl Section {
             Section::Worktrees => &icons::FOLDER_TREE,
             Section::Devices => &icons::SMARTPHONE,
             Section::ThisMac => &icons::LAPTOP,
+            Section::Fleet => &icons::COMPUTER,
             Section::Computer => &icons::COMPUTER,
             Section::Project => &icons::FOLDER_01,
             Section::Experimental => &icons::CHURCH,
@@ -154,7 +159,7 @@ impl Section {
                 Some("Agents")
             }
             Section::Worktrees => Some("Code"),
-            Section::Devices | Section::ThisMac | Section::Computer => Some("Computers & devices"),
+            Section::Devices | Section::ThisMac | Section::Fleet | Section::Computer => Some("Computers & devices"),
             Section::Project => Some("Projects"),
             _ => None,
         }
@@ -238,6 +243,30 @@ pub fn this_mac_label(name: &str) -> String {
     if name.is_empty() || name.eq_ignore_ascii_case("this mac") { "This Mac".into() } else { format!("{name} (this Mac)") }
 }
 
+/// What Fleet changes in the nav: its row, the count of requests on it and whether it stands in for Phone & sharing
+/// and This Mac.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fleet {
+    pub on: bool,
+    pub requests: usize,
+    pub replaced: bool,
+}
+
+fn count_badge(look: Look, count: usize) -> El {
+    let t = look.t;
+    row()
+        .key("settings/nav/fleet/count")
+        .role("status")
+        .label(format!("{count} waiting"))
+        .min_w(18.0)
+        .h(18.0)
+        .px(5.0)
+        .radius(9.0)
+        .fill(t.orange)
+        .center()
+        .child(text(count.to_string()).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(t.on_orange))
+}
+
 /// The nav list under the search field.
 pub fn list(
     look: Look,
@@ -246,6 +275,7 @@ pub fn list(
     computers: &[(String, String, bool)],
     projects: &[Project],
     update_ready: bool,
+    fleet: Fleet,
 ) -> El {
     let t = look.t;
     let ink = |active: bool| if active { t.ink } else { t.ink2 };
@@ -258,12 +288,19 @@ pub fn list(
         group = section.group();
         list = list.child(page_row(look, settings, section, None));
     }
-    list = list.child(heading(look, "Computers & devices")).child(page_row(look, settings, Section::Devices, None));
-    let here = settings.section == Section::ThisMac;
-    list = list.child(
-        nav_row(look, Section::ThisMac.nav_key(), &this_mac_label(this_mac), here, computer_dot(look, ink(here), true), None)
-            .on_press(|s: &mut State| s.settings_go(Section::ThisMac, Target::None)),
-    );
+    list = list.child(heading(look, "Computers & devices"));
+    if fleet.on {
+        let count = (fleet.requests > 0).then(|| count_badge(look, fleet.requests));
+        list = list.child(page_row(look, settings, Section::Fleet, count));
+    }
+    if !fleet.replaced {
+        list = list.child(page_row(look, settings, Section::Devices, None));
+        let here = settings.section == Section::ThisMac;
+        list = list.child(
+            nav_row(look, Section::ThisMac.nav_key(), &this_mac_label(this_mac), here, computer_dot(look, ink(here), true), None)
+                .on_press(|s: &mut State| s.settings_go(Section::ThisMac, Target::None)),
+        );
+    }
     for (id, name, connected) in computers {
         let target = Target::Computer(id.clone());
         let active = settings.section == Section::Computer && settings.target == target;

@@ -20,6 +20,7 @@ pub mod computers;
 pub mod connectors;
 pub mod devices;
 pub mod editors;
+pub mod fleet;
 pub mod follow;
 pub mod general;
 pub mod keybindings;
@@ -138,6 +139,7 @@ pub struct Pages {
     pub browser: browser::Model,
     pub worktrees: worktrees::Model,
     pub devices: devices::Model,
+    pub fleet: fleet::Model,
     pub computers: computers::Model,
     pub projects: projects::Model,
     pub angelo: angelo::Model,
@@ -239,6 +241,7 @@ impl State {
             Section::Worktrees => worktrees::load(self),
             Section::Devices => devices::load(self),
             Section::ThisMac | Section::Computer => computers::load(self),
+            Section::Fleet => fleet::load(self),
             Section::Project => projects::load(self),
             Section::Voice => voice::load(self),
             Section::Experimental => angelo::load(self),
@@ -353,7 +356,7 @@ impl State {
         let computers: Vec<(String, String)> = self.settings_computers().into_iter().map(|(id, name, _)| (id, name)).collect();
         let projects: Vec<(String, String)> =
             self.settings_projects().into_iter().map(|p| (p.path.to_string(), p.name.to_string())).collect();
-        search::search(&search::entries(&self.settings_this_mac(), &computers, &projects), query, search::LIMIT)
+        search::search(&fleet::entries(self, search::entries(&self.settings_this_mac(), &computers, &projects)), query, search::LIMIT)
     }
 
     /// The hit the arrow keys and Enter act on.
@@ -533,7 +536,9 @@ fn sidebar(look: Look, s: &State) -> El {
         hits(look, s)
     } else {
         let update_ready = s.host.updates.state().ready();
-        let list = nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready);
+        let fleet = nav::Fleet { on: s.fleet_enabled(), requests: s.fleet_request_count(), replaced: s.fleet_replaces_pairing() };
+        let list =
+            nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready, fleet);
         scroll_area(look, "settings/nav-scroll", list.pr(NAV_GUTTER), 0.0).grow(1.0)
     };
     col()
@@ -568,6 +573,7 @@ fn page_body(s: &State, look: Look, layer: &mut Layer) -> El {
         Section::Worktrees => worktrees::page(s, look, layer),
         Section::Devices => devices::page(s, look, layer),
         Section::ThisMac | Section::Computer => computers::page(s, look, layer),
+        Section::Fleet => fleet::page::page(s, look, layer),
         Section::Project => projects::page(s, look, layer),
         Section::Voice => voice::page(s, look, layer),
     }
@@ -627,11 +633,13 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
         .clip_rounded(RADIUS_WINDOW)
         .child(row().w_full().h_full().min_h(0.0).child(sidebar(look, s)).child(body))
         .child(close)
+        .children(fleet::requests::in_settings(s, look, dw))
         .on_key(on_key);
     let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.close_settings());
     let scrim = el().key("settings-scrim").absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden();
     let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
     all.append(&mut layer);
+    fleet::requests::settings_prompt(s, look, &mut all);
     crate::palette::overlay(s, look, &mut all);
     overlay::mount(base, all, surfaces)
 }

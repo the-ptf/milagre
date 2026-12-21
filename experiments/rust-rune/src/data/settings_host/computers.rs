@@ -16,8 +16,9 @@ const HOUR: i64 = 3_600_000;
 const GIB: i64 = 1 << 30;
 const GB: i64 = 1_000_000_000;
 
-const LOCAL_METHODS: [&str; 9] = [
+const LOCAL_METHODS: [&str; 10] = [
     "computers:list",
+    "computers:redial",
     "computers:rename",
     "computers:remove",
     "computers:set-enabled",
@@ -153,6 +154,7 @@ impl Host {
                 self.computers.retain(|c| Some(c.id) != id.as_str());
                 self.list()
             }
+            "computers:redial" => self.list(),
             "computers:set-enabled" => {
                 self.enabled = arg(0) == Value::Bool(true);
                 self.list()

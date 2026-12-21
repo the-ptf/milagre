@@ -5,7 +5,7 @@
 mod actions;
 pub mod copy;
 mod dialogs;
-mod fields;
+pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 mod view;

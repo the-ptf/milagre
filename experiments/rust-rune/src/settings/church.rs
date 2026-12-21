@@ -29,6 +29,7 @@ pub fn page(s: &State, look: Look) -> El {
             .no_window_drag()
             .on_press(|s: &mut State| s.settings_open_angelo()),
         flag(look, s, &REVIEW_AGENT),
+        super::fleet::switch(look, s),
     ];
     col().w_full().child(page_title(look, "Church")).child(text(INTRO).body13(look).mt(4.0).w_full().wrap()).child(group(
         look,

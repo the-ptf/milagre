@@ -8,6 +8,7 @@ pub mod dictation;
 pub mod diff;
 pub mod documents;
 pub mod files;
+pub mod fleet;
 pub mod identity;
 pub mod keybindings;
 pub mod lists;

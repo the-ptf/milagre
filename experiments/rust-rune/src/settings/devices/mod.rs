@@ -175,7 +175,7 @@ impl State {
     }
 }
 
-fn published_pages(look: Look, s: &State) -> El {
+pub(crate) fn published_pages(look: Look, s: &State) -> El {
     let manage = secondary("settings/devices/published-pages", "Manage").disabled(true);
     setting(
         look,

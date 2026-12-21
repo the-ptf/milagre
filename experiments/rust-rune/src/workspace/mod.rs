@@ -200,6 +200,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     layer.extend(chat::overlays(s, look, cx));
     panel::simulator::overlays(s, look, &mut layer);
     crate::notices::overlay(s, look, &mut layer);
+    if !s.settings.open {
+        crate::settings::fleet::requests::overlay(s, look, &mut layer);
+    }
     panel::pr::commit::dialog(s, look, &mut layer);
     crate::dialogs::overlay(s, look, &mut layer);
     if !s.settings.open {

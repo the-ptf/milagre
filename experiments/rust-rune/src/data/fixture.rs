@@ -1160,7 +1160,12 @@ impl DataSource for FixtureSource {
                 reachable.and_then(|()| host.call(&computer, &method, args))
             });
         }
-        ready(self.reachable(&computer).and_then(|()| self.host.call(&computer, &method, args)))
+        let pushed = (method == "fleet:setting").then(|| args.get(0).and_then(serde_json::Value::as_bool)).flatten();
+        let answer = self.reachable(&computer).and_then(|()| self.host.call(&computer, &method, args));
+        if let (Some(enabled), Ok(_)) = (pushed, &answer) {
+            self.recorder.push_with("fleet:setting", serde_json::json!(enabled));
+        }
+        ready(answer)
     }
 
     fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
