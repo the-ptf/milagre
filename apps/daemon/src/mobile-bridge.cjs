@@ -14,7 +14,17 @@ const { connect } = require("./client.cjs");
 const { createConfinement } = require("./confine.cjs");
 const { METHODS } = require("./mobile-methods.cjs");
 const { createMobileRoutes } = require("./mobile-routes.cjs");
-const { failure, forPhone, forChatList, taggedChatList, runMarks, runsForPhone, projectRuns, projectRunsForPhone } = require("./mobile-projections.cjs");
+const {
+  failure,
+  forPhone,
+  forChatList,
+  taggedChatList,
+  runMarks,
+  runsForPhone,
+  projectRuns,
+  projectRunsForPhone,
+  imageBytes,
+} = require("./mobile-projections.cjs");
 const LIVE_ORIGIN = "milagre-app://phone";
 const MAX_LIVE = 8;
 const MAX_ACTIVE = 16;
@@ -81,6 +91,12 @@ const OWNER_SIGNALS = {
 
 function bridgeReply(req, res, compressAbove) {
   return (status, value, { etag = false } = {}) => {
+    const image = req.headers["x-milagre-image"] === "bytes" && imageBytes(value.result);
+    if (image) {
+      res.writeHead(status, { "content-type": image.type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      res.end(image.bytes);
+      return;
+    }
     const body = JSON.stringify({ v: 1, ...value });
     const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
     if (etag && status === 200) {

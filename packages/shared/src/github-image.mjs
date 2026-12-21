@@ -45,3 +45,8 @@ export function githubImageSource(source) {
     return null;
   }
 }
+
+export function githubImageFixed(source) {
+  const image = githubImageSource(source);
+  return image?.kind === "attachment" || /\?ref=[0-9a-f]{40}$/i.test(image?.url ?? "");
+}

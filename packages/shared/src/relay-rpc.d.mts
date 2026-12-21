@@ -20,6 +20,8 @@ export type RelayResponsePart = {
   bytes?: Uint8Array;
   more: boolean;
   z?: 1;
+  /** The body follows as `size` bytes of sealed parts, encrypted with this one-time key (base64url): only to a phone whose hello listed GCM_CAP. */
+  sealed?: { key: string; size: number };
 };
 export type RelayLiveOpen = { t: "live-open"; id: number; path: string };
 export type RelayLive = { t: "live"; id: number; data: string };
@@ -40,6 +42,14 @@ export const CHUNK: number;
 export const MAX_RESPONSE: number;
 /** First byte of a plaintext that is a JSON header (its length as uint32) followed by raw bytes, instead of JSON. */
 export const BINARY: number;
+/** First byte of a frame that carries a slice of a sealed body: SEALED_PART, the request id as uint32, then the bytes. */
+export const SEALED_PART: number;
+/** A phone that lists this opens large bodies with its native AES-256-GCM instead of the channel's JavaScript cipher. */
+export const GCM_CAP: string;
+/** What sealing adds to a body: the 12-byte nonce before it and the 16-byte tag after it. */
+export const GCM_OVERHEAD: number;
+export function sealedPart(id: number, bytes: Uint8Array): Uint8Array;
+export function readSealedPart(frame: Uint8Array): { id: number; bytes: Uint8Array };
 export function encodeBinary(header: object, bytes: Uint8Array): Uint8Array;
 /** A sealed message's plaintext: JSON, or a binary frame whose bytes come back as `bytes`. */
 export function decodeFrame(plain: Uint8Array): RelayMessage;

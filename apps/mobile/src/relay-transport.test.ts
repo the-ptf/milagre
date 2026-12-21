@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { boxKeyPair, hostAccept, hostPairingCode, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
-import { createAssembler, decodeFrame, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
+import { createAssembler, decodeFrame, sealedPart, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
 import { deflateSync } from "fflate";
 import { retryKind } from "@milagre/shared/send-retry";
 import { closingWhenIdle, createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
@@ -476,6 +476,71 @@ test("a JSON body travels as UTF-8 bytes", async () => {
   assert.equal(decoder.decode(fake.seen[0].body), '{"text":"olá ✓"}');
   assert.equal(fake.seen[0].method, "POST");
   transport.close();
+});
+
+test("a body sealed apart from the channel is opened once every part is in, and what else arrives meanwhile still counts", async () => {
+  const fake = relay(() => "never");
+  const opened: { key: string; sealed: number[] }[] = [];
+  const { transport } = transportFor(fake, {
+    openBody: async (key, sealed) => {
+      opened.push({ key: b64url(key), sealed: [...sealed] });
+      return deflateSync(encoder.encode('{"big":true}'));
+    },
+  });
+  const seen: string[] = [];
+  transport.live(
+    "/live",
+    (data) => seen.push(data),
+    () => {},
+  );
+  const pending = GET(transport, "/big");
+  await settle();
+  await settle();
+  assert.deepEqual(fake.state.caps, [["batch", "deflate", "bin", "gcm"]]);
+  const socket = fake.sockets[0]!;
+  const key = "K".repeat(42) + "A";
+  const sealed = Uint8Array.from({ length: 40 }, (_, i) => i);
+  socket.say({ t: "res", id: 2, status: 201, headers: { etag: "v1" }, sealed: { key, size: 40 }, more: false, z: 1 });
+  socket.toPhone(sealedPart(99, sealed));
+  socket.toPhone(sealedPart(2, sealed.subarray(0, 30)));
+  socket.say({ t: "live", id: 1, data: "between" });
+  await settle();
+  assert.deepEqual(seen, ["between"]);
+  assert.equal(opened.length, 0);
+  socket.toPhone(sealedPart(2, sealed.subarray(30)));
+  const response = await pending;
+  assert.deepEqual(opened, [{ key, sealed: [...sealed] }]);
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.headers, { etag: "v1" });
+  assert.equal(decoder.decode(response.body), '{"big":true}');
+  transport.close();
+});
+
+test("a sealed body that was altered, runs over its size or claims too much ends the connection", async () => {
+  const key = "K".repeat(42) + "A";
+  for (const [size, bytes, alters] of [
+    [40, 40, true],
+    [40, 41, false],
+    [28, 28, false],
+    [2 ** 40, 1, false],
+  ] as const) {
+    const fake = relay(() => "never");
+    const { transport } = transportFor(fake, {
+      openBody: async () => {
+        if (alters) throw new Error("The tag does not match");
+        return new Uint8Array();
+      },
+    });
+    const pending = GET(transport);
+    await settle();
+    await settle();
+    const socket = fake.sockets[0]!;
+    socket.say({ t: "res", id: 1, status: 200, headers: {}, sealed: { key, size }, more: false });
+    socket.toPhone(sealedPart(1, new Uint8Array(bytes)));
+    await assert.rejects(pending, { message: LOST });
+    assert.equal(socket.open, false);
+    transport.close();
+  }
 });
 
 test("host gone rejects pending requests as maybe run, and the next request reconnects", async () => {

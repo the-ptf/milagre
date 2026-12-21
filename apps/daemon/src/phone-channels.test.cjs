@@ -435,6 +435,49 @@ test("an image reply uses binary parts without deflate", async () => {
   assert.deepEqual(Buffer.from(parts[0].bytes), body);
 });
 
+test("a phone with a native cipher gets a large body sealed apart from the channel, in order with it", async () => {
+  const { GCM_CAP, SEALED_PART, readSealedPart } = require("@milagre/shared/relay-rpc");
+  const { createDecipheriv } = require("node:crypto");
+  const body = Buffer.from(Array.from({ length: 700_000 }, (_, i) => (i * 7) % 251));
+  const h = harness({ fetch: async () => new Response(body, { status: 200, headers: { "content-type": "image/png" } }) });
+  const conn = 78n;
+  const phone = h.device({ known: true, caps: ["batch", "deflate", "bin", GCM_CAP] });
+  h.open(conn);
+  phone.hello(conn);
+  phone.finish();
+  const from = h.sent.length;
+  phone.send(conn, { t: "req", id: 9, method: "GET", path: "/media", headers: {}, chunk: "", more: false });
+  await until(() => h.framesFor(DATA, conn, from).length === 4, "the header and three parts");
+  phone.send(conn, { t: "ping" });
+  await until(() => h.framesFor(DATA, conn, from).length === 5, "the pong");
+  const frames = h.framesFor(DATA, conn, from).map((bytes) => bytes.subarray(9));
+  const parts = frames.filter((bytes) => bytes[0] === SEALED_PART).map(readSealedPart);
+  const [header, pong] = responseParts(
+    phone,
+    h.framesFor(DATA, conn, from).filter((bytes) => bytes[9] !== SEALED_PART),
+  );
+  assert.deepEqual(pong, { t: "pong" });
+  assert.equal(header.status, 200);
+  assert.equal(header.bytes, undefined);
+  assert.ok(parts.every((part) => part.id === 9 && part.bytes.length <= 256 * 1024));
+  const sealed = Buffer.concat(parts.map((part) => part.bytes));
+  assert.equal(sealed.length, header.sealed.size);
+  assert.equal(sealed.includes(body.subarray(0, 64)), false, "the relay sees no plain body");
+  const open = createDecipheriv("aes-256-gcm", Buffer.from(header.sealed.key, "base64url"), sealed.subarray(0, 12));
+  open.setAuthTag(sealed.subarray(-16));
+  assert.deepEqual(Buffer.concat([open.update(sealed.subarray(12, -16)), open.final()]), body);
+  h.close(conn);
+});
+
+test("a small body stays on the channel for a phone with a native cipher", async () => {
+  const { GCM_CAP } = require("@milagre/shared/relay-rpc");
+  const body = Buffer.alloc(2048, 7);
+  const parts = await exchange({ caps: ["bin", GCM_CAP], body, contentType: "image/png" });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].sealed, undefined);
+  assert.deepEqual(Buffer.from(parts[0].bytes), body);
+});
+
 test("batch without the new capabilities keeps base64 JSON parts unchanged", async () => {
   const body = Buffer.from(JSON.stringify({ v: 1, result: "x".repeat(4096) }));
   const parts = await exchange({ caps: ["batch"], body, contentType: "application/json" });

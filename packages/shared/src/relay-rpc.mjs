@@ -5,6 +5,9 @@ for (let i = 0; i < CHARS.length; i++) INDEX[CHARS.charCodeAt(i)] = i;
 export const CHUNK = 256 * 1024;
 export const MAX_RESPONSE = 64 * 1024 * 1024;
 export const BINARY = 0x01;
+export const SEALED_PART = 0x06;
+export const GCM_CAP = "gcm";
+export const GCM_OVERHEAD = 28;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -68,6 +71,19 @@ export function decodeFrame(plain) {
   const header = JSON.parse(decoder.decode(plain.subarray(5, 5 + length)));
   if (!header || typeof header !== "object" || Array.isArray(header)) throw new Error("Not a binary frame");
   return { ...header, bytes: plain.subarray(5 + length) };
+}
+
+export function sealedPart(id, bytes) {
+  const frame = new Uint8Array(5 + bytes.length);
+  frame[0] = SEALED_PART;
+  new DataView(frame.buffer).setUint32(1, id);
+  frame.set(bytes, 5);
+  return frame;
+}
+
+export function readSealedPart(frame) {
+  if (frame[0] !== SEALED_PART || frame.length < 5) throw new Error("Not a sealed part");
+  return { id: new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(1), bytes: frame.subarray(5) };
 }
 
 export function createAssembler() {

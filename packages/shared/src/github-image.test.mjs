@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { githubImageSource } from "./github-image.mjs";
+import { githubImageFixed, githubImageSource } from "./github-image.mjs";
 
 test("repository screenshot URLs resolve to authenticated contents requests on both platforms", () => {
   for (const url of [
@@ -19,6 +19,19 @@ test("repository screenshot URLs resolve to authenticated contents requests on b
     githubImageSource("https://github.com/acme/app/blob/main/screens/a%20b.JPG")?.url,
     "https://api.github.com/repos/acme/app/contents/screens/a%20b.JPG?ref=main",
   );
+});
+
+test("only uploads and files at a full commit always give the same image", () => {
+  const sha = "a".repeat(40);
+  assert.equal(githubImageFixed("https://github.com/user-attachments/assets/1a75943a-4133-4d9d-8fa3-99d4a0b689da"), true);
+  assert.equal(githubImageFixed(`https://github.com/acme/app/blob/${sha}/shots/a.png?raw=true`), true);
+  for (const url of [
+    "https://github.com/acme/app/blob/main/shots/a.png",
+    `https://github.com/acme/app/blob/main/${sha}/a.png`,
+    "https://github.com/acme/app/blob/aaaaaaa/shots/a.png",
+    "https://example.com/a.png",
+  ])
+    assert.equal(githubImageFixed(url), false, url);
 });
 
 test("uploads retain their original URL and other hosts or malformed paths stay unsupported", () => {

@@ -3455,7 +3455,7 @@ test("private PR repository screenshots load through the computer in tables and 
   const url = "https://github.com/acme/app/blob/abc123/.pr-assets/11965/asset1.png?raw=true";
   const requests = [];
   const image = deferred();
-  const client = { call: (method, args) => (requests.push([method, args]), image.promise) };
+  const client = { pullRequestImage: (cwd, source) => (requests.push([cwd, source]), image.promise) };
   const props = () => {
     react.begin();
     return PrMarkdown({ text: `| Screenshot |\n| --- |\n| <img src="${url}" alt="asset1.png"> |`, client, cwd: "/pr-image-test" }).props;
@@ -3468,8 +3468,8 @@ test("private PR repository screenshots load through the computer in tables and 
   );
   props();
   screen.render(initial.text);
-  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [["pr:image", [{ cwd: "/pr-image-test", url }]]], "refreshes share the authenticated read");
-  image.resolve({ ok: true, dataUrl: "data:image/png;base64,AQID" });
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [["/pr-image-test", url]], "refreshes share the authenticated read");
+  image.resolve({ uri: "data:image/png;base64,AQID" });
   await settle();
   const rendered = screen.render(initial.text);
   assert.equal(find(rendered, (node) => node.type === "Image")?.props.source.uri, "data:image/png;base64,AQID");
@@ -10664,6 +10664,7 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
         return transport;
       },
     },
+    "./native-cipher": { openBody: async () => new Uint8Array() },
     "./phone-identity": { phoneIdentity: async () => identity, phoneRandom },
     "./phone-name-native": { phoneName: "Victor's iPhone" },
     "./routes-native": routesNative(),

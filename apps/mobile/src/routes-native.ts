@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { b64url } from "@milagre/shared/relay-crypto";
 import { closingWhenIdle, createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
+import { openBody } from "./native-cipher";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import { createRouteSupervisor, PROBE_TIMEOUT, type RouteSupervisor } from "./routes";
@@ -51,6 +52,7 @@ function entry(id: string, token: string): Entry {
         token: created.token,
         identity,
         random: phoneRandom,
+        openBody,
         name: phoneName,
         onLost,
         waitForApproval: false,

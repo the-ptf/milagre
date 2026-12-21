@@ -18,10 +18,7 @@ function attachmentReader(client: Client, cwd: string) {
       kept.set(key, hit);
       return hit;
     }
-    const read = client.call<{ ok: true; dataUrl: string } | { ok: false; message: string }>("pr:image", [{ cwd, url }]).then((result) => {
-      if (!result.ok) throw new Error(result.message);
-      return { uri: result.dataUrl };
-    });
+    const read = client.pullRequestImage(cwd, url);
     read.catch(() => kept.get(key) === read && kept.delete(key));
     kept.set(key, read);
     for (const oldest of kept.keys()) {

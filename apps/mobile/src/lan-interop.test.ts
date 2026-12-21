@@ -2,7 +2,7 @@
 // It lives in the mobile tests because the transport is the side under test; the daemon's CommonJS loads through createRequire.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createDecipheriv, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -18,8 +18,14 @@ const { startFakeBridge, TOKEN, until } = require("../../daemon/src/relay-test-k
 
 const random = (n: number) => new Uint8Array(randomBytes(n));
 
+const openBody = async (key: Uint8Array, sealed: Uint8Array) => {
+  const decipher = createDecipheriv("aes-256-gcm", key, sealed.subarray(0, 12));
+  decipher.setAuthTag(sealed.subarray(-16));
+  return new Uint8Array(Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()]));
+};
+
 /** A LAN host on 127.0.0.1 (port 0) behind a fake bridge, and a transport for a phone with `key`, known to it or not. */
-async function lanPair(t: TestContext, { known, name }: { known: boolean; name?: string }) {
+async function lanPair(t: TestContext, { known, name, ...extra }: { known: boolean; name?: string; openBody?: typeof openBody }) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lan-interop-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const identity = await readIdentity(dir);
@@ -37,6 +43,7 @@ async function lanPair(t: TestContext, { known, name }: { known: boolean; name?:
     token: TOKEN,
     identity: key,
     name,
+    ...extra,
   });
   t.after(() => transport.close());
   return { transport, bridge, phones, dir };
@@ -51,6 +58,21 @@ test("a known phone's transport finishes the hello and gets the bridge's answer 
   assert.equal(new TextDecoder().decode(response.body), '{"v":1,"result":"pong"}');
   assert.equal(bridge.seen.lastBody, body);
   assert.equal(bridge.seen.requests.at(-1).authorization, `Bearer ${TOKEN}`);
+});
+
+test("an image arrives whole whether or not the phone opens large bodies natively", async (t) => {
+  let opened = 0;
+  const counted: typeof openBody = (key, sealed) => (opened++, openBody(key, sealed));
+  for (const native of [{ openBody: counted }, {}]) {
+    const { transport } = await lanPair(t, { known: true, ...native });
+    const [first, second] = await Promise.all([transport.request("GET", "/media", {}), transport.request("GET", "/media", {})]);
+    for (const response of [first, second]) {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers["content-type"], "application/octet-stream");
+      assert.deepEqual(response.body, new Uint8Array(600_000).fill(7));
+    }
+  }
+  assert.equal(opened, 2);
 });
 
 test("an unknown phone's transport is refused with the unknown-phone error", async (t) => {

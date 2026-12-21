@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { Directory, File, Paths } from "expo-file-system";
 import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
+import { openBody } from "./native-cipher";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import type { RelayRuntime } from "./client";
@@ -61,6 +62,7 @@ export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
       token,
       identity,
       random: phoneRandom,
+      openBody,
       name: phoneName,
       onPending: (code) => pairingApprovals.set(relay.hostId, code),
     });

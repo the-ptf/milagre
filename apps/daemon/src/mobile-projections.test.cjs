@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { forPhone, forChatList, phoneSession, phoneMessage } = require("./mobile-projections.cjs");
+const { forPhone, forChatList, phoneSession, phoneMessage, imageBytes } = require("./mobile-projections.cjs");
 const { phoneReply } = require("./mobile-routes.cjs");
 
 const session = {
@@ -84,4 +84,17 @@ test("phoneReply leaves out the Mac's hidden flags and keeps only what the phone
   assert.deepEqual(Object.keys(created.project.state.worktrees), ["2"]);
   assert.deepEqual(created.project.state.messages, []);
   assert.equal("messagesInChats" in created.project.state, false);
+});
+
+test("only a reply that holds an image as a data URL becomes bytes", () => {
+  const png = Buffer.from([137, 80, 78, 71]);
+  assert.deepEqual(imageBytes({ ok: true, dataUrl: `data:image/png;base64,${png.toString("base64")}` }), { type: "image/png", bytes: png });
+  assert.equal(imageBytes({ ok: true, dataUrl: "data:image/svg+xml;base64,PHN2Zy8+" }).type, "image/svg+xml");
+  for (const reply of [
+    { ok: false, message: "This image is too large to show here." },
+    { dataUrl: "data:text/html;base64,AA==" },
+    "data:image/png;base64,AA==",
+    null,
+  ])
+    assert.equal(imageBytes(reply), null);
 });

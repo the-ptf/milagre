@@ -1,6 +1,7 @@
-const { hostAccept, hostPairingCode, fromB64url, RelayAuthError } = require("@milagre/shared/relay-crypto");
-const { splitBody, splitBodyBytes, createAssembler, encodeBinary, decodeFrame, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
+const { hostAccept, hostPairingCode, b64url, fromB64url, RelayAuthError } = require("@milagre/shared/relay-crypto");
+const { splitBody, splitBodyBytes, createAssembler, encodeBinary, decodeFrame, sealedPart, GCM_CAP, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
 const { RAW_PARTS } = require("@milagre/shared/attachment-upload");
+const { createCipheriv, randomBytes } = require("node:crypto");
 const { promisify } = require("node:util");
 const zlib = require("node:zlib");
 const { openPeerChannel } = require("./peer-channel.cjs");
@@ -45,6 +46,7 @@ const DEFLATE_CAP = "deflate";
 const BIN_CAP = "bin";
 const HOST_CAPS = [BIN_CAP, RAW_PARTS];
 const MIN_DEFLATE = 1024;
+const MIN_GCM = 32 * 1024;
 const BATCH_MS = 50;
 const BATCH_BYTES = 512 * 1024;
 const BATCH_HEAD = encoder.encode('{"t":"batch","items":[');
@@ -108,7 +110,20 @@ const tooLarge = encoder.encode(JSON.stringify({ v: 1, error: { message: "Upload
 const tooManyRequests = encoder.encode(JSON.stringify({ v: 1, error: { message: "Too many requests" } }));
 const routeOk = (path) => typeof path === "string" && path.startsWith("/") && !path.startsWith("//");
 
+function sealBody(body) {
+  const key = randomBytes(32);
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  return { key: b64url(key), bytes: Buffer.concat([nonce, cipher.update(body), cipher.final(), cipher.getAuthTag()]) };
+}
+
 function sendResponse({ current, conn, record, id, status, headers, body, z, sendMessage, flushBatch, sendFrame, diagnostics }) {
+  if (record.gcm && body.length >= MIN_GCM) {
+    const { key, bytes } = sealBody(body);
+    sendMessage(current, conn, record, { t: "res", id, status, headers, sealed: { key, size: bytes.length }, more: false, ...(z ? { z: 1 } : {}) });
+    for (const chunk of splitBodyBytes(bytes)) if (current.conns.get(conn) === record) sendFrame(current, DATA, conn, sealedPart(id, chunk));
+    return;
+  }
   if (record.bin) {
     const parts = splitBodyBytes(body);
     parts.forEach((chunk, index) => {
@@ -199,6 +214,7 @@ function openRecord(record, accepted, kind) {
     batch: accepted.caps.includes(BATCH_CAP),
     deflate: accepted.caps.includes(DEFLATE_CAP),
     bin: accepted.caps.includes(BIN_CAP),
+    gcm: accepted.caps.includes(GCM_CAP),
     zframe: kind === "computer" && accepted.caps.includes(FRAME_DEFLATE_CAP),
   });
 }

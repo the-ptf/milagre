@@ -565,6 +565,41 @@ test("relay images are fetched once into the cache folder and come back as file 
   assert.equal(await createClient(relayHost, fetch, 30000, again.runtime).mediaFile("/p", "/p/shot.png"), first);
 });
 
+test("a PR image comes as bytes, and one that can't change is read once and kept in the cache folder", async () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const relay = fakeRelay(() => ({ status: 200, headers: { "content-type": "image/png" }, body: png }));
+  const client = createClient(relayHost, fetch, 30000, relay.runtime);
+  const fixed = "https://github.com/user-attachments/assets/1a75943a-4133-4d9d-8fa3-99d4a0b689da";
+  const { uri } = await client.pullRequestImage("/p", fixed);
+  assert.match(uri, /^file:\/\/\/cache\/relay-media\/[a-f0-9]{16}$/);
+  assert.deepEqual([...relay.written.values()], [png]);
+  assert.equal(relay.sent[0]?.headers["X-Milagre-Image"], "bytes");
+  assert.deepEqual(JSON.parse(String(relay.sent[0]?.body)), { v: 1, method: "pr:image", args: [{ cwd: "/p", url: fixed }] });
+  assert.deepEqual(await client.pullRequestImage("/another-worktree", fixed), { uri });
+  assert.equal(relay.sent.length, 1);
+  const branch = "https://github.com/acme/app/blob/main/shot.png";
+  await client.pullRequestImage("/p", branch);
+  await client.pullRequestImage("/p", branch);
+  assert.equal(relay.sent.length, 3, "a branch's file can change, so it is read again");
+});
+
+test("a PR image from an older computer, over HTTP or refused reads as before", async () => {
+  const image = "https://github.com/user-attachments/assets/1a75943a-4133-4d9d-8fa3-99d4a0b689da";
+  const dataUrl = "data:image/png;base64,AQID";
+  const older = fakeRelay(() => reply({ v: 1, result: { ok: true, dataUrl } }));
+  assert.deepEqual(await createClient(relayHost, fetch, 30000, older.runtime).pullRequestImage("/p", image), { uri: dataUrl });
+  assert.equal(older.written.size, 0);
+  const refused = fakeRelay(() => reply({ v: 1, result: { ok: false, message: "This image is too large to show here." } }));
+  await assert.rejects(createClient(relayHost, fetch, 30000, refused.runtime).pullRequestImage("/p", image), /too large/);
+  let asked: Record<string, string> = {};
+  const http = createClient({ address: "https://mac.example.com", token: "token" }, (async (_url: string, init: { headers: Record<string, string> }) => {
+    asked = init.headers;
+    return { status: 200, ok: true, text: async () => JSON.stringify({ v: 1, result: { ok: true, dataUrl } }) };
+  }) as unknown as typeof fetch);
+  assert.deepEqual(await http.pullRequestImage("/p", image), { uri: dataUrl });
+  assert.equal(asked["X-Milagre-Image"], undefined);
+});
+
 test("a relay image that fails to load can be asked for again", async () => {
   let calls = 0;
   const relay = fakeRelay(() =>
