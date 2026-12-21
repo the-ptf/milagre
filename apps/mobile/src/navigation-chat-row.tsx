@@ -17,7 +17,6 @@ import { DISABLED_OPACITY, PullDown } from "./ui";
 import { HoverView } from "./primitives/hover";
 import { ChatsHomeIcon, ProjectIcon } from "./project-icon";
 import { useNavigationChatMenu } from "./navigation-chat-menu";
-import { canOpenBeside } from "./split-chats";
 import { ArchivingOverlay } from "./archive-progress";
 import { ChatPullRequestChips, InlinePullRequestLinks } from "./chat-pull-request-chips";
 import { requestPullRequest } from "./pr-chat";
@@ -27,7 +26,8 @@ import { WaitingLabel } from "./offline-tray";
 import { useS } from "./navigation-styles";
 import { useActivityClock } from "./chat-row-store";
 import { ComputerTag } from "./navigation-chrome";
-import type { RowActions, RowProps, RowView } from "./navigation-row";
+import type { RowActions, RowProps } from "./navigation-row";
+import type { ChatRowInputs, RowInputs } from "./navigation-row-inputs";
 import { tabSet } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
 
@@ -52,63 +52,22 @@ const labels: Record<ChatMark, string> = {
 };
 
 type ChatRowContext = RowProps<"chat"> & { s: ReturnType<typeof useS>; colors: Palette; now: number };
-type ChatRowBase = ChatRowContext & RowView & RowActions;
+type ChatRowBase = ChatRowContext & RowInputs & RowActions & ChatRowInputs;
 
-function chatRowSelection(ctx: ChatRowBase) {
-  const { item, copy, currentHostId, currentPath, activeChatId, openRoot, wide, beside, archivingChats, archiveRequests, doneHours } = ctx;
-  const offline = item.reach === "offline";
-  const title = item.title;
-  const besideRow = {
-    hostId: item.hostId,
-    projectPath: item.path,
-    chatId: item.chat.id,
-    archived: item.chat.archived,
-    offline,
-  };
-  const offerBeside = canOpenBeside(
-    besideRow,
-    {
-      wide,
-      hostId: currentHostId,
-      projectPath: currentPath,
-      chatId: activeChatId,
-    },
-    beside,
-  );
-  const isBeside = wide && activeChatId !== undefined && beside?.hostId === item.hostId && beside.projectPath === item.path && beside.chatId === item.chat.id;
-  const here = currentHostId === item.hostId;
-  const tabOpen = here && currentPath === item.path && activeChatId !== undefined && !!item.folded?.chats.includes(activeChatId);
-  const standIn = (!!item.family?.folded && here && openRoot === `${item.path}#${item.chat.id}`) || tabOpen;
-  const selected = (currentHostId === item.hostId && currentPath === item.path && activeChatId === item.chat.id) || isBeside || standIn;
-  const linked = item.linked ?? [];
-  const doneable = doneHours[item.hostId] !== undefined;
-  const archiving =
-    archivingChats.has(`${copy?.project.path ?? item.path}#${item.chat.id}`) &&
-    (item.hostId === currentHostId || archiveRequests.has(`${item.hostId}|${item.path}#${item.chat.id}`));
-  return {
-    offline,
-    title,
-    besideRow,
-    offerBeside,
-    isBeside,
-    standIn,
-    selected,
-    linked,
-    doneable,
-    archiving,
-  };
+function chatRowSelection({ item }: ChatRowBase) {
+  return { offline: item.reach === "offline", title: item.title, linked: item.linked ?? [] };
 }
 
 function chatRowLook(ctx: ChatRowBase & ReturnType<typeof chatRowSelection>) {
-  const { item, copy, colors, rowShow, chatList, offline, title, linked } = ctx;
+  const { item, worktree, linkedProjects, colors, rowShow, chatList, offline, title, linked } = ctx;
   const tone = chatMarkTone(item.mark);
   const pullRequests = rowShow.pullRequests ? item.pullRequests || [] : [];
   const linearIssue = rowShow.linearIssue ? item.linearIssue : undefined;
   const hasChips = pullRequests.length > 0 || !!linearIssue;
-  const worktreeDiff = rowShow.diff && !copy?.project.link && !item.home ? copy?.project.state.worktrees[item.chat.worktree_id]?.diff : undefined;
+  const worktreeDiff = rowShow.diff && linkedProjects === undefined && !item.home ? worktree?.diff : undefined;
   const diff = worktreeDiff && (worktreeDiff.added > 0 || worktreeDiff.removed > 0) ? worktreeDiff : undefined;
   const lastAt = rowShow.lastActivity ? item.chat.summary?.lastAt : undefined;
-  const branchLine = copy?.project.link ? `Shared Chat · ${copy.project.link.projects.length} Projects` : rowShow.branch ? item.worktree : "";
+  const branchLine = linkedProjects !== undefined ? `Shared Chat · ${linkedProjects} Projects` : rowShow.branch ? item.worktree : "";
   const asking = !!item.subchat && asksYou(item.mark);
   const markLabel = asking ? "Needs you" : item.mark === "background" && item.background ? backgroundLabel(item.background) : labels[item.mark];
   const markWord = item.mark === "running" || item.mark === "background" ? "" : markLabel;
@@ -147,14 +106,14 @@ function chatRowLook(ctx: ChatRowBase & ReturnType<typeof chatRowSelection>) {
 function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & ReturnType<typeof chatRowLook>) {
   const {
     item,
-    copy,
+    linkedProjects,
     s,
     colors,
-    currentHostId,
+    here,
     now,
     chatList,
     selectedFill,
-    clientOf,
+    client,
     enter,
     act,
     foldSubchats,
@@ -188,7 +147,7 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     </View>
   ) : null;
   const openPullRequest =
-    item.hostId === currentHostId && !copy?.project.link && !item.pending
+    here && linkedProjects === undefined && !item.pending
       ? (pr: PullRequest) => {
           requestPullRequest(`${item.path}#${item.chat.id}`, pr.number);
           void enter(item.hostId, item.path, item.chat.id);
@@ -244,7 +203,7 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
   const rowProjectIcon = (
     <View pointerEvents="box-none">
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {item.home ? <ChatsHomeIcon size={avatar} /> : <ProjectIcon client={clientOf(item.hostId)} path={item.members?.[0]?.path ?? item.path} size={avatar} />}
+        {item.home ? <ChatsHomeIcon size={avatar} /> : <ProjectIcon client={client} path={item.members?.[0]?.path ?? item.path} size={avatar} />}
       </View>
       {!archiving && familyBadge}
     </View>
@@ -270,19 +229,19 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
   };
 }
 
-function chatRowParts(ctx: ChatRowContext) {
-  const base: ChatRowBase = { ...ctx, ...ctx.view, ...ctx.view.actions };
+function chatRowParts(ctx: ChatRowContext, chat: ChatRowInputs) {
+  const base: ChatRowBase = { ...ctx, ...ctx.inputs, ...ctx.inputs.actions, ...chat };
   const selection = { ...base, ...chatRowSelection(base) };
   const look = { ...selection, ...chatRowLook(selection) };
   return { ...look, ...chatRowPieces(look) };
 }
 type ChatRowParts = ReturnType<typeof chatRowParts> & { menu: ReturnType<typeof useNavigationChatMenu> };
 
-export function NavigationChatRow(props: RowProps<"chat">) {
+export function NavigationChatRow({ chat, ...props }: RowProps<"chat"> & { chat: ChatRowInputs }) {
   const s = useS();
   const { colors } = useTheme();
-  const now = useActivityClock(props.view.rowShow.lastActivity || !!props.item.home);
-  const row = chatRowParts({ ...props, s, colors, now });
+  const now = useActivityClock(props.inputs.rowShow.lastActivity || !!props.item.home);
+  const row = chatRowParts({ ...props, s, colors, now }, chat);
   const parts = { ...row, menu: useNavigationChatMenu(row) };
   if (props.item.home && parts.chatList !== "list") return homeChatRow(parts);
   if (!parts.grouped) return inboxChatRow(parts);
@@ -291,11 +250,11 @@ export function NavigationChatRow(props: RowProps<"chat">) {
 
 /** The swipe row, hover fill, selection and archiving overlay every chat row shares; `nested` rows indent under their parent. */
 function chatRowFrame(p: ChatRowParts, base: StyleProp<ViewStyle>[], content: ReactNode, nested = true) {
-  const { item, copy, colors, offline, selectedFill, background, act, selected, doneable, archiving, title, subchatGuide, subchatIndent } = p;
+  const { item, loaded, colors, offline, selectedFill, background, act, selected, doneable, archiving, title, subchatGuide, subchatIndent } = p;
   return (
     <ChatSwipeRow
       unread={!!item.chat.unread}
-      disabled={offline || !!item.pending || archiving || !!item.chat.archived || !copy}
+      disabled={offline || !!item.pending || archiving || !!item.chat.archived || !loaded}
       doneable={doneable}
       background={background}
       onAction={(action) => act(item, action)}
@@ -437,13 +396,13 @@ function inboxTrailing(p: ChatRowParts) {
 }
 
 function inboxProject(p: ChatRowParts) {
-  const { item, copy, s, clientOf } = p;
-  if (copy?.project.link)
+  const { item, linkedProjects, s, client } = p;
+  if (linkedProjects !== undefined)
     return (
       <>
         <Icon icon={Link04Icon} tone="ink3" size={12} />
         <Text numberOfLines={1} style={[s.inboxText, { flexShrink: 1 }]}>
-          {copy.project.link.projects.length} Projects
+          {linkedProjects} Projects
         </Text>
       </>
     );
@@ -452,7 +411,7 @@ function inboxProject(p: ChatRowParts) {
       {item.home ? (
         <ChatsHomeIcon size={INBOX_PROJECT_ICON} />
       ) : (
-        <ProjectIcon client={clientOf(item.hostId)} path={item.members?.[0]?.path ?? item.path} size={INBOX_PROJECT_ICON} />
+        <ProjectIcon client={client} path={item.members?.[0]?.path ?? item.path} size={INBOX_PROJECT_ICON} />
       )}
       <Text numberOfLines={1} style={[s.inboxText, { flexShrink: 1 }]}>
         {item.home ? CHATS_GROUP_LABEL : item.project}
@@ -464,7 +423,7 @@ function inboxProject(p: ChatRowParts) {
 function inboxChatRow(p: ChatRowParts) {
   const {
     item,
-    copy,
+    linkedProjects,
     s,
     colors,
     offline,
@@ -491,7 +450,7 @@ function inboxChatRow(p: ChatRowParts) {
     title,
     item.chat.pinned ? "pinned" : "",
     item.chat.unread ? "unread" : "",
-    copy?.project.link ? `${copy.project.link.projects.length} Projects` : item.home ? CHATS_GROUP_LABEL : item.project,
+    linkedProjects !== undefined ? `${linkedProjects} Projects` : item.home ? CHATS_GROUP_LABEL : item.project,
     word,
     computer ? `${item.hostName}${offline ? ", offline" : ""}` : "",
     linked.length ? linkedAccessibilityLabel(linked) : "",
@@ -572,7 +531,7 @@ function inboxChatRow(p: ChatRowParts) {
 function groupedChatRow(p: ChatRowParts) {
   const {
     item,
-    copy,
+    linkedProjects,
     s,
     pullRequests,
     linearIssue,
@@ -634,7 +593,7 @@ function groupedChatRow(p: ChatRowParts) {
                   {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
                   {linkedIcon}
                   {computerTag}
-                  {!copy?.project.link && !!branchLine && <Icon icon={GitBranchIcon} tone="ink3" size={12} />}
+                  {linkedProjects === undefined && !!branchLine && <Icon icon={GitBranchIcon} tone="ink3" size={12} />}
                   {!!branchLine && (
                     <Text numberOfLines={1} style={[s.detail, { flexShrink: 1 }]}>
                       {branchLine}

@@ -4,20 +4,19 @@ import { chatMenu } from "./chat-actions";
 import { linkMenuSection } from "./chat-links";
 import { useRenderValues } from "./render-values";
 import type { RowProps } from "./navigation-row";
+import type { ChatRowInputs, RowInputs } from "./navigation-row-inputs";
 
-type MenuRow = RowProps<"chat"> & { archiving: boolean; doneable: boolean; offerBeside: boolean; linked: readonly string[]; now: number };
+type MenuRow = RowProps<"chat"> & RowInputs & ChatRowInputs & { linked: readonly string[]; now: number };
 const NO_MENU: ReturnType<typeof chatMenu> = [];
 
 export function useNavigationChatMenu(row: MenuRow) {
-  const { item, copy, view, archiving, doneable, offerBeside, linked, now } = row;
-  const { currentHostId, links, snoozeMinutes, snoozePresets, worktreeForLinks } = view;
+  const { item, archiving, doneable, offerBeside, linked, now, worktree, linkedProjects, linkPath, snoozeMinutes, snoozePresets } = row;
   const { archived, done_at, parent, pinned, snoozed_until } = item.chat;
-  const worktree = copy?.project.state.worktrees[item.chat.worktree_id];
   const project = !item.home;
   const args = useRenderValues({
     chat: { archived, done_at, parent, pinned, snoozed_until },
-    worktree: { path: worktree?.path, name: copy?.project.link ? undefined : worktree?.name },
-    linkPath: project && item.hostId === currentHostId && links.available ? worktreeForLinks(item.path, item.prPath)?.worktree_path : undefined,
+    worktree: { path: worktree?.path, name: linkedProjects === undefined ? worktree?.name : undefined },
+    linkPath,
     linkCount: linked.length,
     disabled: !!item.pending || archiving,
     offerBeside,

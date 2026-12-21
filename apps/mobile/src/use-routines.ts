@@ -190,13 +190,10 @@ export function useRoutines(client: RoutinesClient | null) {
 
 const reachable = new WeakMap<object, boolean>();
 export function useRoutinesAvailable(client: Pick<RoutinesClient, "call"> | null) {
-  const [available, setAvailable] = useState(() => (client ? (reachable.get(client) ?? false) : false));
+  const [available, setAvailable] = useState(() => (client && reachable.get(client)) ?? true);
   useFocusEffect(
     useCallback(() => {
-      if (!client) {
-        setAvailable(false);
-        return;
-      }
+      if (!client) return;
       let live = true;
       void (async () => {
         try {

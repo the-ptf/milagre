@@ -10,7 +10,6 @@ import { Icon } from "./icons";
 import { DISABLED_OPACITY, IconButton, PRESSED_OPACITY, PullDown } from "./ui";
 import { ProjectIcon, ProjectIcons } from "./project-icon";
 import { AttentionDot } from "./attention";
-import { projectOfKey } from "@milagre/shared/agent-runs";
 import { useTheme } from "./theme";
 import { TREE_INDENT } from "./navigation-rows";
 import { useS } from "./navigation-styles";
@@ -111,21 +110,20 @@ function ProjectHeaderDrag({
   );
 }
 
-export function NavigationProjectRow({ item, view, copy }: RowProps<"project">) {
+export function NavigationProjectRow({ item, inputs }: RowProps<"project">) {
   const offline = item.reach === "offline";
   const s = useS();
   const { colors } = useTheme();
   const {
-    currentHostId,
+    here,
     busy,
-    attention,
-    clientOf,
+    needsAttention,
+    client,
+    unsaved,
     background,
     actions: { enter, projectAction, registerHeader, reorderProjects },
-  } = view;
+  } = inputs;
   const linked = item.link;
-  const client = clientOf(item.hostId);
-  const unsaved = copy?.project.state.persistence;
   const menu = [
     {
       items: [
@@ -135,15 +133,15 @@ export function NavigationProjectRow({ item, view, copy }: RowProps<"project">) 
           title: linked ? "Copy Link name" : "Copy path",
           systemImage: "doc.on.doc",
         },
-        ...(linked && item.hostId === currentHostId ? [{ id: "edit", title: "Edit Link", systemImage: "pencil" }] : []),
+        ...(linked && here ? [{ id: "edit", title: "Edit Link", systemImage: "pencil" }] : []),
         { id: "design-library", title: "Designs", systemImage: "books.vertical" },
       ],
     },
-    ...(linked && item.hostId === currentHostId ? [{ items: [{ id: "delete", title: "Delete Link", systemImage: "trash", destructive: true }] }] : []),
+    ...(linked && here ? [{ items: [{ id: "delete", title: "Delete Link", systemImage: "trash", destructive: true }] }] : []),
     ...(!linked ? [{ items: [{ id: "remove", title: "Remove Project", systemImage: "minus.circle", destructive: true }] }] : []),
   ];
   const choose = (action: string) => void projectAction(item.hostId, item.path, item.name, action);
-  const canReorder = !linked && item.hostId === currentHostId && !offline;
+  const canReorder = !linked && here && !offline;
   const header = (
     <View style={s.projectTitle}>
       {item.members ? <ProjectIcons client={client} projects={item.members} /> : <ProjectIcon client={client} path={item.path} />}
@@ -163,7 +161,7 @@ export function NavigationProjectRow({ item, view, copy }: RowProps<"project">) 
           Unsaved
         </Text>
       )}
-      {item.hostId === currentHostId && attention.some((key) => projectOfKey(key) === item.path) && <AttentionDot />}
+      {needsAttention && <AttentionDot />}
       <Icon icon={item.expanded ? ArrowDown01Icon : ArrowRight01Icon} tone="ink3" size={12} />
     </View>
   );
