@@ -6,8 +6,8 @@
 //!   `state-patches-v1`, then `daemon:snapshot`. Its snapshot holds every Project the daemon loaded this run. With
 //!   patches no state is ever left out of an event (`stateTooLarge`), so any known Project carries it; without them
 //!   the primary is the Project whose state is largest, as in the GPUI crate.
-//! - Requests go on request-only connections (events discarded), one per lane, because a connection answers one
-//!   request at a time: reads ([`READS`], short timeout: `state:read`, `chat:messages`, `project:recent`,
+//! - Requests go on request-only connections, one per lane, because a connection answers one request at a time. Each
+//!   discards its events, and takes the same state form as the primary so the daemon never writes it a whole state: reads ([`READS`], short timeout: `state:read`, `chat:messages`, `project:recent`,
 //!   `usage:cached`, `agent:models`, `computers:list`), paired computers' reads through `computers:invoke`
 //!   ([`COMPUTERS`]), Settings' calls ([`SETTINGS`]), terminal commands ([`TERMINALS`]) and each terminal's long-poll
 //!   `terminal:read` ([`terminal_reads`]), so a slow computer or a held read never holds the window's reads. All go
@@ -241,8 +241,14 @@ impl Daemon {
             MESSAGES => ClientOptions { request_timeout: MESSAGES_TIMEOUT, ..ClientOptions::default() },
             _ => ClientOptions::default(),
         };
-        let (client, installed, _, notifications) = self.connect(&project, options).await?;
+        let (client, installed, hello, notifications) = self.connect(&project, options).await?;
         notifications.discard();
+        if hello.capabilities.contains(PATCHES)
+            && let Err(error) = client.state_patches(form()).await
+        {
+            client.disconnect();
+            return Err(anyhow::Error::new(error).context("daemon:state-patches"));
+        }
         let conn = (client, installed);
         let old = self.lock().lanes.insert(lane.to_owned(), conn.clone());
         if let Some((client, _)) = old {

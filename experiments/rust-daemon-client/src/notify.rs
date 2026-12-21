@@ -1,4 +1,4 @@
-use crate::{protocol, ClientOptions, Error, Notice, Result};
+use crate::{protocol, protocol::json_len, ClientOptions, Error, Notice, Result};
 use serde_json::Value;
 use std::{
     collections::VecDeque,
@@ -78,6 +78,12 @@ impl Queue {
             max_bytes: options.max_notification_bytes,
             timeout: options.request_timeout,
         })
+    }
+    pub(crate) fn discarding(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .discarding
     }
     pub(crate) fn push(&self, event: Notice, bytes: usize) -> Result<()> {
         let wake = {
@@ -174,7 +180,7 @@ impl Queue {
             if s.closed.is_some() || s.ended {
                 return Err(Error::Disconnected);
             }
-            let state_bytes = state.to_string().len();
+            let state_bytes = json_len(&state);
             if state_bytes > self.max_bytes {
                 return Err(protocol("notification buffer overflow during hydration"));
             }
@@ -204,11 +210,11 @@ impl Queue {
                     .ok_or_else(|| protocol("invalid hydration payload"))?;
                 object.remove("stateTooLarge");
                 object.remove("state");
-                let base_bytes = base.to_string().len();
+                let base_bytes = json_len(&base);
                 // JSON object braces remain; the new member is `"state":` plus
                 // the serialized state and a comma if another member exists.
                 let payload_bytes = base_bytes + 8 + state_bytes + usize::from(base_bytes > 2);
-                let bytes = entry.bytes - payload.to_string().len() + payload_bytes;
+                let bytes = entry.bytes - json_len(payload) + payload_bytes;
                 total = total - entry.bytes + bytes;
                 if total > self.max_bytes {
                     return Err(protocol("notification buffer overflow during hydration"));

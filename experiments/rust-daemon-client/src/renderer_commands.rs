@@ -240,6 +240,7 @@ pub(crate) const RENDERER_COMMANDS: &[&str] = &[
     "git:open-pr",
     "git:push",
     "github:issues",
+    "haptics:tap",
     "image:copy",
     "image:menu",
     "image:save",

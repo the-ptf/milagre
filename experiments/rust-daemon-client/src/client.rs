@@ -7,6 +7,7 @@ use crate::{
 };
 use serde_json::{json, Map, Value};
 use std::{
+    io::Write,
     net::Shutdown,
     os::unix::net::UnixStream,
     sync::{
@@ -39,6 +40,7 @@ static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 struct Handle {
     authority: Weak<Authority>,
     sender: mpsc::SyncSender<Job>,
+    wake: UnixStream,
     pending: Arc<AtomicUsize>,
     maximum: usize,
     stop: Arc<AtomicBool>,
@@ -49,6 +51,13 @@ struct Handle {
     opened_view: AtomicBool,
 }
 impl Handle {
+    fn wake_worker(&self) -> Result<()> {
+        match (&self.wake).write(&[1]) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+            Err(_) => Err(Error::Disconnected),
+        }
+    }
     fn stop(&self) {
         self.stop.store(true, Ordering::Release);
         if let Some(socket) = self
@@ -221,6 +230,9 @@ impl Client {
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
             .map_err(|_| protocol("connection identities exhausted"))?;
         let (sender, receiver) = mpsc::sync_channel(options.max_pending);
+        let (wake, jobs) = UnixStream::pair().map_err(|_| Error::Disconnected)?;
+        wake.set_nonblocking(true)
+            .map_err(|_| Error::Disconnected)?;
         let stop = Arc::new(AtomicBool::new(false));
         let socket = Arc::new(Mutex::new(None));
         let notices = Queue::new(&options);
@@ -228,6 +240,7 @@ impl Client {
             handle: Arc::new(Handle {
                 authority: Arc::downgrade(&endpoint.authority),
                 sender,
+                wake,
                 pending: Arc::new(AtomicUsize::new(0)),
                 maximum: options.max_pending,
                 stop: stop.clone(),
@@ -252,6 +265,7 @@ impl Client {
                         Some(stream.try_clone().map_err(|_| Error::Disconnected)?);
                     Engine::new(
                         stream,
+                        jobs,
                         endpoint.authority,
                         options,
                         notices.clone(),
@@ -320,7 +334,8 @@ impl Client {
             .map_err(|error| match error {
                 mpsc::TrySendError::Full(_) => Error::Busy,
                 mpsc::TrySendError::Disconnected(_) => Error::Disconnected,
-            })
+            })?;
+        self.handle.wake_worker()
     }
     pub(crate) async fn read(&self, method: &'static str, args: Value) -> Result<Value> {
         let (reply, wait) = reply::channel();
@@ -468,9 +483,10 @@ fn run(engine: &mut Engine, receiver: &mpsc::Receiver<Job>, stop: &AtomicBool) -
         }
         // One batch, then one caller operation, so even a sustained event stream
         // cannot starve a queued explicit snapshot or its acknowledgment.
-        if let Err(error) = engine.hydrate() {
-            return error;
-        }
+        let hydrated = match engine.hydrate() {
+            Ok(hydrated) => hydrated,
+            Err(error) => return error,
+        };
         match receiver.try_recv() {
             Ok(job) => {
                 let Job {
@@ -522,6 +538,7 @@ fn run(engine: &mut Engine, receiver: &mpsc::Receiver<Job>, stop: &AtomicBool) -
                 }
             }
             Err(mpsc::TryRecvError::Disconnected) => return Error::Disconnected,
+            Err(mpsc::TryRecvError::Empty) if hydrated => {}
             Err(mpsc::TryRecvError::Empty) => {
                 if let Err(error) = engine.idle() {
                     return error;

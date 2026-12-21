@@ -7,16 +7,22 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
     io::{Read, Write},
-    os::unix::net::UnixStream,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 const JS_MAX: u64 = 9_007_199_254_740_991;
+const READ_BYTES: usize = 64 * 1024;
+const RECEIVE_BUFFER: libc::c_int = 256 * 1024;
+const KEPT_INPUT: usize = 1024 * 1024;
+const EVENT_PREFIX: &[u8] = b"{\"v\":1,\"event\":";
 
 pub(crate) struct Engine {
     stream: UnixStream,
+    jobs: UnixStream,
     input: Vec<u8>,
+    scanned: usize,
     pub(crate) options: ClientOptions,
     pub(crate) authority: Arc<Authority>,
     pub(crate) notices: Arc<Queue>,
@@ -34,6 +40,7 @@ pub(crate) struct Engine {
 impl Engine {
     pub(crate) fn new(
         stream: UnixStream,
+        jobs: UnixStream,
         authority: Arc<Authority>,
         options: ClientOptions,
         notices: Arc<Queue>,
@@ -45,9 +52,14 @@ impl Engine {
         stream
             .set_write_timeout(Some(options.request_timeout))
             .map_err(|_| Error::Disconnected)?;
+        jobs.set_nonblocking(true)
+            .map_err(|_| Error::Disconnected)?;
+        widen_receive_buffer(&stream);
         Ok(Self {
             stream,
+            jobs,
             input: Vec::new(),
+            scanned: 0,
             authority,
             options,
             notices,
@@ -116,7 +128,7 @@ impl Engine {
         self.request_unchecked(method, args, expires)
     }
     fn request_unchecked(&mut self, method: &str, args: Value, expires: Instant) -> Result<Value> {
-        let response = self.exchange(method, args, expires)?;
+        let mut response = self.exchange(method, args, expires)?;
         if let Some(manifest) = response.get("pages") {
             let (id, count) = self.manifest(manifest, "pageId")?;
             let mut parts = String::new();
@@ -127,8 +139,8 @@ impl Engine {
             serde_json::from_str(&parts).map_err(|_| protocol("paged result is not JSON"))
         } else {
             response
-                .get("result")
-                .cloned()
+                .get_mut("result")
+                .map(Value::take)
                 .ok_or_else(|| protocol("response has neither result nor pages"))
         }
     }
@@ -174,52 +186,79 @@ impl Engine {
             if Instant::now() >= expires {
                 return Err(Error::TimedOut { submitted: true });
             }
-            if let Some(frame) = self.read()? {
-                if self.event(&frame)? {
-                    continue;
+            let Some(mut frame) = self.buffered()? else {
+                if self.wait(Some(expires))?.socket {
+                    self.fill()?;
                 }
-                let received = safe_integer(&frame["id"], "response id")?;
-                if received < id {
-                    continue;
-                } // Late reply to a timed-out local wait. Never replay it.
-                if received != id {
-                    return Err(protocol("unsolicited response id"));
-                }
-                if let Some(error) = frame.get("error").filter(|value| !value.is_null()) {
-                    return Err(remote(error)?);
-                }
-                return Ok(frame);
+                continue;
+            };
+            if self.event(&mut frame)? {
+                continue;
             }
+            let received = safe_integer(&frame["id"], "response id")?;
+            if received < id {
+                continue;
+            } // Late reply to a timed-out local wait. Never replay it.
+            if received != id {
+                return Err(protocol("unsolicited response id"));
+            }
+            if let Some(error) = frame.get("error").filter(|value| !value.is_null()) {
+                return Err(remote(error)?);
+            }
+            return Ok(frame);
         }
     }
     pub(crate) fn idle(&mut self) -> Result<()> {
-        if let Some(frame) = self.read()? {
-            if !self.event(&frame)? {
-                let id = safe_integer(&frame["id"], "response id")?;
-                if id > self.next_id {
-                    return Err(protocol("unsolicited response id"));
-                }
+        let Some(mut frame) = self.buffered()? else {
+            let ready = self.wait(None)?;
+            if ready.job {
+                self.take_wakes()?;
+            } else if ready.socket {
+                self.fill()?;
+            }
+            return Ok(());
+        };
+        if !self.event(&mut frame)? {
+            let id = safe_integer(&frame["id"], "response id")?;
+            if id > self.next_id {
+                return Err(protocol("unsolicited response id"));
             }
         }
         Ok(())
     }
-    fn read(&mut self) -> Result<Option<Value>> {
-        if let Some(end) = self.input.iter().position(|byte| *byte == b'\n') {
+    fn buffered(&mut self) -> Result<Option<Value>> {
+        loop {
+            let Some(end) = newline(&self.input[self.scanned..]).map(|at| self.scanned + at) else {
+                self.scanned = self.input.len();
+                if self.input.len() > self.options.max_frame_bytes {
+                    return Err(Error::StateTooLarge { hydration: None });
+                }
+                return Ok(None);
+            };
             if end > self.options.max_frame_bytes {
                 return Err(Error::StateTooLarge { hydration: None });
             }
-            let frame: Value = serde_json::from_slice(&self.input[..end])
-                .map_err(|_| protocol("invalid JSON frame"))?;
+            let line = &self.input[..end];
+            let frame = if line.starts_with(EVENT_PREFIX) && self.notices.discarding() {
+                None
+            } else {
+                Some(serde_json::from_slice::<Value>(line))
+            };
             self.input.drain(..=end);
+            self.scanned = 0;
+            if self.input.is_empty() && self.input.capacity() > KEPT_INPUT {
+                self.input = Vec::new();
+            }
+            let Some(frame) = frame else { continue };
+            let frame = frame.map_err(|_| protocol("invalid JSON frame"))?;
             if frame["v"] != 1 {
                 return Err(protocol("incompatible wire version"));
             }
             return Ok(Some(frame));
         }
-        if self.input.len() > self.options.max_frame_bytes {
-            return Err(Error::StateTooLarge { hydration: None });
-        }
-        let mut chunk = [0u8; 8192];
+    }
+    fn fill(&mut self) -> Result<()> {
+        let mut chunk = [0u8; READ_BYTES];
         // Read at most one byte beyond the limit to distinguish an exact boundary from overflow.
         let allowed = chunk
             .len()
@@ -228,35 +267,52 @@ impl Engine {
             Ok(0) => Err(Error::Disconnected),
             Ok(count) => {
                 self.input.extend_from_slice(&chunk[..count]);
-                self.read_buffered()
+                Ok(())
             }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock
-                        | std::io::ErrorKind::TimedOut
-                        | std::io::ErrorKind::Interrupted
-                ) =>
-            {
-                Ok(None)
-            }
+            Err(error) if retried(&error) => Ok(()),
             Err(_) => Err(Error::Disconnected),
         }
     }
-    fn read_buffered(&mut self) -> Result<Option<Value>> {
-        if self.input.contains(&b'\n') {
-            self.read()
-        } else if self.input.len() > self.options.max_frame_bytes {
-            Err(Error::StateTooLarge { hydration: None })
-        } else {
-            Ok(None)
+    fn wait(&self, until: Option<Instant>) -> Result<Ready> {
+        let mut fds = [self.stream.as_raw_fd(), self.jobs.as_raw_fd()].map(|fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+        let (count, timeout) = match until {
+            None => (2, -1),
+            Some(until) => {
+                let left = until.saturating_duration_since(Instant::now()).as_millis() + 1;
+                (1, left.min(i32::MAX as u128) as i32)
+            }
+        };
+        if unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) } < 0 {
+            return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                Ok(Ready::default())
+            } else {
+                Err(Error::Disconnected)
+            };
+        }
+        Ok(Ready {
+            socket: fds[0].revents != 0,
+            job: fds[1].revents != 0,
+        })
+    }
+    fn take_wakes(&mut self) -> Result<()> {
+        let mut wakes = [0u8; 64];
+        match self.jobs.read(&mut wakes) {
+            Ok(0) => Err(Error::Disconnected),
+            Ok(_) => Ok(()),
+            Err(error) if retried(&error) => Ok(()),
+            Err(_) => Err(Error::Disconnected),
         }
     }
-    fn event(&mut self, frame: &Value) -> Result<bool> {
-        let Some(event) = frame.get("event") else {
+    fn event(&mut self, frame: &mut Value) -> Result<bool> {
+        let mixed = frame.get("id").is_some();
+        let Some(event) = frame.get_mut("event") else {
             return Ok(false);
         };
-        if frame.get("id").is_some() {
+        if mixed {
             return Err(protocol("mixed response and event frame"));
         }
         let wire_seq = safe_integer(&event["seq"], "event sequence")?;
@@ -269,9 +325,10 @@ impl Engine {
             .filter(|value| !value.is_empty())
             .ok_or_else(|| protocol("event channel missing"))?
             .to_owned();
+        let bytes = json_len(event);
         let payload = event
-            .get("payload")
-            .cloned()
+            .get_mut("payload")
+            .map(Value::take)
             .ok_or_else(|| protocol("event payload missing"))?;
         if self
             .accepted_watermark
@@ -280,7 +337,6 @@ impl Engine {
             return Ok(true);
         }
         let scope = event_scope(&channel, &payload);
-        let bytes = event.to_string().len();
         self.notices.push(
             Notice::Event {
                 wire_seq,
@@ -293,9 +349,9 @@ impl Engine {
         Ok(true)
     }
     /// One bounded read per worker iteration; all failures are terminal for events.
-    pub(crate) fn hydrate(&mut self) -> Result<()> {
+    pub(crate) fn hydrate(&mut self) -> Result<bool> {
         let Some(batch) = self.notices.hydration() else {
-            return Ok(());
+            return Ok(false);
         };
         if batch.scope.as_deref() != Some(&self.authority.project) {
             return Err(Error::StateTooLarge {
@@ -314,7 +370,8 @@ impl Engine {
             return Err(protocol("invalid Project hydration result"));
         }
         let state = body.as_object_mut().unwrap().remove("state").unwrap();
-        self.notices.hydrated(batch, state)
+        self.notices.hydrated(batch, state)?;
+        Ok(true)
     }
     pub(crate) fn snapshot(&mut self, expires: Instant) -> Result<RuntimeSnapshot> {
         self.notices.hold();
@@ -406,6 +463,50 @@ impl Engine {
         parts.push_str(text);
         Ok(())
     }
+}
+#[derive(Default)]
+struct Ready {
+    socket: bool,
+    job: bool,
+}
+fn retried(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock
+            | std::io::ErrorKind::TimedOut
+            | std::io::ErrorKind::Interrupted
+    )
+}
+fn newline(bytes: &[u8]) -> Option<usize> {
+    let start = bytes.as_ptr();
+    let found = unsafe { libc::memchr(start.cast(), i32::from(b'\n'), bytes.len()) };
+    (!found.is_null()).then(|| found as usize - start as usize)
+}
+fn widen_receive_buffer(stream: &UnixStream) {
+    unsafe {
+        libc::setsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            std::ptr::from_ref(&RECEIVE_BUFFER).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        );
+    }
+}
+pub(crate) fn json_len(value: &Value) -> usize {
+    struct Count(usize);
+    impl Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
 }
 fn strings(value: &Value) -> Result<BTreeSet<String>> {
     let array = value

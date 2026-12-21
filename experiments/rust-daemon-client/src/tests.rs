@@ -797,8 +797,10 @@ fn page_boundary_timeout_keeps_original_operation_submission_evidence() {
         let options = ClientOptions::default();
         let notices = notify::Queue::new(&options);
         let stream = (guard.authority.connect)().unwrap();
+        let (_wake, jobs) = UnixStream::pair().unwrap();
         let mut engine =
-            protocol::Engine::new(stream, guard.authority.clone(), options, notices, 999).unwrap();
+            protocol::Engine::new(stream, jobs, guard.authority.clone(), options, notices, 999)
+                .unwrap();
         engine.handshake().unwrap();
         engine.page_deadline = Some(std::time::Instant::now());
         let deadline = std::time::Instant::now() + Duration::from_secs(1);
@@ -998,3 +1000,33 @@ mod daemon_launch;
 
 #[cfg(feature = "installed-owner")]
 mod computer_unlock;
+
+#[test]
+fn an_idle_connection_sleeps_until_a_frame_or_a_job_arrives() {
+    let (stream, server) = UnixStream::pair().unwrap();
+    let (mut wake, jobs) = UnixStream::pair().unwrap();
+    let authority = Arc::new(Authority {
+        launcher: None,
+        project: PROJECT.into(),
+        pid: PID,
+        connect: Box::new(|| Err(Error::Disconnected)),
+    });
+    let options = ClientOptions::default();
+    let notices = crate::notify::Queue::new(&options);
+    let mut engine =
+        crate::protocol::Engine::new(stream, jobs, authority, options, notices, 1).unwrap();
+    let (woke, waking) = mpsc::channel();
+    let worker = thread::spawn(move || while woke.send(engine.idle()).is_ok() {});
+    let asleep = Duration::from_millis(200);
+    assert!(waking.recv_timeout(asleep).is_err());
+    wake.write_all(&[1]).unwrap();
+    assert_eq!(waking.recv().unwrap(), Ok(()));
+    assert!(waking.recv_timeout(asleep).is_err());
+    let mut peer = Peer::new(server);
+    peer.event(1, json!({"chatId":format!("{PROJECT}#1")}));
+    assert_eq!(waking.recv().unwrap(), Ok(()));
+    drop(peer);
+    while waking.recv().unwrap().is_ok() {}
+    drop(waking);
+    worker.join().unwrap();
+}

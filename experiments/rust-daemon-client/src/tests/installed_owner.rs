@@ -446,3 +446,29 @@ fn renderer_calls_pass_allowed_commands_and_refuse_the_rest() {
     client.disconnect();
     worker.join().unwrap();
 }
+
+#[test]
+fn a_discarding_connection_drops_events_without_parsing_them() {
+    let (project, mut peer) = installed_pair();
+    let (discarded, ready) = mpsc::channel::<()>();
+    let worker = thread::spawn(move || {
+        installed_handshake(&mut peer, &[]);
+        ready.recv().unwrap();
+        let unparsed = "x".repeat(3 * 1024 * 1024);
+        writeln!(peer.writer, "{{\"v\":1,\"event\":{unparsed}").unwrap();
+        let models = peer.request("agent:models");
+        writeln!(peer.writer, "{{\"v\":1,\"event\":{unparsed}").unwrap();
+        peer.reply(
+            &models,
+            json!({"claude":[{"id":"m","recommended":true}],"kiro":null}),
+        );
+        peer.closed();
+    });
+    let (client, _, notifications) = block_on(project.connect(ClientOptions::default())).unwrap();
+    notifications.discard();
+    discarded.send(()).unwrap();
+    let models = block_on(project.models(&client)).unwrap();
+    assert_eq!(models["claude"][0]["id"], "m");
+    client.disconnect();
+    worker.join().unwrap();
+}
