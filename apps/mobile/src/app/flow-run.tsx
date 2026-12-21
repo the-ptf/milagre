@@ -16,14 +16,12 @@ import {
   TestTube01Icon,
 } from "../icon-data";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
-import { autopilotPlan, currentStep, findStep, flowRunText, runRows, stepTitle, type FlowRunRow } from "@milagre/shared/routine-flows";
+import { autopilotPlan, currentStep, flowRunText, runRows, stepTitle, type FlowRunRow } from "@milagre/shared/routine-flows";
 import { canRunNow, clock, dayLabel, runDuration } from "@milagre/shared/routines";
 import type { FlowApproval, FlowReceipt, FlowStep, FlowStepRun, RoutineRun } from "@milagre/shared/model";
 import { useSession } from "../session";
 import { useRoutines, type RoutineWithRuns } from "../use-routines";
-import { useFlowDraft } from "../flow-draft";
-import { openStep } from "../flow-editor";
-import { MoreToolbar, startTestRun } from "../flow-routine";
+import { ToolbarAction } from "../toolbar-action";
 import { FlowCanvas } from "../flow-canvas";
 import { useRunCanvas } from "../flow-canvas-views";
 import { flowRunState, flowRunTitle, outputChips, runName, stepRunLine, stepStateLook, triggerRunLine, triggerTitle } from "../flow-looks";
@@ -33,6 +31,7 @@ import { Icon, SpinnerRing } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { ErrorNotice, Field, InlineError, PageScroll, PillButton, Tag, pressStyle, showActions, tap, useStyles } from "../ui";
 import { useTheme } from "../theme";
+import { HEADER_MORE_ICON } from "../primitives/header-action-group";
 
 type Act = (action: string, options?: { reason?: string; note?: string }, fallback?: string) => Promise<boolean>;
 const failure = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
@@ -56,7 +55,6 @@ export default function FlowRunScreen() {
   const routines = useRoutines(client);
   const routine = routines.routines.find((item) => item.id === params.id);
   const run = routine?.runs?.find((item) => item.id === params.run);
-  const draft = useFlowDraft(client, routine, routines.update);
   const now = useActivityClock(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -122,11 +120,9 @@ export default function FlowRunScreen() {
     setError("");
     setBusy("again");
     try {
-      if (canRunNow(routine) && routine.enabled) {
-        await client.call("routines:run-now", [routine.id]);
-        await routines.refresh();
-        router.back();
-      } else await startTestRun(client, routine.id, draft.flush, routines.refresh);
+      await client.call("routines:run-now", [routine.id]);
+      await routines.refresh();
+      router.back();
     } catch (caught) {
       setError(failure(caught, "Could not start a Run."));
     } finally {
@@ -149,15 +145,13 @@ export default function FlowRunScreen() {
       <Tag label={flowRunText(run)} dot />
     );
   const rows = runRows(flow);
-  const askStep = state === "ended" ? rows.find((row) => row.kind === "step" && row.run?.approval?.decision === "expired") : undefined;
-  const askStepId = askStep?.kind === "step" && findStep(draft.steps, askStep.step.id) ? askStep.step.id : "";
-  const again = canRunNow(routine) && routine.enabled;
+  const again = !flow.dryRun && canRunNow(routine) && routine.enabled;
   const stopped = currentStep(flow);
 
   return (
     <>
       <Stack.Screen options={{ title: name }} />
-      <MoreToolbar onPress={menu} />
+      <ToolbarAction label="More" symbol="ellipsis" icon={HEADER_MORE_ICON} onPress={menu} />
       <PageScroll scrollEnabled={!panning} style={{ flex: 1 }} contentContainerStyle={{ gap: space.xl }}>
         {routines.error ? <ErrorNotice message={routines.error} retry={() => void routines.refresh()} retryTitle="Reload" /> : null}
         {error ? <ErrorNotice message={error} /> : null}
@@ -198,17 +192,7 @@ export default function FlowRunScreen() {
         {state === "ended" ? (
           <View style={{ gap: space.lg, padding: space.xl, borderRadius: radius.card, borderCurve: "continuous", backgroundColor: colors.inset }}>
             <Text style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{endedText(run, rows, now)}</Text>
-            {flow.dryRun ? null : (
-              <PillButton
-                title={again ? "Run again" : "Test run"}
-                icon={again ? RefreshIcon : TestTube01Icon}
-                loading={busy === "again"}
-                onPress={() => void runAgain()}
-              />
-            )}
-            {askStepId ? (
-              <PillButton title="Change how long approvals wait" variant="plain" size="small" onPress={() => openStep(routine.id, askStepId)} />
-            ) : null}
+            {again ? <PillButton title="Run again" icon={RefreshIcon} loading={busy === "again"} onPress={() => void runAgain()} /> : null}
           </View>
         ) : null}
 

@@ -43,7 +43,7 @@ export function FlowRunList({
       <View style={[styles.card, { alignItems: "center", gap: 4, paddingVertical: 24 }]}>
         <Text style={styles.muted}>No Runs yet</Text>
         <Text style={[styles.caption, { textAlign: "center" }]}>
-          {routine.flow?.revision ? "Runs start when the trigger fires." : "Publish the flow to start Runs. A Test run tries the draft."}
+          {routine.flow?.revision ? "Runs start when the trigger fires." : "Publish the flow in Milagre on your computer to start Runs."}
         </Text>
       </View>
     );

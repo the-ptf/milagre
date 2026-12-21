@@ -104,7 +104,7 @@ export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
         title={snapshot.settings.name}
         subtitle={subtitle}
         subtitleLines={needs ? 2 : 1}
-        onPress={() => onNavigate({ pathname: "/orchestrator", params: { restoreBoard: "1" } }, true)}
+        onPress={() => onNavigate("/orchestrator", true)}
         onLongPress={() =>
           showActions({
             title: snapshot.settings.name,

@@ -14,19 +14,15 @@ import { brainItem } from "./orchestrator-peel-menu";
 
 const menu = [
   brainItem,
-  { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
   { id: "settings", title: "Settings", systemImage: "gearshape" },
   { id: "today", title: "Today", systemImage: "sun.max" },
-  { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
   { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath" },
 ] as const;
 
 function choose(id: string, onAssistant: () => Promise<void>) {
   if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open Brain", error.message));
-  else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "settings") openSettingsPage("/orchestrator-settings");
   else if (id === "today") router.push("/orchestrator-today");
-  else if (id === "board") router.push("/orchestrator-board");
   else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }
 
@@ -36,8 +32,8 @@ function Capsule({ name, color, needs }: { name: string; color: string; needs: n
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={asking ? `${name}, ${needs} waiting for you` : `${name}, profile`}
-      onPress={() => router.push(asking ? "/orchestrator-tasks" : "/orchestrator-profile")}
+      accessibilityLabel={asking ? `${name}, ${needs} waiting for you` : `${name}, settings`}
+      onPress={() => (asking ? router.push("/orchestrator-tasks") : openSettingsPage("/orchestrator-settings"))}
       style={({ pressed }) => [
         {
           flexDirection: "row",
@@ -109,15 +105,14 @@ function Capsule({ name, color, needs }: { name: string; color: string; needs: n
   );
 }
 
-function MoreMenu({ board, onAssistant }: { board: boolean; onAssistant: () => Promise<void> }) {
-  const items = menu.filter((item) => board || item.id !== "board");
-  const sections: MenuSection[] = [{ items: items.map((item) => ({ ...item })) }];
+function MoreMenu({ onAssistant }: { onAssistant: () => Promise<void> }) {
+  const sections: MenuSection[] = [{ items: menu.map((item) => ({ ...item })) }];
   return (
     <>
       {Platform.OS === "ios" ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
-            {items.map((item) => (
+            {menu.map((item) => (
               <Stack.Toolbar.MenuAction key={item.id} icon={item.systemImage} onPress={() => choose(item.id, onAssistant)}>
                 {item.title}
               </Stack.Toolbar.MenuAction>
@@ -139,12 +134,12 @@ function MoreMenu({ board, onAssistant }: { board: boolean; onAssistant: () => P
   );
 }
 
-function capsuleOptions(name: string, color: string, needs: number, shown: boolean) {
-  return { title: name, headerShown: shown, headerTitle: () => <Capsule name={name} color={color} needs={needs} /> };
+function capsuleOptions(name: string, color: string, needs: number) {
+  return { title: name, headerTitle: () => <Capsule name={name} color={color} needs={needs} /> };
 }
 
-function peelOptions(peel: PeelProps, shown: boolean) {
-  return { title: peel.name, headerShown: shown, headerTitleAlign: "center" as const, headerTitle: () => <AngeloPeel {...peel} /> };
+function peelOptions(peel: PeelProps) {
+  return { title: peel.name, headerTitleAlign: "center" as const, headerTitle: () => <AngeloPeel {...peel} /> };
 }
 
 /**
@@ -155,31 +150,24 @@ export function OrchestratorHeader({
   name,
   color,
   needs,
-  board,
   phone,
-  projects,
-  shown = true,
   onAssistant,
 }: {
   name: string;
   color: string;
   needs: number;
-  board: boolean;
   phone: boolean;
-  /** Included Projects for the Peel's menu, once read. */
-  projects: number | null;
-  shown?: boolean;
   /** Opens the Orchestrator's own Chat. */
   onAssistant: () => Promise<void>;
 }) {
   const options = useMemo(
-    () => (phone ? peelOptions({ name, color, needs, projects, board, onAssistant }, shown) : capsuleOptions(name, color, needs, shown)),
-    [phone, name, color, needs, projects, board, onAssistant, shown],
+    () => (phone ? peelOptions({ name, color, needs, onAssistant }) : capsuleOptions(name, color, needs)),
+    [phone, name, color, needs, onAssistant],
   );
   return (
     <>
       <Stack.Screen options={options} />
-      {shown && !phone ? <MoreMenu board={board} onAssistant={onAssistant} /> : null}
+      {phone ? null : <MoreMenu onAssistant={onAssistant} />}
     </>
   );
 }

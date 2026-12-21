@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from "react-native";
-import { Add01Icon, Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, SplitIcon } from "./icon-data";
+import { ArrowDown01Icon, ArrowRight01Icon, SplitIcon } from "./icon-data";
 import type { FlowStep, FlowStepRun } from "@milagre/shared/model";
-import type { FlowGraphNode, FlowPlace } from "@milagre/shared/routine-flow-graph";
+import type { FlowGraphNode } from "@milagre/shared/routine-flow-graph";
 import { conditionText, stepTitle } from "@milagre/shared/routine-flows";
 import { TRIGGER_LOOK, stepLook, stepStateLook } from "./flow-looks";
 import { StepTile } from "./flow-ui";
@@ -17,8 +17,7 @@ type Shared = {
   run: boolean;
   selected: string | null;
   mark?: (id: string) => CanvasMark | undefined;
-  problems?: ReadonlyMap<string, string>;
-  onPress: (id: string) => void;
+  onPress?: (id: string) => void;
 };
 
 const quiet = (mark: CanvasMark | undefined) => !mark || mark.status === "pending" || mark.status === "not-taken" || mark.status === "not-run";
@@ -73,28 +72,25 @@ export function CanvasPath({
   node,
   spot,
   dim,
-  onAdd,
   onToggle,
 }: {
   node: Extract<FlowGraphNode, { kind: "empty" | "collapsed" }>;
   spot: Spot;
   dim: boolean;
-  onAdd?: (where: FlowPlace) => void;
   onToggle: (key: string) => void;
 }) {
   const { colors } = useTheme();
   const key = node.id.slice(node.kind.length + 1);
   const folded = node.kind === "collapsed";
-  const label = folded ? (node.count === 1 ? "1 step" : `${node.count} steps`) : onAdd ? "Add a step, or skip" : "Goes straight on";
+  const label = folded ? (node.count === 1 ? "1 step" : `${node.count} steps`) : "Goes straight on";
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={folded ? `${label}, folded. Unfold` : label}
-      disabled={!folded && !onAdd}
+      disabled={!folded}
       onPress={() => {
         tap();
-        if (folded) onToggle(key);
-        else onAdd?.(node.where);
+        onToggle(key);
       }}
       style={[
         spot,
@@ -114,36 +110,30 @@ export function CanvasPath({
         },
       ]}
     >
-      {!folded && onAdd ? <Icon icon={Add01Icon} tone="ink3" size={12} /> : null}
       <Text style={{ color: colors.ink3, fontSize: type.footnote, fontWeight: folded ? "600" : "400" }}>{label}</Text>
       {folded ? <Icon icon={ArrowDown01Icon} tone="ink3" size={12} /> : null}
     </Pressable>
   );
 }
 
-export function CanvasCondition({
-  node,
-  spot,
-  run,
-  selected,
-  mark,
-  problems,
-  onPress,
-}: Shared & { node: Extract<FlowGraphNode, { kind: "condition" }>; spot: Spot }) {
+export function CanvasCondition({ node, spot, run, selected, mark, onPress }: Shared & { node: Extract<FlowGraphNode, { kind: "condition" }>; spot: Spot }) {
   const { colors } = useTheme();
   const { step } = node;
   const dim = run && mark?.(step.id)?.status !== "done";
   const name = step.name && step.name !== "If" ? step.name : conditionText(step);
-  const ring = problems?.has(step.id) ? colors.red : selected === step.id ? colors.ink : colors.line;
+  const ring = selected === step.id ? colors.ink : colors.line;
   return (
     <View style={[spot, { width: node.width, height: node.height, alignItems: "center" }]}>
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole={onPress ? "button" : "text"}
         accessibilityLabel={`${name}${step.field ? `, reads ${step.field}` : ""}`}
-        onPress={() => {
-          tap();
-          onPress(step.id);
-        }}
+        onPress={
+          onPress &&
+          (() => {
+            tap();
+            onPress(step.id);
+          })
+        }
         style={{
           height: node.height,
           maxWidth: node.width + 40,
@@ -207,7 +197,6 @@ export function CanvasStep({
   run,
   selected,
   mark,
-  problems,
   onPress,
 }: Shared & {
   node: Extract<FlowGraphNode, { kind: "step" | "trigger" }>;
@@ -221,8 +210,7 @@ export function CanvasStep({
   const own = mark?.(id);
   const dim = run && quiet(own);
   const asking = own?.status === "waiting" && own.run?.approval && !own.run.approval.decision;
-  const problem = step ? problems?.get(step.id) : undefined;
-  const ring = own?.status === "failed" || problem ? colors.red : asking ? colors.orange : selected === id ? colors.ink : colors.line;
+  const ring = own?.status === "failed" ? colors.red : asking ? colors.orange : selected === id ? colors.ink : colors.line;
   const state = own ? stepStateLook(own.status, own.run) : null;
   const title = step ? stepTitle(step) || "Untitled step" : trigger.title;
   const line = own?.text ?? (step ? subtitle(step) : trigger.subtitle);
@@ -230,12 +218,15 @@ export function CanvasStep({
   return (
     <View style={spot}>
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[title, line, problem ?? ""].filter(Boolean).join(". ")}
-        onPress={() => {
-          tap();
-          onPress(id);
-        }}
+        accessibilityRole={onPress ? "button" : "text"}
+        accessibilityLabel={[title, line].filter(Boolean).join(". ")}
+        onPress={
+          onPress &&
+          (() => {
+            tap();
+            onPress(id);
+          })
+        }
         style={{
           width: node.width,
           height: node.height,
@@ -260,7 +251,7 @@ export function CanvasStep({
             {line}
           </Text>
         </View>
-        {problem ? <Icon icon={Alert02Icon} tone="redInk" size={16} /> : state?.icon ? <Icon icon={state.icon} tone={state.tone} size={18} /> : null}
+        {state?.icon ? <Icon icon={state.icon} tone={state.tone} size={18} /> : null}
       </Pressable>
       <Outputs names={step?.kind === "agent" && !dim ? step.output.map((field) => field.name).filter(Boolean) : []} width={node.width} />
     </View>

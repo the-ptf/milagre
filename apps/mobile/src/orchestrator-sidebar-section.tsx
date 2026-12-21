@@ -29,7 +29,7 @@ export function SidebarSection({ settings, save }: { settings: OrchestratorSetti
         title="Show the board"
         selected={!settings.boardHidden}
         onPress={() => save({ boardHidden: !settings.boardHidden })}
-        caption={"Adds Board to Angelo's ⋯ menu."}
+        caption="Adds Board to Angelo's menu on your computer."
       />
     </Group>
   );

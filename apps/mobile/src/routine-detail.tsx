@@ -1,22 +1,11 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Platform, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import {
-  AiChat02Icon,
-  BubbleChatIcon,
-  Folder01Icon,
-  GitBranchIcon,
-  PencilEdit02Icon,
-  PlayIcon,
-  Refresh01Icon,
-  SecurityCheckIcon,
-  SparklesIcon,
-} from "./icon-data";
+import { AiChat02Icon, BubbleChatIcon, Folder01Icon, GitBranchIcon, PlayIcon, Refresh01Icon, SecurityCheckIcon, SparklesIcon } from "./icon-data";
 import type { RoutineRun } from "@milagre/shared/model";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import {
-  canEditRoutine,
   canOpenRunChat,
   canRunNow,
   clock,
@@ -42,13 +31,14 @@ import { useOrchestrator } from "./use-orchestrator";
 import { taskChatKey } from "./orchestrator-actions";
 import { FlowRoutineScreen } from "./flow-routine";
 import { DetailPane } from "./detail-pane";
+import { ToolbarAction } from "./toolbar-action";
 import type { IconData } from "./icons";
-import { CircleButton, EmptyState, ErrorNotice, HeaderButton, InlineError, PageScroll, RowCheckbox, SectionLabel, Segmented, Tag, useStyles } from "./ui";
+import { CircleButton, EmptyState, ErrorNotice, InlineError, PageScroll, RowCheckbox, SectionLabel, Segmented, Tag, useStyles } from "./ui";
 
 type Targets = { projects: { path: string; chats: { chatId: string; title: string }[] }[] };
 type Routines = ReturnType<typeof useRoutines>;
 /** Set when the Routine sits in a card beside the Routines list on an iPad, instead of on its own page. */
-export type RoutinePane = { width: number; onClose: () => void; onEdit: () => void };
+export type RoutinePane = { width: number; onClose: () => void };
 
 function routineProjects(routine: RoutineWithRuns | undefined) {
   if (!routine) return [];
@@ -74,23 +64,15 @@ function StatePill({ on }: { on: boolean }) {
 const failureText = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 const deviceZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-type Actions = { runNow?: (() => void) | null; edit?: (() => void) | null };
-
-function routineFrame(title: string, width: number | null, onClose: (() => void) | undefined, { runNow, edit }: Actions, children: ReactNode) {
+function routineFrame(title: string, width: number | null, onClose: (() => void) | undefined, runNow: (() => void) | null | undefined, children: ReactNode) {
   const showRun = runNow !== undefined;
-  const showEdit = edit !== undefined;
   if (width !== null)
     return (
       <DetailPane
         width={width}
         title={title}
         onClose={onClose}
-        trailing={
-          <>
-            {showRun ? <CircleButton label="Run now" icon={PlayIcon} disabled={!runNow} onPress={runNow ?? undefined} /> : null}
-            {showEdit ? <CircleButton label="Edit" icon={PencilEdit02Icon} disabled={!edit} onPress={edit ?? undefined} /> : null}
-          </>
-        }
+        trailing={showRun ? <CircleButton label="Run now" icon={PlayIcon} disabled={!runNow} onPress={runNow ?? undefined} /> : null}
       >
         {children}
       </DetailPane>
@@ -98,26 +80,7 @@ function routineFrame(title: string, width: number | null, onClose: (() => void)
   return (
     <>
       <Stack.Screen options={{ title }} />
-      <>
-        <Stack.Toolbar placement="right">
-          {showRun ? (
-            Platform.OS === "ios" ? (
-              <Stack.Toolbar.Button icon="play.fill" accessibilityLabel="Run now" disabled={!runNow} onPress={() => runNow?.()} />
-            ) : (
-              <Stack.Toolbar.View>
-                <HeaderButton label="Run now" icon={PlayIcon} onPress={runNow ?? undefined} />
-              </Stack.Toolbar.View>
-            )
-          ) : null}
-          {!showEdit ? null : Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="pencil" accessibilityLabel="Edit" disabled={!edit} onPress={() => edit?.()} />
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="Edit" icon={PencilEdit02Icon} onPress={edit ?? undefined} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      </>
+      {showRun ? <ToolbarAction label="Run now" symbol="play.fill" icon={PlayIcon} onPress={runNow ?? undefined} /> : null}
       {children}
     </>
   );
@@ -152,11 +115,6 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
     }, [gone, paned]),
   );
 
-  const edit = () => {
-    if (!routine) return;
-    if (pane) pane.onEdit();
-    else router.push({ pathname: "/routine-form", params: { id: routine.id } });
-  };
   const runNow = async () => {
     if (!routine || !client || starting) return;
     setError("");
@@ -172,17 +130,13 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
   };
   const runnable = Boolean(routine && client && canRunNow(routine));
   const canStart = runnable && Boolean(routine?.enabled) && !starting;
-  const editable = !routine || canEditRoutine(routine);
-  const actions: Actions = {
-    runNow: runnable ? (canStart ? () => void runNow() : null) : undefined,
-    edit: editable ? (routine && client ? edit : null) : undefined,
-  };
+  const runAction = runnable ? (canStart ? () => void runNow() : null) : undefined;
   if (!routine || !client)
     return routineFrame(
       "Routine",
       width,
       close,
-      actions,
+      runAction,
       <PageScroll>
         {routines.error ? <ErrorNotice message={routines.error} retry={() => void routines.refresh()} retryTitle="Reload" /> : null}
         <Text style={styles.muted}>
@@ -211,7 +165,7 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
     routine.name,
     width,
     close,
-    actions,
+    runAction,
     routineBody({ routine, routines, styles, error, now, states, unreadChats, filter, setFilter, flip, openChat, chatTitle, modelName, taskOf }),
   );
 }

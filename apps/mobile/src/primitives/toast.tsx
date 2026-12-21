@@ -94,7 +94,7 @@ function TimeLeft({ ms }: { ms: number }) {
 }
 
 /** The ink card every phone toast uses: a mark, the text, an optional detail line, its buttons and the time it has left. */
-export function ToastPill({ text, detail, tone, icon, mark, action, actions, ms }: ToastPillProps) {
+function ToastPill({ text, detail, tone, icon, mark, action, actions, ms }: ToastPillProps) {
   const { colors } = useTheme();
   const buttons = actions ?? (action ? [action] : []);
   return (

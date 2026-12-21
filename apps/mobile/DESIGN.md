@@ -7,9 +7,6 @@ phone UI.
 
 - Every value here comes from the code: `src/design-tokens.ts` (type, spacing, radius, motion, touch targets),
   `src/theme.ts` (the palette and elevation) and `src/primitives/`. Change a value there and here in the same PR.
-- Settings › Design system shows this file live: each section's specimens drawn by the real primitives in the current
-  theme, plus the platform notes. Its sections, colour roles and platform rules are data in
-  `src/design-system-catalogue.ts`; `design-system-catalogue.test.ts` checks every rule below is named here.
 - The `milagre-design` Oxlint plugin (`lint/design-system.mjs`) fails `npm run lint` and the pre-commit hook on any
   drift, with no baseline: a literal font size or line height (`type`, `lineHeight`), radius (`radius`), spacing off
   the 4 pt grid (2 and 6 allowed), a raw colour (`useTheme().colors`; `transparent` is fine), a hand-made shadow
@@ -252,8 +249,7 @@ Every primitive is exported from `src/ui.tsx` unless a path is given. Buttons, r
 
 ## iOS and Android differences
 
-What the code does today. Each rule is also a card on Settings › Design system › iOS and Android differences, from
-`PLATFORM_RULES` in `design-system-catalogue.ts`.
+What the code does today.
 
 - **Floating controls.** iOS: `GlassSurface` is Liquid Glass. Android has no Liquid Glass, and the library's stand-in
   smears into grey blobs, so it draws `surface` with `shadowRaised`: a raised surface, not glass.

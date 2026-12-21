@@ -165,7 +165,6 @@ const idleReconnects = { reconnects: 0, confirmed() {}, openFailed() {}, watchRe
 const SHARED_PIECES = [
   "account-usage-source.ts",
   "app-activity.ts",
-  "choice-menu.tsx",
   "host-disk.ts",
   "live-signal.ts",
   "menu-value.tsx",
@@ -976,13 +975,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
       // A phone's width: a picked Routine or task opens its page or sheet, never the iPad's card beside the list (detail-pane.tsx).
       if (base === "detail-pane" && !(id in modules)) return { useDetailPaneWidth: () => null, DetailPane: "DetailPane" };
-      // The Routine page and its editor re-export routine-detail.tsx and routine-form-view.tsx; they load with the route's fakes, named from src/.
-      if ({ "app/routine.tsx": "routine-detail", "app/routine-form.tsx": "routine-form-view" }[file] === relative && !(id in modules))
+      // The Routine page re-exports routine-detail.tsx, which loads with the route's fakes, named from src/.
+      if (file === "app/routine.tsx" && relative === "routine-detail" && !(id in modules))
         return load(`${relative}.tsx`, Object.fromEntries(Object.entries(modules).map(([key, value]) => [key.replace(/^\.\.\//, "./"), value])), "", cache);
-      if (["routine-form-parts", "routine-form-run", "routine-form-steps", "routine-form-motion", "routine-form-layout"].includes(relative) && !(id in modules))
-        return load(`${relative}.tsx`, modules, "", cache);
       if (relative === "routine-detail" && !(id in modules)) return { RoutineDetail: "RoutineDetail" };
-      if (relative === "routine-form-view" && !(id in modules)) return { RoutineForm: "RoutineForm" };
       if (base === "dock-room" && !(id in modules))
         return {
           DockRoomProvider: ({ children }) => children,
@@ -16749,7 +16745,7 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
     [
       ["On this iPhone", 6],
       ["Computers & devices", [["Computers", "None paired"]]],
-      [undefined, 5],
+      [undefined, 4],
     ],
   );
   const computersRow = (tree) => settingsGroups(tree).find((group) => group.title === "Computers & devices").elements[0];
@@ -16797,7 +16793,6 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
         undefined,
         [
           ["Church", ""],
-          ["Design system", ""],
           ["Privacy policy", ""],
           ["Support", ""],
           ["Report a Milagre bug", ""],
@@ -16808,7 +16803,6 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
   );
   for (const row of groups.slice(0, 4).flatMap((group) => group.elements)) row.props.onPress();
   groups[5].elements[0].props.onPress();
-  groups[5].elements[1].props.onPress();
   assert.deepEqual(opened, [
     "appearance",
     "chat-display",
@@ -16827,15 +16821,14 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
     "phone-sharing",
     "this-mac",
     "experimental",
-    "design-system",
   ]);
   // Privacy policy and Support open Milagre's site in the browser.
+  groups[5].elements[1].props.onPress();
   groups[5].elements[2].props.onPress();
-  groups[5].elements[3].props.onPress();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(state.urls, ["https://milagre.cloud/privacy", "https://milagre.cloud/support"]);
   // App update checks in place, without a sheet; a waiting update moves to the top with a dot and installs on the tap.
-  groups[5].elements[5].props.onPress();
+  groups[5].elements[4].props.onPress();
   assert.deepEqual(state.updateCalls, ["check"]);
   state.updateStatus = "ready";
   const waiting = settingsGroups(SettingsView({ onOpen() {} }));
@@ -19802,16 +19795,10 @@ test("the phone Routines screen groups heartbeats and triggers, says why a trigg
   const menu = find(trigger, (node) => node.type === "PullDown");
   // Pause or Resume first; a Linear trigger only runs on its event, so it has no Run now; the heartbeat (a schedule) does.
   // Copy VM-owned arrays into this realm for deepStrictEqual.
-  assert.deepEqual(Array.from(menu.props.sections.flatMap((section) => section.items.map((item) => item.title))), [
-    "Resume",
-    "Edit",
-    "Open last Chat",
-    "Delete",
-  ]);
+  assert.deepEqual(Array.from(menu.props.sections.flatMap((section) => section.items.map((item) => item.title))), ["Resume", "Open last Chat", "Delete"]);
   const heartbeatMenu = find(heartbeat, (node) => node.type === "PullDown");
   assert.deepEqual(Array.from(heartbeatMenu.props.sections.flatMap((section) => section.items.map((item) => item.title))), [
     "Pause",
-    "Edit",
     "Run now",
     "Open Chat",
     "Delete",
@@ -20001,9 +19988,6 @@ test("the phone Routine screen lists its Runs by day: acted and failed rows, qui
   });
   const tree = host.render();
   assert.equal(find(tree, (node) => node.type === "StackScreen").props.options.title, "Issues labelled agent");
-  find(tree, (node) => node.type === "ToolbarButton" && node.props.accessibilityLabel === "Edit").props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [{ pathname: "/routine-form", params: { id: "tr" } }]);
-  host.routes.length = 0;
   // A Linear trigger has no Run now.
   assert.equal(
     find(tree, (node) => node.type === "ToolbarButton" && node.props.accessibilityLabel === "Run now"),
@@ -20110,7 +20094,7 @@ const babysitRoutine = (heartbeat) => ({
   runs: [],
 });
 
-test("a phone babysit Heartbeat has no Run now or Edit, on its row or its screen, and its row still deletes it", async () => {
+test("a phone babysit Heartbeat has no Run now, on its row or its screen, and its row still deletes it", async () => {
   const [heartbeat] = routineFixtures();
   const list = routinesHost({ routines: [babysitRoutine(heartbeat)] });
   list.render();
@@ -20124,7 +20108,7 @@ test("a phone babysit Heartbeat has no Run now or Edit, on its row or its screen
   const other = routineHost({ id: "hb", routines: [{ ...heartbeat, runs: [] }] });
   assert.deepEqual(
     allNodes(other.render(), (node) => node.type === "ToolbarButton").map((node) => node.props.accessibilityLabel),
-    ["Run now", "Edit"],
+    ["Run now"],
   );
 });
 
@@ -20187,9 +20171,12 @@ test("the phone Routine screen goes back once the Mac's list has been read and n
   host.flush();
   assert.equal(host.backs(), 1);
   assert.deepEqual(host.replaced, []);
-  // Still on screen while it leaves, with Edit unavailable.
+  // Still on screen while it leaves, with nothing to do on it.
   assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "This Routine is no longer on your computer."));
-  assert.equal(find(tree, (node) => node.type === "ToolbarButton" && node.props.accessibilityLabel === "Edit").props.disabled, true);
+  assert.equal(
+    find(tree, (node) => node.type === "ToolbarButton"),
+    undefined,
+  );
   // A later render, or a later focus, doesn't go back again.
   host.render();
   host.flush();
@@ -20220,7 +20207,7 @@ test("the phone Routine screen stays while its Routine is listed, the list is lo
   }
 });
 
-test("the phone Routine screen goes back once when its Routine is deleted from the Edit sheet or anywhere else", () => {
+test("the phone Routine screen goes back once when its Routine is deleted anywhere else", () => {
   const [, trigger] = routineFixtures();
   const host = routineHost({ routines: [trigger] });
   host.render();
@@ -20234,309 +20221,6 @@ test("the phone Routine screen goes back once when its Routine is deleted from t
   host.render();
   host.flush();
   assert.equal(host.backs(), 1);
-});
-
-function routineFormHost({ params = {}, routines = [], answers = {}, created, props, reduced = false, keyboard = { height: 0, isVisible: false } } = {}) {
-  const react = hookHost();
-  const calls = [];
-  const routes = [];
-  let projectChoice;
-  const responses = {
-    "routines:targets": { projects: [{ path: "/p", name: "milagre-ade", chats: [{ chatId: "/p#4", title: "Babysit", lastAt: 1 }] }] },
-    "routines:linear-options": {
-      workspaces: [{ id: "w1", name: "Milagre" }],
-      teams: [{ key: "MIL", name: "Milagre" }],
-      labels: ["agent", "bug"],
-      states: [{ name: "Todo", type: "unstarted" }],
-    },
-    ...answers,
-  };
-  const client = {
-    url: "ws://mac",
-    async call(method, args) {
-      calls.push([method, JSON.parse(JSON.stringify(args))]);
-      if (method === "routines:create") {
-        const routine = { id: "new", enabled: true, runCount: 0, createdAt: 1, updatedAt: 1, runs: [], ...args[0], ...created?.routine };
-        routines.push(routine);
-        return { routine, ...(created?.hookUrl ? { hookUrl: created.hookUrl } : {}) };
-      }
-      if (method === "routines:rotate-hook") return { url: "https://relay.milagre.cloud/hook/rotated" };
-      if (method === "routines:update") return { id: args[0] };
-      return responses[method] ?? null;
-    },
-  };
-  const icons = new Proxy({}, { get: (_, key) => key });
-  // The discard guard: whether leaving is held back now, and the alert it shows when it is.
-  const guard = { on: false, ask: null, alerts: [] };
-  const renderFormComponent = (type, props, key) =>
-    typeof type === "function" &&
-    [
-      "RoutineFormSurface",
-      "RoutineFormStepContent",
-      "RoutineStepIndicator",
-      "RoutineFormLayout",
-      "RoutineFormFooter",
-      "StartStep",
-      "ReviewStep",
-      "WebhookAddress",
-    ].includes(type.name)
-      ? type(props)
-      : jsx(type, props, key);
-  const { default: RoutineForm } = load("app/routine-form.tsx", {
-    react,
-    "react/jsx-runtime": { jsx: renderFormComponent, jsxs: renderFormComponent, Fragment: "Fragment" },
-    "react-native": {
-      ...Object.fromEntries(["KeyboardAvoidingView", "Pressable", "Text", "View"].map((name) => [name, name])),
-      Alert: { alert: (...args) => guard.alerts.push(args) },
-      Keyboard: { dismiss() {} },
-      useWindowDimensions: () => ({ height: 844, width: 390 }),
-      Platform: { OS: "ios" },
-      StyleSheet: { hairlineWidth: 1 },
-    },
-    "react-native-keyboard-controller": { useKeyboardState: (select) => select(keyboard) },
-    "expo-router/react-navigation": {
-      useHeaderHeight: () => 52,
-      usePreventRemove: (on, ask) => {
-        guard.on = on;
-        guard.ask = ask;
-      },
-    },
-    "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
-    "expo-router": {
-      Stack: { Screen: "StackScreen" },
-      router: { back: () => routes.push("back"), push: (href) => routes.push(href) },
-      useLocalSearchParams: () => params,
-    },
-    "expo-clipboard": { setStringAsync: async () => {} },
-    "react-native-reanimated": {
-      Easing: { bezier: () => undefined },
-      ReduceMotion: { System: "system" },
-      useSharedValue: (initial) => {
-        const value = react.useRef(initial);
-        return { get: () => value.current, set: (next) => (value.current = next) };
-      },
-      withTiming: (value) => value,
-    },
-    "../motion": { useMotionScale: () => 1, useReducedMotion: () => reduced },
-    "../choice-store": { showChoiceSheet: (request) => (projectChoice = request) },
-    "@hugeicons/core-free-icons": icons,
-    "@milagre/shared/routine-form": require("@milagre/shared/routine-form"),
-    "@milagre/shared/routine-prompt": require("@milagre/shared/routine-prompt"),
-    "@milagre/shared/model-copy": require("../packages/shared/src/model-copy.ts"),
-    "@milagre/shared/providers": require("@milagre/shared/providers"),
-    "../session": { useSession: () => ({ client, models: null, cliStatus: null, snapshot: { project: { path: "/p" } } }) },
-    "../use-routines": { useRoutines: () => ({ routines, enabled: true, error: "", loading: false, refresh: async () => {}, update: async () => {} }) },
-    "../use-rpc": { useRpc: (caller, method) => ({ data: caller ? (responses[method] ?? null) : null, error: "", loading: false, refresh() {} }) },
-    "../turn-options": { modelsFor: (provider) => (provider === "claude" ? [{ id: "claude-opus-5-5", name: "Opus 5.5", provider }] : []) },
-    "../placeholder-field": { PlaceholderField: "PlaceholderField" },
-    "../confirm-store": { confirm: async () => true },
-    "../icons": { Icon: "Icon" },
-    "../ui": Object.fromEntries(
-      [
-        "Button",
-        "CheckRow",
-        "CircleButton",
-        "ErrorNotice",
-        "Field",
-        "Group",
-        "ListRow",
-        "PageScroll",
-        "PillButton",
-        "PullDown",
-        "RowCheckbox",
-        "SectionLabel",
-      ].map((name) => [name, name]),
-    ),
-  });
-  const render = () => {
-    react.begin();
-    return RoutineForm(props);
-  };
-  const rowLabels = (tree) =>
-    allNodes(tree, (node) => node.type === "ListRow" || (typeof node.type === "function" && node.type.name === "FormRow")).map(
-      (node) => node.props.label ?? node.props.title,
-    );
-  const openProject = () => {
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "Project").props.onPress();
-    return projectChoice;
-  };
-  const project = (path) => openProject().onSelect(path);
-  const pick = (tree, label) => find(tree, (node) => node.type === "PullDown" && node.props.label === label);
-  const button = (tree, title) => find(tree, (node) => node.type === "PillButton" && node.props.title === title);
-  const press = (title) => {
-    const action = button(render(), title);
-    assert.ok(action, `${title} is visible`);
-    assert.equal(!!action.props.disabled, false, `${title} is enabled`);
-    return action.props.onPress();
-  };
-  const name = (value) => find(render(), (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText(value);
-  const prompt = (value) => find(render(), (node) => node.type === "PlaceholderField").props.onChangeText(value);
-  const next = () => press("Next");
-  return { render, calls, routes, rowLabels, pick, button, press, name, prompt, next, guard, openProject, project };
-}
-
-test("the phone routine form in Linear mode shows the When, Label and Team rows and offers Linear placeholders", () => {
-  const host = routineFormHost();
-  let tree = host.render();
-  assert.equal(
-    find(tree, (node) => node.type === "CircleButton" && node.props.label === "Close"),
-    undefined,
-    "the sheet closes by swipe or Back, not an X",
-  );
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "New Routine"));
-  assert.ok(host.rowLabels(tree).includes("Repeats"), "a new Routine starts on a schedule");
-  find(tree, (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  tree = host.render();
-  const labels = host.rowLabels(tree);
-  for (const label of ["When", "Label", "Team"]) assert.ok(labels.includes(label), label);
-  const linear = find(tree, (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio");
-  assert.equal(linear.props.accessibilityState.checked, true);
-  host.name("Triage issues");
-  host.pick(tree, "Label").props.onSelect("agent");
-  host.next();
-  tree = host.render();
-  assert.equal(
-    allNodes(tree, (node) => typeof node.type === "function" && node.type.name === "FormRow" && node.props.label === "Works in")[0].props.value,
-    "New Worktree",
-    "Worktree is a product noun",
-  );
-  for (const label of ["Project", "Works in", "Model"]) assert.ok(host.rowLabels(tree).includes(label), label);
-  host.project("/p");
-  host.next();
-  tree = host.render();
-  const names = Array.from(find(tree, (node) => node.type === "PlaceholderField").props.placeholders.map((item) => item.name));
-  assert.ok(names.includes("issue.key"));
-  assert.equal(host.button(tree, "Create Routine"), undefined);
-});
-
-test("a new phone Heartbeat can pick a Project, change it, and save its selected Chat", async () => {
-  const host = routineFormHost({
-    answers: {
-      "routines:targets": {
-        projects: [
-          { path: "/p", name: "First", chats: [{ chatId: "/p#4", title: "Babysit", lastAt: 1 }] },
-          { path: "/q", name: "Second", chats: [{ chatId: "/q#9", title: "Watch CI", lastAt: 2 }] },
-        ],
-      },
-    },
-  });
-  host.name("Watch CI");
-  host.next();
-  host.pick(host.render(), "Works in").props.onSelect("chat");
-  host.project("/p");
-  assert.deepEqual(
-    host.pick(host.render(), "Chat").props.sections[0].items.map((item) => item.id),
-    ["/p#4"],
-  );
-  host.pick(host.render(), "Chat").props.onSelect("/p#4");
-  host.project("/q");
-  assert.deepEqual(
-    host.pick(host.render(), "Chat").props.sections[0].items.map((item) => item.id),
-    ["/q#9"],
-  );
-  host.pick(host.render(), "Chat").props.onSelect("/q#9");
-  host.next();
-  host.prompt("Check this PR");
-  host.next();
-  host.press("Create Routine");
-  await new Promise((resolve) => setImmediate(resolve));
-  const create = host.calls.find(([method]) => method === "routines:create");
-  assert.deepEqual(create?.[1][0].target, { kind: "chat", chatId: "/q#9" });
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(host.routes, ["back"]);
-});
-
-test("the phone offers comment placeholders only for a Linear comment Routine", () => {
-  const host = routineFormHost();
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  host.pick(host.render(), "When").props.onSelect("comment");
-  host.name("Answer issues");
-  host.next();
-  host.next();
-  const names = () => find(host.render(), (node) => node.type === "PlaceholderField").props.placeholders.map((item) => item.name);
-  assert.ok(names().includes("comment.body"));
-  assert.ok(names().includes("comment.author"));
-  host.press("Back");
-  host.press("Back");
-  host.pick(host.render(), "When").props.onSelect("assigned");
-  host.next();
-  host.project("/p");
-  host.next();
-  assert.ok(!names().includes("comment.body"));
-  assert.ok(!names().includes("comment.author"));
-});
-
-test("the phone Routine prompt overlays placeholders without moving the field and keeps the caret after insertion", () => {
-  const react = hookHost();
-  const changes = [];
-  const { PlaceholderField } = load("placeholder-field.tsx", {
-    react,
-    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-    "react-native": { Text: "Text", View: "View" },
-    "@milagre/shared/routine-prompt": require("@milagre/shared/routine-prompt"),
-    "./ui": { Field: "Field", ListRow: "ListRow" },
-  });
-  const placeholders = require("@milagre/shared/routine-prompt").placeholdersFor({ kind: "linear", workspace: "w", event: "label-added" });
-  let value = "Work on {{iss";
-  const render = () => {
-    react.begin();
-    return PlaceholderField({ value, onChangeText: (next) => changes.push((value = next)), placeholders, popover: true });
-  };
-  const initial = render();
-  const field = find(initial, (node) => node.type === "Field");
-  initial.props.onLayout({ nativeEvent: { layout: { height: 262 } } });
-  find(initial, (node) => node !== initial && typeof node.props?.onLayout === "function").props.onLayout({ nativeEvent: { layout: { height: 100 } } });
-  field.props.onFocus();
-  field.props.onSelectionChange({ nativeEvent: { selection: { start: value.length, end: value.length } } });
-  const withSuggestions = render();
-  const suggestion = find(withSuggestions, (node) => node.type === "SuggestionList");
-  assert.equal(suggestion.props.style.position, "absolute");
-  assert.ok(suggestion.props.style.top > 100);
-  assert.deepEqual(find(withSuggestions, (node) => node.type === "Field").props.style, field.props.style);
-  const item = suggestion.props.items.find((entry) => entry.title === "{{issue.key}}");
-  assert.ok(item);
-  item.onPress();
-  assert.deepEqual(changes, ["Work on {{issue.key}}"]);
-  const after = find(render(), (node) => node.type === "Field");
-  assert.deepEqual(JSON.parse(JSON.stringify(after.props.selection)), { start: 21, end: 21 }, "the caret goes after the }}");
-});
-
-test("Create on the phone routine form sends routines:create the formToInput output and closes", async () => {
-  const host = routineFormHost();
-  host.name("Take issues labelled agent");
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  host.pick(host.render(), "Label").props.onSelect("agent");
-  host.next();
-  host.project("/p");
-  host.next();
-  host.prompt("Work on {{issue.key}}");
-  host.next();
-  host.press("Create Routine");
-  await new Promise((resolve) => setImmediate(resolve));
-  const create = host.calls.find(([method]) => method === "routines:create");
-  assert.deepEqual(create[1], [
-    {
-      name: "Take issues labelled agent",
-      prompt: "Work on {{issue.key}}",
-      trigger: { kind: "linear", workspace: "w1", event: "label-added", label: "agent" },
-      target: { kind: "new-chat", projectPath: "/p", workspace: "worktree" },
-    },
-  ]);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(host.routes, ["back"]);
-});
-
-test("the phone routine form blocks Next and explains an incomplete Linear trigger", () => {
-  const host = routineFormHost();
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  host.name("Labels");
-  assert.equal(host.button(host.render(), "Next").props.disabled, true);
-  assert.equal(
-    host.calls.find(([method]) => method === "routines:create"),
-    undefined,
-  );
-  const problems = allNodes(host.render(), (node) => typeof node.type === "function" && node.type.name === "Problem").map((node) => node.props.text);
-  assert.ok(problems.includes("Pick the label to watch"), "the problem shows under the Linear card");
 });
 
 test("opening the phone Routines screen reads once and opens one live socket", async () => {
@@ -20890,282 +20574,6 @@ test("the phone Heartbeat set card says Stopped once its Heartbeat is gone, with
   );
 });
 
-test("editing a Routine on the phone opens Review, edits a section, and saves the formToUpdate patch", async () => {
-  const stored = {
-    id: "tr",
-    name: "Issues labelled agent",
-    prompt: "Work on {{issue.key}}",
-    trigger: { kind: "linear", workspace: "w1", event: "label-added", label: "agent" },
-    target: { kind: "new-chat", projectPath: "/p", workspace: "worktree" },
-    enabled: true,
-    createdBy: { kind: "user" },
-    runCount: 0,
-    createdAt: 1,
-    updatedAt: 1,
-    runs: [],
-  };
-  const host = routineFormHost({ params: { id: "tr" }, routines: [stored] });
-  host.render();
-  let tree = host.render();
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Edit Routine"));
-  assert.ok(find(tree, (node) => node.props?.accessibilityRole === "progressbar" && node.props.accessibilityValue.now === 4));
-  assert.equal(
-    find(tree, (node) => node.type === "Field" && node.props.label === "Name"),
-    undefined,
-  );
-  const summary = find(tree, (node) => node.type === "ListRow" && node.props.title === "Start");
-  assert.match(summary.props.subtitle, /Issues labelled agent.*Linear/);
-  for (const title of ["Where", "Prompt"]) assert.ok(find(tree, (node) => node.type === "ListRow" && node.props.title === title));
-  summary.props.onPress();
-  tree = host.render();
-  assert.equal(find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.value, "Issues labelled agent");
-  assert.equal(
-    find(tree, (node) => node.props?.accessibilityLabel === "On a schedule" && node.props.accessibilityRole === "radio"),
-    undefined,
-  );
-  assert.equal(host.pick(tree, "Label").props.nativeTrigger.title, "agent", "VoiceOver reads the row as Label: agent");
-  host.name("Agent issues");
-  host.press("Back to Review");
-  tree = host.render();
-  const save = find(tree, (node) => node.type === "PillButton" && node.props.title === "Save");
-  assert.ok(save, "Edit saves with Save");
-  save.props.onPress();
-  await new Promise((resolve) => setImmediate(resolve));
-  const update = host.calls.find(([method]) => method === "routines:update");
-  const { formFromRoutine, formToUpdate } = require("@milagre/shared/routine-form");
-  const expected = formToUpdate({ ...formFromRoutine(stored, "UTC"), name: "Agent issues" }, stored).patch;
-  assert.deepEqual(update[1], ["tr", JSON.parse(JSON.stringify(expected))]);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(host.routes, ["back"]);
-});
-
-test("the phone New Routine validates each step, keeps choices on Back, and shows Create only on Review", () => {
-  const host = routineFormHost();
-  const heading = (step, number) => {
-    const indicator = find(host.render(), (node) => node.props?.accessibilityRole === "progressbar");
-    assert.equal(indicator.props.accessibilityLabel, step);
-    assert.equal(indicator.props.accessibilityValue.now, number);
-    const segments = find(indicator, (node) => node.props?.style?.flexDirection === "row").props.children;
-    assert.equal(segments.length, 4);
-    assert.equal(segments.filter((segment) => segment.props.style.backgroundColor === segments[0].props.style.backgroundColor).length, number);
-  };
-  const tree = host.render();
-  heading("Start", 1);
-  assert.deepEqual(
-    allNodes(tree, (node) => node.props?.accessibilityRole === "radio").map((node) => node.props.accessibilityLabel),
-    ["Single prompt. One turn on a prompt", "Flow. Steps, checks and approvals", "On a schedule", "Linear event", "Webhook", "Skill"],
-  );
-  const input = find(tree, (node) => node.type === "Field" && node.props.label === "Name");
-  assert.equal(input.props.placeholder, "Name this Routine");
-  assert.ok(!input.props.bare);
-  const repeats = host.pick(tree, "Repeats");
-  assert.equal(Array.from(repeats.props.sections[0].items, (item) => item.title).join(", "), "1 min, 5 min, 15 min, 1 h, 6 h, 24 h");
-  repeats.props.onSelect("min:15");
-  assert.equal(host.button(host.render(), "Next").props.disabled, true);
-  assert.equal(host.button(tree, "Create Routine"), undefined);
-  host.name("Nightly triage");
-  host.next();
-  heading("Where", 2);
-  const transition = () => find(host.render(), (node) => node.type?.name === "RoutineStepMotion").props;
-  const forward = transition();
-  assert.equal(forward.direction, "forward");
-  assert.equal(forward.animations.forward({ targetWidth: 390 }).initialValues.transform[0].translateX, 390);
-  assert.equal(forward.animations.exit({ currentWidth: 390 }).animations.transform[0].translateX, -390);
-  assert.equal(host.button(host.render(), "Next").props.disabled, true);
-  assert.equal(host.button(host.render(), "Create Routine"), undefined);
-  const picker = host.openProject();
-  assert.equal(picker.placeholder, "Search Projects");
-  assert.equal(picker.presentation, "compact");
-  assert.equal(picker.items[0].keywords, "/p");
-  picker.onSelect("/p");
-  host.next();
-  heading("Prompt", 3);
-  assert.equal(host.button(host.render(), "Next").props.disabled, true);
-  assert.equal(host.button(host.render(), "Create Routine"), undefined);
-  assert.equal(
-    find(host.render(), (node) => node.type === "PlaceholderField").props.placeholder,
-    "What should the agent do on each Run? End with (pass) when there's nothing to do.",
-  );
-  host.prompt("Triage new issues");
-  host.press("Back");
-  const backward = transition();
-  assert.equal(backward.direction, "backward");
-  assert.equal(backward.animations.backward({ targetWidth: 390 }).initialValues.transform[0].translateX, -390);
-  assert.equal(backward.animations.exit({ currentWidth: 390 }).animations.transform[0].translateX, 390);
-  host.next();
-  assert.equal(find(host.render(), (node) => node.type === "PlaceholderField").props.value, "Triage new issues");
-  host.next();
-  heading("Review", 4);
-  assert.deepEqual(
-    allNodes(host.render(), (node) => node.type === "ListRow" || (node.type === "PullDown" && node.props.label === "Stop after")).map(
-      (node) => node.props.title,
-    ),
-    ["Start", "Where", "Prompt", "Stop after"],
-  );
-  assert.equal(
-    find(host.render(), (node) => node.type === "SectionLabel" && textOf(node) === "Stop after"),
-    undefined,
-  );
-  assert.match(find(host.render(), (node) => node.type === "ListRow" && node.props.title === "Start").props.subtitle, /Every 15 min/);
-  assert.equal(host.button(host.render(), "Create Routine").props.disabled, false);
-  assert.equal(host.button(host.render(), "Delete Routine"), undefined);
-  assert.deepEqual(host.calls, []);
-});
-
-test("the phone Routine sheet sizes to each step and keeps Back and Next outside the prompt scroll area", () => {
-  const keyboard = { height: 0, isVisible: false };
-  const host = routineFormHost({ keyboard });
-  const scroll = () => find(host.render(), (node) => node.type === "PageScroll");
-  const height = () => find(host.render(), (node) => node.type?.name === "RoutineStepMotion").props.height;
-  const footer = () => find(host.render(), (node) => node.props?.accessibilityLabel === "Routine navigation");
-  scroll().props.onContentSizeChange(390, 550);
-  assert.equal(height(), 550);
-  host.name("Check CI");
-  host.next();
-  scroll().props.onContentSizeChange(390, 260);
-  assert.equal(height(), 260);
-  host.project("/p");
-  host.next();
-  scroll().props.onContentSizeChange(390, 116);
-  assert.equal(height(), 116);
-  assert.equal(host.button(scroll(), "Back"), undefined);
-  assert.ok(host.button(footer(), "Back"));
-  assert.equal(host.button(footer(), "Next").props.disabled, true);
-  host.prompt("Check failed jobs");
-  keyboard.height = 320;
-  keyboard.isVisible = true;
-  scroll().props.onContentSizeChange(390, 264);
-  assert.equal(height(), 264);
-  assert.equal(host.button(footer(), "Next").props.disabled, false);
-  host.next();
-  scroll().props.onContentSizeChange(390, 1000);
-  assert.ok(height() < 1000);
-  assert.ok(host.button(footer(), "Create Routine"));
-});
-
-test("the iPad Routine pane opens on Review and keeps Save in its footer", () => {
-  const routine = routineFixtures()[1];
-  const host = routineFormHost({
-    routines: [routine],
-    reduced: true,
-    props: { id: routine.id, pane: { width: 600, onCancel() {}, onSaved() {}, onDeleted() {} } },
-  });
-  host.render();
-  const pane = find(host.render(), (node) => node.type === "DetailPane");
-  assert.ok(pane);
-  assert.equal(pane.props.trailing, undefined);
-  const scroll = find(pane, (node) => node.type === "PageScroll");
-  assert.ok(find(pane, (node) => node.props?.accessibilityRole === "progressbar" && node.props.accessibilityValue.now === 4));
-  assert.equal(find(pane, (node) => node.type?.name === "RoutineStepMotion").props.animations, null);
-  assert.equal(host.button(scroll, "Save"), undefined);
-  assert.ok(
-    host.button(
-      find(pane, (node) => node.props?.accessibilityLabel === "Routine navigation"),
-      "Save",
-    ),
-  );
-});
-
-test("the phone Routine form lets a Flow continue without a single prompt", () => {
-  const host = routineFormHost();
-  host.name("Release checks");
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Flow. Steps, checks and approvals").props.onPress();
-  host.next();
-  host.project("/p");
-  host.next();
-  assert.equal(
-    find(host.render(), (node) => node.type === "PlaceholderField"),
-    undefined,
-  );
-  host.next();
-  assert.ok(host.button(host.render(), "Create flow"));
-});
-
-test("closing the phone Routine sheet with changes asks to discard them first", () => {
-  const host = routineFormHost();
-  const tree = host.render();
-  assert.equal(host.guard.on, false, "an untouched sheet closes at once");
-  find(tree, (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  host.name("Triage issues");
-  host.pick(host.render(), "Label").props.onSelect("agent");
-  host.next();
-  host.project("/p");
-  host.next();
-  assert.ok(find(host.render(), (node) => node.type === "PlaceholderField").props.popover);
-  assert.equal(host.guard.on, true);
-  let repeated = 0;
-  host.guard.ask({ repeat: () => (repeated += 1) });
-  const [title, , buttons] = host.guard.alerts[0];
-  assert.equal(title, "Discard changes?");
-  assert.deepEqual(JSON.parse(JSON.stringify(buttons.map((button) => button.text))), ["Keep editing", "Discard"]);
-  buttons[1].onPress();
-  assert.equal(repeated, 1);
-  host.render();
-  assert.equal(host.guard.on, false, "once discarded the sheet leaves without asking again");
-});
-
-test("Delete Routine sits at the bottom of the phone Edit sheet, says what deleting does, and asks first", async () => {
-  const heartbeat = {
-    id: "hb",
-    name: "Babysit PR #473",
-    prompt: "Check CI",
-    trigger: { kind: "schedule", cron: "*/15 * * * *", timezone: "UTC" },
-    target: { kind: "chat", chatId: "/p#4" },
-    enabled: true,
-    createdBy: { kind: "user" },
-    runCount: 0,
-    expiresAt: Date.now() + 864e5,
-    createdAt: 1,
-    updatedAt: 1,
-    runs: [],
-  };
-  const host = routineFormHost({ params: { id: "hb" }, routines: [heartbeat] });
-  host.render();
-  const tree = host.render();
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Its Chats stay."));
-  find(tree, (node) => node.type === "PillButton" && node.props.title === "Delete Routine").props.onPress();
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(
-    host.calls.filter(([method]) => method === "routines:delete"),
-    [["routines:delete", ["hb"]]],
-  );
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(host.routes, ["back"]);
-});
-
-test("creating a webhook Routine on the phone keeps the sheet open on its URL, with Copy and Rotate", async () => {
-  const host = routineFormHost({ created: { routine: { id: "wh" }, hookUrl: "https://relay.milagre.cloud/hook/abc" } });
-  find(host.render(), (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Sentry crashes");
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Webhook" && node.props.accessibilityRole === "radio").props.onPress();
-  let tree = host.render();
-  assert.ok(host.rowLabels(tree).includes("URL"));
-  assert.ok(host.rowLabels(tree).includes("Check signature"));
-  assert.ok(!host.rowLabels(tree).includes("Signing secret"), "signing fields wait for the switch");
-  host.next();
-  host.project("/p");
-  host.next();
-  host.prompt("Look at {{body}}");
-  host.next();
-  host.press("Create Routine");
-  await new Promise((resolve) => setImmediate(resolve));
-  const create = host.calls.find(([method]) => method === "routines:create");
-  assert.deepEqual(create[1][0].trigger, { kind: "webhook", signed: false });
-  assert.deepEqual(host.routes, [], "the sheet stays open");
-  tree = host.render();
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "https://relay.milagre.cloud/hook/abc"));
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Webhook Routine"));
-  const buttons = new Set(allNodes(tree, (node) => node.type === "PillButton").map((node) => node.props.title));
-  assert.ok(buttons.has("Copy") && buttons.has("Rotate"));
-  assert.equal(find(tree, (node) => node.type === "PillButton" && node.props.title === "Save").props.title, "Save");
-  find(tree, (node) => node.type === "PillButton" && node.props.title === "Rotate").props.onPress();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(
-    host.calls.find(([method]) => method === "routines:rotate-hook"),
-    ["routines:rotate-hook", ["wh"]],
-  );
-  assert.ok(allNodes(host.render(), (node) => node.type === "Text").some((node) => textOf(node) === "https://relay.milagre.cloud/hook/rotated"));
-});
-
 test("a phone Chat shows no Heartbeat button or Next check while the Mac's Routines switch is off, a turn runs, or the check is past", () => {
   const setUp = (options, run) => {
     const chat = chatHost({ routines: [heartbeatFor("/p#7")], ...options });
@@ -21204,49 +20612,6 @@ test("the phone Heartbeat set card says Ended for a Heartbeat that ran out on it
     find(tree, (node) => node.props?.accessibilityLabel === "Stop Babysit PR #473"),
     undefined,
   );
-});
-
-test("a Linear comment Routine on the phone form drops the Project row: comments go into the issue's linked Chat", async () => {
-  const host = routineFormHost();
-  find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
-  host.pick(host.render(), "When").props.onSelect("comment");
-  host.name("Answer comments");
-  host.next();
-  const tree = host.render();
-  const labels = host.rowLabels(tree);
-  assert.ok(!labels.includes("Project"), labels.join(", "));
-  const choices = host.pick(tree, "Works in").props.sections[0].items.map((item) => item.title);
-  assert.equal(choices.join(" | "), "The issue's Chat | Angelo task", "a comment goes to its issue's Chat or becomes an Angelo task");
-  assert.ok(labels.includes("Model") && labels.includes("Mode"), "the agent's settings stay");
-  assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Comments go into the Chat linked to the issue."));
-  host.next();
-  host.prompt("Reply to {{comment.body}}");
-  host.next();
-  host.press("Create Routine");
-  await new Promise((resolve) => setImmediate(resolve));
-  const create = host.calls.find(([method]) => method === "routines:create");
-  assert.ok(create, "a comment Routine saves without the user picking a Project");
-  assert.equal(create[1][0].trigger.event, "comment");
-  assert.deepEqual(create[1][0].target, { kind: "new-chat", projectPath: "/p", workspace: "worktree" }, "it carries the Project open on the phone");
-});
-
-test("a phone Routine whose Runs are Angelo tasks names no Project or model and saves the orchestrator target", async () => {
-  const host = routineFormHost();
-  host.name("Morning check");
-  host.next();
-  host.pick(host.render(), "Works in").props.onSelect("orchestrator");
-  const tree = host.render();
-  const labels = host.rowLabels(tree);
-  assert.ok(!labels.includes("Project") && !labels.includes("Model"), labels.join(", "));
-  assert.ok(labels.includes("Works in") && labels.includes("Mode"), labels.join(", "));
-  host.next();
-  host.prompt("Triage the inbox");
-  host.next();
-  host.press("Create Routine");
-  await new Promise((resolve) => setImmediate(resolve));
-  const create = host.calls.find(([method]) => method === "routines:create");
-  assert.equal(create[1][0].target.kind, "orchestrator");
-  assert.equal(create[1][0].model, undefined);
 });
 
 test("the phone keeps paired update clients across Projects and follows each connection until replacement", async () => {
@@ -23545,185 +22910,6 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.doesNotMatch(strip(), /Saved copy/);
   state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
   assert.match(strip(), /Saved copy/);
-});
-
-function angeloScreens() {
-  const home = load("orchestrator-home.ts", {});
-  const routes = [];
-  const screen = () => {
-    const react = hookHost({ effects: true });
-    let focused = true;
-    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
-      react,
-      "expo-router": {
-        useIsFocused: () => focused,
-        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
-      },
-      "./orchestrator-home": home,
-    });
-    return {
-      board(host, hidden = false) {
-        react.begin();
-        return useAngeloBoardTab(host, hidden);
-      },
-      chat(
-        host,
-        {
-          active = true,
-          confirmed = true,
-          enabled = true,
-          noConversation = false,
-          boardHidden = false,
-          savedHidden = boardHidden,
-          saved = confirmed ? enabled : null,
-          restore = false,
-        } = {},
-      ) {
-        react.begin();
-        focused = active;
-        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
-        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
-      },
-    };
-  };
-  return { home, screen, routes };
-}
-
-test("Back to a previously read offline Angelo conversation remembers Chat", () => {
-  const { home, screen } = angeloScreens();
-  home.rememberAngeloView("mac", "review");
-  screen().chat("mac", { confirmed: false, saved: true });
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-});
-
-test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
-  const { home, screen, routes } = angeloScreens();
-  home.rememberAngeloView("mac", "review");
-  const chat = screen();
-  chat.chat("mac", { restore: true, confirmed: false, saved: true });
-  assert.deepEqual(routes, []);
-  assert.equal(home.lastAngeloBoard("mac", false), "review");
-  chat.chat("mac", { restore: true, boardHidden: true });
-  assert.deepEqual(routes, []);
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-
-  home.rememberAngeloView("mac", "needs");
-  const visible = screen();
-  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
-  assert.equal(home.lastAngeloBoard("mac", false), "needs");
-  visible.chat("mac", { restore: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-});
-
-test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
-  const { home, screen, routes } = angeloScreens();
-  home.rememberAngeloView("mac", "done");
-  const pending = { restore: true, boardHidden: true, savedHidden: false };
-  const rejected = screen();
-  rejected.chat("mac", pending);
-  assert.deepEqual(routes, []);
-  assert.equal(home.lastAngeloBoard("mac", false), "done");
-  rejected.chat("mac", { restore: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-  assert.equal(home.lastAngeloBoard("mac", false), "done");
-
-  const accepted = screen();
-  accepted.chat("mac", pending);
-  accepted.chat("mac", { restore: true, boardHidden: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-});
-
-test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
-  const { home, screen } = angeloScreens();
-  home.rememberAngeloView("mac", "done");
-  const chat = screen();
-  chat.chat("mac", { enabled: false });
-  chat.chat("mac", { saved: false });
-  chat.chat("mac", { enabled: false });
-  assert.equal(home.lastAngeloBoard("mac", false), "done");
-  chat.chat("mac");
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-});
-
-test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
-  const { home, screen, routes } = angeloScreens();
-  home.rememberAngeloView("mac", "review");
-  const chat = screen();
-  chat.chat("mac", { restore: true, confirmed: false });
-  assert.deepEqual(routes, []);
-  chat.chat("mac", { restore: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-  assert.equal(home.lastAngeloBoard("mac", false), "review");
-  chat.chat("mac", { restore: true, active: false });
-  chat.chat("mac", { restore: true, confirmed: false, saved: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-
-  home.rememberAngeloView("mac", "done");
-  const hidden = screen();
-  hidden.chat("mac", { restore: true, confirmed: false });
-  hidden.chat("mac", { restore: true, boardHidden: true });
-  assert.deepEqual(routes, ["/orchestrator-board"]);
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-});
-
-test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
-  const { home, screen } = angeloScreens();
-  home.rememberAngeloView("studio", "review");
-  const chat = screen();
-  chat.chat("studio", { confirmed: false });
-  assert.equal(home.lastAngeloBoard("studio", false), "review");
-  chat.chat("studio", { noConversation: true });
-  assert.equal(home.lastAngeloBoard("studio", false), "review");
-  chat.chat("studio", { active: false });
-  chat.chat("studio", { confirmed: false });
-  assert.equal(home.lastAngeloBoard("studio", false), "review");
-  chat.chat("studio");
-  assert.equal(home.lastAngeloBoard("studio", false), undefined);
-});
-
-test("turning Angelo back on while focused selects Chat only on the original computer", () => {
-  const { home, screen } = angeloScreens();
-  home.rememberAngeloView("studio", "done");
-  home.rememberAngeloView("mac", "review");
-  const chat = screen();
-  chat.chat("studio", { enabled: false });
-  assert.equal(home.lastAngeloBoard("studio", false), "done");
-  chat.chat("studio");
-  assert.equal(home.lastAngeloBoard("studio", false), undefined);
-  chat.chat("studio", { active: false });
-  home.rememberAngeloView("studio", "needs");
-  chat.chat("studio", { enabled: false });
-  chat.chat("mac");
-  assert.equal(home.lastAngeloBoard("mac", false), "review");
-  chat.chat("studio");
-  assert.equal(home.lastAngeloBoard("studio", false), "needs");
-});
-
-test("a focused Angelo screen follows the home computer without changing its saved view", () => {
-  const { home, screen } = angeloScreens();
-  const board = screen();
-  home.rememberAngeloView("studio", "done");
-  const compatibility = screen();
-  compatibility.board("studio", true)[1]("running");
-  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
-  screen().board("other", true);
-  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
-  board.board("mac")[1]("review");
-  assert.equal(board.board("mac")[0], "review");
-  assert.equal(board.board("studio")[0], "done");
-  assert.equal(board.board("other")[0], "running");
-  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
-  assert.equal(board.board("mac")[0], "review");
-  const chat = screen();
-  chat.chat("mac");
-  assert.equal(home.lastAngeloBoard("mac", false), undefined);
-  chat.chat("studio");
-  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
-  chat.chat("studio", { active: false });
-  chat.chat("studio");
-  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
 });
 
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
@@ -26157,85 +25343,6 @@ test("the Usage widget opens Usage on the computer it shows", async () => {
     throw new Error("Your computer didn't answer.");
   };
   assert.deepEqual(await open({ computer: "mac", connect: offline }), { went: ["connect:mac"], error: "Your computer didn't answer." });
-});
-
-test("flow drafts serialize edits before Publish and keep failed saves available for retry", async () => {
-  const react = { useCallback: (fn) => fn, useSyncExternalStore() {} };
-  const { useFlowDraft } = load("flow-draft.ts", { react });
-  const client = {};
-  const routine = { id: "flow-draft-test", flow: { revision: 1, steps: [], publishedAt: 1 } };
-  const gate = deferred();
-  const saved = [];
-  const save = async (_id, patch) => {
-    saved.push(patch);
-    if (saved.length === 1) await gate.promise;
-  };
-  const draft = useFlowDraft(client, routine, save);
-  draft.edit([{ id: "first", name: "First", kind: "ask", message: "First?", expiresInHours: 1 }]);
-  const flushing = draft.flush();
-  draft.edit([{ id: "latest", name: "Latest", kind: "ask", message: "Latest?", expiresInHours: 1 }]);
-  gate.resolve();
-  await flushing;
-  assert.deepEqual(
-    saved.map((patch) => patch.flowDraft[0].id),
-    ["first", "latest"],
-  );
-  assert.equal(useFlowDraft(client, routine, save).pending, false);
-
-  const errorClient = {};
-  const refused = useFlowDraft(errorClient, routine, async () => {
-    throw new Error("Computer disconnected");
-  });
-  refused.edit([{ id: "kept", kind: "ask" }]);
-  await assert.rejects(refused.flush(), /Computer disconnected/);
-  const kept = useFlowDraft(errorClient, routine, save);
-  assert.equal(kept.steps[0].id, "kept");
-  assert.equal(kept.pending, true);
-  assert.match(kept.error, /disconnected/);
-  await kept.discard();
-});
-
-test("the phone flow editor offers all six types and keeps each If path editable", () => {
-  const routes = [];
-  const changed = [];
-  const modules = {
-    react: { Fragment: "Fragment" },
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Pressable: "Pressable", Text: "Text", View: "View", StyleSheet: { hairlineWidth: 1 } },
-    "expo-router": { router: { push: (href) => routes.push(href) } },
-    "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => name }),
-    "@milagre/shared/routines": require("@milagre/shared/routines"),
-    "./flow-ui": { StepTile: "StepTile" },
-    "./icons": { Icon: "Icon" },
-    "./ui": { useStyles: () => fakeStyles, tap() {}, PullDown: "PullDown" },
-  };
-  modules["./flow-looks"] = load("flow-looks.ts", modules);
-  const { FlowSteps } = load("flow-editor.tsx", modules);
-  const routine = {
-    id: "flow",
-    name: "Flow",
-    flow: { revision: 0, steps: [] },
-    trigger: { kind: "linear", workspace: "w", event: "label-added", label: "agent" },
-  };
-  const draft = { steps: [], published: [], hasDraft: true, edit: (steps) => changed.push(steps) };
-  const empty = FlowSteps({ routine, routines: [], draft, modelName: () => "Default", onTrigger() {} });
-  const tiles = allNodes(
-    empty,
-    (node) =>
-      node.type === "Pressable" &&
-      /^Ask an agent\.|^If\.|^Ask me\.|^Wait for\.|^Open pull request\.|^Comment on Linear\./.test(node.props.accessibilityLabel ?? ""),
-  );
-  assert.equal(tiles.length, 6);
-  tiles[0].props.onPress();
-  assert.equal(changed[0][0].kind, "agent");
-  assert.equal(routes[0].pathname, "/flow-step");
-  const steps = [{ id: "condition", name: "If", kind: "if", field: "trigger.issue.key", test: "is-set", yes: [], otherwise: [] }];
-  const tree = FlowSteps({ routine, routines: [], draft: { ...draft, steps }, modelName: () => "Default", onTrigger() {} });
-  const branches = allNodes(tree, (node) => node.type === "Pressable" && /Add a step on/.test(node.props.accessibilityLabel ?? ""));
-  assert.equal(branches.length, 2);
-  branches[1].props.onPress();
-  assert.equal(routes.at(-1).pathname, "/flow-add-step");
-  assert.equal(routes.at(-1).params.branch, "otherwise");
 });
 
 test("phone media fetch distinguishes pending, rejected and replaced sources", async () => {

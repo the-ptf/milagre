@@ -5,7 +5,7 @@ its work, runs builds, tests, deploys, analyzers and commands in any Project on 
 changes into task Chats, picking the Project, role, model, account and computer for each. Each
 computer's host owns its own Angelo in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
-gets the `orchestrator` signal). The Chat | Board switch is visible by default. Settings › Church › Angelo › Sidebar and notifications › Show the board controls its visibility.
+gets the `orchestrator` signal). On desktop the Chat | Board switch is visible by default; the phone has no Board, only the task list. Settings › Church › Angelo › Sidebar and notifications › Show the board controls its visibility.
 
 ## Suggestions in other Chats
 
@@ -610,9 +610,9 @@ An Angelo Routine is a Routine whose target is `{ kind: "orchestrator" }` instea
 new task, so Angelo picks the Project, role, model, account and computer the way it does for the owner's own
 messages. It uses the same store, scheduler and Linear poller as Project Routines (docs/routines.md): a schedule, a Linear
 event (assigned, label added, state change, comment) or a webhook starts a Run. The owner makes them in Angelo's
-Routines view on desktop (Chat | Board | Routines) and from its ⋯ menu on the phone; both open the Routines page filtered
-to these Routines, and Settings › Routines lists them with the rest. In the Routine form they are Each Run › Angelo
-task; agents pass `projectWorkspace: "orchestrator"` to `routine_create`.
+Routines view on desktop (Chat | Board | Routines), which opens the Routines page filtered to these Routines; the phone's
+Angelo menu opens the same filtered list to watch, run, pause and delete them. Settings › Routines lists them with the
+rest. In the desktop's Routine form they are Each Run › Angelo task; agents pass `projectWorkspace: "orchestrator"` to `routine_create`.
 
 A Run calls `sendFromRoutine` (`task-send.cjs`), never `send`: the prompt, filled in like a Project Run's first message
 (`routines/orchestrator-runs.cjs`), always becomes a task. When the router answers with a chat, a lookup, a run or a

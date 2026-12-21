@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newStep } from "@milagre/shared/routine-flows";
 import type { FlowRun, FlowStep, RoutineRun } from "@milagre/shared/model";
-import { changeKind, changedStepIds, flowRunMatches, flowRunState, runName, runNumber, runSubtitle, runsInProgress, stepRunLine } from "./flow-looks.ts";
+import { flowRunMatches, flowRunState, runName, runNumber, runSubtitle, stepRunLine } from "./flow-looks.ts";
 
 const agent = (id: string, prompt = "Do it"): FlowStep => ({ ...newStep("agent", []), id, name: id, prompt });
 const flowRun = (flow: Partial<FlowRun>, extra: Partial<RoutineRun> = {}): RoutineRun => ({
@@ -12,22 +12,6 @@ const flowRun = (flow: Partial<FlowRun>, extra: Partial<RoutineRun> = {}): Routi
   status: "running",
   ...extra,
   flow: { revision: 4, steps: [], state: {}, status: "running", ...flow },
-});
-
-test("a draft marks the steps it adds, changes or moves, not an If whose path changed", () => {
-  const published: FlowStep[] = [
-    agent("classify"),
-    { ...newStep("if", []), id: "check", field: "classify.size", yes: [agent("ask")], otherwise: [] },
-    agent("implement"),
-  ];
-  const draft: FlowStep[] = [
-    agent("classify", "Classify it better"),
-    { ...newStep("if", []), id: "check", field: "classify.size", yes: [agent("ask"), agent("review")], otherwise: [] },
-    agent("implement"),
-  ];
-  assert.deepEqual([...changedStepIds(published, draft)].sort(), ["classify", "review"]);
-  assert.deepEqual([...changedStepIds(published, [published[2]!, published[0]!, published[1]!])].sort(), ["check", "classify", "implement"]);
-  assert.equal(changedStepIds(published, published).size, 0);
 });
 
 test("Runs are numbered from the Routine's count, newest first, and Test runs have none", () => {
@@ -76,8 +60,6 @@ test("a Run's state, filters and subtitle follow its flow", () => {
     { status: "acted" },
   );
   assert.equal(runSubtitle({ runCount: 14, runs: [done] }, done), "Run 14, done, draft PR #861");
-  assert.equal(runsInProgress([waiting, failed, done]).length, 1);
-  assert.equal(runsInProgress([{ ...waiting, flow: { ...waiting.flow!, dryRun: true } }]).length, 0);
 });
 
 test("a step's timeline line says what it did", () => {
@@ -116,10 +98,4 @@ test("a step's timeline line says what it did", () => {
     stepRunLine({ kind: "step", step: agent("a"), depth: 0, status: "done", run: { status: "done", startedAt: 0, endedAt: 41_000 } }, 0),
     "Done in 41 s",
   );
-});
-
-test("a change line's kind comes from its first word", () => {
-  assert.equal(changeKind("Added Review"), "added");
-  assert.equal(changeKind("Removed Review"), "removed");
-  assert.equal(changeKind("Classify: prompt changed"), "changed");
 });

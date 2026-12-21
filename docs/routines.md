@@ -13,6 +13,8 @@ A Flow is a Routine with steps instead of one prompt. The Routines store keeps t
 
 The Steps tab and an open Run draw the same canvas from `@milagre/shared/routine-flow-graph`: `layoutFlow` places every step from the step tree (an If's paths side by side, joining under the longer one), so nothing about positions is stored, and each line names the place a step added on it goes. `runPath` marks the route a Run took. Desktop renders it with React Flow, the phone with an SVG layer under pinch and pan.
 
+The phone is for watching and running: it lists Routines and Runs, answers approvals, pauses, resumes, runs now and deletes. Creating or editing a Routine, building a Flow, Test runs and publishing happen on desktop or through an agent.
+
 Rejected: a separate SQLite database for flow Runs. The store's single atomic file already gives each step its transaction, and one place keeps the Runs list, trimming and paired-computer routing as they are. Revisit if flow Runs make `routines.json` large.
 
 **Skill trigger.** A Run starts when a Chat in the Routine's Project sends a message that uses its skill (`/name`); an Angelo Routine listens to every Chat on this computer. Only what was typed counts (`typed` on the turn, matched against the Routines' own skill names), so a Run's own prompt, an Angelo task a Routine started and the turn that continues after a usage limit never start another Run. The message reaches the agent fenced, as `{{skill.text}}`, with `{{skill.name}}`.

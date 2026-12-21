@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { View, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
-import { Add01Icon } from "./icon-data";
 import type { FlowStep, FlowStepRun } from "@milagre/shared/model";
-import { layoutFlow, loopLine, runPath, type FlowGraph, type FlowGraphEdge, type FlowPlace } from "@milagre/shared/routine-flow-graph";
-import { Icon } from "./icons";
-import { hitSlopFor, radius, space, type } from "./design-tokens";
-import { DISABLED_OPACITY, PRESSED_OPACITY, tap } from "./ui";
+import { layoutFlow, loopLine, runPath, type FlowGraph, type FlowGraphEdge } from "@milagre/shared/routine-flow-graph";
+import { radius } from "./design-tokens";
+import { DISABLED_OPACITY, PRESSED_OPACITY } from "./ui";
 import { useMotionScale, useReducedMotion } from "./motion";
 import { useTheme } from "./theme";
 import { CanvasCondition, CanvasPath, CanvasPathLabel, CanvasStep, type CanvasMark, type Spot } from "./flow-canvas-nodes";
@@ -126,49 +124,8 @@ function Lines({
           />
         );
       })}
-      {!run && graph.end.from.id !== "trigger" ? (
-        <Path d={`M${ox} ${graph.end.from.y + PAD} L${ox} ${graph.end.y + PAD}`} stroke={colors.lineStrong} strokeWidth={1.5} />
-      ) : null}
     </Svg>
   );
-}
-
-function AddDot({ where, spot, onAdd }: { where: FlowPlace; spot: Spot; onAdd: (where: FlowPlace) => void }) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={where.parentId ? `Add to the ${where.branch === "yes" ? "Yes" : "Otherwise"} path` : "Add a step here"}
-      hitSlop={hitSlopFor(24)}
-      onPress={() => {
-        tap();
-        onAdd(where);
-      }}
-      style={[
-        spot,
-        {
-          width: 24,
-          height: 24,
-          marginLeft: -12,
-          marginTop: -12,
-          borderRadius: radius.full,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.surface,
-          borderWidth: 1,
-          borderColor: colors.lineStrong,
-        },
-      ]}
-    >
-      <Icon icon={Add01Icon} tone="ink3" size={12} />
-    </Pressable>
-  );
-}
-
-function addSpot(edge: FlowGraphEdge) {
-  if (edge.kind === "merge") return { x: edge.from.x, y: edge.from.y + 16 };
-  if (edge.kind === "path") return { x: edge.to.x, y: edge.to.y - 16 };
-  return { x: edge.to.x, y: (edge.from.y + edge.to.y) / 2 };
 }
 
 function useCamera(width: number, height: number, graph: FlowGraph, ox: number, focus: string | null): Camera {
@@ -195,9 +152,7 @@ export function FlowCanvas({
   runState,
   selected = null,
   focus = null,
-  problems,
   onPress,
-  onAdd,
   onInteract,
 }: {
   steps: FlowStep[];
@@ -208,9 +163,8 @@ export function FlowCanvas({
   runState?: Record<string, FlowStepRun>;
   selected?: string | null;
   focus?: string | null;
-  problems?: ReadonlyMap<string, string>;
-  onPress: (id: string) => void;
-  onAdd?: (where: FlowPlace) => void;
+  /** Without it the steps are only shown. */
+  onPress?: (id: string) => void;
   onInteract?: (active: boolean) => void;
 }) {
   const { colors } = useTheme();
@@ -230,7 +184,7 @@ export function FlowCanvas({
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const shared = { run, selected, mark, problems, onPress };
+  const shared = { run, selected, mark, onPress };
 
   return (
     <GestureDetector gesture={panZoomGesture(camera, onInteract)}>
@@ -281,42 +235,8 @@ export function FlowCanvas({
             if (node.kind === "condition") return <CanvasCondition key={node.id} node={node} spot={spot} {...shared} />;
             if (node.kind === "step" || node.kind === "trigger")
               return <CanvasStep key={node.id} node={node} spot={spot} trigger={trigger} subtitle={subtitle} {...shared} />;
-            return <CanvasPath key={node.id} node={node} spot={spot} dim={run && !reached(node.id)} onAdd={onAdd} onToggle={toggle} />;
+            return <CanvasPath key={node.id} node={node} spot={spot} dim={run && !reached(node.id)} onToggle={toggle} />;
           })}
-          {onAdd
-            ? graph.edges.map((edge) =>
-                edge.where ? <AddDot key={`add:${edge.id}`} where={edge.where} spot={at(addSpot(edge).x, addSpot(edge).y)} onAdd={onAdd} /> : null,
-              )
-            : null}
-          {onAdd ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add a step at the end"
-              onPress={() => {
-                tap();
-                onAdd(graph.end.where);
-              }}
-              style={[
-                at(-60, graph.end.y),
-                {
-                  width: 120,
-                  height: 32,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: space.sm,
-                  borderRadius: radius.full,
-                  borderWidth: 1,
-                  borderStyle: "dashed",
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.surface,
-                },
-              ]}
-            >
-              <Icon icon={Add01Icon} tone="ink3" size={12} />
-              <Text style={{ color: colors.ink3, fontSize: type.footnote }}>Add a step</Text>
-            </Pressable>
-          ) : null}
         </Animated.View>
       </View>
     </GestureDetector>
