@@ -71,6 +71,8 @@ pub struct Notices {
     pub cli_pushes: u64,
     /// The selected provider's CLI states on the composer's computer.
     pub cli: crate::workspace::chat::composer::provider_setup::Reads,
+    /// The updates of every computer and the installs started from the sidebar.
+    pub updates: crate::updates::Updates,
 }
 
 impl Notices {
@@ -221,7 +223,10 @@ impl State {
 /// The notices' timers: the notice over the composer, the toasts, and installed CLI updates leaving.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = s.notices.toasts.tick(clock, tx);
-    changed |= s.save_retries_land() | cli::follow(s) | crate::workspace::chat::composer::provider_setup::follow(s, clock);
+    changed |= s.save_retries_land()
+        | cli::follow(s)
+        | crate::workspace::chat::composer::provider_setup::follow(s, clock)
+        | crate::updates::follow(s);
     if s.notices.notice.as_ref().is_some_and(|(_, due)| *due <= clock) {
         s.notices.notice = None;
         changed = true;

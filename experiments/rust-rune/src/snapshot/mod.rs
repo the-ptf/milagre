@@ -173,6 +173,8 @@ pub const SCENES: &[Scene] = &[
     ("composer-pr-pill", composer::pr_pill),
     ("composer-archived", composer::archived),
     ("composer-drop", composer::drop_over),
+    ("updates-popover", crate::updates::scenes::popover),
+    ("updates-installing", crate::updates::scenes::installing),
     ("composer-provider-setup", crate::workspace::chat::composer::provider_setup::scenes::signed_out),
     ("composer-provider-setup-terminal", crate::workspace::chat::composer::provider_setup::scenes::terminal_sign_in),
     ("composer-provider-setup-new-chat", crate::workspace::chat::composer::provider_setup::scenes::missing_new_chat),

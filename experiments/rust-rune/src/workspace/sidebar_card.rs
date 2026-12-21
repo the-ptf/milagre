@@ -76,7 +76,7 @@ fn footer(s: &State, look: Look) -> El {
                 .children(sidebar::usage_shown(s, "button").then(|| plan_usage(s, look)))
                 .child(pull_requests(s, look)),
         )
-        .child(settings(s, look))
+        .child(row().items_center().children(crate::updates::button(s, look)).child(settings(s, look)))
 }
 
 fn open(s: &State, look: Look) -> El {
@@ -166,6 +166,7 @@ fn rail(s: &State, look: Look) -> El {
         .gap(RAIL_GAP)
         .py(FOOTER_PAD)
         .child(settings(s, look))
+        .children(crate::updates::button(s, look))
         .child(pull_requests(s, look))
         .children(sidebar::usage_shown(s, "button").then(|| plan_usage(s, look)))
         .child(sidebar::filters::button(s, look))

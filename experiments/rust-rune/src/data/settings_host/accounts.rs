@@ -297,6 +297,11 @@ impl Host {
                 Ok(json!({ "resumeAtReset": self.resume_at_reset }))
             }
             "agent:provider-updates" => Ok(self.cli_updates.clone()),
+            "agent:install-offer" => {
+                let provider = arg(args, 0);
+                self.cli_updates.as_array_mut().into_iter().for_each(|list| list.retain(|item| item["provider"] != provider));
+                Ok(json!({ "ok": true, "version": arg(args, 1) }))
+            }
             "agent:update-cli" => {
                 let provider = arg(args, 0);
                 self.cli_updates.as_array_mut().into_iter().for_each(|list| list.retain(|item| item["provider"] != provider));
@@ -326,7 +331,7 @@ impl Host {
 fn mine(method: &str) -> bool {
     method.starts_with("accounts:")
         || method.starts_with("limits:")
-        || matches!(method, "agent:cli-status" | "agent:provider-updates" | "agent:update-cli")
+        || matches!(method, "agent:cli-status" | "agent:provider-updates" | "agent:update-cli" | "agent:install-offer")
 }
 
 impl Handler for Host {

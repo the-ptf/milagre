@@ -257,6 +257,14 @@ pub trait DataSource: Send + Sync + 'static {
     /// Keeps the starred models.
     fn save_model_pins(&self, _pins: serde_json::Value) {}
 
+    /// The updates this device dismissed (`milagre.computer-update-snoozes`): a key to when it comes back, in epoch ms.
+    fn update_snoozes(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Keeps the dismissed updates.
+    fn save_update_snoozes(&self, _snoozes: serde_json::Value) {}
+
     /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
 

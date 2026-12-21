@@ -650,3 +650,19 @@ fn a_deleted_quote_chip_leaves_its_passage_out() {
     press(&mut rt, Key::Enter);
     assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("Only this"));
 }
+
+#[test]
+fn the_update_pill_leaves_room_under_the_new_chat_heading() {
+    let gap = |change: fn(&mut State)| {
+        let (rt, _) = runtime(change);
+        let heading = rt.presented("new-chat/heading").expect("the heading").0;
+        let tray = rt.presented("new-chat/tray").expect("the tray").0;
+        tray[1] - (heading[1] + heading[3])
+    };
+    let rest = gap(|s| s.composer_open_new_chat());
+    let with_pill = gap(|s| {
+        crate::notices::scenes::update_pill(s);
+        s.composer_open_new_chat();
+    });
+    assert_eq!(with_pill - rest, 16.0, "pb-10 instead of pb-6");
+}

@@ -28,6 +28,8 @@ const CHIPS_INSET: f32 = 10.0;
 const CHIPS_GAP: f32 = 4.0;
 /// The heading's `pb-6` and the composer wrap's `p-1.5` between it and the ledge.
 const HEADING_GAP: f32 = 30.0;
+/// The heading's `pb-10` instead of `pb-6` while the update notice shows, which keeps its pill clear of the heading.
+const UPDATE_PILL_ROOM: f32 = 16.0;
 /// The heading's `gap-1.5`, the Project button's `h-8 px-2 gap-1` and its name's `max-w-[300px]`.
 const HEADING_ITEMS: f32 = 6.0;
 const PROJECT_HEIGHT: f32 = 32.0;
@@ -379,7 +381,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .w_full()
         .items_center()
         .justify_center()
-        .gap(HEADING_GAP)
+        .gap(if s.notices.shown(s.host.updates.state()) { HEADING_GAP + UPDATE_PILL_ROOM } else { HEADING_GAP })
         .px(24.0)
         .pb(crate::workspace::CHROME_HEIGHT + PANE_BOTTOM)
         .children(s.composer.open_menu().map(|_| {

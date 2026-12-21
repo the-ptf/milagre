@@ -20,6 +20,7 @@ pub mod quick;
 pub mod secrets;
 pub mod simulators;
 pub mod skills;
+pub mod updates;
 pub mod usage;
 pub mod voice;
 pub mod worktrees;
@@ -69,6 +70,7 @@ struct Hosts {
     btw: btw::Host,
     documents: documents::Host,
     page_comments: page_comments::Host,
+    updates: updates::Host,
 }
 
 #[derive(Debug, Default)]
@@ -136,7 +138,8 @@ impl MemoryHost {
         }
         let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let hosts = &mut *hosts;
-        let handlers: [&mut dyn Handler; 21] = [
+        let handlers: [&mut dyn Handler; 22] = [
+            &mut hosts.updates,
             &mut hosts.usage,
             &mut hosts.models,
             &mut hosts.accounts,

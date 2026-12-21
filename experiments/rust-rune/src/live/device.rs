@@ -12,6 +12,7 @@ pub const DEVICE_FILE: &str = "device.json";
 const DRAFTS: &str = "drafts";
 const SIDEBAR: &str = "sidebar";
 const MODEL_PINS: &str = "modelPins";
+const UPDATE_SNOOZES: &str = "updateSnoozes";
 
 /// The device file and what it holds.
 pub struct DeviceFile {
@@ -84,6 +85,20 @@ impl DeviceFile {
         }
         self.change(|kept| {
             kept.insert(MODEL_PINS.to_owned(), pins);
+        })
+    }
+
+    /// The dismissed updates (`Value::Null` when none).
+    pub fn update_snoozes(&self) -> Value {
+        self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(UPDATE_SNOOZES).cloned().unwrap_or(Value::Null)
+    }
+
+    pub fn save_update_snoozes(&self, snoozes: Value) -> std::io::Result<()> {
+        if self.update_snoozes() == snoozes {
+            return Ok(());
+        }
+        self.change(|kept| {
+            kept.insert(UPDATE_SNOOZES.to_owned(), snoozes);
         })
     }
 
