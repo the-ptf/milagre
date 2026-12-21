@@ -39,7 +39,7 @@ function SnoozeMenu({
   useImperativeHandle(ref, () => ({ reveal: () => setRevealed(true) }), []);
   return (
     <View style={{ flexDirection: "row", width: ACTION_WIDTH }}>
-      {revealed ? (
+      {revealed && sections.length ? (
         <PullDown label="Snooze" style={SNOOZE_MENU_STYLE} fill={ANDROID} sections={sections} onSelect={onSelect}>
           {children}
         </PullDown>
@@ -149,13 +149,9 @@ export function ChatSwipeRow({
       if (twoActions)
         return (
           <View style={{ flexDirection: "row" }}>
-            {snoozeMenu.length ? (
-              <SnoozeMenu ref={menu} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
-                {action("Snooze", AlarmClockIcon, true, undefined, colors.orange, true)}
-              </SnoozeMenu>
-            ) : (
-              action("Snooze", AlarmClockIcon, true, () => commit("left", "snooze-for"), colors.orange)
-            )}
+            <SnoozeMenu ref={menu} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
+              {action("Snooze", AlarmClockIcon, true, snoozeMenu.length ? undefined : () => commit("left", "snooze-for"), colors.orange, true)}
+            </SnoozeMenu>
             {action("Done", Tick02Icon, true, () => commit("left", "done"))}
           </View>
         );
