@@ -28,7 +28,9 @@ export type RunsReply = Runs & { summaries?: Record<string, Omit<AgentRun, "text
 export type ChatPage = { messages: ChatMessage[]; hasMore: boolean; total: number };
 export type ChatSearchMatch = { message: { id: number; session_id: number }; score: number; snippet: string; highlight: [number, number]; term: string };
 export type Snapshot = { project: OpenProject; runs: Runs; previewOnly?: false };
-export type ProjectPreview = Omit<Snapshot, "previewOnly"> & { previewOnly: true };
+/** `tag` names this list's content, so a later read can say the phone already has it. A computer too old to send it leaves it out. */
+export type ProjectPreview = Omit<Snapshot, "previewOnly"> & { previewOnly: true; tag?: string };
+export type ChatListAnswer = ProjectPreview | { unchanged: true; seq?: number } | { error: string };
 type SnapshotAnswer = Snapshot | { link: OpenLink; runs: Runs };
 type NumberedAnswer = { epoch: string; version: number } & ({ base: number; patch?: StatePatch } | { snapshot: SnapshotAnswer });
 type SnapshotOpening = { kind: "project" | "link"; replied?: boolean; opened?: { path?: string } | null };
@@ -658,8 +660,14 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     message: (projectPath: string, id: number) => request<ChatMessage>(`/message?projectPath=${encodeURIComponent(projectPath)}&id=${id}`),
     snapshot: async (projectPath: string) => phoneSnapshot(await read(projectPath)),
     preview: (projectPath: string) => request<ProjectPreview | Snapshot>("/snapshot?projectPath=" + encodeURIComponent(projectPath) + "&view=chats"),
-    chatLists: (paths: string[]) =>
-      request<Record<string, ProjectPreview | { error: string }>>("/chat-lists?paths=" + encodeURIComponent(JSON.stringify(paths))).catch(unsupportedOn404),
+    /** The Chats of several Projects. With `tags`, one per path, a Project whose list still has its tag answers only `unchanged`. */
+    chatLists: (paths: string[], tags: (string | undefined)[] = []) =>
+      request<Record<string, ChatListAnswer>>(
+        CHAT_LISTS + "paths=" + encodeURIComponent(JSON.stringify(paths)),
+        undefined,
+        timeoutMs,
+        tags.some(Boolean) ? { "X-Milagre-Chat-List-Tags": tags.map((tag) => tag ?? "").join(",") } : {},
+      ).catch(unsupportedOn404),
     runs: async (projectPath: string, chats?: readonly number[]) => {
       const epoch = numberedSnapshots.get(numberedKey(url, projectPath))?.epoch;
       const reply = await request<RunsReply>(

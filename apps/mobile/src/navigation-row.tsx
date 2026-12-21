@@ -2,7 +2,7 @@ import { sameRenderValues } from "./render-values";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { SettledCount } from "./settle-flight";
 import { ChatSwipeRow } from "./chat-swipe-row";
-import { retentionOf } from "./done-retention";
+import type { DoneHours } from "./done-retention";
 import { doneCountdown } from "@milagre/shared/done";
 import { snoozeWakeLabel } from "@milagre/shared/snooze";
 import { WAKE } from "./snooze-actions";
@@ -24,7 +24,6 @@ import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";
 import { CHATS_GROUP_LABEL } from "@milagre/shared/chats-home";
 import { type MobilePendingChat } from "./session";
-import { chatsGroupNeedsAttention } from "./chats-group";
 import { useLinks } from "./use-links";
 import { Icon } from "./icons";
 import { Chip, DISABLED_OPACITY, EmptyState, IconButton, PullDown } from "./ui";
@@ -33,12 +32,11 @@ import { ChatsHomeIcon, ProjectIcon, ProjectIcons } from "./project-icon";
 import { useBesideChat } from "./split-chats";
 import { useArchiveActivity } from "./archive-progress";
 import { AttentionDot } from "./attention";
-import { projectOfKey } from "@milagre/shared/agent-runs";
 import { useTheme } from "./theme";
 import { useActivityClock, useChatRowShow } from "./chat-row-store";
 import { useChatList } from "./chat-display-setting";
 import { allComputers } from "./all-computers";
-import type { ProjectCopy } from "./all-computers-store";
+import type { RowInputs } from "./navigation-row-inputs";
 import { type Row } from "./navigation-build";
 import { useS } from "./navigation-styles";
 import { OfflineLine, ComputerTag } from "./navigation-chrome";
@@ -90,7 +88,7 @@ export type RowView = {
   archiveRequests: Set<string>;
   clientOf: (hostId: string) => Client | null;
   worktreeForLinks: (projectPath: string, worktreePath?: string) => { project_id: string; worktree_path: string } | undefined;
-  doneHours: Record<string, number>;
+  doneHours: DoneHours;
   snoozeMinutes: number;
   snoozePresets: import("@milagre/shared/snooze").SnoozePreset[];
   background: string;
@@ -98,7 +96,7 @@ export type RowView = {
   /** Search's "Include archived" filter. */
   toggleSearchArchived: () => void;
 };
-export type RowProps<Kind extends Row["kind"]> = { item: Extract<Row, { kind: Kind }>; view: RowView; copy: ProjectCopy | undefined };
+export type RowProps<Kind extends Row["kind"]> = { item: Extract<Row, { kind: Kind }>; inputs: RowInputs };
 // A Project header's cell stays above the Chat rows for good: changing the stacking during a drag re-orders native views and cancels the touch.
 export function HeaderOverCell({ item, style, children, ...rest }: { item: Row; style?: StyleProp<ViewStyle>; children?: ReactNode }) {
   return (
@@ -108,14 +106,15 @@ export function HeaderOverCell({ item, style, children, ...rest }: { item: Row; 
   );
 }
 
-export function createNavigationRowCache<Item extends { key: string }, View, Copy>() {
-  const rows = new Map<string, { item: Item; view: View; copy: Copy | undefined }>();
+export function createNavigationRowCache<Item extends { key: string }, Inputs>(sameInputs: (left: Inputs, right: Inputs) => boolean) {
+  const rows = new Map<string, { item: Item; inputs: Inputs }>();
   return {
-    pick(item: Item, view: View, copy: Copy | undefined) {
+    pick(item: Item, inputs: Inputs) {
       const previous = rows.get(item.key);
       const held = previous && sameRenderValues(previous.item, item) ? previous.item : item;
-      if (previous && held === previous.item && view === previous.view && copy === previous.copy) return previous;
-      const props = { item: held, view, copy };
+      const heldInputs = previous && sameInputs(previous.inputs, inputs) ? previous.inputs : inputs;
+      if (previous && held === previous.item && heldInputs === previous.inputs) return previous;
+      const props = { item: held, inputs: heldInputs };
       rows.set(item.key, props);
       return props;
     },
@@ -125,14 +124,14 @@ export function createNavigationRowCache<Item extends { key: string }, View, Cop
   };
 }
 
-export const NavigationRow = memo(function NavigationRow({ item, view, copy }: { item: Row; view: RowView; copy: ProjectCopy | undefined }) {
+export const NavigationRow = memo(function NavigationRow({ item, inputs }: { item: Row; inputs: RowInputs }) {
   const s = useS();
   const { colors } = useTheme();
   const {
     busy,
-    clientOf,
+    client,
     actions: { enter, startNewChat, openSetting, foldDone, foldSnoozed, load },
-  } = view;
+  } = inputs;
   if (item.kind === "section")
     return (
       <Text
@@ -150,7 +149,7 @@ export const NavigationRow = memo(function NavigationRow({ item, view, copy }: {
       </Text>
     );
   if (item.kind === "offline") return <OfflineLine hostIds={item.hostIds} />;
-  if (item.kind === "chatsGroup") return <NavigationChatsGroupRow item={item} view={view} copy={copy} />;
+  if (item.kind === "chatsGroup") return <NavigationChatsGroupRow item={item} inputs={inputs} />;
   if (item.kind === "doneHeader" || item.kind === "snoozedHeader") {
     const name = item.kind === "doneHeader" ? "Done" : "Snoozed";
     return (
@@ -176,7 +175,7 @@ export const NavigationRow = memo(function NavigationRow({ item, view, copy }: {
       </Pressable>
     );
   }
-  if (item.kind === "done" || item.kind === "snoozed") return <NavigationDoneRow item={item} view={view} copy={copy} />;
+  if (item.kind === "done" || item.kind === "snoozed") return <NavigationDoneRow item={item} inputs={inputs} />;
   if (item.kind === "start")
     return (
       <EmptyState
@@ -213,7 +212,7 @@ export const NavigationRow = memo(function NavigationRow({ item, view, copy }: {
   if (item.kind === "searchFilters")
     return (
       <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
-        <Chip label={MESSAGE_SEARCH_COPY.archived} selected={item.archived} multiple onPress={view.toggleSearchArchived} />
+        <Chip label={MESSAGE_SEARCH_COPY.archived} selected={item.archived} multiple onPress={inputs.toggleSearchArchived} />
       </View>
     );
   const offline = item.reach === "offline";
@@ -232,18 +231,14 @@ export const NavigationRow = memo(function NavigationRow({ item, view, copy }: {
           },
         ]}
       >
-        {item.members ? (
-          <ProjectIcons client={clientOf(item.hostId)} projects={item.members} />
-        ) : (
-          <ProjectIcon client={clientOf(item.hostId)} path={item.path} />
-        )}
+        {item.members ? <ProjectIcons client={client} projects={item.members} /> : <ProjectIcon client={client} path={item.path} />}
         <Text numberOfLines={1} style={[s.secondary, { flex: 1, color: colors.ink }]}>
           {item.name}
         </Text>
         {item.many && <Text style={s.detail}>{item.hostName}</Text>}
       </Pressable>
     );
-  if (item.kind === "project") return <NavigationProjectRow item={item} view={view} copy={copy} />;
+  if (item.kind === "project") return <NavigationProjectRow item={item} inputs={inputs} />;
   if (item.kind === "message") {
     const [start, end] = item.highlight;
     return (
@@ -299,18 +294,17 @@ export const NavigationRow = memo(function NavigationRow({ item, view, copy }: {
         <Text style={s.detail}>{item.message}</Text>
       </Pressable>
     );
-  return <NavigationChatRow item={item} view={view} copy={copy} />;
+  return inputs.chat ? <NavigationChatRow item={item} inputs={inputs} chat={inputs.chat} /> : null;
 });
 
-function NavigationChatsGroupRow({ item, view }: RowProps<"chatsGroup">) {
+function NavigationChatsGroupRow({ item, inputs }: RowProps<"chatsGroup">) {
   const s = useS();
   const { colors } = useTheme();
   const {
-    currentHostId,
     busy,
-    attention,
+    needsAttention,
     actions: { startWithoutProject, foldChats },
-  } = view;
+  } = inputs;
   return (
     <View style={[s.project, { opacity: item.offline ? DISABLED_OPACITY.row : 1 }]}>
       <PullDown
@@ -332,7 +326,7 @@ function NavigationChatsGroupRow({ item, view }: RowProps<"chatsGroup">) {
             </Text>
           )}
           <View style={{ flex: 1 }} />
-          {chatsGroupNeedsAttention(item.homes, currentHostId, attention.map(projectOfKey)) && <AttentionDot />}
+          {needsAttention && <AttentionDot />}
           <Icon icon={item.expanded ? ArrowDown01Icon : ArrowRight01Icon} tone="ink3" size={12} />
         </View>
       </PullDown>
@@ -346,25 +340,24 @@ function NavigationChatsGroupRow({ item, view }: RowProps<"chatsGroup">) {
   );
 }
 
-function NavigationDoneRow({ item, view, copy }: RowProps<"done" | "snoozed">) {
+function NavigationDoneRow({ item, inputs }: RowProps<"done" | "snoozed">) {
   const s = useS();
   const { colors } = useTheme();
   const now = useActivityClock(true);
   const {
-    doneHours,
+    doneable,
+    retentionHours,
+    loaded,
     background,
     actions: { enter, act },
-  } = view;
+  } = inputs;
   const offline = item.reach === "offline";
   const done = item.kind === "done";
-  const countdown = done
-    ? doneCountdown(item.chat, retentionOf(doneHours, item.hostId), now)
-    : item.chat.snoozed_until
-      ? snoozeWakeLabel(item.chat.snoozed_until, now)
-      : "";
-  const menu = done ? DONE_MENU : snoozedMenu(doneHours[item.hostId] !== undefined);
+  const countdown =
+    retentionHours !== undefined ? doneCountdown(item.chat, retentionHours, now) : item.chat.snoozed_until ? snoozeWakeLabel(item.chat.snoozed_until, now) : "";
+  const menu = done ? DONE_MENU : snoozedMenu(doneable);
   return (
-    <ChatSwipeRow done={done} snoozed={!done} unread={false} disabled={offline || !copy} background={background} onAction={(action) => act(item, action)}>
+    <ChatSwipeRow done={done} snoozed={!done} unread={false} disabled={offline || !loaded} background={background} onAction={(action) => act(item, action)}>
       <View
         style={{
           flexDirection: "row",

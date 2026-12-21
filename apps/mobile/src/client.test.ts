@@ -630,13 +630,17 @@ test("drawer previews use a separate ETag route and accept full snapshots from a
 
 test("chat lists name their Projects in one encoded route, and a Mac without the route reports it as unsupported", async () => {
   const routes: string[] = [];
+  const tags: (string | undefined)[] = [];
   const lists = { "/a b": { project: { path: "/a b" }, runs: { runs: {} }, previewOnly: true }, "/gone": { error: "Not found" } };
-  const client = createClient({ address: "http://127.0.0.1:8787", token: "token" }, async (url) => {
+  const client = createClient({ address: "http://127.0.0.1:8787", token: "token" }, async (url, init) => {
     routes.push(String(url));
+    tags.push((init!.headers as Record<string, string>)["X-Milagre-Chat-List-Tags"]);
     return new Response(JSON.stringify({ v: 1, result: lists }));
   });
   assert.deepEqual(await client.chatLists(["/a b", "/gone"]), lists);
   assert.ok(routes[0]?.endsWith("/chat-lists?paths=" + encodeURIComponent(JSON.stringify(["/a b", "/gone"]))));
+  await client.chatLists(["/a b", "/gone"], [undefined, "t1"]);
+  assert.deepEqual(tags, [undefined, ",t1"], "the tags line up with the paths");
   const older = createClient(
     { address: "http://127.0.0.1:8787", token: "token" },
     async () => new Response(JSON.stringify({ v: 1, error: { message: "Unknown endpoint" } }), { status: 404 }),

@@ -14,7 +14,7 @@ const { connect } = require("./client.cjs");
 const { createConfinement } = require("./confine.cjs");
 const { METHODS } = require("./mobile-methods.cjs");
 const { createMobileRoutes } = require("./mobile-routes.cjs");
-const { failure, forPhone, forChatList, runsForPhone, projectRuns, projectRunsForPhone } = require("./mobile-projections.cjs");
+const { failure, forPhone, forChatList, taggedChatList, runMarks, runsForPhone, projectRuns, projectRunsForPhone } = require("./mobile-projections.cjs");
 const LIVE_ORIGIN = "milagre-app://phone";
 const MAX_LIVE = 8;
 const MAX_ACTIVE = 16;
@@ -287,17 +287,17 @@ async function startMobileBridge({
     await confine?.check(owner);
     if (!validScope(owner)) throw failure(400, "Choose a valid Project or Link");
     const ownRuns = projectRuns(runs, owner);
-    const signature = JSON.stringify(ownRuns);
+    const signature = JSON.stringify(runMarks(ownRuns));
     const stamp = changes.get(owner) ?? 0;
     const kept = chatLists.get(owner);
     chatLists.delete(owner);
     if (kept && kept.stamp === stamp && kept.signature === signature && Date.now() - kept.at < CHAT_LIST_MAX_AGE) {
       chatLists.set(owner, kept);
-      return kept.result;
+      return { ...kept.result, runs: { ...kept.result.runs, seq: ownRuns.seq } };
     }
     const project = heldProjects.get(owner)?.project ?? (await readHeld(owner)).project;
     const { project: listed } = await withMessages(owner, { project }, { marks: true });
-    const result = forChatList(listed, ownRuns);
+    const result = taggedChatList(listed, ownRuns);
     chatLists.set(owner, { stamp, signature, at: Date.now(), result });
     if (chatLists.size > CHAT_LIST_CACHE) chatLists.delete(chatLists.keys().next().value);
     return result;

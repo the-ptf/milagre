@@ -1572,7 +1572,9 @@ test("chat-lists reads several Projects in one request without opening them or t
     assert.equal(result[owner].project.path, owner);
   }
   const single = (await (await request("/snapshot?projectPath=" + encodeURIComponent(project) + "&view=chats")).json()).result;
-  assert.deepEqual(result[project], single);
+  const { tag, ...listed } = result[project];
+  assert.deepEqual(listed, single);
+  assert.equal(typeof tag, "string");
   for (const owner of ["link:missing", "relative"]) assert.equal(typeof result[owner].error, "string");
   assert.deepEqual(result[unopened], { error: "Open the project before reading its snapshot." });
   assert.deepEqual(await recent(), before, "reading the lists leaves the recent Projects as they were");
@@ -1580,6 +1582,27 @@ test("chat-lists reads several Projects in one request without opening them or t
     (await request(route([project, other]), { headers: { "if-none-match": (await request(route([project, other]))).headers.get("etag") } })).status,
     304,
   );
+});
+
+test("chat-lists sends only the Projects whose list changed since the tags a phone holds", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  const other = path.join(path.dirname(project), "other");
+  await fs.mkdir(other);
+  execFileSync("git", ["init", "-b", "main", other], { stdio: "ignore" });
+  await rpc("project:open", [project]);
+  await rpc("project:open", [other]);
+  const route = "/chat-lists?paths=" + encodeURIComponent(JSON.stringify([project, other]));
+  const lists = async (tags) => (await (await request(route, tags && { headers: { "x-milagre-chat-list-tags": tags.join(",") } })).json()).result;
+  const held = await lists();
+  const unchanged = { unchanged: true, seq: held[project].runs.seq };
+  assert.deepEqual(await lists([held[project].tag, held[other].tag]), { [project]: unchanged, [other]: unchanged });
+  assert.deepEqual(await lists(["", held[other].tag]), { [project]: held[project], [other]: unchanged }, "a Project the phone holds no tag for is sent");
+  const chat = Object.values(held[project].project.state.sessions)[0];
+  await rpc("chat:patch", [project, chat.id, { title: "Renamed" }]);
+  const next = await lists([held[project].tag, held[other].tag]);
+  assert.equal(next[project].project.state.sessions[chat.id].title, "Renamed");
+  assert.notEqual(next[project].tag, held[project].tag);
+  assert.deepEqual(next[other], unchanged);
 });
 
 test("chat-lists refuses more than 20 Projects, and a list that is not a JSON list of paths", async (t) => {

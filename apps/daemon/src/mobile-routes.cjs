@@ -274,11 +274,13 @@ function createMobileRoutes({
       if (paths.length > MAX_CHAT_LISTS) throw failure(400, `Choose at most ${MAX_CHAT_LISTS} Projects`);
       const runs = runsFor(req, await hostRuns.read());
       const projects = [...new Set(paths)];
+      const heldTags = (req.headers["x-milagre-chat-list-tags"] ?? "").split(",");
       const result = {};
       const read = async (projectPath) => {
         try {
           if (isLinkScopeKey(projectPath)) throw failure(400, "Chats of a Link are not listed here");
-          result[projectPath] = await chatListOf(projectPath, runs);
+          const list = await chatListOf(projectPath, runs);
+          result[projectPath] = heldTags[paths.indexOf(projectPath)] === list.tag ? { unchanged: true, seq: list.runs.seq } : list;
         } catch (error) {
           result[projectPath] = { error: error.message };
         }

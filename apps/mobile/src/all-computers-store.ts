@@ -1,5 +1,6 @@
 import { awayClock } from "./away-clock.ts";
 import type { ChatsHome } from "@milagre/shared/chats-home";
+import { reconcileState } from "@milagre/shared/reconcile";
 import type { Client, OpenProject, ProjectPreview, RecentProject, Snapshot } from "./client";
 import type { ComputerChatList } from "./computer-chat-disk";
 import type { SavedHost } from "./hosts-store";
@@ -99,6 +100,39 @@ type Entry = {
   view: HostView;
 };
 
+/** The computer counts every run change in `seq`, so a Chat replying in one Project moves the count of all of them. */
+function heldCopy(held: ProjectCopy, copy: ProjectCopy): ProjectCopy {
+  const { seq } = copy.runs;
+  if (held === copy || seq === undefined || held.runs.seq === undefined) return reconcileState(held, copy);
+  const next = reconcileState(held, { ...copy, runs: { ...copy.runs, seq: held.runs.seq } });
+  next.runs.seq = seq;
+  return next;
+}
+
+function heldCopies(previous: HostView["copies"], next: Entry["copies"]) {
+  if (next === previous) return next;
+  const copies = new Map(next);
+  for (const [path, copy] of copies) {
+    const held = previous.get(path);
+    if (held) copies.set(path, heldCopy(held, copy));
+  }
+  const same = copies.size === previous.size && [...copies].every(([path, copy]) => previous.get(path) === copy);
+  return same ? (previous as Entry["copies"]) : copies;
+}
+
+/** The Chats of several Projects. One whose list the phone already holds comes back as that copy, at the answer's run count. */
+async function readChatLists(client: StoreClient, paths: string[], copies: Entry["copies"]) {
+  const held = paths.map((path) => copies.get(path) as ProjectPreview | undefined);
+  const tags = held.map((copy) => copy?.tag);
+  const answer = await client.chatLists(paths, tags);
+  return paths.map((path, index) => {
+    const found = answer[path];
+    if (!found || !("unchanged" in found)) return found;
+    const copy = held[index]!;
+    return { ...copy, runs: { ...copy.runs, seq: found.seq } };
+  });
+}
+
 export function createAllComputersStore(deps: StoreDeps) {
   const entries = new Map<string, Entry>();
   const limiters = new Map<string, ReturnType<typeof createLimiter>>();
@@ -137,17 +171,7 @@ export function createAllComputersStore(deps: StoreDeps) {
   function publish(entry?: Entry, fromDisk = false) {
     if (entry) {
       const previous = entry.view;
-      if (entry.copies !== previous.copies) {
-        const copies = new Map(entry.copies);
-        for (const [path, copy] of copies) {
-          const held = previous.copies.get(path);
-          if (held && (held === copy || JSON.stringify(held) === JSON.stringify(copy))) copies.set(path, held);
-        }
-        entry.copies =
-          copies.size === previous.copies.size && [...copies].every(([path, copy]) => previous.copies.get(path) === copy)
-            ? (previous.copies as Map<string, ProjectCopy>)
-            : copies;
-      }
+      entry.copies = heldCopies(previous.copies, entry.copies);
       if (entry.projects !== previous.projects && JSON.stringify(entry.projects) === JSON.stringify(previous.projects)) entry.projects = previous.projects;
       const sameErrors = entry.errors.size === previous.errors.size && [...entry.errors].every(([path, error]) => previous.errors.get(path) === error);
       if (sameErrors) entry.errors = previous.errors as Map<string, string>;
@@ -330,10 +354,10 @@ export function createAllComputersStore(deps: StoreDeps) {
         const single = paths.filter((path) => isLink(path) || entry.noBatch || !client.chatLists);
         const batched = paths.filter((path) => !single.includes(path));
         const readBatch = async (chunk: string[], mayOpen: boolean): Promise<void> => {
-          const answer = await tracked(1, () => client.chatLists(chunk));
+          const lists = await tracked(1, () => readChatLists(client, chunk, entry.copies));
           const unopened: string[] = [];
-          for (const path of chunk) {
-            const found = answer[path];
+          for (const [index, path] of chunk.entries()) {
+            const found = lists[index];
             if (found && !("error" in found)) accept(path, found);
             else if (!found || LINK_ERROR.test(found.error)) single.push(path);
             else if (OPEN_FIRST.test(found.error) && mayOpen && !entry.canonical.has(path)) unopened.push(path);

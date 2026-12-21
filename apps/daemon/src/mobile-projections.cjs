@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { chatInProject } = require("@milagre/shared/agent-runs");
 const { reconcileState } = require("@milagre/shared/reconcile");
 const { pullRequestRefs } = require("@milagre/shared/chats");
@@ -87,6 +88,22 @@ function forNewWorktree(project, worktreeId) {
   const sessions = Object.fromEntries(Object.entries(state.sessions ?? {}).filter(([, session]) => session.worktree_id === worktreeId));
   return { ...project, state: { ...state, worktrees: worktree ? { [worktreeId]: worktree } : {}, sessions, messages: [] } };
 }
+function runMarks(runs) {
+  return Object.fromEntries(
+    Object.entries(runs.runs || {}).map(([key, run]) => [
+      key,
+      {
+        model: run.model,
+        startedAt: run.startedAt,
+        approvals: run.approvals,
+        questions: run.questions,
+        answered: {},
+        text: "",
+        steps: [],
+      },
+    ]),
+  );
+}
 function forChatList(project, runs) {
   const byChat = new Map();
   for (const message of project.state.messages) {
@@ -110,25 +127,20 @@ function forChatList(project, runs) {
   const messages = project.state.messages
     .filter((message) => message.clientMessageId || boundaries.has(message))
     .map(({ id, session_id, role, outcome, clientMessageId }) => ({ id, session_id, role, outcome, clientMessageId, body: "", context: null }));
-  const marks = Object.fromEntries(
-    Object.entries(runs.runs || {}).map(([key, run]) => [
-      key,
-      {
-        model: run.model,
-        startedAt: run.startedAt,
-        approvals: run.approvals,
-        questions: run.questions,
-        answered: {},
-        text: "",
-        steps: [],
-      },
-    ]),
-  );
   return {
     previewOnly: true,
     project: { ...project, pullRequestRefs: projectPullRequestRefs(project), state: { ...project.state, sessions, messages, tasks: {} } },
-    runs: { ...runs, runs: marks },
+    runs: { ...runs, runs: runMarks(runs) },
   };
+}
+
+/** The tag names the list's content without the run count, which moves with every Project's turns. */
+function taggedChatList(project, runs) {
+  const list = forChatList(project, runs);
+  const tag = createHash("sha1")
+    .update(JSON.stringify([list.project, list.runs.runs]))
+    .digest("base64url");
+  return { ...list, tag };
 }
 
 const LIVE_STEPS = 3;
@@ -188,6 +200,7 @@ function requestedRunChats(params) {
   return [...new Set(chats)].sort((a, b) => a - b);
 }
 module.exports = {
+  runMarks,
   failure,
   forPhone,
   phoneMessage,
@@ -195,6 +208,7 @@ module.exports = {
   withoutMessages,
   forNewWorktree,
   forChatList,
+  taggedChatList,
   runsForPhone,
   projectRuns,
   projectRunsForPhone,

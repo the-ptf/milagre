@@ -5771,7 +5771,10 @@ function navigationHost(
     "@milagre/shared/chats": chats,
     "./chat-swipe-row": { ChatSwipeRow: "ChatSwipeRow" },
     // Every Mac keeps Done unless a test plays an older one (globalThis.olderMac): it answers no retention.
-    "./done-retention": { useDoneRetention: () => (globalThis.olderMac ? {} : new Proxy({}, { get: () => 24 })), retentionOf: () => 24 },
+    "./done-retention": {
+      ...require("../apps/mobile/src/done-retention.ts"),
+      useDoneRetention: () => new Proxy({}, { get: () => (globalThis.olderMac ? null : 24) }),
+    },
     "@milagre/shared/done": require("@milagre/shared/done"),
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./chat-list-filter": load("chat-list-filter.ts", { "@milagre/shared/chats": chats }),
@@ -7403,8 +7406,10 @@ test("a Chat beside of another Project waits for it in its own pane, and never o
   assert.equal(host.router.closed, 1, "Close ends the pair while it waits");
 });
 
-function pullDownHost(react = { forwardRef: (fn) => fn }) {
+function pullDownHost(react = { ...hookHost({ effects: true }), forwardRef: (fn) => fn }) {
   const sheets = [];
+  const drawnInPlace = (type) => typeof type === "function" && ["NativeMenuBody", "NativeMenuSection"].includes(type.name);
+  const draw = (type, props, key) => (drawnInPlace(type) ? type(props) : jsx(type, props, key));
   const modifiers = new Proxy(
     {},
     {
@@ -7413,10 +7418,7 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
   );
   const { PullDown, PageScroll } = load("ui.tsx", {
     react,
-    "react/jsx-runtime": {
-      jsx: (type, props, key) => (typeof type === "function" && type.name === "NativeMenuSection" ? type(props) : jsx(type, props, key)),
-      jsxs: (type, props, key) => (typeof type === "function" && type.name === "NativeMenuSection" ? type(props) : jsx(type, props, key)),
-    },
+    "react/jsx-runtime": { jsx: draw, jsxs: draw },
     "react-native": {
       Platform: { OS: "ios" },
       Keyboard: { dismiss() {} },
@@ -7588,6 +7590,25 @@ test("header switchers keep the shared native overlay without hosting React view
   t.mock.timers.tick(250);
   assert.deepEqual(selected, ["other"]);
   assert.equal(sheets.length, 0);
+});
+
+test("an open row's menu keeps its native rows while the row redraws, and still runs the latest pick", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = { ...hookHost({ effects: true }), forwardRef: (fn) => fn };
+  const { PullDown } = pullDownHost(react);
+  const picked = [];
+  const render = (run, title = "Rename") => {
+    react.begin();
+    const menu = PullDown({ label: "More", sections: [{ items: [{ id: "rename", title }] }], children: "Row", onSelect: (id) => picked.push(`${run} ${id}`) });
+    return find(menu, (node) => node.type === "IOSButton");
+  };
+  const first = render("first");
+  const again = render("second");
+  assert.equal(again, first, "equal rows are not drawn again");
+  again.props.onPress();
+  t.mock.timers.tick(250);
+  assert.deepEqual(picked, ["second rename"]);
+  assert.notEqual(render("third", "Rename Chat"), first, "a changed row is drawn");
 });
 
 test("isolation uses desktop artwork inside SwiftUI labels and preserves delayed selection", async (t) => {
@@ -7911,6 +7932,75 @@ test("Chat swipe directions reveal Snooze and Done or mark read status once and 
   row.props.onSwipeableOpen("right");
   await settle();
   assert.deepEqual(calls.at(-1), "read", "a right swipe still commits on release");
+});
+
+test("opening another Chat changes only the two rows it moves between, and a computer answering changes none", () => {
+  const { rowInputs, sameRowInputs } = load("navigation-row-inputs.ts", {
+    react: hookHost(),
+    "@milagre/shared/agent-runs": { projectOfKey: (key) => key.slice(0, key.lastIndexOf("#")) },
+    "./chats-group": require("../apps/mobile/src/chats-group.ts"),
+    "./done-retention": require("../apps/mobile/src/done-retention.ts"),
+    "./split-chats": require("../apps/mobile/src/split-chats.ts"),
+  });
+  const actions = {};
+  const client = {};
+  const view = {
+    actions,
+    clientOf: () => client,
+    currentHostId: "mac",
+    currentPath: "/p",
+    activeChatId: 1,
+    archivingChats: new Set(),
+    archiveRequests: new Set(),
+    attention: [],
+    doneHours: {},
+    links: { available: false },
+    wide: false,
+  };
+  const copy = { project: { path: "/p", state: { worktrees: { 1: { path: "/p", name: "main", diff: {} } } } } };
+  const row = (id) => ({ kind: "chat", key: String(id), hostId: "mac", path: "/p", reach: "online", chat: { id, worktree_id: 1 } });
+  const changed = (next, nextCopy = copy) =>
+    [1, 2, 3].filter((id) => !sameRowInputs(rowInputs(row(id), view, copy), rowInputs(row(id), { ...view, ...next }, nextCopy)));
+  assert.deepEqual(changed({ activeChatId: 2 }), [1, 2]);
+  assert.deepEqual(changed({ attention: ["/p#9"], doneHours: { mac: 24 }, busy: true }), []);
+  assert.deepEqual(changed({}, structuredClone(copy)), [], "a list read again with the same Chats");
+  assert.deepEqual(changed({ doneHours: { mac: null } }), [1, 2, 3], "a computer too old for Done archives instead");
+});
+
+test("a Chat row mounts its native Snooze menu when a swipe starts, in the width it already had", () => {
+  const row = hookHost();
+  const menu = { ...hookHost(), useImperativeHandle: (ref, make) => (ref.current = make()) };
+  let drawing = row;
+  const { ChatSwipeRow } = load("chat-swipe-row.tsx", {
+    react: new Proxy({}, { get: (_, name) => drawing[name] }),
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable", Platform: { OS: "ios" } },
+    "react-native-gesture-handler/ReanimatedSwipeable": { default: "Swipeable" },
+    "react-native-reanimated": { ReduceMotion: { Always: "always", System: "system" } },
+    "@hugeicons/core-free-icons": {},
+    "./icons": { Icon: "Icon" },
+    "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./ui": { PullDown: "PullDown" },
+    "./snooze-setting": { useSnoozePresets: () => [[{ kind: "after", minutes: 60 }], () => {}] },
+    "./snooze-actions": require("../apps/mobile/src/snooze-actions.ts"),
+  });
+  const swipeable = ChatSwipeRow({ unread: false, background: "page", disabled: false, children: "Chat", onAction: async () => {} });
+  const snooze = swipeable.props.renderRightActions().props.children[0];
+  const drawn = () => {
+    drawing = menu;
+    menu.begin();
+    return snooze.type(snooze.props);
+  };
+  const closed = drawn();
+  assert.equal(
+    find(closed, (node) => node.type === "PullDown"),
+    undefined,
+    "a closed row holds no native menu",
+  );
+  swipeable.props.onSwipeableOpenStartDrag();
+  const open = drawn();
+  assert.ok(find(open, (node) => node.type === "PullDown"));
+  assert.equal(open.props.style.width, closed.props.style.width, "the row keeps its opening distance");
 });
 
 test("an older Mac's rows offer no Done, and their left swipe archives as before", () => {
@@ -20272,6 +20362,34 @@ test("two quick flips of one Routine on the phone keep the second value until it
   assert.equal(flipItem(row()).title, "Pause", "the first write's end doesn't drop the second flip");
   host.updates[1].resolve();
   await host.settle();
+});
+
+test("the Routines tab shows from launch, before its computer answers", () => {
+  const react = hookHost();
+  const { useRoutinesAvailable } = load("use-routines.ts", {
+    react,
+    "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "expo-router": { useFocusEffect() {} },
+  });
+  react.begin();
+  assert.equal(useRoutinesAvailable(null), true);
+  react.begin();
+  assert.equal(useRoutinesAvailable({ call: async () => new Promise(() => {}) }), true);
+});
+
+test("a tab draws nothing until its first visit, then keeps its screen", () => {
+  const react = hookHost();
+  let focused = false;
+  const { FirstVisit } = load("first-visit.tsx", { react, "react/jsx-runtime": { jsx, jsxs: jsx }, "expo-router": { useIsFocused: () => focused } });
+  const drawn = () => {
+    react.begin();
+    return FirstVisit({ children: "Settings" });
+  };
+  assert.equal(drawn(), null);
+  focused = true;
+  assert.equal(drawn(), "Settings");
+  focused = false;
+  assert.equal(drawn(), "Settings");
 });
 
 test("useRoutinesAvailable is true on a Mac with Routines, switched off or on, and false on an older Mac or a confined phone", async () => {

@@ -24,7 +24,7 @@ export function phoneOutboxTransport(client: OutboxClient, item: OutboxItem, sen
         if ((error as { code?: string }).code === "unsupported") return whole();
         throw error;
       }
-      if (!listed || "error" in listed) throw new Error(listed?.error ?? "This Project's Chats couldn't be read.");
+      if (!listed || !("project" in listed)) throw new Error((listed && "error" in listed && listed.error) || "This Project's Chats couldn't be read.");
       return listed.project.state;
     },
     receipt: (id) => client.call("chat:send-status", [item.owner, id]),
