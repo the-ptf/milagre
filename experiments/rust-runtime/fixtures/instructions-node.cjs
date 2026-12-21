@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Actual Node instruction builders over explicit synthetic bundled-skills directories.
 // The real bundled-skills.cjs source is compiled with a synthetic __dirname, so its
-// bundledWritingInstructions/bundledAgents/personaAgent and events.cjs run unchanged against
-// fixture files. No provider, credential, profile, host discovery or network is used.
+// directory and events.cjs run unchanged. No provider, credential, profile, host discovery or network is used.
 //   NODE_PATH=<checkout>/node_modules node experiments/rust-runtime/fixtures/instructions-node.cjs [--check]
 // --check writes nothing and fails if the committed JSON differs from fresh output.
 const fs = require("node:fs");
@@ -39,13 +38,9 @@ function record(file, output, pretty) {
 const root = "/tmp/milagre-instructions-oracle";
 fs.mkdirSync(root, { mode: 0o700 });
 
-function load(name, files) {
+function load(name) {
   const base = path.join(root, name);
-  for (const [file, text] of Object.entries(files)) {
-    const target = path.join(base, "bundled-skills", file);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, text);
-  }
+  fs.mkdirSync(path.join(base, "bundled-skills"), { recursive: true });
   const filename = path.join(base, "bundled-skills.cjs");
   const fake = new Module(filename, module);
   fake.filename = filename;
@@ -60,28 +55,7 @@ function load(name, files) {
   return { events, bundled: fake.exports };
 }
 
-const realTldr = fs.readFileSync(path.join(repo, "packages/core/src/bundled-skills/tldr/default.md"), "utf8");
-const realQa = path.join(repo, "packages/core/src/bundled-skills/qa-fleet");
-const realRules = fs.readFileSync(path.join(realQa, "agent.md"), "utf8");
-const realPersonas = fs
-  .readdirSync(path.join(realQa, "personas"))
-  .filter((file) => file.endsWith(".md"))
-  .map((file) => [file, fs.readFileSync(path.join(realQa, "personas", file), "utf8")]);
-const syntheticPersonas = [
-  ["a-crlf.md", "---\r\nname: qa-crlf\r\ndescription:  Windows line endings 　\r\n---\r\n\r\nCRLF body\r\n"],
-  ["b-extra.md", "---\nother: x\nname:  qa-spaced \ndescription: second\nname: ignored\n---\n﻿ Body with BOM \u0085\n"],
-  ["c-dup.md", "---\nname: qa-crlf\ndescription: replaced value\n---\nReplacement body"],
-  ["notes.txt", "not a persona"],
-];
-const bundles = [
-  { name: "real", tldr: realTldr, qa: { "agent.md": realRules, personas: realPersonas } },
-  {
-    name: "synthetic",
-    tldr: "﻿　 Synthetic rules\r\nline two \u0085\n\n",
-    qa: { "agent.md": "\r\n  Shared QA rules\r\n", personas: syntheticPersonas },
-  },
-  { name: "empty", tldr: "", qa: { "agent.md": "", personas: [] } },
-];
+const bundles = ["synthetic"];
 const hosts = [
   {},
   { name: "box", addresses: [] },
@@ -92,34 +66,21 @@ const hosts = [
 const workspaces = [undefined, "", "Workspace: synthetic \u{1F600} text"];
 
 (async () => {
-  const output = { generatedBy: "fixtures/instructions-node.cjs", node: process.version, bundles: [], personaErrors: [] };
+  const output = { generatedBy: "fixtures/instructions-node.cjs", node: process.version, bundles: [] };
   try {
-    for (const spec of bundles) {
-      const files = { "tldr/default.md": spec.tldr, "qa-fleet/agent.md": spec.qa["agent.md"] };
-      for (const [file, text] of spec.qa.personas) files[`qa-fleet/personas/${file}`] = text;
-      if (!spec.qa.personas.length) fs.mkdirSync(path.join(root, spec.name, "bundled-skills/qa-fleet/personas"), { recursive: true });
-      const { events, bundled } = load(spec.name, files);
+    for (const name of bundles) {
+      const { events, bundled } = load(name);
       const record = {
-        name: spec.name,
+        name,
         skillsDir: bundled.BUNDLED_SKILLS_DIRECTORY,
-        tldrDefault: spec.tldr,
-        writing: bundled.bundledWritingInstructions(),
         subagentPlan: events.SUBAGENT_PLAN_INSTRUCTIONS,
         subagentDesign: events.SUBAGENT_DESIGN_INSTRUCTIONS,
-        agentMd: spec.qa["agent.md"],
-        // The order readdirSync actually returned, which Rust is handed explicitly.
-        personas: fs.readdirSync(path.join(bundled.BUNDLED_SKILLS_DIRECTORY, "qa-fleet/personas")).map((file) => [
-          file,
-          fs.readFileSync(path.join(bundled.BUNDLED_SKILLS_DIRECTORY, "qa-fleet/personas", file), "utf8"),
-        ]),
-        agents: bundled.bundledAgents(),
         instructions: [],
         sessions: [],
       };
-      for (const tldrEnabled of [true, false])
-        for (const workspace of workspaces)
-          for (const sharedLink of [false, true])
-            record.instructions.push({ tldrEnabled, workspace: workspace ?? null, sharedLink, text: events.milagreInstructions(tldrEnabled, workspace, { sharedLink }) });
+      for (const workspace of workspaces)
+        for (const sharedLink of [false, true])
+          record.instructions.push({ workspace: workspace ?? null, sharedLink, text: events.milagreInstructions(workspace, { sharedLink }) });
       // The actual SessionManager composition of request workspace and host instructions.
       for (const host of hosts)
         for (const workspace of workspaces) {
@@ -133,7 +94,7 @@ const workspaces = [undefined, "", "Workspace: synthetic \u{1F600} text"];
             send: () => {},
             hostInstructions: () => hostText,
           });
-          await manager.currentEntry({ chatId: "/fixture#1", provider: "claude", cwd: "/fixture", workspaceInstructions: workspace, tldrEnabled: true });
+          await manager.currentEntry({ chatId: "/fixture#1", provider: "claude", cwd: "/fixture", workspaceInstructions: workspace });
           const composed = captured.workspaceInstructions;
           record.sessions.push({
             host,
@@ -147,20 +108,12 @@ const workspaces = [undefined, "", "Workspace: synthetic \u{1F600} text"];
     }
     // The inputs of rust-claude's recorded ordinary trace, run through today's events.cjs.
     const trace = JSON.parse(fs.readFileSync(path.join(repo, "experiments/rust-claude/tests/fixtures/conformance/claude-ordinary.json"), "utf8"));
-    const { events: ordinaryEvents } = load("ordinary", { "tldr/default.md": trace.bundle.tldrDefault });
+    const { events: ordinaryEvents } = load("ordinary");
     const ordinaryWorkspace = ordinaryEvents.hostNetworkInstructions(trace.host);
     output.ordinaryTrace = {
-      tldrDefault: trace.bundle.tldrDefault,
       host: trace.host,
-      prompts: [true, false].map((tldrEnabled) => ({ tldrEnabled, text: ordinaryEvents.milagreInstructions(tldrEnabled, ordinaryWorkspace) })),
+      text: ordinaryEvents.milagreInstructions(ordinaryWorkspace),
     };
-    const { bundled } = load("errors", { "tldr/default.md": "x" });
-    for (const text of ["no frontmatter", "---\nname: x\n---\nmissing description", "---\nname: \ndescription: d\n---\nempty name", "---\r\nname: x\r\ndescription: d\r\n---"])
-      try {
-        output.personaErrors.push({ text, value: bundled.personaAgent(text, "rules") });
-      } catch (error) {
-        output.personaErrors.push({ text, throws: error.constructor.name });
-      }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -173,9 +126,6 @@ const workspaces = [undefined, "", "Workspace: synthetic \u{1F600} text"];
   };
   for (const bundle of output.bundles) {
     for (const entry of [...bundle.instructions, ...bundle.sessions]) entry.text = intern(entry.text);
-    for (const agent of Object.values(bundle.agents)) agent.prompt = intern(agent.prompt);
-    bundle.personas = bundle.personas.map(([file, text]) => [file, intern(text)]);
-    bundle.agentMd = intern(bundle.agentMd);
   }
   output.texts = texts;
   const file = path.join(__dirname, "instructions-node.json");

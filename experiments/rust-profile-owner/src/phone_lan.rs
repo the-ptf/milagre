@@ -370,7 +370,7 @@ fn serve(shared: &Shared, mut stream: TcpStream, ip: IpAddr) {
     let mut socket = WebSocket::from_partially_read(stream, head.rest, Role::Server, Some(config));
     let origin = origin_of(shared, ip);
     if let Some(session) = hello(shared, &mut socket, origin) {
-        run(&mut socket, session);
+        run(shared, &mut socket, session);
     }
     let _ = socket.close(None);
     let _ = socket.flush();
@@ -506,7 +506,7 @@ fn hello(shared: &Shared, socket: &mut WebSocket<TcpStream>, origin: u64) -> Opt
     }
 }
 
-fn run(socket: &mut WebSocket<TcpStream>, mut session: Session) {
+fn run(shared: &Shared, socket: &mut WebSocket<TcpStream>, mut session: Session) {
     let _ = socket.get_ref().set_read_timeout(Some(PING_INTERVAL));
     let mut waiting = false;
     let mut abandoned = HashSet::new();
@@ -540,11 +540,17 @@ fn run(socket: &mut WebSocket<TcpStream>, mut session: Session) {
             Message::Close(_) => return,
             _ => continue,
         };
-        let Some(reply) = session
-            .open_encoded(&bytes)
-            .ok()
-            .and_then(|plain| answer(&plain, &mut abandoned))
-        else {
+        let Ok(plain) = session.open_encoded(&bytes) else {
+            return;
+        };
+        {
+            let mut authority = locked(&shared.authority);
+            if !shared.owned() {
+                return;
+            }
+            authority.heard(&mut session, shared.now());
+        }
+        let Some(reply) = answer(&plain, &mut abandoned) else {
             return;
         };
         if let Some(reply) = reply {

@@ -69,6 +69,7 @@ async function dial(relay, { phoneSecret, hostKey, token, name }) {
     },
     random,
     helloMs: 15_000,
+    awaitAllow: async () => "allowed",
   });
   const out = [];
   const session = {
@@ -101,6 +102,7 @@ async function dial(relay, { phoneSecret, hostKey, token, name }) {
     reply: payload,
   });
   const sealed = channel.seal({ t: "ping" });
+  channels.onFrame(session, frame(DATA, 1n, sealed));
   const open = session.conns.get(1n)?.state === "open";
   channels.dropConn(session, 1n, false);
   return { accepted: true, open, sealed: sealed[0] === 3 };

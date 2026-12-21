@@ -10,7 +10,9 @@ use std::sync::{
 use std::time::Duration;
 
 fn tools() -> Vec<McpTool> {
-    vec![McpTool { name: "read".into(), read_only: true }, McpTool { name: "write".into(), read_only: false }]
+    [("read", true), ("phase_set", false), ("delegate", false), ("write", false)]
+        .map(|(name, read_only)| McpTool { name: name.into(), read_only })
+        .to_vec()
 }
 fn request(outer: &str, body: Value) -> Value {
     json!({"request":{"id":outer,"request":{"subtype":"mcp_message","server_name":"milagre","message":body}}})
@@ -43,6 +45,8 @@ fn echo() -> Arc<dyn McpDispatch> {
             let result = if body["method"] == "tools/list" {
                 json!({"tools":[
                     {"name":"read","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
+                    {"name":"phase_set","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}},
+                    {"name":"delegate","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}},
                     {"name":"write","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}}
                 ]})
             } else {
@@ -64,7 +68,16 @@ async fn control_roundtrip_lists_authoritative_effects_and_acks_notifications() 
             request("notify", json!({"jsonrpc":"2.0","method":"notifications/initialized"})),
             json!({"expect":{"type":"control_response","fields":{"/response/response/mcp_response":{"jsonrpc":"2.0","result":{}}}}}),
             request("list", rpc(2, "tools/list")),
-            expect(2, "result/tools/0/_meta/anthropic~1alwaysLoad", json!(true)),
+            expect(
+                2,
+                "result/tools",
+                json!([
+                    {"name":"read","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
+                    {"name":"phase_set","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true}},
+                    {"name":"delegate","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/searchHint":"ask another Worktree's agent for changes"}},
+                    {"name":"write","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":false}}
+                ]),
+            ),
             request("call", rpc(3, "tools/call")),
             expect(3, "result/ok", json!(true)),
             request("response", json!({"jsonrpc":"2.0","id":4,"result":{}})),

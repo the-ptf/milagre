@@ -35,7 +35,6 @@ const files = [
   "context-settings.json",
   "project-settings.json",
   "remote-delegation.json",
-  "device-notes.json",
   "app-update.json",
   "limit-switch.json",
   "keybindings.json",
@@ -47,7 +46,6 @@ const channels = new Set([
   "done:settings",
   "context:settings",
   "linked:remote-enabled-changed",
-  "device-notes:changed",
   "app-update:auto",
   "keybindings:changed",
   "linear:enabled-changed",
@@ -145,7 +143,6 @@ const readCases = [
   ["main-sync:read", project],
   ["main-sync:default:read"],
   ["linked:remote-enabled:read"],
-  ["device-notes:read"],
   ["app-update:auto:read"],
   ["limits:auto-switch:read"],
   ["limits:resume-at-reset:read"],
@@ -186,7 +183,6 @@ function cases() {
   for (const command of [
     "main-sync:default:save",
     "linked:remote-enabled:save",
-    "device-notes:save",
     "app-update:auto:save",
     "limits:auto-switch:save",
     "limits:resume-at-reset:save",
@@ -232,7 +228,6 @@ function cases() {
     ["project:image", path.join(root, "unknown")],
     // Leave non-default values behind for the rollback/reopen check.
     ["done:settings:save", { retentionHours: 8 }],
-    ["device-notes:save", true],
     ["linear:enabled:save", true],
     ["main-sync:save", project, true],
     ["project:set-hidden", project, true],
@@ -311,7 +306,6 @@ async function main() {
         moveToStarted: false,
         extra: "keep",
       });
-      write("device-notes.json", { enabled: "true", extra: 1 });
     }
     if (scenario === "malformed") {
       for (const file of [
@@ -319,7 +313,6 @@ async function main() {
         "context-settings.json",
         "limit-switch.json",
         "linear/settings.json",
-        "device-notes.json",
         "remote-delegation.json",
         "app-update.json",
       ])

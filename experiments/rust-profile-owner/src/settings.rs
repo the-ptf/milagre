@@ -19,8 +19,6 @@ pub const METHODS: &[&str] = &[
     "done:settings:save",
     "context:settings:read",
     "context:settings:save",
-    "device-notes:read",
-    "device-notes:save",
     "linked:remote-enabled:read",
     "linked:remote-enabled:save",
     "app-update:auto:read",
@@ -345,20 +343,13 @@ fn normalized(kind: &str, raw: &Value) -> Value {
 }
 pub struct Settings {
     pub files: Files,
-    device: bool,
     remote: bool,
 }
 impl Settings {
     pub fn new(path: &Path) -> Result<Self, String> {
         let files = Files::new(path)?;
-        let device = files.missing("device-notes.json")
-            || files.value("device-notes.json")["enabled"] == true;
         let remote = files.value("remote-delegation.json")["enabled"] == true;
-        Ok(Self {
-            files,
-            device,
-            remote,
-        })
+        Ok(Self { files, remote })
     }
     /// context-settings `compactWindow`, which every turn starts with (ChatHost's `contextSettings()`).
     pub fn compact_window(&self) -> Value {
@@ -393,30 +384,19 @@ impl Settings {
             }
             return Ok((value, save.then_some(event)));
         }
-        if method.starts_with("device-notes:") || method.starts_with("linked:") {
-            let (file, event, label, current) = if method.starts_with("device-notes:") {
-                (
-                    "device-notes.json",
-                    "device-notes:changed",
-                    "Device notes",
-                    &mut self.device,
-                )
-            } else {
-                (
-                    "remote-delegation.json",
-                    "linked:remote-enabled-changed",
-                    "Delegating to other computers",
-                    &mut self.remote,
-                )
-            };
+        if method.starts_with("linked:") {
             if save {
-                let enabled = arg
-                    .as_bool()
-                    .ok_or_else(|| failed(format!("{label} enabled must be a boolean.")))?;
-                self.files.save(file, &json!({"enabled":enabled}), true)?;
-                *current = enabled;
+                let enabled = arg.as_bool().ok_or_else(|| {
+                    failed("Delegating to other computers enabled must be a boolean.")
+                })?;
+                self.files
+                    .save("remote-delegation.json", &json!({"enabled":enabled}), true)?;
+                self.remote = enabled;
             }
-            return Ok((json!({"enabled":*current}), save.then_some(event)));
+            return Ok((
+                json!({"enabled":self.remote}),
+                save.then_some("linked:remote-enabled-changed"),
+            ));
         }
         if method.starts_with("main-sync:default:") {
             let mut data = self.files.projects(save)?;
@@ -552,32 +532,19 @@ mod tests {
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
     #[test]
-    fn device_notes_are_on_without_a_file_and_off_when_it_is_unreadable() {
-        let root = tempfile::tempdir().unwrap();
-        let mut settings = Settings::new(root.path()).unwrap();
-        assert_eq!(
-            settings.call("device-notes:read", &[]).unwrap().0,
-            json!({"enabled":true})
-        );
-        std::fs::write(root.path().join("device-notes.json"), b"not json").unwrap();
-        let mut settings = Settings::new(root.path()).unwrap();
-        assert_eq!(
-            settings.call("device-notes:read", &[]).unwrap().0,
-            json!({"enabled":false})
-        );
-    }
-    #[test]
     fn failed_cached_switch_save_does_not_change_memory_or_follow_symlink() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(root.path()).unwrap();
-        let target = outside.path().join("device.json");
+        let target = outside.path().join("remote.json");
         std::fs::write(&target, b"unchanged").unwrap();
-        std::os::unix::fs::symlink(&target, root.path().join("device-notes.json")).unwrap();
-        assert!(settings.call("device-notes:save", &[json!(false)]).is_err());
+        std::os::unix::fs::symlink(&target, root.path().join("remote-delegation.json")).unwrap();
+        assert!(settings
+            .call("linked:remote-enabled:save", &[json!(true)])
+            .is_err());
         assert_eq!(
-            settings.call("device-notes:read", &[]).unwrap().0,
-            json!({"enabled":true})
+            settings.call("linked:remote-enabled:read", &[]).unwrap().0,
+            json!({"enabled":false})
         );
         assert_eq!(std::fs::read(&target).unwrap(), b"unchanged");
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);

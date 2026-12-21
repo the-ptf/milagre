@@ -32,6 +32,8 @@ use crate::protocol::{HookCallback, PermissionRequest, PermissionResult};
 use crate::text::Obj;
 
 pub const PRE_TOOL_USE_HOOK: &str = "milagre_pre_tool_use";
+/// How long the CLI waits on the PreToolUse hook (`TOOL_GATE_TIMEOUT_SECONDS`): long enough for a slow undo capture.
+const TOOL_GATE_TIMEOUT_SECONDS: u64 = 600;
 pub const SUBAGENT_START_HOOK: &str = "milagre_subagent_start";
 const CONCISE_STYLE: &str = "Concise";
 /// Concurrent access-policy evaluations a session runs on the blocking pool. Each holds a permit
@@ -1114,7 +1116,7 @@ impl Inner {
         if !options.analysis_only {
             init.hooks.push((
                 "PreToolUse".into(),
-                vec![HookMatcher { matcher: None, callback_ids: vec![PRE_TOOL_USE_HOOK.into()], timeout: None }],
+                vec![HookMatcher { matcher: None, callback_ids: vec![PRE_TOOL_USE_HOOK.into()], timeout: Some(TOOL_GATE_TIMEOUT_SECONDS) }],
             ));
         }
         let weak = Arc::downgrade(self);

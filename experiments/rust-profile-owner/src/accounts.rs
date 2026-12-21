@@ -1,7 +1,7 @@
 //! Saved provider accounts (`accounts/accounts.json`) as Node's `accounts.cjs` reads, chooses and saves them.
 //! Account identities come from an explicit probe; the owner never runs a provider CLI or reads its credentials.
 use crate::settings::{failed, Files};
-use milagre_owner_store::jsjson;
+use milagre_owner_store::{jsjson, ownership::random_uuid, tool_activity::js_trim};
 use milagre_owner_wire::RpcError;
 use milagre_registry::scopes;
 use serde_json::{json, Map, Value};
@@ -18,6 +18,7 @@ pub const PROVIDERS: &[&str] = &[
 ];
 
 const FILE: &str = "accounts/accounts.json";
+const CLEANUP_WARNING: &str = "The Account changed, but Milagre could not cancel all saved retries. Check the affected Chats before continuing.";
 
 /// Which provider CLIs are installed and what each account's sign-in check answers (`inspectAccount`'s
 /// `{ state, email, plan }` or `{ state: "error", message }`).
@@ -110,8 +111,43 @@ pub fn valid_scope(key: &str) -> Result<(), RpcError> {
         .map_err(failed)
 }
 
+fn records(value: Option<&Value>) -> Option<Map<String, Value>> {
+    match value {
+        None | Some(Value::Null) => Some(Map::new()),
+        Some(value) => value.as_object().cloned(),
+    }
+}
+
+fn valid_label(label: &Value) -> bool {
+    label
+        .as_str()
+        .is_some_and(|label| (1..=80).contains(&js_trim(label).encode_utf16().count()))
+}
+
+/// account-continuations.cjs `readCancellations`' check of one scope's targets.
+fn valid_targets(targets: &Value) -> bool {
+    let positive = |id: &Value| id.as_i64().is_some_and(|id| id > 0);
+    targets.as_array().is_some_and(|targets| {
+        !targets.is_empty()
+            && targets.iter().all(|target| {
+                let (send, source) = (target.get("sendId"), target.get("sourceMessageId"));
+                positive(&target["sessionId"])
+                    && target["provider"]
+                        .as_str()
+                        .is_some_and(|provider| PROVIDERS.contains(&provider))
+                    && send.is_none_or(Value::is_string)
+                    && source.is_none_or(|source| source.as_i64().is_some())
+                    && (jsjson::truthy(send) || jsjson::truthy(source))
+            })
+    })
+}
+
 fn parse(bytes: &[u8]) -> Option<Value> {
-    let raw = jsjson::parse_bytes(bytes).ok()?;
+    let document = jsjson::parse_bytes(bytes).ok()?;
+    let raw = document
+        .get("pendingChatCancellations")
+        .filter(|pending| !pending.is_null())
+        .unwrap_or(&document);
     let mut parsed = raw.as_object()?.clone();
     parsed.insert(
         "selected".into(),
@@ -209,6 +245,29 @@ fn parse(bytes: &[u8]) -> Option<Value> {
             }
         }
     }
+    let assignments = records(parsed.get("assignmentIds"))?;
+    for (key, ids) in &assignments {
+        valid_scope(key).ok()?;
+        for (provider, id) in ids.as_object()? {
+            if !PROVIDERS.contains(&provider.as_str()) || !account_id(id) {
+                return None;
+            }
+        }
+    }
+    let labels = records(parsed.get("labels"))?;
+    if labels
+        .iter()
+        .any(|(provider, label)| !PROVIDERS.contains(&provider.as_str()) || !valid_label(label))
+    {
+        return None;
+    }
+    let cancellations = records(parsed.get("cancellations"))?;
+    if cancellations
+        .iter()
+        .any(|(key, targets)| valid_scope(key).is_err() || !valid_targets(targets))
+    {
+        return None;
+    }
     let selected: Map<String, Value> = PROVIDERS
         .iter()
         .map(|provider| {
@@ -224,6 +283,9 @@ fn parse(bytes: &[u8]) -> Option<Value> {
         .collect();
     Some(json!({
         "scopes": scopes,
+        "assignmentIds": assignments,
+        "labels": labels,
+        "cancellations": cancellations,
         "accounts": accounts.iter().map(|a| json!({"id": a["id"], "provider": a["provider"], "label": a["label"]})).collect::<Vec<_>>(),
         "selected": selected,
     }))
@@ -244,6 +306,7 @@ impl Accounts {
             let loaded = match files.read(FILE) {
                 Err(error) if error.code == "ENOENT" => Ok(json!({
                     "scopes": {},
+                    "labels": {},
                     "accounts": [],
                     "selected": PROVIDERS.iter().map(|p| (p.to_string(), json!("default"))).collect::<Map<_, _>>(),
                 })),
@@ -263,6 +326,11 @@ impl Accounts {
             return Err(failed("Unknown account provider."));
         }
         if id == "default" {
+            if let Some(label) = saved["labels"].get(provider) {
+                return Ok(
+                    json!({"id": "default", "provider": provider, "label": label, "renamed": true}),
+                );
+            }
             let label = match provider {
                 "antigravity" => "Default account",
                 "pi" => "This computer",
@@ -411,7 +479,19 @@ impl Accounts {
                 })
             })
             .collect();
-        json!({ "scopeKey": scope, "providers": providers })
+        let warnings: Map<String, Value> = saved["cancellations"]
+            .get(scope)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|target| {
+                Some((
+                    target["provider"].as_str()?.to_owned(),
+                    json!(CLEANUP_WARNING),
+                ))
+            })
+            .collect();
+        json!({ "scopeKey": scope, "providers": providers, "cleanupWarnings": warnings })
     }
 
     /// `scope(key, refresh)`, for a key already validated against the account scopes.
@@ -436,9 +516,54 @@ impl Accounts {
         Ok(())
     }
 
+    /// `assignmentId(scope, provider)`: names the scope's latest account choice.
+    pub fn assignment_id(
+        &mut self,
+        files: &Files,
+        provider: &str,
+        scope: &str,
+    ) -> Result<Option<Value>, RpcError> {
+        Ok(self.saved(files)?["assignmentIds"]
+            .get(scope)
+            .and_then(|ids| ids.get(provider))
+            .cloned())
+    }
+
+    /// `cancellations()`: per scope, the continuations an account change still has to cancel.
+    pub fn cancellations(&mut self, files: &Files) -> Result<Vec<(String, Vec<Value>)>, RpcError> {
+        Ok(self.saved(files)?["cancellations"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(scope, targets)| {
+                (
+                    scope.clone(),
+                    targets.as_array().cloned().unwrap_or_default(),
+                )
+            })
+            .collect())
+    }
+
+    /// `acknowledgeCancellations(scope)`.
+    pub fn acknowledge(&mut self, files: &Files, scope: &str) -> Result<(), RpcError> {
+        let mut next = self.saved(files)?;
+        if let Some(cancellations) = next["cancellations"].as_object_mut() {
+            cancellations.shift_remove(scope);
+        }
+        self.persist(files, next)
+    }
+
     fn persist(&mut self, files: &Files, next: Value) -> Result<(), RpcError> {
         private_folder(&files.path("accounts"))?;
-        files.write(FILE, jsjson::to_string(&next).as_bytes(), true)?;
+        let pending = next["cancellations"]
+            .as_object()
+            .is_some_and(|pending| !pending.is_empty());
+        let document = if pending {
+            jsjson::to_string(&json!({ "pendingChatCancellations": next }))
+        } else {
+            jsjson::to_string(&next)
+        };
+        files.write(FILE, document.as_bytes(), true)?;
         self.saved = Some(Ok(next));
         Ok(())
     }
@@ -478,6 +603,17 @@ impl Accounts {
         }
         let mut next = saved.clone();
         next["scopes"] = Value::Object(scopes_map);
+        let mut assignments = saved["assignmentIds"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let mut ids = assignments
+            .get(scope)
+            .map(crate::settings::spread)
+            .unwrap_or_default();
+        ids.insert(provider.into(), json!(random_uuid()));
+        assignments.insert(scope.into(), Value::Object(ids));
+        next["assignmentIds"] = Value::Object(assignments);
         self.persist(files, next.clone())?;
         Ok(self.scope_snapshot(&next, scope))
     }

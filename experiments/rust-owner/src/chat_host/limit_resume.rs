@@ -16,6 +16,9 @@ pub struct LimitToken {
     generation: u64,
     /// The usage-limited reply a manual continuation was asked for, or the one the limited turn was recorded with.
     pub source_message_id: Option<Value>,
+    /// The scope's account assignment a continuation is scheduled under (accounts.cjs `assignmentId`): a later
+    /// assignment cancels it.
+    pub assignment_id: Option<Value>,
 }
 
 /// How a continuation was asked for: by the reset itself, or by the user on the limited reply.
@@ -214,6 +217,7 @@ impl ChatHost {
             chat: chat.to_string(),
             generation,
             source_message_id: None,
+            assignment_id: None,
         }
     }
 
@@ -357,6 +361,9 @@ impl ChatHost {
                     Some(Value::Object(stopped)) => stopped.clone(),
                     _ => Map::new(),
                 };
+                if let Some(assignment) = &token.assignment_id {
+                    pending.insert("assignmentId".into(), assignment.clone());
+                }
                 pending.insert("mode".into(), json!(mode.name()));
                 pending.insert("sendId".into(), json!(ids()));
                 pending.insert(

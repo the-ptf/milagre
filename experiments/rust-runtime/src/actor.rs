@@ -1218,26 +1218,55 @@ impl State {
         }) {
             return Err(RpcError::new("CHAT_NOT_FOUND", "Choose an existing Chat"));
         }
+        let edit = self
+            .host
+            .states
+            .current(&self.project)
+            .and_then(|state| {
+                state
+                    .sessions()
+                    .map(|sessions| patch.edit(sessions, session))
+            })
+            .ok_or_else(closed)?;
         if patch.done {
-            let chat = format!("{}#{session}", self.project.display());
-            if self
-                .routines
-                .as_mut()
-                .ok_or_else(closed)?
-                .chat_done(&chat, self.host.states.now())?
-            {
-                self.queue_event("routines:changed", json!({}))?;
+            for id in std::iter::once(&edit.chat).chain(&edit.below) {
+                let chat = format!("{}#{id}", self.project.display());
+                if self
+                    .routines
+                    .as_mut()
+                    .ok_or_else(closed)?
+                    .chat_done(&chat, self.host.states.now())?
+                {
+                    self.queue_event("routines:changed", json!({}))?;
+                }
             }
         }
         let (_, changed) = self
             .host
             .states
             .update(&self.project, Some(&[]), true, |current| {
-                let old = current.sessions()?.get(&session.to_string())?.as_object()?;
-                let next = patch.apply(old);
-                (jsjson::to_string(&Value::Object(next.clone()))
-                    != jsjson::to_string(&Value::Object(old.clone())))
-                .then(|| agent_runs::with_session(current, session, next))
+                let sessions = current.sessions()?;
+                let session_of = |id: i64| sessions.get(&id.to_string())?.as_object();
+                let chat = (edit.chat, patch.apply(&edit, session_of(edit.chat)?));
+                let below = edit
+                    .below
+                    .iter()
+                    .filter_map(|id| Some((*id, patch.apply_below(&edit, session_of(*id)?))));
+                std::iter::once(chat)
+                    .chain(below)
+                    .filter(|(id, next)| {
+                        session_of(*id).is_some_and(|old| {
+                            jsjson::to_string(&Value::Object(next.clone()))
+                                != jsjson::to_string(&Value::Object(old.clone()))
+                        })
+                    })
+                    .fold(None, |state, (id, next)| {
+                        Some(agent_runs::with_session(
+                            state.as_ref().unwrap_or(current),
+                            id,
+                            next,
+                        ))
+                    })
             })
             .map_err(convert)?;
         // Even an unchanged retry must flush the prior dirty save before success.

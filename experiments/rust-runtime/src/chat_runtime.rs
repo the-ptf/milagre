@@ -686,9 +686,19 @@ impl Bootstrap {
                 self.accounts.snapshot(),
                 &config.provider,
             )),
-            "accounts:scopes" => Ok(
-                json!([{"key":project,"name":row["name"],"kind":"project","projects":[{"id":project,"path":project,"name":row["name"]}]}]),
-            ),
+            "accounts:scopes" => {
+                let accounts = project
+                    .to_str()
+                    .ok_or_else(|| refused("Project path isn't UTF-8"))
+                    .and_then(|scope| {
+                        self.accounts
+                            .runs_on(scope)
+                            .map_err(|e| refused(e.to_string()))
+                    })?;
+                Ok(
+                    json!([{"key":project,"name":row["name"],"kind":"project","projects":[{"id":project,"path":project,"name":row["name"]}],"accounts":accounts,"cleanupWarnings":{}}]),
+                )
+            }
             "accounts:scope" => {
                 self.require_project(args.first())?;
                 self.accounts
@@ -895,11 +905,8 @@ pub fn start(args: &[String]) -> Result<RunningChat, Box<dyn std::error::Error>>
         selected_claude = Some(provider);
     } else {
         let skills = config.skills_directory.canonicalize()?;
-        let writing = fs::read_to_string(skills.join("tldr/default.md"))?;
-        let bundle = crate::instructions::Bundle::new(
-            skills.to_str().ok_or("Skills path is not UTF-8")?,
-            &writing,
-        )?;
+        let bundle =
+            crate::instructions::Bundle::new(skills.to_str().ok_or("Skills path is not UTF-8")?)?;
         let retained = data.clone();
         let provider = crate::codex_fixture::CodexFixture::configured(
             crate::configured_codex::CodexLaunchContext {
@@ -911,8 +918,7 @@ pub fn start(args: &[String]) -> Result<RunningChat, Box<dyn std::error::Error>>
                 path: config.path.clone(),
                 user_name: config.user_name.clone(),
                 model: config.model.clone(),
-                developer_instructions: bundle.milagre_instructions(true, None, false),
-                tldr_enabled: true,
+                developer_instructions: bundle.milagre_instructions(None, false),
                 lifetime: data.clone(),
                 check: Arc::new(move || retained.check().map_err(|e| e.message)),
             },
@@ -1262,6 +1268,9 @@ mod tests {
             replace(&mut expected, project.to_str().unwrap());
             if method == "canvas:snapshot" {
                 expected["states"][0]["state"] = state.clone();
+            }
+            if method == "accounts:scopes" {
+                expected[0]["accounts"]["claude"] = json!("11111111-1111-4111-8111-111111111111");
             }
             assert_eq!(
                 bootstrap.call(method, &[], state.clone()).unwrap(),

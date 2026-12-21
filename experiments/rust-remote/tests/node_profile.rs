@@ -733,6 +733,7 @@ fn connect(authority: &mut TemporaryAuthority, host: &PublicKey, token: &str, no
     let mut channel = pending.finish(session.reply().unwrap()).unwrap();
     let up = channel.seal_encoded(br#"{"t":"ping"}"#).unwrap();
     assert_eq!(session.open_encoded(&up).unwrap(), br#"{"t":"ping"}"#);
+    authority.heard(&mut session, now);
     let down = session.seal_encoded(br#"{"t":"pong"}"#).unwrap();
     assert_eq!(channel.open_encoded(&down).unwrap(), br#"{"t":"pong"}"#);
     first

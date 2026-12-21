@@ -367,6 +367,8 @@ pub struct Session {
     channel: Option<channel::Channel>,
     budget: ConnectionBudget,
     permit: Option<SessionPermit>,
+    #[cfg(unix)]
+    unproven: bool,
 }
 impl Session {
     pub fn reply(&self) -> crate::Result<&[u8]> {
@@ -934,15 +936,6 @@ impl TemporaryAuthority {
                 && self.records.get(&key) == Some(&Record::Active { kind })
                 && (!new || (p.grant == self.grant.generation && final_now < self.grant.until))
         })?;
-        #[cfg(unix)]
-        if let (RecordStore::Node(profile), false) = (&mut self.storage, new) {
-            // Node's known-device refresh (`phones.seen`), best effort as there.
-            let _ = profile.devices.seen(
-                &authorized.device.key,
-                authorized.device.name.as_deref(),
-                self.last_time as f64,
-            );
-        }
         let epoch = self
             .revocations
             .read()
@@ -963,7 +956,26 @@ impl TemporaryAuthority {
             channel: Some(authorized.channel),
             budget,
             permit: Some(permit),
+            #[cfg(unix)]
+            unproven: !new,
         })
+    }
+
+    /// Records a known device as seen once `session` opened its first message, as Node's `markProven` does: a hello
+    /// can be replayed, a message can't. Later calls do nothing.
+    #[cfg(unix)]
+    pub fn heard(&mut self, session: &mut Session, now: u64) {
+        if !std::mem::take(&mut session.unproven) {
+            return;
+        }
+        self.last_time = self.last_time.max(now);
+        if let RecordStore::Node(profile) = &mut self.storage {
+            let _ = profile.devices.seen(
+                &session.device.key,
+                session.device.name.as_deref(),
+                self.last_time as f64,
+            );
+        }
     }
 }
 

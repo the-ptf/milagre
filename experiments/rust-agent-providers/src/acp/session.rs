@@ -30,6 +30,14 @@ const STATE_UPDATES: [&str; 4] = [
     "available_commands_update",
 ];
 
+/// `typedAnswerPrompt(question, answers)`.
+fn typed_answer_prompt(question: &str, answers: &[&str]) -> String {
+    format!(
+        "You asked: \"{question}\". Instead of one of your options, the user answered:\n\n{}",
+        answers.join("\n")
+    )
+}
+
 pub(super) type RpcFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
 
 /// What a permission card answers the agent with.
@@ -42,6 +50,7 @@ pub(super) struct PermissionToken {
 /// What a question answers the agent with.
 pub(super) struct QuestionToken {
     pub id: RequestId,
+    pub question: String,
     pub choices: Vec<Value>,
 }
 
@@ -50,6 +59,15 @@ struct Queued {
     turn: TurnId,
     request: Value,
     stops: Option<u64>,
+}
+
+/// `continuation`: what follows the running prompt in the same turn once the agent answers the cancel, and the steered
+/// messages it carries.
+#[derive(Default)]
+struct Continuation {
+    blocks: Vec<Value>,
+    steered: Vec<Queued>,
+    timed: bool,
 }
 
 /// The `session/prompt` in flight and the turn it belongs to.
@@ -89,6 +107,7 @@ pub(super) struct Session {
     pub interrupt_deadline: Option<Instant>,
     pub watch: Option<StartWatch>,
     queued: VecDeque<Queued>,
+    continuation: Option<Continuation>,
     pub prompt: Option<Prompt>,
     pub exit_seen: bool,
     pub stopping: bool,
@@ -205,6 +224,7 @@ impl Session {
             interrupt_deadline: None,
             watch: None,
             queued: VecDeque::new(),
+            continuation: None,
             prompt: None,
             exit_seen: false,
             stopping: false,
@@ -267,6 +287,9 @@ impl Session {
         if self.closed {
             return self.retry.push((turn, request));
         }
+        if self.turn_active && self.driver.vendor.steers() && self.can_steer(&request) {
+            return self.steer(turn, request).await;
+        }
         let stops = if self.turn_active {
             for resolution in self.questions.dismiss_all() {
                 self.reply_question(resolution).await;
@@ -280,6 +303,72 @@ impl Session {
             request,
             stops,
         });
+    }
+
+    fn can_steer(&self, request: &Value) -> bool {
+        let compacting = request["prompt"].as_str().unwrap_or_default().trim() == "/compact"
+            || self.state.field("compactRequested") == Some(&json!(true));
+        !compacting && self.ready && !self.cancel_requested
+    }
+
+    /// `steer(request)`: ACP has no steer, so the running prompt is cancelled and the message follows as the next
+    /// prompt of the same turn. An agent that holds the cancel past the grace is stopped and the message starts a
+    /// fresh turn.
+    async fn steer(&mut self, turn: TurnId, request: Value) {
+        if let Some(mode) = request["permissionMode"]
+            .as_str()
+            .filter(|mode| !mode.is_empty())
+        {
+            for resolution in self.permissions.set_mode(mode) {
+                self.reply_permission(resolution).await;
+            }
+        }
+        let block =
+            json!({ "type": "text", "text": request["prompt"].as_str().unwrap_or_default() });
+        let steered = Queued {
+            turn,
+            request,
+            stops: Some(self.stops),
+        };
+        self.continue_with(block, Some(steered)).await;
+    }
+
+    /// `continueWith(blocks)`: only a steered message stops the agent after the grace; a typed answer has no turn to
+    /// fall back on, so it waits for the agent.
+    async fn continue_with(&mut self, block: Value, steered: Option<Queued>) {
+        let first = self.continuation.is_none();
+        let continuation = self.continuation.get_or_insert_default();
+        continuation.blocks.push(block);
+        let starts_timer = steered.is_some() && !continuation.timed;
+        continuation.timed |= starts_timer;
+        continuation.steered.extend(steered);
+        if first {
+            self.settle_open().await;
+            self.notify_cancel().await;
+        }
+        if starts_timer {
+            self.interrupt_deadline = Some(Instant::now() + self.driver.config.interrupt_grace);
+        }
+    }
+
+    /// `continueTurn()`.
+    fn continue_turn(&mut self, turn_id: &str, continuation: Continuation) {
+        self.interrupt_deadline = None;
+        let has_text = self.state.field("hasText").cloned().unwrap_or(json!(false));
+        self.state.set_field("textBreak", has_text);
+        self.send_prompt(turn_id.to_owned(), continuation.blocks);
+        for steered in continuation.steered {
+            self.sink
+                .started(steered.turn, json!({ "turnId": turn_id, "steered": true }));
+        }
+    }
+
+    async fn notify_cancel(&mut self) {
+        if let (Some(session_id), Some(rpc)) = (&self.session_id, &self.rpc) {
+            let _ = rpc
+                .notify("session/cancel", Some(json!({ "sessionId": session_id })))
+                .await;
+        }
     }
 
     async fn dequeue(&mut self, next: Queued) {
@@ -363,7 +452,12 @@ impl Session {
     async fn answer_question(&mut self, request_id: &str, answers: &Value, receipt: Receipt) {
         match self.questions.answer(request_id, answers) {
             Some(resolution) => {
-                self.reply_question(resolution).await;
+                let event = resolution.event.clone();
+                if let Some(typed) = self.reply_choice(resolution).await {
+                    self.continue_with(json!({ "type": "text", "text": typed }), None)
+                        .await;
+                }
+                self.emit(event);
                 receipt.settle_bool(true);
             }
             None => receipt.settle_bool(false),
@@ -384,24 +478,33 @@ impl Session {
     }
 
     pub(super) async fn reply_question(&mut self, resolution: Resolution<QuestionToken>) {
-        let label = (resolution.decision == "answered")
-            .then(|| {
-                resolution
-                    .answers
-                    .get("0")
-                    .and_then(|values| values[0].as_str())
-            })
+        let event = resolution.event.clone();
+        self.reply_choice(resolution).await;
+        self.emit(event);
+    }
+
+    /// Answers the agent with the option the user picked. ACP takes only one of the agent's options, so a typed answer
+    /// cancels the question and comes back as the prompt that follows it.
+    async fn reply_choice(&mut self, resolution: Resolution<QuestionToken>) -> Option<String> {
+        let given: Vec<&str> = (resolution.decision == "answered")
+            .then(|| resolution.answers.get("0"))
             .flatten()
-            .filter(|label| !label.is_empty());
-        let chosen = label.and_then(|label| {
-            resolution
-                .token
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let token = &resolution.token;
+        let picked = match given[..] {
+            [label] => token
                 .choices
                 .iter()
-                .find(|choice| str_trim(&choice["name"]) == label)
-        });
-        self.reply(&resolution.token.id, outcome(chosen)).await;
-        self.emit(resolution.event);
+                .find(|choice| str_trim(&choice["name"]) == label),
+            _ => None,
+        };
+        self.reply(&token.id, outcome(picked)).await;
+        (picked.is_none() && !given.is_empty() && self.turn_active && !self.cancel_requested)
+            .then(|| typed_answer_prompt(&token.question, &given))
     }
 
     async fn settle_open(&mut self) {
@@ -448,7 +551,9 @@ impl Session {
         if !self.turn_active && !STATE_UPDATES.contains(&kind) {
             return;
         }
-        if self.cancel_requested && kind == "agent_message_chunk" {
+        let hidden = self.cancel_requested
+            || (self.continuation.is_some() && self.is_cancel_notice(&update["content"]));
+        if hidden && kind == "agent_message_chunk" {
             return;
         }
         let update = if kind == "tool_call" || kind == "tool_call_update" {
@@ -459,6 +564,15 @@ impl Session {
         for event in map_acp_update(&update, &mut self.state, now_ms()) {
             self.emit(event);
         }
+    }
+
+    fn is_cancel_notice(&self, content: &Value) -> bool {
+        content["type"] == "text"
+            && self
+                .driver
+                .vendor
+                .cancel_notice()
+                .is_some_and(|notice| str_trim(&content["text"]) == notice)
     }
 
     async fn prompt_settled(&mut self, turn_id: String, result: Result<Value, RpcError>) {
@@ -488,6 +602,11 @@ impl Session {
     async fn prompt_ended(&mut self, turn_id: &str, result: &Value) {
         if !self.current_turn(turn_id) {
             return;
+        }
+        if !self.cancel_requested && !self.closed {
+            if let Some(continuation) = self.continuation.take() {
+                return self.continue_turn(turn_id, continuation);
+            }
         }
         let end = if self.cancel_requested {
             json!({ "type": "turn-cancelled" })
@@ -539,6 +658,9 @@ impl Session {
         }
         self.turn_active = false;
         self.interrupt_deadline = None;
+        if let Some(continuation) = self.continuation.take() {
+            self.queued.extend(continuation.steered);
+        }
         self.settle_open().await;
         let mut ending = close_thinking(&mut self.state, now_ms());
         self.state.clear_turn();
@@ -558,15 +680,8 @@ impl Session {
         }
         self.cancel_requested = true;
         self.interrupt_deadline = Some(Instant::now() + self.driver.config.interrupt_grace);
-        if let (true, Some(session_id), false, Some(rpc)) = (
-            self.ready,
-            self.session_id.clone(),
-            self.closed,
-            self.rpc.clone(),
-        ) {
-            let _ = rpc
-                .notify("session/cancel", Some(json!({ "sessionId": session_id })))
-                .await;
+        if self.ready && !self.closed {
+            self.notify_cancel().await;
         }
         self.settle_open().await;
     }

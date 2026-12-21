@@ -143,7 +143,6 @@ fn unsupported_configuration_is_refused_before_spawn() {
         ("images", json!(["x"])),
         ("fastMode", json!(1)),
         ("ultracode", json!(null)),
-        ("tldrEnabled", json!("yes")),
         ("replies", json!(["concise"])),
         ("replies", json!("verbose")),
         ("effort", json!(5)),
@@ -483,7 +482,7 @@ fn alive(pid: u32) -> bool {
 }
 
 #[test]
-fn typed_fast_ultracode_effort_and_tldr_settings_are_admitted() {
+fn typed_fast_ultracode_and_effort_settings_are_admitted() {
     let mut p = ClaudeFixture::create(Scenario::Reply).unwrap();
     let m = p.monitor();
     let mut req = request(&p);
@@ -492,7 +491,6 @@ fn typed_fast_ultracode_effort_and_tldr_settings_are_admitted() {
         ("ultracode", json!(true)),
         ("fastMode", json!(true)),
         ("replies", json!("normal")),
-        ("tldrEnabled", json!(false)),
         ("images", json!([])),
     ] {
         req[k] = v;
@@ -523,10 +521,10 @@ fn typed_fast_ultracode_effort_and_tldr_settings_are_admitted() {
     assert!(m.wait_stopped(Duration::from_secs(3)));
 }
 
-/// The three ordinary turns of the Node trace. The fake child asserts every launch option and
-/// control frame recorded from Node; this test observes generations and processes.
+/// The first launch of the Node trace. The fake child asserts every launch option and control frame
+/// recorded from Node; this test observes turns and processes.
 #[test]
-fn ordinary_turns_reuse_then_restart_on_tldr_change_with_a_late_old_exit() {
+fn ordinary_turns_reuse_one_process_and_one_native_session() {
     let trace: Value = serde_json::from_str(include_str!(
         "../../rust-claude/tests/fixtures/conformance/claude-ordinary.json"
     ))
@@ -550,6 +548,10 @@ fn ordinary_turns_reuse_then_restart_on_tldr_change_with_a_late_old_exit() {
     p.start_turn(TurnId(1), &turn(&p, 0)).unwrap();
     all.extend(collect(&mut p, |e| e.iter().any(terminal)));
     let first = m.pid("fixture").unwrap();
+    let mut wrong = turn(&p, 1);
+    wrong.0["resumeId"] = json!("another-session");
+    assert!(p.start_turn(TurnId(2), &wrong).is_err());
+    assert!(alive(first));
     p.start_turn(TurnId(2), &turn(&p, 1)).unwrap();
     all.extend(collect(&mut p, |e| e.iter().any(terminal)));
     assert_eq!(
@@ -557,88 +559,19 @@ fn ordinary_turns_reuse_then_restart_on_tldr_change_with_a_late_old_exit() {
         Some(first),
         "concise -> normal reuses the process"
     );
-    // A different resume identity cannot hijack the restart.
-    let mut wrong = turn(&p, 2);
-    wrong.0["resumeId"] = json!("another-session");
-    assert!(p.start_turn(TurnId(3), &wrong).is_err());
-    assert!(alive(first));
-    p.start_turn(TurnId(3), &turn(&p, 2)).unwrap();
-    let third = collect(&mut p, |e| {
-        e.iter().any(terminal)
-            && e.iter().any(|e| {
-                matches!(
-                    e,
-                    ProviderEvent::Exited {
-                        turn: TurnId(2),
-                        ..
-                    }
-                )
-            })
-    });
-    let second = m.pid("fixture").unwrap();
-    assert_ne!(second, first, "TLDR change starts a new process");
-    assert!(ps_command(second).contains("--resume=fixture-session"));
-    let position = |test: &dyn Fn(&ProviderEvent) -> bool| third.iter().position(test).unwrap();
-    let started = position(&|e| {
-        matches!(
-            e,
-            ProviderEvent::Started {
-                turn: TurnId(3),
-                ..
-            }
-        )
-    });
-    let completed = position(&|e| {
-        terminal(e)
-            && matches!(
-                e,
-                ProviderEvent::Agent {
-                    turn: TurnId(3),
-                    ..
-                }
-            )
-    });
-    let old_exit = position(&|e| {
-        matches!(
-            e,
-            ProviderEvent::Exited {
-                turn: TurnId(2),
-                ..
-            }
-        )
-    });
-    assert!(
-        old_exit > started,
-        "the old generation exits late: {third:?}"
-    );
-    let _ = completed;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while alive(first) {
-        assert!(
-            Instant::now() < deadline,
-            "old process {first} was not reaped"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    all.extend(third);
     for event in &all {
         match event {
-            ProviderEvent::StartFailed { .. } => panic!("{all:?}"),
+            ProviderEvent::StartFailed { .. } | ProviderEvent::Exited { .. } => panic!("{all:?}"),
             ProviderEvent::Agent {
                 event: RawJson(v), ..
-            } => {
-                assert!(
-                    v["type"] != "turn-failed" && v["type"] != "turn-cancelled",
-                    "{v}"
-                )
-            }
-            ProviderEvent::Exited { turn, .. } => {
-                assert_eq!(*turn, TurnId(2), "only the old generation exits")
-            }
+            } => assert!(
+                v["type"] != "turn-failed" && v["type"] != "turn-cancelled",
+                "{v}"
+            ),
             _ => {}
         }
     }
-    for id in 1..=3 {
+    for id in 1..=2 {
         assert_eq!(
             all.iter()
                 .filter(|e| terminal(e)
@@ -999,22 +932,7 @@ fn native_mode_failure_never_emits_an_applied_receipt() {
 }
 
 #[test]
-fn background_activity_retains_tldr_until_settled_then_restarts_and_close_cleans_up() {
-    let oracle: Value =
-        serde_json::from_str(include_str!("../fixtures/session-retention-node.json")).unwrap();
-    let case = oracle["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|case| case["name"] == "background-retention")
-        .unwrap();
-    let expected: Vec<_> = case["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|step| step["action"] == "start")
-        .map(|step| step["snapshot"]["session"].as_u64().unwrap())
-        .collect();
+fn background_activity_keeps_one_process_and_close_cleans_up() {
     let mut provider = ClaudeFixture::create(Scenario::BackgroundRetention).unwrap();
     let monitor = provider.monitor();
     let mut pids = Vec::new();
@@ -1024,7 +942,6 @@ fn background_activity_retains_tldr_until_settled_then_restarts_and_close_cleans
         req["prompt"] = json!(format!("retention {turn}"));
         req["effort"] = json!("high");
         req["replies"] = json!("normal");
-        req["tldrEnabled"] = json!(turn == 1);
         provider.start_turn(TurnId(turn), &RawJson(req)).unwrap();
         let events = collect(&mut provider, |events| {
             events.iter().any(|event| terminal(event) && matches!(event, ProviderEvent::Agent { turn: actual, .. } if actual.0 == turn))
@@ -1036,16 +953,7 @@ fn background_activity_retains_tldr_until_settled_then_restarts_and_close_cleans
         all.extend(events);
         pids.push(monitor.pid("fixture").unwrap());
     }
-    let actual: Vec<_> = pids
-        .iter()
-        .map(|pid| if *pid == pids[0] { 1 } else { 2 })
-        .collect();
-    assert_eq!(
-        actual, expected,
-        "native reuse/replacement matches actual Node SessionManager decisions"
-    );
-    assert_ne!(pids[4], pids[0]);
-    assert!(ps_command(pids[4]).contains("--resume=fixture-session"));
+    assert!(pids.iter().all(|pid| *pid == pids[0]), "{pids:?}");
     assert!(all.iter().any(|event| matches!(event, ProviderEvent::Agent { event:RawJson(v), .. } if v["type"]=="subagent-update" && v["agent"]["id"]=="foreground-child" && v["agent"]["status"]=="running")));
     provider.close_chat("fixture", TurnId(5)).unwrap();
     let closed = collect(&mut provider, |events| {
@@ -1066,14 +974,13 @@ fn background_activity_retains_tldr_until_settled_then_restarts_and_close_cleans
 }
 
 #[test]
-fn changed_tldr_during_first_pending_start_cannot_replace_the_starting_worker() {
+fn a_second_turn_during_the_first_pending_start_keeps_the_starting_worker() {
     let mut provider = ClaudeFixture::create(Scenario::HangInitialize).unwrap();
     let monitor = provider.monitor();
-    let mut req = request(&provider);
+    let req = request(&provider);
     provider
         .start_turn(TurnId(1), &RawJson(req.clone()))
         .unwrap();
-    req["tldrEnabled"] = json!(false);
     assert!(provider.start_turn(TurnId(2), &RawJson(req)).is_err());
     assert_eq!(monitor.workers(), 1);
     provider.shutdown();
@@ -1125,7 +1032,7 @@ fn typed_image_blocks_reach_native_cli_in_node_order() {
 }
 
 #[test]
-fn image_preflight_refuses_expansion_before_restarting_an_idle_session() {
+fn image_preflight_refuses_expansion_before_touching_an_idle_session() {
     use milagre_owner_store::chat_host::ImageInput;
     let mut provider = ClaudeFixture::create(Scenario::Reply).unwrap();
     let monitor = provider.monitor();
@@ -1136,7 +1043,6 @@ fn image_preflight_refuses_expansion_before_restarting_an_idle_session() {
     let pid = monitor.pid("fixture");
     let mut req = request(&provider);
     req["images"] = json!([]);
-    req["tldrEnabled"] = json!(false);
     // About 128 KiB incoming, 2 MiB expanded: below the native 64 MiB limit but above
     // this fixture's stricter 1 MiB per-frame limit.
     req["prompt"] = json!("[Image #1]".repeat(16));

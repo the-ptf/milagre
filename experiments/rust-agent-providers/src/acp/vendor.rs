@@ -154,6 +154,16 @@ impl Vendor {
         }
     }
 
+    /// `config.steer`: a message for a running turn joins it, and a question takes a typed answer.
+    pub fn steers(self) -> bool {
+        self == Vendor::Antigravity
+    }
+
+    /// `config.cancelNotice`: the reply text the agent answers a cancel with.
+    pub fn cancel_notice(self) -> Option<&'static str> {
+        (self == Vendor::Antigravity).then_some("The request was cancelled by the client.")
+    }
+
     /// `config.riskFilter`: Auto lets a command the risk classifier finds safe run.
     pub fn risk_filter(self) -> bool {
         self != Vendor::Antigravity

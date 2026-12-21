@@ -103,6 +103,13 @@ async function main() {
     });
     cases.push({ method: "accounts:list", args: [], result: accounts.snapshot() });
     cases.push({ method: "accounts:scope", args: [project], result: accounts.assign(project, "kiro", null) });
+    // rust-accounts covers these four; profile-owner/src/accounts.rs serves every provider.
+    const covered = Object.keys(status);
+    for (const { method, result } of cases) {
+      if (method === "accounts:scopes")
+        for (const scope of result) scope.accounts = Object.fromEntries(covered.map((provider) => [provider, scope.accounts[provider]]));
+      if (method === "accounts:list" || method === "accounts:scope") result.providers = result.providers.filter(({ provider }) => covered.includes(provider));
+    }
     const output =
       JSON.stringify({ seed: cases[0].result.state, registry, recent, catalog, status, cases }, null, 2)
         .replaceAll(project, "$PROJECT")

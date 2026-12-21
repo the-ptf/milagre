@@ -224,9 +224,9 @@
             "openedAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "links": [],
         "projectGroups": [],
         "worktreePositions": {},
+        "links": [],
         "states": [
           {
             "path": "$PROJECT",
@@ -286,7 +286,14 @@
               "path": "$PROJECT",
               "name": "fixture"
             }
-          ]
+          ],
+          "accounts": {
+            "claude": "default",
+            "codex": "default",
+            "antigravity": "default",
+            "kiro": "default"
+          },
+          "cleanupWarnings": {}
         }
       ]
     },

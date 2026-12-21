@@ -476,19 +476,7 @@ impl CodexFixture {
             }) {
                 return Err(refused("Codex reply preference must be concise or normal"));
             }
-            if request
-                .get("tldrEnabled")
-                .is_some_and(|v| !v.is_null() && !v.is_boolean())
-            {
-                return Err(refused("Codex TLDR selection must be boolean"));
-            }
-            if request["model"] != context.model
-                || request
-                    .get("tldrEnabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true)
-                    != context.tldr_enabled
-            {
+            if request["model"] != context.model {
                 return Err(refused(
                     "Codex model/instruction selection differs from captured launch",
                 ));
@@ -506,7 +494,6 @@ impl CodexFixture {
                 "ultracode",
                 "fastMode",
                 "replies",
-                "tldrEnabled",
                 "prompt",
                 "chatId",
                 "cwd",
@@ -538,10 +525,7 @@ impl CodexFixture {
         }) {
             return Err(refused("Unsupported or mistyped Codex permission mode"));
         }
-        for key in ["ultracode", "fastMode", "tldrEnabled"] {
-            if key == "tldrEnabled" && self.configured.is_some() {
-                continue;
-            }
+        for key in ["ultracode", "fastMode"] {
             if request.get(key).is_some_and(|v| !v.is_null() && v != false) {
                 return Err(refused(
                     "Instruction and policy assembly is not implemented by the fixture bridge",

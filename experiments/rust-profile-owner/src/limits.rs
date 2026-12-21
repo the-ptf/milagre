@@ -103,6 +103,8 @@ impl Profile {
         if !core.host.limit_token_valid(token) {
             return Ok(());
         }
+        let mut token = token.clone();
+        token.assignment_id = Self::assignment(core, project, limit.get("provider"))?;
         self.admit_chat_project(core, project)?;
         core.host
             .schedule_limit_resume(
@@ -110,7 +112,7 @@ impl Profile {
                 session,
                 LimitMode::Automatic,
                 &selected,
-                token,
+                &token,
             )
             .map_err(store)?;
         Ok(())
@@ -126,6 +128,16 @@ impl Profile {
         let core = &mut *core;
         core.accounts
             .selected(&core.settings.files, provider, project)
+    }
+
+    fn assignment(
+        core: &mut Core,
+        project: &str,
+        provider: Option<&Value>,
+    ) -> Result<Option<Value>, RpcError> {
+        let provider = provider.and_then(Value::as_str).unwrap_or_default();
+        core.accounts
+            .assignment_id(&core.settings.files, provider, project)
     }
 
     /// limit-resume.cjs `schedule`: the continuation the user asked for on a usage-limited reply.
@@ -151,6 +163,7 @@ impl Profile {
             return Ok(false);
         }
         token.source_message_id = Some(json!(source));
+        token.assignment_id = Self::assignment(core, &project, stopped.get("provider"))?;
         self.admit_chat_project(core, &project)?;
         let scheduled = core
             .host
@@ -169,6 +182,7 @@ impl Profile {
             return;
         }
         core.limits.due = now + CHECK_MS;
+        self.finish_cancellations(core);
         if core.limits.unread.is_none() {
             core.limits.unread = Some(self.limit_scopes());
         }
@@ -228,9 +242,16 @@ impl Profile {
                     .map(|(id, pending)| (path.clone(), *id, pending.clone())),
             );
         }
+        let unfinished = core
+            .accounts
+            .cancellations(&core.settings.files)
+            .unwrap_or_default();
         for (path, id, pending) in due {
             if core.closed {
                 return;
+            }
+            if unfinished.iter().any(|(scope, _)| Path::new(scope) == path) {
+                continue;
             }
             if let Err(error) = self.continue_limited(core, &path, id, &pending) {
                 eprintln!(
@@ -240,6 +261,59 @@ impl Profile {
                 );
             }
         }
+    }
+
+    /// account-continuations.cjs `retry`: the continuations an account change on Node couldn't cancel before it quit.
+    fn finish_cancellations(&self, core: &mut Core) {
+        let pending = match core.accounts.cancellations(&core.settings.files) {
+            Ok(pending) => pending,
+            Err(_) => return,
+        };
+        for (scope, targets) in pending {
+            let finished = self
+                .cancel_targets(core, &scope, &targets)
+                .and_then(|()| core.accounts.acknowledge(&core.settings.files, &scope));
+            if let Err(error) = finished {
+                eprintln!(
+                    "Milagre will retry saving canceled account continuations: {scope} {}",
+                    error.message
+                );
+            }
+        }
+    }
+
+    fn cancel_targets(
+        &self,
+        core: &mut Core,
+        scope: &str,
+        targets: &[Value],
+    ) -> Result<(), RpcError> {
+        let path = PathBuf::from(scope);
+        if !core.loaded.contains_key(&path) {
+            if !self.limit_scopes().contains(&path) {
+                return Err(failed("This Project isn't open here."));
+            }
+            self.open(core, &path)?;
+        }
+        self.admit_chat_project(core, scope)?;
+        for target in targets {
+            let state = self.state(core, &path, scope)?;
+            let Some(id) = target["sessionId"].as_i64() else {
+                continue;
+            };
+            let session = &state["sessions"][id.to_string()];
+            let (resume, turn) = (&session["limitResume"], &session["limitTurn"]);
+            let provider = resume.get("provider").or_else(|| turn.get("provider"));
+            if provider == target.get("provider")
+                && resume.get("sendId") == target.get("sendId")
+                && turn.get("sourceMessageId") == target.get("sourceMessageId")
+            {
+                core.host
+                    .cancel_limit_resume(&path, id, None)
+                    .map_err(store)?;
+            }
+        }
+        Ok(())
     }
 
     /// The scopes limit-resume.cjs reads once: the registered Projects and those open here.
@@ -285,10 +359,13 @@ impl Profile {
         if !core.host.limit_token_valid(&token) {
             return Ok(());
         }
-        if pending
-            .get("expiresAt")
-            .and_then(Value::as_f64)
-            .is_some_and(|expires| now as f64 > expires)
+        let reassigned = Self::assignment(core, &project, pending.get("provider"))?.as_ref()
+            != pending.get("assignmentId");
+        if reassigned
+            || pending
+                .get("expiresAt")
+                .and_then(Value::as_f64)
+                .is_some_and(|expires| now as f64 > expires)
         {
             core.host
                 .cancel_limit_resume(path, id, None)

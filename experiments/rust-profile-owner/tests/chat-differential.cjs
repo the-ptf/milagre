@@ -273,7 +273,7 @@ function normalize(value, key) {
   if (typeof value === "string" && TIME.test(value) && !value.startsWith("2099")) return "<time>";
   if (key === "turnId" && value != null) return "<turn>";
   if (key === "epoch" || key === "version") return "<n>";
-  if ((key === "sendId" || key === "clientMessageId") && typeof value === "string" && UUID.test(value)) return "<uuid>";
+  if (["sendId", "clientMessageId", "assignmentId"].includes(key) && typeof value === "string" && UUID.test(value)) return "<uuid>";
   return value;
 }
 

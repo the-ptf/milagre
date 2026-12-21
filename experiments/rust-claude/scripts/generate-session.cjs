@@ -116,20 +116,7 @@ async function ordinary() {
   const root = "/tmp/milagre-ordinary-oracle";
   fs.mkdirSync(root, { mode: 0o700 });
   try {
-    const bundle = {
-      tldrDefault: "﻿ Synthetic TLDR rules for the ordinary fixture.\r\n\r\nKeep it short. \n",
-      agentMd: "Shared synthetic QA rules.\r\n",
-      personas: [
-        ["qa-first.md", "---\nname: qa-first\ndescription: First synthetic persona.\n---\n\nFirst persona body.\n"],
-        ["qa-second.md", "---\r\nname: qa-second\r\ndescription: Second synthetic persona.\r\n---\r\nSecond persona body.\r\n"],
-      ],
-    };
-    const files = { "tldr/default.md": bundle.tldrDefault, "qa-fleet/agent.md": bundle.agentMd };
-    for (const [file, text] of bundle.personas) files[`qa-fleet/personas/${file}`] = text;
-    for (const [file, text] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, "bundled-skills", file)), { recursive: true });
-      fs.writeFileSync(path.join(root, "bundled-skills", file), text);
-    }
+    fs.mkdirSync(path.join(root, "bundled-skills"));
     const bundledPath = path.join(core, "bundled-skills.cjs");
     const fake = new Module(path.join(root, "bundled-skills.cjs"), module);
     fake.filename = path.join(root, "bundled-skills.cjs");
@@ -231,9 +218,9 @@ async function ordinary() {
       fastMode: false,
     };
     const turns = [
-      { prompt: "first ordinary", replies: "concise", tldrEnabled: true },
-      { prompt: "second ordinary", replies: "normal", tldrEnabled: true },
-      { prompt: "third ordinary", replies: "normal", tldrEnabled: false },
+      { prompt: "first ordinary", replies: "concise" },
+      { prompt: "second ordinary", replies: "normal" },
+      { prompt: "third ordinary", replies: "normal", accountId: "work" },
     ];
     for (const turn of turns) {
       const done = new Promise((resolve) => (ended = resolve));
@@ -310,7 +297,7 @@ async function ordinary() {
     const output = {
       generatedBy: "scripts/generate-session.cjs (ordinary)",
       node: process.version,
-      bundle: { skillsDir: fake.exports.BUNDLED_SKILLS_DIRECTORY, ...bundle },
+      bundle: { skillsDir: fake.exports.BUNDLED_SKILLS_DIRECTORY },
       host,
       request: base,
       turns,
@@ -418,7 +405,6 @@ async function modes({ OrdinarySession, SessionManager, events, host, config, bu
     ultracode: false,
     fastMode: false,
     replies: "concise",
-    tldrEnabled: true,
   };
   const turns = [
     { prompt: "full turn", permissionMode: "full", effort: "high" },
@@ -622,7 +608,6 @@ async function liveModes({ OrdinarySession, SessionManager, events, host, config
     ultracode: false,
     fastMode: false,
     replies: "concise",
-    tldrEnabled: true,
   };
   const turn = { prompt: "live mode turn", permissionMode: "ask", effort: "high" };
   try {

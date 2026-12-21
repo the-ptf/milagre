@@ -37,7 +37,16 @@ function configOptions() {
       { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: [{ value: "vibe", name: "vibe" }] },
       { id: "model", name: "Model", category: "model", type: "select", currentValue: model, options: KIRO_MODELS },
       ...(effortLevel ? [{ id: "effortLevel", name: "Effort", type: "select", currentValue: effortLevel, options: [] }] : []),
-      { id: "autopilot", name: "Autopilot", type: "select", currentValue: autopilot, options: [{ value: "on", name: "on" }, { value: "off", name: "off" }] },
+      {
+        id: "autopilot",
+        name: "Autopilot",
+        type: "select",
+        currentValue: autopilot,
+        options: [
+          { value: "on", name: "on" },
+          { value: "off", name: "off" },
+        ],
+      },
     ];
   if (vendor === "grok")
     return [
@@ -67,7 +76,14 @@ function configOptions() {
         { value: "gemini-pro-agent", name: "Gemini 3.1 Pro (High)", description: "gemini-pro-agent" },
       ],
     },
-    { id: "mode", name: "Session Mode", category: "mode", type: "select", currentValue: mode, options: ["default", "auto_edit", "yolo"].map((value) => ({ value, name: value })) },
+    {
+      id: "mode",
+      name: "Session Mode",
+      category: "mode",
+      type: "select",
+      currentValue: mode,
+      options: ["default", "auto_edit", "yolo"].map((value) => ({ value, name: value })),
+    },
   ];
 }
 
@@ -117,11 +133,30 @@ async function runPrompt(id, sessionId, prompt) {
     case "stream":
       thought(sessionId, "Pondering");
       thought(sessionId, " more");
-      update(sessionId, { sessionUpdate: "tool_call", toolCallId: "cmd-1", title: "ls", kind: "execute", status: "pending", rawInput: { CommandLine: "ls", Cwd: "/w" } });
+      update(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId: "cmd-1",
+        title: "ls",
+        kind: "execute",
+        status: "pending",
+        rawInput: { CommandLine: "ls", Cwd: "/w" },
+      });
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "cmd-1", status: "in_progress", rawInput: { command_line: "ls" } });
       update(sessionId, { sessionUpdate: "usage_update", used: 1200, size: 1048576 });
-      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "cmd-1", status: "completed", rawOutput: { exitCode: 0, combinedOutput: "a.txt\nb.txt\n" } });
-      update(sessionId, { sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read notes.txt", kind: "read", status: "in_progress", locations: [{ path: "/w/notes.txt" }] });
+      update(sessionId, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "cmd-1",
+        status: "completed",
+        rawOutput: { exitCode: 0, combinedOutput: "a.txt\nb.txt\n" },
+      });
+      update(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId: "read-1",
+        title: "Read notes.txt",
+        kind: "read",
+        status: "in_progress",
+        locations: [{ path: "/w/notes.txt" }],
+      });
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "read-1", status: "completed" });
       update(sessionId, {
         sessionUpdate: "plan",
@@ -141,13 +176,33 @@ async function runPrompt(id, sessionId, prompt) {
       return end();
     }
     case "grok-tools": {
-      const hooked = { toolCallId: "call-1", title: "Execute `git push origin main` — hook 'global/milagre:guard' asks: allow?", kind: "execute", status: "pending", rawInput: { command: "git push origin main" } };
+      const hooked = {
+        toolCallId: "call-1",
+        title: "Execute `git push origin main` — hook 'global/milagre:guard' asks: allow?",
+        kind: "execute",
+        status: "pending",
+        rawInput: { command: "git push origin main" },
+      };
       update(sessionId, { sessionUpdate: "tool_call", ...hooked });
       const first = picked(await ask({ sessionId, toolCall: hooked, options: OPTIONS }));
-      const plan = { toolCallId: "call-2", title: "use_tool", kind: "other", status: "pending", rawInput: { tool_name: "milagre__tasks_set", tool_input: { tasks: [] } }, _meta: { "x.ai/tool": { name: "use_tool" } } };
+      const plan = {
+        toolCallId: "call-2",
+        title: "use_tool",
+        kind: "other",
+        status: "pending",
+        rawInput: { tool_name: "milagre__tasks_set", tool_input: { tasks: [] } },
+        _meta: { "x.ai/tool": { name: "use_tool" } },
+      };
       update(sessionId, { sessionUpdate: "tool_call", ...plan });
       const second = picked(await ask({ sessionId, toolCall: plan, options: OPTIONS }));
-      const issue = { toolCallId: "call-3", title: "use_tool", kind: "other", status: "pending", rawInput: { tool_name: "github__create_issue", tool_input: { title: "Bug" } }, _meta: { "x.ai/tool": { name: "use_tool" } } };
+      const issue = {
+        toolCallId: "call-3",
+        title: "use_tool",
+        kind: "other",
+        status: "pending",
+        rawInput: { tool_name: "github__create_issue", tool_input: { title: "Bug" } },
+        _meta: { "x.ai/tool": { name: "use_tool" } },
+      };
       update(sessionId, { sessionUpdate: "tool_call", ...issue });
       const third = picked(await ask({ sessionId, toolCall: issue, options: OPTIONS }));
       text(sessionId, `picked:${first},${second},${third}`);
@@ -156,13 +211,28 @@ async function runPrompt(id, sessionId, prompt) {
     case "kiro-tools": {
       const edit = { type: "diff", path: `${process.cwd()}/notes.txt`, oldText: null, newText: "hello\n" };
       const results = [];
-      update(sessionId, { sessionUpdate: "tool_call", toolCallId: "edit-1", title: "Edit notes.txt", kind: "edit", status: "pending", content: [edit], locations: [{ path: edit.path }] });
+      update(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId: "edit-1",
+        title: "Edit notes.txt",
+        kind: "edit",
+        status: "pending",
+        content: [edit],
+        locations: [{ path: edit.path }],
+      });
       results.push(picked(await ask({ sessionId, toolCall: { toolCallId: "edit-1", title: "Edit notes.txt" }, options: OPTIONS })));
       for (const [toolCallId, command] of [
         ["run-1", "git status --short"],
         ["run-2", "git push origin main"],
       ]) {
-        update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Run Command", kind: "execute", status: "pending", rawInput: { command, cwd: process.cwd() } });
+        update(sessionId, {
+          sessionUpdate: "tool_call",
+          toolCallId,
+          title: "Run Command",
+          kind: "execute",
+          status: "pending",
+          rawInput: { command, cwd: process.cwd() },
+        });
         results.push(picked(await ask({ sessionId, toolCall: { toolCallId, title: command }, options: OPTIONS })));
       }
       text(sessionId, `picked:${results.join(",")}`);
@@ -180,6 +250,29 @@ async function runPrompt(id, sessionId, prompt) {
       text(sessionId, `picked:${picked(result)}`);
       return end();
     }
+    case "typed-answer": {
+      if (prompts > 1) {
+        text(sessionId, JSON.stringify({ prompt }));
+        return end();
+      }
+      text(sessionId, "Choosing");
+      promptWaiter = { id, sessionId };
+      await ask({
+        sessionId,
+        toolCall: { toolCallId: "interaction_7", title: "Which color?", kind: "other", status: "pending" },
+        options: [{ optionId: "red", name: "Red", kind: "allow_once" }],
+      });
+      return undefined;
+    }
+    case "steer":
+      if (prompts > 1) {
+        text(sessionId, JSON.stringify({ prompt }));
+        return end();
+      }
+      thought(sessionId, "Thinking it over");
+      text(sessionId, "Working");
+      promptWaiter = { id, sessionId };
+      return undefined;
     case "slow":
     case "stubborn":
       thought(sessionId, "Thinking it over");
@@ -190,7 +283,10 @@ async function runPrompt(id, sessionId, prompt) {
       text(sessionId, "Starting");
       return crash();
     case "usage-limit":
-      return send({ id, error: { code: -32603, message: "You have reached your monthly limit. (Request ID: abc-123)", data: { errorType: "UsageLimitReachedError" } } });
+      return send({
+        id,
+        error: { code: -32603, message: "You have reached your monthly limit. (Request ID: abc-123)", data: { errorType: "UsageLimitReachedError" } },
+      });
     case "prompt-login":
       return send({ id, error: { code: -32000, message: "Authentication required" } });
     case "prompt-error":
@@ -265,7 +361,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "session/prompt":
       return void runPrompt(id, params.sessionId, params.prompt);
     case "session/cancel":
-      if (scenario === "slow" && promptWaiter) {
+      if (["steer", "typed-answer"].includes(scenario) && promptWaiter) {
+        text(promptWaiter.sessionId, "The request was cancelled by the client.");
+        text(promptWaiter.sessionId, " Stopping there.");
+      }
+      if (["slow", "steer", "typed-answer"].includes(scenario) && promptWaiter) {
         send({ id: promptWaiter.id, result: { stopReason: "cancelled" } });
         promptWaiter = null;
       }

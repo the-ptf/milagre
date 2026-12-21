@@ -164,7 +164,6 @@ fn refusal_precedes_spawn_and_approval_answer_settles_after_native_write() {
         ("role", json!("babysit")),
         ("permissionMode", json!("full")),
         ("images", json!(["x"])),
-        ("tldrEnabled", json!(true)),
         ("linked_tools", json!({})),
     ] {
         let mut req = request(&p, "chat");

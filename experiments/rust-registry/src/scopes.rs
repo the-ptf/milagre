@@ -106,17 +106,6 @@ pub fn chat_key(scope: &Value, id: &Value) -> Result<String> {
     }
     Ok(format!("{}#{}", scope_key(scope)?, number as u64))
 }
-pub fn scope_from_chat(key: &Value) -> Result<Value> {
-    let key = key.as_str().ok_or("Invalid Chat key.")?;
-    let (owner, id) = key.rsplit_once('#').ok_or("Invalid Chat key.")?;
-    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
-        return Err("Invalid Chat key.".into());
-    }
-    let scope = scope_from_key(&json!(owner));
-    scope_key(&scope)?;
-    Ok(scope)
-}
-
 fn js_string(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),

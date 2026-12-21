@@ -249,6 +249,21 @@ impl Accounts {
         }
         Ok(json!({"scopeKey":scope,"providers":providers}))
     }
+    /// The account id each provider runs on in `scope` (accounts-wiring.cjs `runsOn`).
+    pub fn runs_on(&self, scope: &str) -> Result<Value> {
+        let snapshot = self.scope_snapshot(scope)?;
+        let providers = snapshot["providers"].as_array().into_iter().flatten();
+        Ok(Value::Object(
+            providers
+                .filter_map(|row| {
+                    Some((
+                        row["provider"].as_str()?.to_owned(),
+                        row["effectiveId"].clone(),
+                    ))
+                })
+                .collect(),
+        ))
+    }
     pub fn environment_plan(
         &self,
         provider: &str,

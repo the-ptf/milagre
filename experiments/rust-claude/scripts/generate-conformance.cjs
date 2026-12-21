@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, "../../..");
 const agents = path.join(root, "packages/core/src/agents");
 const permissions = require(path.join(agents, "permissions.cjs"));
 const questions = require(path.join(agents, "questions.cjs"));
+const toolLoading = require(path.join(agents, "tool-loading.cjs"));
 
 const plain = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
 
@@ -164,6 +165,7 @@ const out = {
   questionCards,
   questionResults,
   settleCases,
+  toolLoading: { alwaysLoaded: toolLoading.ALWAYS_LOADED.map((entry) => entry.tool), searchHints: toolLoading.SEARCH_HINTS },
 };
 const file = path.join(__dirname, "../tests/fixtures/conformance/claude-contract.json");
 fs.writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);

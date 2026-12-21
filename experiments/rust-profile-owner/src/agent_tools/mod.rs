@@ -4,6 +4,7 @@
 use super::lifecycle::{chat_parts, retire_gate};
 use super::*;
 use milagre_owner_store::agent_runs::{project_of_key, session_of_key, with_session};
+use milagre_owner_store::tool_results::fit_tool_result;
 use milagre_owner_wire::Publication;
 use std::sync::OnceLock;
 
@@ -64,6 +65,40 @@ fn picked(source: &Value, fields: &[&str]) -> Map<String, Value> {
         }
     }
     out
+}
+
+fn count_of(input: &Value, key: &str, fallback: usize) -> usize {
+    input[key]
+        .as_f64()
+        .map_or(fallback, |count| count.max(0.0) as usize)
+}
+
+/// Items by id, highest first.
+fn newest<'a>(
+    items: impl Iterator<Item = &'a Value>,
+    show: impl Fn(&Value) -> Map<String, Value>,
+) -> Vec<Value> {
+    let mut items: Vec<&Value> = items.collect();
+    let id = |item: &Value| item["id"].as_f64().unwrap_or_default();
+    items.sort_by(|a, b| id(b).total_cmp(&id(a)));
+    items
+        .into_iter()
+        .map(|item| Value::Object(show(item)))
+        .collect()
+}
+
+/// local-mcp-tools.cjs newestChats and newestWorktrees: one page, with a count of what follows it.
+fn page(key: &str, all: Vec<Value>, offset: usize, limit: usize) -> Value {
+    let rest = all.len().saturating_sub(offset.saturating_add(limit));
+    let mut out = Map::new();
+    out.insert(
+        key.into(),
+        Value::Array(all.into_iter().skip(offset).take(limit).collect()),
+    );
+    if rest > 0 {
+        out.insert("more".into(), json!(rest));
+    }
+    Value::Object(out)
 }
 
 #[path = "approvals.rs"]
@@ -141,6 +176,7 @@ impl Profile {
             Err(ToolError::Failed(text)) => (text, true),
             Err(ToolError::Waits) => (String::new(), true),
         };
+        let text = fit_tool_result(name, text);
         Ok(json!({"text": text, "images": [], "isError": error}))
     }
 
@@ -234,7 +270,7 @@ impl Profile {
             }
             "tasks_set" | "task_update" | "phase_set" => {
                 let now = now_ms();
-                self.update_plan(core, chat, publication, |plan| match name {
+                let plan = self.update_plan(core, chat, publication, |plan| match name {
                     "tasks_set" => crate::chat_plan::set_tasks(
                         plan,
                         input["tasks"].as_array().map_or(&[], Vec::as_slice),
@@ -246,6 +282,17 @@ impl Profile {
                         input["phase"].as_str().unwrap_or_default(),
                         now,
                     )),
+                })?;
+                Ok(match name {
+                    "tasks_set" => crate::chat_plan::format_plan(Some(&plan)),
+                    "task_update" => crate::chat_plan::format_task(
+                        Some(&plan),
+                        input["id"].as_str().unwrap_or_default(),
+                    ),
+                    _ => format!(
+                        "Phase: {}",
+                        crate::chat_plan::current_phase(Some(&plan)).unwrap_or("null")
+                    ),
                 })
             }
             "project_list" => {
@@ -269,13 +316,14 @@ impl Profile {
                 let state = self.tool_project(core, project, publication)?;
                 let empty = Map::new();
                 let worktrees = state["worktrees"].as_object().unwrap_or(&empty);
-                text(Value::Array(
-                    jsjson::js_entries(worktrees)
-                        .into_iter()
-                        .map(|(_, worktree)| {
-                            Value::Object(picked(worktree, &["id", "name", "path", "base"]))
-                        })
-                        .collect(),
+                let all = newest(worktrees.values(), |worktree| {
+                    picked(worktree, &["id", "name", "path", "base"])
+                });
+                text(page(
+                    "worktrees",
+                    all,
+                    count_of(input, "offset", 0),
+                    count_of(input, "limit", 50),
                 ))
             }
             "chat_list" => {
@@ -284,23 +332,20 @@ impl Profile {
                 let sessions = state["sessions"].as_object().unwrap_or(&empty);
                 let runs = core.host.runs();
                 let wanted = present(input.get("worktreeId"));
-                text(Value::Array(
-                    jsjson::js_entries(sessions)
-                        .into_iter()
-                        .filter(|(_, session)| {
-                            wanted.is_none_or(|wanted| {
-                                session
-                                    .get("worktree_id")
-                                    .is_some_and(|id| jsjson::strict_equals(id, wanted))
-                            })
-                        })
-                        .map(|(_, session)| {
-                            let key =
-                                format!("{project}#{}", jsjson::property_key(session.get("id")));
-                            Value::Object(progress(&key, session, runs.get(&key)))
-                        })
-                        .collect(),
-                ))
+                let archived = input["archived"].as_bool().unwrap_or(false);
+                let shown = sessions.values().filter(|session| {
+                    let here = wanted.is_none_or(|wanted| {
+                        session
+                            .get("worktree_id")
+                            .is_some_and(|id| jsjson::strict_equals(id, wanted))
+                    });
+                    here && (archived || !jsjson::truthy(session.get("archived")))
+                });
+                let all = newest(shown, |session| {
+                    let key = format!("{project}#{}", jsjson::property_key(session.get("id")));
+                    progress(&key, session, runs.get(&key))
+                });
+                text(page("chats", all, 0, count_of(input, "limit", 50)))
             }
             "chat_read" => {
                 let (_, target, session) = self.tool_chat(core, input, publication)?;

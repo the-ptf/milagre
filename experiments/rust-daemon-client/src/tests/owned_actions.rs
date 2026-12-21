@@ -37,7 +37,7 @@ fn owned_actions_preserve_all_wire_shapes_and_selected_model() {
         let new = peer.request("chat:send");
         assert_eq!(
             new["args"],
-            json!([{"projectPath":PROJECT,"worktreeId":1,"provider":"claude","model":"selected-model","body":"new text","clientMessageId":"send-1","permissionMode":"ask","replies":"concise","tldrEnabled":true,"ultracode":false,"fastMode":false}])
+            json!([{"projectPath":PROJECT,"worktreeId":1,"provider":"claude","model":"selected-model","body":"new text","clientMessageId":"send-1","permissionMode":"ask","replies":"concise","ultracode":false,"fastMode":false}])
         );
         peer.reply(&new, json!({"sessionId":1}));
         let queued = peer.request("chat:send");

@@ -43,18 +43,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let retention_chat = format!("{}#1", actor["project"].as_str().unwrap_or_default());
     let mut retention_pid = None;
     let mut retention_stopped = false;
-    let mut retention_launches = 0;
     while !server.is_stopped() {
         if matches!(scenario, Scenario::BackgroundRetention) {
             if let Some(pid) = monitor.pid(&retention_chat) {
                 if retention_pid != Some(pid) {
                     retention_pid = Some(pid);
-                    retention_launches += 1;
                     println!("{}", json!({"retentionPid":pid}));
                     io::stdout().flush()?;
                 }
             }
-            if retention_launches == 2 && monitor.workers() == 0 && !retention_stopped {
+            if retention_pid.is_some() && monitor.workers() == 0 && !retention_stopped {
                 retention_stopped = true;
                 println!("{}", json!({"retentionStopped":true}));
                 io::stdout().flush()?;

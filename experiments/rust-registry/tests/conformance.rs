@@ -106,7 +106,6 @@ async fn actual_node_registry_identity_links_and_scope_conformance_without_write
             "computer" => Ok(json!(scopes::computer_of_key(&a["key"]))),
             "unqualify" => Ok(scopes::unqualify(&a["key"])),
             "qualify" => scopes::qualify(&a["computer"], &a["key"]),
-            "scopeFromChat" => scopes::scope_from_chat(&a["key"]),
             "chatKey" => scopes::chat_key(&a["scope"], &a["id"]).map(|v| json!(v)),
             other => panic!("Unrecognized Node case {other}"),
         };

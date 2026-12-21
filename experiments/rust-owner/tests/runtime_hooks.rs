@@ -165,12 +165,12 @@ fn before_send_completes_the_request_the_provider_gets() {
     let mut copy = Copy::plain();
     copy.host.set_before_send(Box::new(|request| {
         request.insert("replies".into(), json!("normal"));
-        request.insert("tldrEnabled".into(), json!(false));
+        request.insert("fastMode".into(), json!(true));
     }));
     copy.send("claude", "hi", "c1");
     let turns = copy.claude.state.lock().unwrap().turns.clone();
     assert_eq!(turns[0]["replies"], "normal");
-    assert_eq!(turns[0]["tldrEnabled"], false);
+    assert_eq!(turns[0]["fastMode"], true);
 }
 
 #[test]

@@ -211,7 +211,7 @@ deadline, capacity, close and readiness rules without a live provider.
   | ------------------------------------------------------------------------------------------------------ | ---------------------------------- |
   | `prompt`                                                                                               | free text: lone surrogate → U+FFFD |
   | `provider`, `model`, `permissionMode`, `effort`, `replies` (a style name), `chatId`, `cwd`, `resumeId` | exact, or refused                  |
-  | `ultracode`, `fastMode`, `tldrEnabled`                                                                 | exact (flags)                      |
+  | `ultracode`, `fastMode`                                                                                | exact (flags)                      |
   | `images`                                                                                               | raw JSON empty; validated bytes via `ImageInput` only |
   | anything else                                                                                          | refused: no rule yet               |
 

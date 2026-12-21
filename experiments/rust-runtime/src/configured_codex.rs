@@ -19,7 +19,6 @@ pub(crate) struct CodexLaunchContext {
     pub(crate) user_name: String,
     pub(crate) model: String,
     pub(crate) developer_instructions: String,
-    pub(crate) tldr_enabled: bool,
     pub(crate) lifetime: Arc<dyn Send + Sync>,
     pub(crate) check: Check,
 }
@@ -139,7 +138,6 @@ mod tests {
             user_name: "synthetic".into(),
             model: "fixture-model".into(),
             developer_instructions: "Explicit captured developer instructions".into(),
-            tldr_enabled: true,
             lifetime: Arc::new(()),
             check: Arc::new(move || {
                 if check.load(Ordering::Acquire) {
@@ -158,7 +156,7 @@ mod tests {
             let project = context.project.clone();
             let mut provider = crate::codex_fixture::CodexFixture::configured(context).unwrap();
             let monitor = provider.monitor();
-            let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":mode,"tldrEnabled":true,"compactWindow":null,"messageId":7});
+            let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":mode,"compactWindow":null,"messageId":7});
             provider
                 .start_turn(TurnId(1), &RawJson(request.clone()))
                 .unwrap();
@@ -246,11 +244,9 @@ mod tests {
         let (_profile, context, _live) = context();
         let project = context.project.clone();
         let mut provider = crate::codex_fixture::CodexFixture::configured(context).unwrap();
-        let base = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":"ask","tldrEnabled":true});
+        let base = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":"ask"});
         for (field, value) in [
             ("model", json!("foreign")),
-            ("tldrEnabled", json!(false)),
-            ("tldrEnabled", json!("true")),
             ("permissionMode", json!("unknown")),
             ("permissionMode", json!(true)),
             ("fastMode", json!(true)),
@@ -282,7 +278,7 @@ mod tests {
         let project = context.project.clone();
         let mut provider = crate::codex_fixture::CodexFixture::configured(context).unwrap();
         let monitor = provider.monitor();
-        let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":"ask","tldrEnabled":true});
+        let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":"ask"});
         provider
             .start_turn(TurnId(1), &RawJson(request.clone()))
             .unwrap();

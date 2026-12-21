@@ -152,8 +152,18 @@ impl Writer {
         self.prune_absent(&mut data)?;
         let result = self.change(method, args, &mut data).await?;
         self.store.verify()?;
-        if jsjson::to_string(&data) != jsjson::to_string(&previous) {
-            self.save("project-registry.json", bytes.as_deref(), &data)?;
+        let misplaced = || {
+            bytes
+                .as_deref()
+                .and_then(|bytes| jsjson::parse_bytes(bytes).ok())
+                .is_some_and(|raw| {
+                    raw["links"]
+                        .as_array()
+                        .is_some_and(|links| links.iter().any(links::remote_link))
+                })
+        };
+        if jsjson::to_string(&data) != jsjson::to_string(&previous) || misplaced() {
+            self.save("project-registry.json", bytes.as_deref(), &stored(&data))?;
         }
         Ok(result.unwrap_or_else(|| data["projects"].clone()))
     }
@@ -234,7 +244,7 @@ impl Writer {
         }
         data["projects"] = json!(next);
         self.prune_absent(&mut data)?;
-        self.save("project-registry.json", bytes.as_deref(), &data)?;
+        self.save("project-registry.json", bytes.as_deref(), &stored(&data))?;
         Ok(data["projects"].clone())
     }
     async fn recent(&mut self, method: &str, args: &Value) -> WResult<Value> {
@@ -285,7 +295,6 @@ impl Writer {
                 }
                 rows.retain(|entry| entry["path"] != json!(path));
                 rows.insert(0,json!({"path":path,"name":path.file_name().and_then(|s|s.to_str()).unwrap_or(""),"openedAt":timestamp.unwrap()}));
-                rows.truncate(10);
             }
             "recent:forget" => {
                 if let Some(path) = requested {
@@ -299,6 +308,21 @@ impl Writer {
         self.save("recent-projects.json", bytes.as_deref(), &result)?;
         Ok(result)
     }
+}
+/// project-registry.cjs stored: Links reaching another computer go to `remoteLinks`.
+fn stored(data: &Value) -> Value {
+    let mut out = data.as_object().cloned().unwrap_or_default();
+    let (remote, local): (Vec<Value>, Vec<Value>) = out
+        .shift_remove("links")
+        .and_then(|links| links.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .partition(links::remote_link);
+    out.insert("links".into(), json!(local));
+    if !remote.is_empty() {
+        out.insert("remoteLinks".into(), json!(remote));
+    }
+    Value::Object(out)
 }
 fn pretty(value: &Value) -> String {
     let compact = jsjson::to_string(value);
@@ -388,8 +412,7 @@ impl Writer {
                 continue;
             }
             if self.edge_outside(link, data)?
-                || (ids.contains(&link["a"]["project_id"])
-                    && ids.contains(&link["b"]["project_id"]))
+                || (links::end_kept(&link["a"], &ids) && links::end_kept(&link["b"], &ids))
             {
                 kept.push(link.clone());
             }
@@ -411,6 +434,9 @@ impl Writer {
     }
     fn edge_outside(&self, link: &Value, data: &Value) -> WResult<bool> {
         for side in ["a", "b"] {
+            if links::elsewhere(&link[side]) {
+                continue;
+            }
             if let Some(id) = link[side]["project_id"].as_str() {
                 if self
                     .registry
@@ -520,6 +546,14 @@ impl Writer {
                     None
                 };
                 let previous = previous_index.map(|index| data["projectGroups"][index].clone());
+                if previous
+                    .as_ref()
+                    .is_some_and(|group| jsjson::truthy(group.get("canvasLinkId")))
+                {
+                    return Err(WriteError::refused(
+                        "Manage this Link's Chat mode on the canvas.",
+                    ));
+                }
                 let created_id = if method == "group:create" {
                     Some(self.next_id()?)
                 } else {
@@ -532,8 +566,10 @@ impl Writer {
                     for (key, value) in member.as_object().unwrap() {
                         previous[key] = value.clone();
                     }
-                    if member.get("hidden").is_none() {
-                        previous.as_object_mut().unwrap().shift_remove("hidden");
+                    for key in ["hidden", "designSystemProjectId"] {
+                        if member.get(key).is_none() {
+                            previous.as_object_mut().unwrap().shift_remove(key);
+                        }
                     }
                     previous
                 } else {
@@ -590,10 +626,7 @@ impl Writer {
                 if !links::can_link(a, b, &self.admitted_projects(data)?, &active) {
                     return Err(WriteError::refused("These endpoints cannot be linked."));
                 }
-                let same = |x: &Value, y: &Value| {
-                    x["project_id"] == y["project_id"]
-                        && x.get("worktree_path") == y.get("worktree_path")
-                };
+                let same = links::same;
                 if data["links"].as_array().unwrap().iter().any(|link| {
                     (method == "link:restore" && link["id"] == saved["id"])
                         || (links::admitted_edge_shape(link)
@@ -603,16 +636,18 @@ impl Writer {
                     return Err(WriteError::refused("Link already exists."));
                 }
                 let normalized = |end: &Value| {
-                    let mut value = json!({"project_id":end["project_id"]});
-                    if let Some(path) = end.get("worktree_path") {
-                        value["worktree_path"] = path.clone();
+                    let mut value = json!({});
+                    for key in ["host", "project_id", "worktree_path"] {
+                        if let Some(part) = end.get(key) {
+                            value[key] = part.clone();
+                        }
                     }
                     value
                 };
                 let link = if method == "link:restore" {
                     json!({"id":saved["id"],"a":normalized(a),"b":normalized(b),"created_at":saved["created_at"]})
                 } else {
-                    json!({"id":self.next_id()?,"a":a,"b":b,"created_at":(self.now)()})
+                    json!({"id":self.next_id()?,"a":normalized(a),"b":normalized(b),"created_at":(self.now)()})
                 };
                 data["links"].as_array_mut().unwrap().push(link);
             }
@@ -755,7 +790,8 @@ fn membership(data: &Value, request: &Value, previous_index: Option<usize>) -> W
         .iter()
         .enumerate()
         .any(|(index, group)| {
-            previous_index != Some(index)
+            !jsjson::truthy(group.get("canvasLinkId"))
+                && previous_index != Some(index)
                 && group["projectIds"].as_array().unwrap().len() == ids.len()
                 && ids
                     .iter()
@@ -772,6 +808,23 @@ fn membership(data: &Value, request: &Value, previous_index: Option<usize>) -> W
     let mut result = json!({"name":name,"projectIds":ids});
     if hidden {
         result["hidden"] = json!(true);
+    }
+    let chosen = request.get("designSystemProjectId");
+    if chosen.is_some_and(|chosen| !chosen.is_string() || !ids.contains(chosen)) {
+        return Err(WriteError::refused(
+            "Choose a member Project for the design system.",
+        ));
+    }
+    let saved = previous.map(|previous| {
+        previous
+            .get("designSystemProjectId")
+            .filter(|id| !id.is_null())
+            .unwrap_or(&previous["projectIds"][0])
+    });
+    if let Some(design) = chosen.or(saved) {
+        if jsjson::truthy(Some(design)) && *design != ids[0] {
+            result["designSystemProjectId"] = design.clone();
+        }
     }
     Ok(result)
 }

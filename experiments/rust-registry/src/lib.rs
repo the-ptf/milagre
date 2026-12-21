@@ -200,7 +200,14 @@ impl Registry {
         }
         let valid = value["projects"].is_array();
         let links = if valid {
-            value["links"].as_array().cloned().unwrap_or_default()
+            let mut links = value["links"].as_array().cloned().unwrap_or_default();
+            let remote = value["remoteLinks"].as_array().into_iter().flatten();
+            for link in remote.filter(|link| links::remote_link(link)) {
+                if !links.iter().any(|item| item["id"] == link["id"]) {
+                    links.push(link.clone());
+                }
+            }
+            links
         } else {
             Vec::new()
         };
@@ -270,9 +277,6 @@ impl Registry {
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| path.file_name().and_then(|s| s.to_str()).unwrap_or(""));
                 result.push(json!({"path":path,"name":name,"openedAt":entry["openedAt"].as_str().unwrap_or("")}));
-                if result.len() == 10 {
-                    break;
-                }
             }
         }
         self.check()?;
@@ -735,7 +739,7 @@ impl Snapshot {
             .collect::<Vec<_>>();
         let mut scoped = Vec::new();
         for mut link in relevant {
-            if !links::admitted_edge_shape(&link) {
+            if links::remote_link(&link) || !links::admitted_edge_shape(&link) {
                 continue;
             }
             let mut outside = false;

@@ -164,7 +164,6 @@ const scopes = require("../../../packages/shared/src/chat-scopes.mjs");
     await run("isLink", { key }, () => scopes.isLinkScopeKey(key));
     await run("computer", { key }, () => scopes.computerOfKey(key));
     await run("unqualify", { key }, () => scopes.unqualifyKey(key));
-    await run("scopeFromChat", { key }, () => scopes.scopeFromChatKey(key));
     for (const computer of ["local", "remote", "bad id", true, 42, 0, null, ["remote"], {}])
       await run("qualify", { computer, key }, () => scopes.qualifyKey(computer, key));
   }

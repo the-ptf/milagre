@@ -20,7 +20,6 @@ const SAVED_TURN_FIELDS: &[&str] = &[
     "ultracode",
     "fastMode",
     "replies",
-    "tldrEnabled",
 ];
 
 struct Continuation {

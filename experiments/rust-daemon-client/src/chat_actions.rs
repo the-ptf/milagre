@@ -49,7 +49,6 @@ pub struct SendOptions {
     pub permission_mode: PermissionMode,
     pub effort: Option<String>,
     pub replies: ReplyStyle,
-    pub tldr_enabled: bool,
     pub ultracode: bool,
     pub fast_mode: bool,
     /// Queue on an active turn rather than attempting steering.
@@ -61,7 +60,6 @@ impl Default for SendOptions {
             permission_mode: PermissionMode::Ask,
             effort: None,
             replies: ReplyStyle::Concise,
-            tldr_enabled: true,
             ultracode: false,
             fast_mode: false,
             queue: false,
@@ -188,7 +186,7 @@ impl ChatActions {
                 "Expected 1..=32 lowercase ASCII letters, digits, hyphens or underscores",
             ));
         }
-        let mut request = json!({"projectPath":client.handle.project,"worktreeId":1,"provider":self.provider,"model":self.model,"body":text,"clientMessageId":client_message_id,"permissionMode":options.permission_mode.wire(),"replies":if options.replies == ReplyStyle::Concise { "concise" } else { "normal" },"tldrEnabled":options.tldr_enabled,"ultracode":options.ultracode,"fastMode":options.fast_mode});
+        let mut request = json!({"projectPath":client.handle.project,"worktreeId":1,"provider":self.provider,"model":self.model,"body":text,"clientMessageId":client_message_id,"permissionMode":options.permission_mode.wire(),"replies":if options.replies == ReplyStyle::Concise { "concise" } else { "normal" },"ultracode":options.ultracode,"fastMode":options.fast_mode});
         if let SendTarget::Existing(chat) = target {
             ScriptedActions::chat(chat)?;
             request["sessionId"] = json!(chat);

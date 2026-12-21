@@ -262,6 +262,47 @@ pub fn set_phase(plan: Option<&Value>, phase: &str, now: i64) -> Value {
     Value::Object(next)
 }
 
+fn task_line(item: &Value, depth: usize) -> String {
+    let mark = match item["status"].as_str() {
+        Some("completed") => "[x]",
+        Some("in_progress") => "[~]",
+        Some("pending") => "[ ]",
+        _ => "undefined",
+    };
+    format!(
+        "{}{mark} {} {}",
+        "  ".repeat(depth),
+        shown(&item["id"]),
+        shown(&item["title"])
+    )
+}
+
+fn task_path<'a>(tasks: &'a [Value], id: &str) -> Option<Vec<&'a Value>> {
+    tasks.iter().find_map(|item| {
+        if item["id"] == id {
+            return Some(vec![item]);
+        }
+        let mut path = task_path(item["children"].as_array()?, id)?;
+        path.insert(0, item);
+        Some(path)
+    })
+}
+
+/// chat-plan-tools.cjs formatTask: one task under its parents.
+pub fn format_task(plan: Option<&Value>, id: &str) -> String {
+    let tasks = tasks_of(plan);
+    task_path(&tasks, id).map_or_else(
+        || format_plan(plan),
+        |path| {
+            path.iter()
+                .enumerate()
+                .map(|(depth, item)| task_line(item, depth))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    )
+}
+
 /// chat-plan-tools.cjs formatPlan.
 pub fn format_plan(plan: Option<&Value>) -> String {
     let plan = plan.filter(|plan| truthy(plan));
@@ -275,18 +316,7 @@ pub fn format_plan(plan: Option<&Value>) -> String {
     }
     fn walk(tasks: &[Value], depth: usize, lines: &mut Vec<String>) {
         for item in tasks {
-            let mark = match item["status"].as_str() {
-                Some("completed") => "[x]",
-                Some("in_progress") => "[~]",
-                Some("pending") => "[ ]",
-                _ => "undefined",
-            };
-            lines.push(format!(
-                "{}{mark} {} {}",
-                "  ".repeat(depth),
-                shown(&item["id"]),
-                shown(&item["title"])
-            ));
+            lines.push(task_line(item, depth));
             if let Some(children) = item["children"].as_array() {
                 walk(children, depth + 1, lines);
             }
@@ -317,6 +347,7 @@ mod tests {
         );
         let plan = update_task(Some(&plan), &json!({"id": "x", "status": "completed"}), 6).unwrap();
         assert_eq!(plan["tasks"][0]["status"], "completed");
+        assert_eq!(format_task(Some(&plan), "x"), "[x] 1 Build\n  [x] x b");
         assert_eq!(
             update_task(Some(&plan), &json!({"id": "1", "status": "pending"}), 7).unwrap_err(),
             "Task 1 has subtasks: set the status of its subtasks instead."

@@ -61,7 +61,7 @@ fn retention_oracle_names_exact_current_node_sources() {
 }
 
 #[test]
-fn recorded_child_and_task_retention_defers_both_tldr_directions_until_settlement() {
+fn recorded_child_and_task_retention_defers_both_account_directions_until_settlement() {
     let oracle = oracle();
     let off = case(&oracle, "background-retention");
     let turns = starts(off);
@@ -75,9 +75,9 @@ fn recorded_child_and_task_retention_defers_both_tldr_directions_until_settlemen
     assert_eq!(
         turns
             .iter()
-            .map(|turn| turn["snapshot"]["tldrEnabled"].clone())
+            .map(|turn| turn["snapshot"]["accountId"].clone())
             .collect::<Vec<_>>(),
-        json!([true, true, true, true, false])
+        json!(["default", "default", "default", "default", "work"])
             .as_array()
             .unwrap()
             .clone()
@@ -93,19 +93,19 @@ fn recorded_child_and_task_retention_defers_both_tldr_directions_until_settlemen
     assert_eq!(closed["backgroundWork"], 0);
     assert_eq!(closed["closed"], json!([1, 2]));
 
-    let on = starts(case(&oracle, "background-retention-tldr-on"));
+    let on = starts(case(&oracle, "background-retention-account-back"));
     assert_eq!(
         on.iter()
             .map(|turn| turn["snapshot"]["session"].clone())
             .collect::<Vec<_>>(),
         json!([1, 1, 1, 2]).as_array().unwrap().clone()
     );
-    assert_eq!(on[1]["snapshot"]["tldrEnabled"], false);
-    assert_eq!(on[2]["snapshot"]["tldrEnabled"], false);
-    assert_eq!(on[3]["snapshot"]["tldrEnabled"], true);
+    assert_eq!(on[1]["snapshot"]["accountId"], "work");
+    assert_eq!(on[2]["snapshot"]["accountId"], "work");
+    assert_eq!(on[3]["snapshot"]["accountId"], "default");
     assert_eq!(on[3]["request"]["resumeId"], "stale-request-native");
     assert_eq!(on[3]["snapshot"]["resumeId"], "native-1");
-    let foreground = starts(case(&oracle, "foreground-retains-tldr-on"));
+    let foreground = starts(case(&oracle, "foreground-retains-account-back"));
     assert_eq!(foreground[1]["snapshot"]["session"], 1);
     assert_eq!(foreground[1]["snapshot"]["backgroundWork"], 0);
     assert_eq!(

@@ -85,7 +85,7 @@ Available methods:
 | `remove_queued(chat, queued_id)` | Existing owner queue removal and actual boolean result. |
 | `mark_unread(chat, bool)` | Configured runtime's persisted unread-only patch. |
 
-`SendOptions` defaults to Ask, concise replies, TLDR on, no effort override, fast
+`SendOptions` defaults to Ask, concise replies, no effort override, fast
 mode/ultracode off and no explicit queue request. Effort is bounded to 32 lowercase
 ASCII letters, digits, hyphens/underscores. It applies on the send; there is no
 live model/effort setter. Model is immutable for this launched selection.

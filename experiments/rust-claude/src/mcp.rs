@@ -2,7 +2,7 @@
 //! No listener, store constructor, independent writer or retry/replay exists here.
 use crate::handlers::{cancel_pair, BoxFuture, CancelReason, CancelSignal, McpHandler};
 use crate::raw_mcp::{McpReply, RawMcpReply};
-use crate::{McpMessage, SessionOptions};
+use crate::{tool_loading, McpMessage, SessionOptions};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
+
+const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
+const SEARCH_HINT: &str = "anthropic/searchHint";
 
 /// Public callback failures are deliberately static: never pass an underlying error string here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +198,10 @@ impl McpRegistration {
     }
     /// Pins this generation. An old CLI can never acquire a replacement registration's grant.
     pub fn handler(&self) -> Arc<dyn McpHandler> {
-        Arc::new(PinnedMcp { name: self.name.clone(), endpoint: self.endpoint.clone() })
+        self.pinned(false)
+    }
+    fn pinned(&self, load_all: bool) -> Arc<dyn McpHandler> {
+        Arc::new(PinnedMcp { name: self.name.clone(), load_all, endpoint: self.endpoint.clone() })
     }
     pub fn provider_manifest(&self) -> Vec<McpTool> {
         self.endpoint.tools.clone()
@@ -213,7 +219,7 @@ impl McpRegistration {
         if !self.router.current(&self.name, &self.endpoint) {
             return Err(RegistrationError::Revoked);
         }
-        let handler = self.handler();
+        let handler = self.pinned(options.analysis_only);
         let prefix = format!("mcp__{}__", self.name);
         let reserved = ["sdkMcpServers", "sdkMcpServerManifests", "sdkMcpServerManifestsOrigin", "sdkMcpServerConfigs"];
         if options.launch.mcp_servers.contains_key(&self.name)
@@ -319,7 +325,7 @@ fn raw_tools(bytes: &str) -> Option<Vec<&RawValue>> {
     Some(tools)
 }
 // Borrow opaque JSON subtrees. Content strings never pass through Rust String decoding.
-fn checked_reply(bytes: Vec<u8>, request: &Value, endpoint: &Endpoint) -> Option<RawMcpReply> {
+fn checked_reply(bytes: Vec<u8>, request: &Value, endpoint: &Endpoint, load_all: bool) -> Option<RawMcpReply> {
     type RawMap<'a> = BTreeMap<String, &'a RawValue>;
     let reply = raw_fields(&bytes)?;
     if serde_json::from_str::<String>(reply.get("jsonrpc")?.get()).ok()? != "2.0" {
@@ -372,30 +378,56 @@ fn checked_reply(bytes: Vec<u8>, request: &Value, endpoint: &Endpoint) -> Option
                 map.end()
             }
         }
+        struct Meta<'a> {
+            fields: RawMap<'a>,
+            hint: Option<&'static str>,
+            loaded: bool,
+        }
+        impl serde::Serialize for Meta<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(None)?;
+                for (key, value) in &self.fields {
+                    map.serialize_entry(key, value)?;
+                }
+                if let Some(hint) = self.hint {
+                    map.serialize_entry(SEARCH_HINT, hint)?;
+                }
+                if self.loaded {
+                    map.serialize_entry(ALWAYS_LOAD, &true)?;
+                }
+                map.end()
+            }
+        }
         struct Tool<'a> {
             fields: RawMap<'a>,
-            meta: RawMap<'a>,
+            meta: Meta<'a>,
         }
         impl serde::Serialize for Tool<'_> {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                let meta = Replace { fields: &self.meta, key: "anthropic/alwaysLoad", value: &true };
-                Replace { fields: &self.fields, key: "_meta", value: &meta }.serialize(serializer)
+                if self.meta.fields.is_empty() && self.meta.hint.is_none() && !self.meta.loaded {
+                    return self.fields.serialize(serializer);
+                }
+                Replace { fields: &self.fields, key: "_meta", value: &self.meta }.serialize(serializer)
             }
         }
         let mut annotated = Vec::with_capacity(tools.len());
         for tool in tools {
-            let fields = raw_fields(tool.get().as_bytes())?;
+            let mut fields = raw_fields(tool.get().as_bytes())?;
             let name: String = serde_json::from_str(fields.get("name")?.get()).ok()?;
             let expected = endpoint.tools.iter().find(|t| t.name == name)?;
             let annotations = raw_fields(fields.get("annotations")?.get().as_bytes())?;
+            let (hint, loaded) = (tool_loading::search_hint(&name), load_all || tool_loading::always_loaded(&name));
             if !seen.insert(name) || serde_json::from_str::<bool>(annotations.get("readOnlyHint")?.get()).ok()? != expected.read_only {
                 return None;
             }
-            let meta: RawMap<'_> = match fields.get("_meta") {
+            let mut meta: RawMap<'_> = match fields.remove("_meta") {
                 Some(raw) => raw_fields(raw.get().as_bytes())?,
                 None => BTreeMap::new(),
             };
-            annotated.push(Tool { fields, meta });
+            meta.remove(SEARCH_HINT);
+            meta.remove(ALWAYS_LOAD);
+            annotated.push(Tool { fields, meta: Meta { fields: meta, hint, loaded } });
         }
         let result = Replace { fields: &result, key: "tools", value: &annotated };
         let reply = Replace { fields: &reply, key: "result", value: &result };
@@ -405,6 +437,8 @@ fn checked_reply(bytes: Vec<u8>, request: &Value, endpoint: &Endpoint) -> Option
 }
 struct PinnedMcp {
     name: String,
+    /// An analysis session has no tool search, so it gets every tool up front.
+    load_all: bool,
     endpoint: Arc<Endpoint>,
 }
 struct CancelOnDrop {
@@ -439,6 +473,7 @@ impl McpHandler for PinnedMcp {
     fn wire_message(&self, message: McpMessage, mut cancel: CancelSignal) -> BoxFuture<Result<Option<McpReply>, String>> {
         // Capture immutable generation NOW, not after the caller's future starts polling.
         let endpoint = (message.server_name == self.name).then(|| self.endpoint.clone());
+        let load_all = self.load_all;
         Box::pin(async move {
             let id = message.message.get("id").cloned().unwrap_or(Value::Null);
             let notification =
@@ -501,14 +536,16 @@ impl McpHandler for PinnedMcp {
             let error = |code, message| rpc_error(id.clone(), code, message, cancellation.cancel(CancelReason::Closed));
             match reply {
                 Err(error) => answer(rpc_error(id, -32603, error.message(), cancellation.cancel(CancelReason::Closed))),
-                Ok(Some(bytes)) if bytes.len() <= endpoint.limits.reply_bytes => match checked_reply(bytes, &message.message, &endpoint) {
-                    Some(mut raw) => {
-                        cancellation.armed = false;
-                        raw.reservation = Some(reservation);
-                        Ok(Some(McpReply::Raw(raw)))
+                Ok(Some(bytes)) if bytes.len() <= endpoint.limits.reply_bytes => {
+                    match checked_reply(bytes, &message.message, &endpoint, load_all) {
+                        Some(mut raw) => {
+                            cancellation.armed = false;
+                            raw.reservation = Some(reservation);
+                            Ok(Some(McpReply::Raw(raw)))
+                        }
+                        None => answer(error(-32603, "Host MCP returned an invalid response.")),
                     }
-                    None => answer(error(-32603, "Host MCP returned an invalid response.")),
-                },
+                }
                 Ok(Some(_)) => answer(error(-32000, "MCP reply exceeds the bridge byte limit.")),
                 Ok(None) => answer(error(-32603, "Host MCP returned no response to a request.")),
             }
@@ -560,18 +597,20 @@ mod wire_tests {
         assert_eq!(registration.endpoint.replies.available_permits(), 2048);
     }
     #[test]
-    fn raw_list_metadata_keeps_opaque_surrogates_while_setting_load_hint() {
+    fn raw_list_metadata_keeps_opaque_surrogates_and_only_our_load_marks() {
         let registry = InProcessMcp::new();
         let callback = Arc::new(FnDispatch(|_, _| Box::pin(async { Ok(None) }) as BoxFuture<_>));
         let registration =
             registry.register("host", vec![McpTool { name: "read".into(), read_only: true }], callback, McpLimits::default()).unwrap();
         let bytes=br#"{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"read","description":"\ud800","inputSchema":{"type":"object","properties":{"\udfff":{"type":"string"}}},"annotations":{"readOnlyHint":true},"_meta":{"anthropic/alwaysLoad":false,"opaque":"\udfff"}}]}}"#.to_vec();
-        let raw = checked_reply(bytes, &json!({"id":1,"method":"tools/list"}), &registration.endpoint).unwrap();
-        let framed = raw.frame("outer", 4096).unwrap();
-        let text = String::from_utf8(framed.bytes).unwrap();
+        let listed = |load_all| {
+            let raw = checked_reply(bytes.clone(), &json!({"id":1,"method":"tools/list"}), &registration.endpoint, load_all).unwrap();
+            String::from_utf8(raw.frame("outer", 4096).unwrap().bytes).unwrap()
+        };
+        let text = listed(false);
         assert!(text.contains(r#""description":"\ud800""#));
         assert!(text.contains(r#""opaque":"\udfff""#));
-        assert!(text.contains(r#""anthropic/alwaysLoad":true"#));
-        assert!(!text.contains(r#""anthropic/alwaysLoad":false"#));
+        assert!(!text.contains("anthropic/alwaysLoad"));
+        assert!(listed(true).contains(r#""anthropic/alwaysLoad":true"#));
     }
 }

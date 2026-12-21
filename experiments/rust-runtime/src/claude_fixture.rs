@@ -5,7 +5,6 @@ use crate::instructions::{self, Bundle, HostNetwork};
 use milagre_claude::{
     ordinary::{node_trace, OrdinaryLaunch, OrdinaryTurn},
     prompt_images::{self, PromptImage},
-    session::IdleClose,
     ClaudeSession, LaunchOptions, SessionOptions,
 };
 use milagre_owner_store::{
@@ -23,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-        Arc, Condvar, Mutex, Weak,
+        Arc, Condvar, Mutex,
     },
     time::Duration,
 };
@@ -54,14 +53,14 @@ pub enum Scenario {
     ContentDeny,
     Design,
     Queue,
-    /// Three ordinary turns checked against the recorded Node launch options and control order.
+    /// Ordinary turns checked against the recorded Node launch options and control order.
     Ordinary,
     /// Full, Auto and Ask turns in one process, checked against the recorded Node launch mode,
     /// mode-switch order and each `can_use_tool` answer.
     Modes,
     /// Ask -> Full -> Ask within one turn, then Auto -> Ask while idle, from the Node oracle.
     LiveModes,
-    /// Background children/tasks retain a session across TLDR changes until they settle.
+    /// Background children/tasks retain a session across turns until they settle.
     BackgroundRetention,
     /// Typed image sends, then a queued image turn, against actual Node user-content blocks.
     Images,
@@ -84,31 +83,19 @@ const LIVE_MODES_TRACE: &str =
 /// `fixtures/instructions-node.cjs`.
 const CURRENT_PROMPTS: &str = include_str!("../fixtures/instructions-node.json");
 /// A rust-claude trace with each query's appended system prompt replaced by the one Node builds
-/// today for the same TLDR setting: the recordings predate the current instruction text.
+/// today: the recordings predate the current instruction text.
 fn current_trace(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let mut trace: Value = serde_json::from_str(text)?;
     let oracle: Value = serde_json::from_str(CURRENT_PROMPTS)?;
-    let prompts = oracle["ordinaryTrace"]["prompts"]
-        .as_array()
-        .ok_or("instruction oracle prompts")?;
+    let prompt = &oracle["ordinaryTrace"]["text"];
     for query in trace["queries"].as_array_mut().ok_or("trace queries")? {
-        let append = &mut query["options"]["systemPrompt"]["append"];
-        let tldr = !append
-            .as_str()
-            .ok_or("trace system prompt")?
-            .contains(instructions::TLDR_DISABLED);
-        *append = prompts
-            .iter()
-            .find(|prompt| prompt["tldrEnabled"] == tldr)
-            .ok_or("instruction oracle prompt")?["text"]
-            .clone();
+        query["options"]["systemPrompt"]["append"] = prompt.clone();
     }
     Ok(trace)
 }
 /// Explicit ordinary instruction inputs. Nothing is discovered from the install or host.
 struct OrdinaryFacts {
     bundle: Bundle,
-    agents: serde_json::Map<String, Value>,
     host: HostNetwork,
 }
 /// Immutable instruction inputs captured by the standalone owner, never discovered from HOME.
@@ -119,8 +106,7 @@ pub(crate) struct ClaudeInstructionInputs {
 }
 #[cfg(any(test, feature = "chat-runtime"))]
 impl ClaudeInstructionInputs {
-    /// Load only the actual bundled TLDR/QA assets under the explicitly selected directory.
-    /// No settings, credentials, install lookup or provider process is read or started here.
+    /// The bundled skills under the explicitly selected directory. No settings, credentials, install lookup or provider process is read or started here.
     pub(crate) fn bundled(
         skills_directory: &Path,
         host: HostNetwork,
@@ -130,34 +116,9 @@ impl ClaudeInstructionInputs {
         let skills = directory
             .to_str()
             .ok_or("The bundled skills path must be UTF-8")?;
-        let tldr = std::fs::read_to_string(directory.join("tldr/default.md"))?;
-        let rules = std::fs::read_to_string(directory.join("qa-fleet/agent.md"))?;
-        let mut files = std::fs::read_dir(directory.join("qa-fleet/personas"))?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>, _>>()?;
-        files.sort();
-        let mut personas = Vec::new();
-        for file in files {
-            if file.extension().is_some_and(|extension| extension == "md") {
-                let name = file
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .ok_or("Invalid QA persona filename")?;
-                personas.push((name.to_owned(), std::fs::read_to_string(file)?));
-            }
-        }
-        let borrowed: Vec<_> = personas
-            .iter()
-            .map(|(name, text)| (name.as_str(), text.as_str()))
-            .collect();
-        let agents = instructions::bundled_agents(&rules, &borrowed)?;
-        if agents.is_empty() {
-            return Err("The bundled QA agent definitions are empty".into());
-        }
         Ok(Self {
             facts: OrdinaryFacts {
-                bundle: Bundle::new(skills, &tldr)?,
-                agents,
+                bundle: Bundle::new(skills)?,
                 host,
             },
             prompt_suggestions,
@@ -257,16 +218,6 @@ impl OrdinaryFacts {
     fn from_trace(trace: &Value) -> Result<Self, Box<dyn std::error::Error>> {
         let b = &trace["bundle"];
         let text = |v: &Value| v.as_str().map(str::to_owned).ok_or("trace text");
-        let personas: Vec<(String, String)> = b["personas"]
-            .as_array()
-            .ok_or("trace personas")?
-            .iter()
-            .map(|p| Ok((text(&p[0])?, text(&p[1])?)))
-            .collect::<Result<_, &str>>()?;
-        let personas: Vec<(&str, &str)> = personas
-            .iter()
-            .map(|(f, t)| (f.as_str(), t.as_str()))
-            .collect();
         let addresses: Vec<String> = trace["host"]["addresses"]
             .as_array()
             .ok_or("trace host")?
@@ -274,8 +225,7 @@ impl OrdinaryFacts {
             .map(text)
             .collect::<Result<_, _>>()?;
         Ok(Self {
-            bundle: Bundle::new(&text(&b["skillsDir"])?, &text(&b["tldrDefault"])?)?,
-            agents: instructions::bundled_agents(&text(&b["agentMd"])?, &personas)?,
+            bundle: Bundle::new(&text(&b["skillsDir"])?)?,
             host: HostNetwork {
                 name: trace["host"]["name"].as_str().map(str::to_owned),
                 addresses,
@@ -557,13 +507,9 @@ struct ModeChange {
     mode: String,
     guard: ModeGuard,
 }
-/// Paired once by the captured worker; no chat-key lookup can redirect an idle-close claim.
-struct SessionHandle {
-    session: Weak<ClaudeSession>,
-    runtime: tokio::runtime::Handle,
-}
 struct Slot {
-    session: Arc<Mutex<Option<SessionHandle>>>,
+    #[cfg(test)]
+    runtime: Arc<Mutex<Option<tokio::runtime::Handle>>>,
     content_scope: Arc<crate::claude_content::SessionContent>,
     start: mpsc::Sender<Start>,
     answers: mpsc::Sender<Reply>,
@@ -574,11 +520,10 @@ struct Slot {
     done: Arc<AtomicBool>,
     latest: Arc<AtomicU64>,
     native_id: Arc<Mutex<Option<String>>>,
-    /// The TLDR setting this session's instructions were built with (fixed per session).
-    tldr: bool,
 }
 struct Worker {
-    session: Arc<Mutex<Option<SessionHandle>>>,
+    #[cfg(test)]
+    runtime: Arc<Mutex<Option<tokio::runtime::Handle>>>,
     content_scope: Arc<crate::claude_content::SessionContent>,
     shared: Arc<Shared>,
     _profile: Option<Arc<IsolatedProfile>>,
@@ -595,7 +540,6 @@ struct Worker {
     native_id: Arc<Mutex<Option<String>>>,
     content: Option<Arc<crate::claude_content::SharedContent>>,
     facts: Arc<OrdinaryFacts>,
-    tldr: bool,
 }
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -870,7 +814,6 @@ fn native_request(request: &Value, project: &Path) -> Result<(Value, OrdinaryTur
             "ultracode",
             "fastMode",
             "replies",
-            "tldrEnabled",
             "prompt",
             "chatId",
             "cwd",
@@ -895,7 +838,7 @@ fn native_request(request: &Value, project: &Path) -> Result<(Value, OrdinaryTur
             "Only this isolated Claude fixture Project is admitted",
         ));
     }
-    // Typed ordinary settings: mode, model, effort, ultracode, fastMode, replies and tldrEnabled.
+    // Typed ordinary settings: mode, model, effort, ultracode, fastMode and replies.
     // `ask`/`auto`/`full` are admitted; unknown modes and mistyped values are refused, never coerced
     // as Node would (Node turns an unknown mode into Ask).
     let turn = OrdinaryTurn::parse(request).map_err(|e| match e {
@@ -993,7 +936,7 @@ impl Provider for ClaudeFixture {
         if id.0 == 0 {
             return Err(refused("Invalid turn generation"));
         }
-        let (mut native, turn) = native_request(request, &self.project)?;
+        let (native, turn) = native_request(request, &self.project)?;
         let images = typed_images(request, images)?;
         let content = prompt_images::user_content(
             request["prompt"].as_str().unwrap(),
@@ -1016,53 +959,6 @@ impl Provider for ClaudeFixture {
             .lock()
             .unwrap()
             .retain(|chat, _| self.slots.contains_key(chat));
-        // SessionManager.currentEntry: instructions are fixed per session, so an idle session whose
-        // TLDR setting changed is closed and its native id resumed by a fresh one. The detached
-        // worker reaps on its own and reports Exited for its own last turn only.
-        if let Some(slot) = self
-            .slots
-            .get(&chat)
-            .filter(|slot| slot.tldr != turn.tldr_enabled && !slot.active.load(Ordering::Acquire))
-        {
-            let (session, runtime) = {
-                let captured = slot.session.lock().unwrap();
-                let captured = captured
-                    .as_ref()
-                    .ok_or_else(|| refused("The fixture session activity is unavailable"))?;
-                (
-                    captured
-                        .session
-                        .upgrade()
-                        .ok_or_else(|| refused("The fixture session activity is unavailable"))?,
-                    captured.runtime.clone(),
-                )
-            };
-            let admission = if *self.shared.workers.lock().unwrap() >= CHATS {
-                // Reuse needs no worker permit. An idle or unknown session is never closed when
-                // no replacement permit is available; no check-then-close race is introduced.
-                if session
-                    .busy_without_turn()
-                    .map_err(|_| refused("The fixture session activity is unavailable"))?
-                {
-                    IdleClose::Busy
-                } else {
-                    return Err(refused("The fixture Chat limit was reached"));
-                }
-            } else {
-                let _entered = runtime.enter();
-                session
-                    .close_if_idle(native["resumeId"].as_str())
-                    .map_err(|_| refused("The fixture session cannot safely be replaced"))?
-            };
-            if let IdleClose::Closing { native_id } = admission {
-                let slot = self.slots.remove(&chat).expect("captured above");
-                slot.content_scope.revoke();
-                slot.close.send_replace(true);
-                if let Some(current) = native_id {
-                    native["resumeId"] = json!(current);
-                }
-            }
-        }
         if !self.slots.contains_key(&chat) {
             if *self.shared.workers.lock().unwrap() >= CHATS {
                 return Err(refused("The fixture Chat limit was reached"));
@@ -1076,7 +972,6 @@ impl Provider for ClaudeFixture {
             let done = Arc::new(AtomicBool::new(false));
             let latest = Arc::new(AtomicU64::new(0));
             let native_id = Arc::new(Mutex::new(None));
-            let session = Arc::new(Mutex::new(None));
             let content_scope = match &self.content {
                 Some(content) => content
                     .capture_session(&chat)
@@ -1084,8 +979,11 @@ impl Provider for ClaudeFixture {
                 None => crate::claude_content::SessionContent::new(),
             };
             let captured = self.launch.capture(self.launches);
+            #[cfg(test)]
+            let runtime = Arc::new(Mutex::new(None));
             let worker = Worker {
-                session: session.clone(),
+                #[cfg(test)]
+                runtime: runtime.clone(),
                 content_scope: content_scope.clone(),
                 shared: self.shared.clone(),
                 _profile: captured.profile,
@@ -1097,7 +995,6 @@ impl Provider for ClaudeFixture {
                 scenario: captured.scenario,
                 prompt_suggestions: captured.prompt_suggestions,
                 facts: self.facts.clone(),
-                tldr: turn.tldr_enabled,
                 active: active.clone(),
                 done: done.clone(),
                 latest: latest.clone(),
@@ -1146,7 +1043,8 @@ impl Provider for ClaudeFixture {
             self.slots.insert(
                 chat.clone(),
                 Slot {
-                    session,
+                    #[cfg(test)]
+                    runtime,
                     content_scope,
                     start,
                     answers,
@@ -1157,7 +1055,6 @@ impl Provider for ClaudeFixture {
                     done,
                     latest,
                     native_id,
-                    tldr: turn.tldr_enabled,
                 },
             );
             self.launches += 1;
@@ -1548,11 +1445,7 @@ mod configured_tests {
             .unwrap()
             .push(("CAPTURED_SETTING".into(), "selected-once".into()));
         let ordinary = inputs();
-        let expected_prompt = ordinary
-            .facts
-            .bundle
-            .milagre_instructions(true, None, false);
-        let expected_agents = ordinary.facts.agents.clone();
+        let expected_prompt = ordinary.facts.bundle.milagre_instructions(None, false);
         let script = launch
             .env
             .as_ref()
@@ -1587,7 +1480,7 @@ mod configured_tests {
             .unwrap();
         std::fs::write(Path::new(&script), json!([
             { "expect_launch": { "absent": ["--no-session-persistence"], "env": { "CAPTURED_SETTING": "selected-once" }, "files": { "--append-system-prompt-file": expected_prompt } } },
-            { "expect": { "subtype": "initialize", "fields": { "/request/agents": expected_agents, "/request/promptSuggestions": false } } },
+            { "expect": { "subtype": "initialize", "fields": { "/request/promptSuggestions": false } } },
             { "reply": {} },
             { "expect": { "subtype": "get_context_usage" } },
             { "reply": {} },
@@ -1649,13 +1542,11 @@ mod configured_tests {
             "a started turn names its user message's uuid as Node's promptId"
         );
         let captured_runtime = provider.slots["configured"]
-            .session
+            .runtime
             .lock()
             .unwrap()
-            .as_ref()
-            .unwrap()
-            .runtime
-            .clone();
+            .clone()
+            .unwrap();
         let (release, blocked) = tokio::sync::oneshot::channel::<()>();
         let (entered, observed) = std::sync::mpsc::channel();
         captured_runtime.spawn(async move {
@@ -1815,13 +1706,11 @@ impl Worker {
             }
         };
         OrdinaryLaunch {
-            system_append: self.facts.bundle.milagre_instructions(
-                self.tldr,
-                workspace.as_deref(),
-                false,
-            ),
+            system_append: self
+                .facts
+                .bundle
+                .milagre_instructions(workspace.as_deref(), false),
             subagent_context: self.facts.bundle.subagent_context(design),
-            agents: self.facts.agents.clone(),
             prompt_suggestions,
             additional_directories: vec![],
             // The skills read allowance names exactly the same captured directory as instructions.
@@ -1926,10 +1815,10 @@ impl Worker {
         }
         let (session, mut events) = ClaudeSession::new(options);
         let session = Arc::new(session);
-        *self.session.lock().unwrap() = Some(SessionHandle {
-            session: Arc::downgrade(&session),
-            runtime: tokio::runtime::Handle::current(),
-        });
+        #[cfg(test)]
+        {
+            *self.runtime.lock().unwrap() = Some(tokio::runtime::Handle::current());
+        }
         let mut replies = tokio::task::JoinSet::new();
         let mut mode_tasks = tokio::task::JoinSet::new();
         loop {
@@ -2079,35 +1968,21 @@ impl Worker {
 /// first process also answers both hooks exactly as Node's did, ignores SIGTERM and lingers after
 /// EOF, so its Exited arrives after the replacement process has started (late generation).
 fn ordinary_scripts(trace: &Value) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    let mut scripts = Vec::new();
-    for (index, query) in trace["queries"]
-        .as_array()
-        .ok_or("trace queries")?
-        .iter()
-        .enumerate()
-    {
-        let mut steps = Vec::new();
-        if index == 0 {
-            steps.push(json!({"ignore_sigterm":true}));
+    let query = &trace["queries"][0];
+    let mut steps = node_trace::launch_steps(query)?;
+    let hooks = node_trace::hook_steps(query)?;
+    let controls = query["controls"].as_array().ok_or("trace controls")?;
+    steps.extend(node_trace::control_steps(controls, |turn| {
+        let mut frames = vec![json!({"emit":{"type":"system","subtype":"init","session_id":"fixture-session"}})];
+        if turn == 0 {
+            frames.extend(hooks.clone());
         }
-        steps.extend(node_trace::launch_steps(query)?);
-        let hooks = node_trace::hook_steps(query)?;
-        let controls = query["controls"].as_array().ok_or("trace controls")?;
-        steps.extend(node_trace::control_steps(controls, |turn| {
-            let mut frames = vec![json!({"emit":{"type":"system","subtype":"init","session_id":"fixture-session"}})];
-            if turn == 0 {
-                frames.extend(hooks.clone());
-            }
-            frames.push(json!({"emit":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude fixture hello"}}}}));
-            frames.push(json!({"emit":{"type":"result","subtype":"success","num_turns":1,"result":"done"}}));
-            frames
-        })?);
-        if index == 0 {
-            steps.extend([json!({"wait_eof":true}), json!({"sleep_ms":10000})]);
-        }
-        scripts.push(Value::Array(steps));
-    }
-    Ok(scripts)
+        frames.push(json!({"emit":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude fixture hello"}}}}));
+        frames.push(json!({"emit":{"type":"result","subtype":"success","num_turns":1,"result":"done"}}));
+        frames
+    })?);
+    steps.push(json!({"wait_eof":true}));
+    Ok(vec![Value::Array(steps)])
 }
 /// The Node mode trace as one fake process: launch in Full (bypassPermissions), then per turn Node's
 /// mode/effort controls, the user message and one Bash `can_use_tool` whose answer must equal the
@@ -2215,40 +2090,36 @@ fn background_retention_scripts(trace: &Value) -> Result<Vec<Value>, Box<dyn std
     let child = |id: &str, background: bool| json!({"emit":{"type":"assistant","message":{"content":[{"type":"tool_use","id":id,"name":"Agent","input":{"description":"Retention child","run_in_background":background}}]}}});
     let complete = |id: &str| json!({"emit":{"type":"system","subtype":"task_notification","tool_use_id":id,"task_id":format!("task-{id}"),"status":"completed"}});
     let tasks = |id: Option<&str>| json!({"emit":{"type":"system","subtype":"background_tasks_changed","tasks":id.map(|id|vec![json!({"task_id":id,"task_type":"local_bash","description":"Retention command"})]).unwrap_or_default()}});
-    let mut scripts = Vec::new();
-    for (launch, turns) in [vec![1, 2, 3, 4], vec![5]].into_iter().enumerate() {
-        let query = &trace["queries"][launch];
-        let mut steps = node_trace::launch_steps(query)?;
-        // Normal reply style throughout. Both recorded launches initialize summarized thinking.
-        steps.extend(node_trace::control_steps(
-            &[query["controls"][0].clone()],
-            |_| vec![],
-        )?);
-        for turn in turns {
-            steps.extend([
+    let query = &trace["queries"][0];
+    let mut steps = node_trace::launch_steps(query)?;
+    // Normal reply style throughout. The recorded launch initializes summarized thinking.
+    steps.extend(node_trace::control_steps(
+        &[query["controls"][0].clone()],
+        |_| vec![],
+    )?);
+    for turn in 1..=5 {
+        steps.extend([
                 json!({"expect":{"type":"user","fields":{"/message/content/0/text":format!("retention {turn}")}}}),
                 json!({"emit":{"type":"system","subtype":"init","session_id":"fixture-session"}}),
             ]);
-            match turn {
-                1 => steps.extend([
-                    child("retained-child", true),
-                    tasks(Some("retained-command")),
-                ]),
-                2 => steps.push(complete("retained-child")),
-                3 => steps.extend([tasks(None), child("foreground-child", false)]),
-                4 => steps.push(complete("foreground-child")),
-                5 => steps.extend([child("closing-child", true), tasks(Some("closing-command"))]),
-                _ => unreachable!(),
-            }
-            steps.extend([
+        match turn {
+            1 => steps.extend([
+                child("retained-child", true),
+                tasks(Some("retained-command")),
+            ]),
+            2 => steps.push(complete("retained-child")),
+            3 => steps.extend([tasks(None), child("foreground-child", false)]),
+            4 => steps.push(complete("foreground-child")),
+            5 => steps.extend([child("closing-child", true), tasks(Some("closing-command"))]),
+            _ => unreachable!(),
+        }
+        steps.extend([
                 json!({"emit":{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude fixture hello"}}}}),
                 json!({"emit":{"type":"result","subtype":"success","num_turns":1,"result":"done"}}),
             ]);
-        }
-        steps.push(json!({"wait_eof":true}));
-        scripts.push(Value::Array(steps));
     }
-    Ok(scripts)
+    steps.push(json!({"wait_eof":true}));
+    Ok(vec![Value::Array(steps)])
 }
 fn images_script(release: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     let oracle: Value = serde_json::from_str(include_str!(
@@ -2570,7 +2441,7 @@ mod retention_tests {
     fn request(provider: &ClaudeFixture, chat: &str, turn: u64) -> RawJson {
         RawJson(
             json!({"provider":"claude","chatId":chat,"cwd":provider.project(),"prompt":format!("retention {turn}"),
-            "model":"sonnet","permissionMode":"ask","effort":"high","replies":"normal","tldrEnabled":turn==1}),
+            "model":"sonnet","permissionMode":"ask","effort":"high","replies":"normal"}),
         )
     }
     fn complete(provider: &mut ClaudeFixture, turn: u64) {
@@ -2613,29 +2484,6 @@ mod retention_tests {
         provider.start_turn(TurnId(100), &request).unwrap();
         complete(&mut provider, 100);
         assert_eq!(provider.monitor().pid("retention-0"), pid);
-        provider.shutdown();
-        assert!(provider.monitor().wait_stopped(Duration::from_secs(3)));
-    }
-    #[test]
-    fn unavailable_captured_session_refuses_replacement_without_closing() {
-        let mut provider = ClaudeFixture::create(Scenario::BackgroundRetention).unwrap();
-        provider
-            .start_turn(TurnId(1), &request(&provider, "fixture", 1))
-            .unwrap();
-        complete(&mut provider, 1);
-        let pid = provider.monitor().pid("fixture");
-        let captured = provider.slots["fixture"].session.lock().unwrap().take();
-        assert!(provider
-            .start_turn(TurnId(2), &request(&provider, "fixture", 2))
-            .is_err());
-        assert_eq!(provider.monitor().pid("fixture"), pid);
-        assert_eq!(provider.monitor().workers(), 1);
-        *provider.slots["fixture"].session.lock().unwrap() = captured;
-        provider
-            .start_turn(TurnId(2), &request(&provider, "fixture", 2))
-            .unwrap();
-        complete(&mut provider, 2);
-        assert_eq!(provider.monitor().pid("fixture"), pid);
         provider.shutdown();
         assert!(provider.monitor().wait_stopped(Duration::from_secs(3)));
     }

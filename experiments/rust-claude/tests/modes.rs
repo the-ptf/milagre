@@ -72,7 +72,6 @@ async fn full_auto_ask_turns_match_node_launch_controls_cards_and_answers() {
     OrdinaryLaunch {
         system_append: node["systemPrompt"]["append"].as_str().unwrap().into(),
         subagent_context: query["subagentStart"]["hookSpecificOutput"]["additionalContext"].as_str().unwrap().into(),
-        agents: node["agents"].as_object().unwrap().clone(),
         prompt_suggestions: node["promptSuggestions"].as_bool().unwrap(),
         additional_directories: vec![],
         skills_directory: PathBuf::from(oracle["bundle"]["skillsDir"].as_str().unwrap()),
@@ -183,7 +182,6 @@ async fn skills_reads_skip_the_card_in_ask_and_outside_reads_still_ask() {
     OrdinaryLaunch {
         system_append: "x".into(),
         subagent_context: "y".into(),
-        agents: json!({"qa":{"description":"d","prompt":"p"}}).as_object().unwrap().clone(),
         prompt_suggestions: false,
         additional_directories: vec![],
         skills_directory: root.join("skills"),

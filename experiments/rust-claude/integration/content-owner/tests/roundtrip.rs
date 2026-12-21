@@ -174,12 +174,15 @@ async fn initialize_list_call_errors_and_shared_renderer_use_one_owner() {
     assert_eq!(reply(&mut events).await, json!({"jsonrpc":"2.0","result":{}}));
     let listed = reply(&mut events).await;
     let actual = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(actual.len(), 14);
+    assert_eq!(actual.len(), 16);
     for tool in actual {
         let name = tool["name"].as_str().unwrap();
         let expected = dispatcher.provider_manifest().into_iter().find(|t| t.name == name).unwrap();
         assert_eq!(tool["annotations"]["readOnlyHint"], expected.read_only);
-        assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
+        assert_eq!(
+            tool["_meta"]["anthropic/alwaysLoad"].as_bool().unwrap_or(false),
+            milagre_claude::tool_loading::always_loaded(name)
+        );
     }
     let saved = reply(&mut events).await;
     assert_eq!(saved["result"]["isError"], false, "{saved}");
@@ -274,7 +277,7 @@ async fn host_role_manifest_and_budget_survive_provider_control_transport() {
     assert!(registration.provider_manifest().iter().all(|t| t.read_only));
     let (client, mut events) =
         ClaudeClient::spawn(&config.launch, Handlers { mcp: config.mcp, ..Default::default() }, config.limits).unwrap();
-    assert_eq!(reply(&mut events).await["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(reply(&mut events).await["result"]["tools"].as_array().unwrap().len(), 10);
     for i in 1..=9 {
         let reply = reply(&mut events).await;
         assert_eq!(reply["result"]["isError"], i == 1 || i >= 7, "{i}: {reply}");
@@ -590,6 +593,8 @@ async fn compact_child_settlement_preserves_long_title_and_rows_in_actual_owner_
         temp.path(),
         vec![
             json!({"expect":{"subtype":"initialize"}}),
+            json!({"reply":{}}),
+            json!({"expect":{"subtype":"get_context_usage"}}),
             json!({"reply":{}}),
             json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
             json!({"reply":{}}),

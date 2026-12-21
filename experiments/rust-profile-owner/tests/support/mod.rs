@@ -329,7 +329,6 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
         permission_mode: script.mode,
         effort: script.effort.map(str::to_owned),
         replies: ReplyStyle::Normal,
-        tldr_enabled: true,
         ultracode: false,
         fast_mode: false,
         queue,

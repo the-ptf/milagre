@@ -391,12 +391,16 @@ impl Run {
             .chain(handoff_started.clone().filter(|started| !started["handoffStarted"].is_null()))
             .chain(late)
             .collect();
-        // A cancelled handoff's start settles (null) as soon as it is aborted, before the cancel is saved and told.
-        let notices: Vec<Value> = handoff_started
-            .filter(|started| started["handoffStarted"].is_null())
-            .into_iter()
-            .chain(notices)
-            .collect();
+        // A cancelled handoff's start settles (null) once its failed divider is told, before its turn's end.
+        let mut notices = notices;
+        if let Some(cancelled) =
+            handoff_started.filter(|started| started["handoffStarted"].is_null())
+        {
+            let told = notices
+                .first()
+                .is_some_and(|notice| notice.get("broadcast").is_some());
+            notices.insert(usize::from(told), cancelled);
+        }
         let (turns, interrupts, answers) = {
             let mut state = self.mock.state.lock().unwrap();
             let answers = std::mem::take(&mut state.answers);

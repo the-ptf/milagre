@@ -53,19 +53,17 @@ fn text(error: impl std::fmt::Display) -> String {
 
 fn bundle(skills_directory: &Path) -> Result<Bundle, String> {
     let skills = skills_directory.canonicalize().map_err(text)?;
-    let writing = std::fs::read_to_string(skills.join("tldr/default.md")).map_err(text)?;
     Bundle::new(
         skills
             .to_str()
             .ok_or("The bundled skills path isn't UTF-8")?,
-        &writing,
     )
     .map_err(text)
 }
 
-/// `sessionInstructions(...)` for an ordinary Chat: the bundled skills under `skills_directory`, TLDR on or off.
-pub fn session_instructions(skills_directory: &Path, tldr_enabled: bool) -> Result<String, String> {
-    Ok(bundle(skills_directory)?.milagre_instructions(tldr_enabled, None, false))
+/// `sessionInstructions(...)` for an ordinary Chat: the bundled skills under `skills_directory`.
+pub fn session_instructions(skills_directory: &Path) -> Result<String, String> {
+    Ok(bundle(skills_directory)?.milagre_instructions(None, false))
 }
 
 /// `listPiModels` for one owner: every Pi adapter shares its few minutes' cache of hosted models.
@@ -73,20 +71,19 @@ pub fn pi_models() -> PiModels {
     pi::listing::model_source()
 }
 
-/// Pi with TLDR on or off, run from the Milagre-owned Pi profile in `launch.config_directory`
+/// Pi, run from the Milagre-owned Pi profile in `launch.config_directory`
 /// (`PI_CODING_AGENT_DIR`). Pi reads the user's sign-ins from `$HOME/.pi/agent`, linked into that profile.
 pub fn pi(
     launch: &Launch,
     skills_directory: &Path,
-    tldr_enabled: bool,
     models: PiModels,
     lifetime: Arc<dyn Send + Sync>,
     check: Check,
 ) -> Result<Adapter, String> {
     let bundle = bundle(skills_directory)?;
     let instructions = pi::Instructions {
-        hosted: bundle.milagre_instructions(tldr_enabled, None, false),
-        local: bundle.local_model_instructions(tldr_enabled, None),
+        hosted: bundle.milagre_instructions(None, false),
+        local: bundle.local_model_instructions(None),
     };
     let env: BTreeMap<String, String> = [
         ("HOME", launch.home.to_string_lossy().into_owned()),
@@ -113,12 +110,11 @@ pub fn pi(
     })
 }
 
-/// OpenCode with TLDR on or off. Every adapter of one owner shares `servers`, so the owner runs one `opencode serve`
+/// OpenCode. Every adapter of one owner shares `servers`, so the owner runs one `opencode serve`
 /// per program as Node does, whatever the Project.
 pub fn opencode(
     launch: &AgentLaunch,
     skills_directory: &Path,
-    tldr_enabled: bool,
     servers: OpenCodeServers,
     lifetime: Arc<dyn Send + Sync>,
     check: Check,
@@ -127,7 +123,7 @@ pub fn opencode(
     let mut config = opencode::Config::new(
         Some(launch.program.clone()),
         launch.env(),
-        session_instructions(skills_directory, tldr_enabled)?,
+        session_instructions(skills_directory)?,
         temp,
     );
     config.skills_directory = Some(
@@ -238,7 +234,7 @@ fn prepare_profile(vendor: Vendor, launch: &AgentLaunch, profile: &Path) -> Resu
     }
 }
 
-/// Antigravity, Kiro or Grok with TLDR on or off, from [`acp_config`]. An Antigravity session records the models it
+/// Antigravity, Kiro or Grok, from [`acp_config`]. An Antigravity session records the models it
 /// offered in `report`.
 #[allow(clippy::too_many_arguments)] // -- one launch capture plus the per-adapter choices, as `codex` takes them
 pub fn acp(
@@ -246,14 +242,13 @@ pub fn acp(
     launch: &AgentLaunch,
     profile: Option<&Path>,
     skills_directory: &Path,
-    tldr_enabled: bool,
     client_version: &str,
     report: Option<acp::discovery::AntigravityReport>,
     lifetime: Arc<dyn Send + Sync>,
     check: Check,
 ) -> Result<Adapter, String> {
     let skills = skills_directory.canonicalize().map_err(text)?;
-    let instructions = bundle(&skills)?.milagre_instructions(tldr_enabled, None, false);
+    let instructions = bundle(&skills)?.milagre_instructions(None, false);
     let mut config = acp_config(vendor, launch, profile, instructions, client_version)?;
     config.skills_directory = Some(skills.to_string_lossy().into_owned());
     config.antigravity_report = report.filter(|_| vendor == Vendor::Antigravity);

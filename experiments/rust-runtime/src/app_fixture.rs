@@ -176,7 +176,7 @@ impl Bootstrap {
             || request.get("replies").is_some_and(|v| {
                 !v.is_null() && (request["provider"] != "kiro" || (v != "concise" && v != "normal"))
             })
-            || ["fastMode", "ultracode", "tldrEnabled"].iter().any(|key| {
+            || ["fastMode", "ultracode"].iter().any(|key| {
                 request
                     .get(*key)
                     .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
@@ -201,7 +201,6 @@ impl Bootstrap {
             "replies",
             "fastMode",
             "ultracode",
-            "tldrEnabled",
         ];
         if request
             .as_object()
@@ -258,7 +257,13 @@ impl Bootstrap {
             "agent:cli-status" => Ok(self.status.clone()),
             "accounts:list" => Ok(self.accounts.snapshot()),
             "accounts:scope" => self.accounts.scope_snapshot(&jsjson::js_string(path)).map_err(error),
-            "accounts:scopes" => Ok(json!(projects.iter().map(|p| json!({"key":p["path"],"name":p["name"],"kind":"project","projects":[{"id":p["id"],"path":p["path"],"name":p["name"]}]})).collect::<Vec<_>>())),
+            "accounts:scopes" => projects
+                .iter()
+                .map(|p| {
+                    let accounts = self.accounts.runs_on(p["path"].as_str().unwrap_or_default()).map_err(error)?;
+                    Ok(json!({"key":p["path"],"name":p["name"],"kind":"project","projects":[{"id":p["id"],"path":p["path"],"name":p["name"]}],"accounts":accounts,"cleanupWarnings":{}}))
+                })
+                .collect(),
             _ => Err(RpcError::new("FIXTURE_UNSUPPORTED", "This fixture does not implement that service")),
         }
     }

@@ -5,7 +5,7 @@
 //! effort, `{fastMode, ultracode}` settings, skip-permissions, partial messages, subagent text,
 //! PreToolUse hook, summarized thinking, reply style). This plan adds the rest of Node's ordinary
 //! launch: the appended system prompt, `settingSources`, `additionalDirectories`, the bundled-skills
-//! plugin, the QA agents, SubagentStart context and prompt suggestions. Every one is required: a missing one is refused,
+//! plugin, SubagentStart context and prompt suggestions. Every one is required: a missing one is refused,
 //! never silently dropped. Ask/Auto/Full are admitted for Project Chats. Advisor roles,
 //! account routing and user MCP extras remain outside this plan and refused (`tests/ordinary.rs`
 //! and `tests/modes.rs` compare with the Node traces). Image content uses the separate `prompt_images`
@@ -18,7 +18,7 @@
 
 use std::path::PathBuf;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::launch::{Plugin, SystemPrompt};
 use crate::session::{SessionOptions, TurnRequest};
@@ -30,9 +30,9 @@ pub const SETTING_SOURCES: [&str; 3] = ["user", "project", "local"];
 pub enum OrdinaryError {
     #[error("Advisor and execution roles need their own launch policy")]
     Role,
-    #[error("The ordinary launch needs its system prompt, SubagentStart context and QA agents")]
+    #[error("The ordinary launch needs its system prompt and SubagentStart context")]
     Missing,
-    #[error("The launch already carries a system prompt, agents, plugins or setting sources")]
+    #[error("The launch already carries a system prompt, plugins or setting sources")]
     Preset,
     #[error("Only the ask, auto and full permission modes are admitted")]
     Mode,
@@ -42,7 +42,7 @@ pub enum OrdinaryError {
     Setting(&'static str),
 }
 
-/// The Node-required ordinary launch facts, computed by the owner (instructions, bundled agents,
+/// The Node-required ordinary launch facts, computed by the owner (instructions,
 /// prompt-suggestion setting, owned roots).
 #[derive(Debug, Clone)]
 pub struct OrdinaryLaunch {
@@ -50,8 +50,6 @@ pub struct OrdinaryLaunch {
     pub system_append: String,
     /// SubagentStart `additionalContext`.
     pub subagent_context: String,
-    /// `QA_AGENTS` (`bundledAgents()`), in Node key order.
-    pub agents: Map<String, Value>,
     pub prompt_suggestions: bool,
     /// `access.roots` minus `cwd`.
     pub additional_directories: Vec<PathBuf>,
@@ -67,11 +65,10 @@ impl OrdinaryLaunch {
         if options.analysis_only || options.execution_advisor {
             return Err(OrdinaryError::Role);
         }
-        if self.system_append.is_empty() || self.subagent_context.is_empty() || self.agents.is_empty() {
+        if self.system_append.is_empty() || self.subagent_context.is_empty() {
             return Err(OrdinaryError::Missing);
         }
         if options.launch.system_prompt != (SystemPrompt::Preset { append: None })
-            || !options.init.agents.is_empty()
             || options.launch.setting_sources.is_some()
             || !options.launch.plugins.is_empty()
             || options.subagent_context.is_some()
@@ -85,7 +82,6 @@ impl OrdinaryLaunch {
         options.launch.system_prompt = SystemPrompt::Preset { append: Some(self.system_append) };
         options.launch.setting_sources = Some(SETTING_SOURCES.map(String::from).to_vec());
         options.launch.add_dirs = self.additional_directories;
-        options.init.agents = self.agents;
         options.subagent_context = Some(self.subagent_context);
         options.prompt_suggestions = self.prompt_suggestions;
         Ok(())
@@ -103,8 +99,6 @@ pub struct OrdinaryTurn {
     pub compact_window: Option<u64>,
     /// `"concise"` or `"normal"`; absent is Normal, as in `applyReplyStyle`.
     pub replies: Option<String>,
-    /// `request.tldrEnabled !== false`; only a boolean is admitted.
-    pub tldr_enabled: bool,
     /// `"ask"`, `"auto"` or `"full"`; absent or null is Ask (Node `turnMode`, then `CLAUDE_MODES` default).
     pub permission_mode: String,
 }
@@ -163,7 +157,6 @@ impl OrdinaryTurn {
             fast_mode: flag(request, "fastMode")?.unwrap_or(false),
             compact_window,
             replies,
-            tldr_enabled: flag(request, "tldrEnabled")?.unwrap_or(true),
             permission_mode,
         })
     }
@@ -208,16 +201,17 @@ mod tests {
 
     #[test]
     fn typed_admission() {
-        let ok = OrdinaryTurn::parse(&json!({"model":"sonnet","permissionMode":"ask","effort":"high","ultracode":false,"fastMode":true,"replies":"concise","tldrEnabled":false})).unwrap();
-        assert_eq!((ok.fast_mode, ok.tldr_enabled, ok.replies.as_deref()), (true, false, Some("concise")));
+        let ok = OrdinaryTurn::parse(
+            &json!({"model":"sonnet","permissionMode":"ask","effort":"high","ultracode":false,"fastMode":true,"replies":"concise"}),
+        )
+        .unwrap();
+        assert_eq!((ok.fast_mode, ok.replies.as_deref()), (true, Some("concise")));
         let defaults = OrdinaryTurn::parse(&json!({"model":"sonnet"})).unwrap();
-        assert_eq!((defaults.ultracode, defaults.fast_mode, defaults.tldr_enabled, defaults.replies), (false, false, true, None));
+        assert_eq!((defaults.ultracode, defaults.fast_mode, defaults.replies), (false, false, None));
         for (key, value) in [
             ("permissionMode", json!("plan")),
             ("permissionMode", json!("Full")),
             ("permissionMode", json!(true)),
-            ("tldrEnabled", json!("no")),
-            ("tldrEnabled", json!(null)),
             ("fastMode", json!(1)),
             ("ultracode", json!(null)),
             ("replies", json!("verbose")),
@@ -237,7 +231,6 @@ mod tests {
         let plan = OrdinaryLaunch {
             system_append: "x".into(),
             subagent_context: "y".into(),
-            agents: json!({"qa":{"description":"d","prompt":"p"}}).as_object().unwrap().clone(),
             prompt_suggestions: false,
             additional_directories: vec![],
             skills_directory: PathBuf::from("/nonexistent-skills"),
@@ -247,7 +240,7 @@ mod tests {
         options.execution_advisor = true;
         assert_eq!(plan.clone().apply(&mut options), Err(OrdinaryError::Role));
         let mut empty = plan.clone();
-        empty.agents.clear();
+        empty.system_append.clear();
         assert_eq!(empty.apply(&mut fresh()), Err(OrdinaryError::Missing));
         let mut options = fresh();
         options.launch.setting_sources = Some(vec![]);
@@ -331,7 +324,7 @@ pub mod node_trace {
 
     use crate::session::{PRE_TOOL_USE_HOOK, SUBAGENT_START_HOOK};
 
-    const MAPPED: [&str; 17] = [
+    const MAPPED: [&str; 16] = [
         "env",
         "cwd",
         "model",
@@ -347,7 +340,6 @@ pub mod node_trace {
         "plugins",
         "systemPrompt",
         "hooks",
-        "agents",
         "resume",
     ];
     const FUNCTIONS: [&str; 2] = ["canUseTool", "spawnClaudeCodeProcess"];
@@ -424,7 +416,6 @@ pub mod node_trace {
             "files": {"--append-system-prompt-file": prompt["append"], "--settings": settings},
         }});
         let mut fields = Map::new();
-        fields.insert("/request/agents".into(), options["agents"].clone());
         fields.insert("/request/promptSuggestions".into(), options["promptSuggestions"].clone());
         fields.insert("/request/forwardSubagentText".into(), options["forwardSubagentText"].clone());
         for (name, matchers) in options["hooks"].as_object().ok_or("hooks")? {
@@ -432,6 +423,9 @@ pub mod node_trace {
                 return Err(format!("{name}: one matcher expected"));
             }
             fields.insert(format!("/request/hooks/{name}/0/hookCallbackIds/0"), json!(hook_id(name)?));
+            if !matchers[0]["timeout"].is_null() {
+                fields.insert(format!("/request/hooks/{name}/0/timeout"), matchers[0]["timeout"].clone());
+            }
         }
         // `readCompactWindow` asks as soon as the query starts; the recorded fake query has no `getContextUsage`.
         let usage =

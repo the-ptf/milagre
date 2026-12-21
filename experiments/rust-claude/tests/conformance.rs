@@ -98,3 +98,12 @@ fn user_message_shape() {
         ]}, "parent_tool_use_id": null})
     );
 }
+
+#[test]
+fn tool_loading_matches_node() {
+    use milagre_claude::tool_loading::{ALWAYS_LOADED, SEARCH_HINTS};
+    let node = &fixture()["toolLoading"];
+    assert_eq!(json!(ALWAYS_LOADED), node["alwaysLoaded"]);
+    let hints: serde_json::Map<String, Value> = SEARCH_HINTS.iter().map(|(tool, hint)| ((*tool).to_owned(), json!(hint))).collect();
+    assert_eq!(Value::Object(hints), node["searchHints"]);
+}

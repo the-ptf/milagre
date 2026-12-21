@@ -99,7 +99,7 @@ These Node dependencies have no Rust port yet. Where one would allow something, 
 - **Model listing.** `pi::listing::model_source` ports `listPiModels`, the 6-hourly `pi update --models` catalog
   refresh included, but it reads only a plain-HTTP loopback `OLLAMA_HOST` (any other counts as Ollama down). The
   user's Pi folder is `$HOME/.pi/agent` from the session's environment.
-- **SessionManager restarts** for a changed tldr setting, account, ambient secrets, `canStart` or `rewind`; the 50 ms
+- **SessionManager restarts** for a changed account, ambient secrets, `canStart` or `rewind`; the 50 ms
   stream batching, which the host owns.
 - **Process tree.** Stop kills Pi's process group, not descendants that left it. Unix only.
 - **Spawn errors** other than a missing program show the OS error text, not Node's.

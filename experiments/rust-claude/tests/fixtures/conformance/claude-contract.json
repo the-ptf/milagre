@@ -1248,5 +1248,25 @@
         "answers": {}
       }
     }
-  ]
+  ],
+  "toolLoading": {
+    "alwaysLoaded": ["tasks_set", "task_update", "phase_set", "secrets_list", "request_secret"],
+    "searchHints": {
+      "design_show": "screen, mockup, wireframe, UI prototype",
+      "design_apply": "revise a design",
+      "artifact_show": "HTML page, report, explainer",
+      "html_render": "chart or visual inside the reply",
+      "delegate": "ask another Worktree's agent for changes",
+      "create_advisor": "second opinion from another model",
+      "chat_btw": "side question",
+      "heartbeat_create": "recurring check on this Chat: PR, deploy, job",
+      "routine_create": "scheduled or Linear-triggered runs",
+      "orchestrator_send": "Angelo task",
+      "simulator_attach": "show an iOS simulator or Android emulator",
+      "browser_open": "Browser panel web page",
+      "chat_document_attach": "Notion page",
+      "validation_run": "Project checks: tests, lint",
+      "import_scan": "T3 Code, Paseo, Orca"
+    }
+  }
 }

@@ -303,7 +303,7 @@ impl Provider for AcpFixture {
             ));
         }
         for (k, v) in r.as_object().ok_or_else(stopped)? {
-            match k.as_str(){"provider"|"cwd"|"chatId"|"prompt"|"permissionMode"=>{},"model" if v.is_null()=>{},"images" if v.as_array().is_some_and(Vec::is_empty)=>{},_=>return Err(error("ACP fixture resume, models, policy, images and extra configuration are unsupported"))}
+            match k.as_str(){"provider"|"cwd"|"chatId"|"prompt"|"permissionMode"=>{},"model"|"compactWindow" if v.is_null()=>{},"messageId" if v.is_u64()=>{},"images" if v.as_array().is_some_and(Vec::is_empty)=>{},_=>return Err(error("ACP fixture resume, models, policy, images and extra configuration are unsupported"))}
         }
         let chat = r["chatId"]
             .as_str()

@@ -11,7 +11,7 @@
 //! no request field can choose any of these.
 use crate::{
     handler::{DataLock, Drains},
-    providers::{claude_key, codex_key, tldr_key, Make, Router},
+    providers::{codex_key, folder_key, Make, Router},
     Options, Owner,
 };
 use milagre_owner_store::{chat_host::Provider, Isolation};
@@ -241,20 +241,20 @@ fn owned(data_lock: &DataLock) -> Check {
     })
 }
 
-/// A router whose adapters are per folder and TLDR choice, made by `make`.
-fn tldr_router(
+/// A router whose adapters are per folder, made by `make`.
+fn folder_router(
     name: &str,
     isolation: &Isolation,
     drains: &Drains,
-    make: impl Fn(bool) -> Result<profile_providers::Adapter, String> + Send + Sync + 'static,
+    make: impl Fn() -> Result<profile_providers::Adapter, String> + Send + Sync + 'static,
 ) -> Box<dyn Provider> {
     let isolation = isolation.clone();
     let make: Make = Arc::new(move |request| {
         folder(&isolation, request)?;
-        let adapter = make(request["tldrEnabled"].as_bool().unwrap_or(true))?;
+        let adapter = make()?;
         Ok((adapter.provider, adapter.stopped))
     });
-    Box::new(Router::new(name, tldr_key, make, drains.clone()))
+    Box::new(Router::new(name, folder_key, make, drains.clone()))
 }
 
 fn agent(launch: Launch) -> (AgentLaunch, Option<PathBuf>) {
@@ -301,7 +301,7 @@ fn compose(
         });
         providers.push(Box::new(Router::new(
             "claude",
-            claude_key,
+            folder_key,
             make,
             drains.clone(),
         )));
@@ -313,11 +313,10 @@ fn compose(
             owned(data_lock),
         );
         let servers = catalog.opencode_servers();
-        providers.push(tldr_router("opencode", isolation, &drains, move |tldr| {
+        providers.push(folder_router("opencode", isolation, &drains, move || {
             agent_providers::opencode(
                 &launch,
                 &skills,
-                tldr,
                 servers.clone(),
                 lifetime.clone(),
                 check.clone(),
@@ -331,11 +330,10 @@ fn compose(
             owned(data_lock),
         );
         let models = catalog.pi_models();
-        providers.push(tldr_router("pi", isolation, &drains, move |tldr| {
+        providers.push(folder_router("pi", isolation, &drains, move || {
             agent_providers::pi(
                 &launch,
                 &skills,
-                tldr,
                 models.clone(),
                 lifetime.clone(),
                 check.clone(),
@@ -358,17 +356,16 @@ fn compose(
             app_version.clone(),
             catalog.antigravity_report(),
         );
-        providers.push(tldr_router(
+        providers.push(folder_router(
             vendor.provider(),
             isolation,
             &drains,
-            move |tldr| {
+            move || {
                 agent_providers::acp(
                     vendor,
                     &launch,
                     profile.as_deref(),
                     &skills,
-                    tldr,
                     &version,
                     Some(report.clone()),
                     lifetime.clone(),
@@ -383,14 +380,12 @@ fn compose(
         let make: Make = Arc::new(move |request| {
             let project = folder(&isolation, request)?;
             let model = request["model"].as_str().ok_or("The turn has no model")?;
-            let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);
             let adapter = profile_providers::codex(
                 &isolation,
                 &project,
                 &launch,
                 &skills,
                 model,
-                tldr,
                 lifetime.clone(),
                 check.clone(),
             )?;

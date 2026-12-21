@@ -26,8 +26,8 @@ async function waitUntil(check, what) {
 
 async function main() {
   if (process.argv[2] === "--instructions") {
-    const hosted = sessionInstructions({ localModel: false, tldrEnabled: true });
-    const local = sessionInstructions({ localModel: true, tldrEnabled: true });
+    const hosted = sessionInstructions({ localModel: false });
+    const local = sessionInstructions({ localModel: true });
     process.stdout.write(JSON.stringify({ hosted, local }));
     return;
   }

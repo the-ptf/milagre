@@ -46,7 +46,6 @@ fn session(query: &Value, resume: Option<String>) -> (ClaudeSession, SessionEven
     OrdinaryLaunch {
         system_append: node["systemPrompt"]["append"].as_str().unwrap().into(),
         subagent_context: hook.as_str().unwrap().into(),
-        agents: node["agents"].as_object().unwrap().clone(),
         prompt_suggestions: node["promptSuggestions"].as_bool().unwrap(),
         additional_directories: vec![],
         skills_directory: skills(),
@@ -78,7 +77,7 @@ async fn turn(session: &ClaudeSession, events: &mut SessionEvents, request: &Val
 async fn ordinary_three_turns_match_node_launch_options_and_control_order() {
     let oracle = oracle();
     let queries = oracle["queries"].as_array().unwrap();
-    assert_eq!(queries.len(), 2, "TLDR change starts exactly one more native query");
+    assert_eq!(queries.len(), 2, "another account starts exactly one more native query");
     let base = &oracle["request"];
     let request = |turn: &Value| {
         let mut request = base.clone();
@@ -95,7 +94,7 @@ async fn ordinary_three_turns_match_node_launch_options_and_control_order() {
     // Concise -> Normal reuses the process (Node: same query, outputStyle null).
     turn(&first, &mut events, &request(&turns[1]), &mut kinds).await;
     assert_eq!(first.pid(), Some(pid));
-    // TLDR off: the owner closes this session and resumes its native id in a new process.
+    // Another account: the owner closes this session and resumes its native id in a new process.
     let native = first.native_id().unwrap();
     assert_eq!(Some(native.as_str()), queries[1]["options"]["resume"].as_str());
     first.close().await;
@@ -159,7 +158,6 @@ async fn the_fake_child_rejects_changed_prompt_settings_env_and_control_order() 
         OrdinaryLaunch {
             system_append: node["systemPrompt"]["append"].as_str().unwrap().into(),
             subagent_context: query["subagentStart"]["hookSpecificOutput"]["additionalContext"].as_str().unwrap().into(),
-            agents: node["agents"].as_object().unwrap().clone(),
             prompt_suggestions: true,
             additional_directories: vec![],
             skills_directory: skills(),

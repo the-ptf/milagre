@@ -85,8 +85,7 @@ pub fn claude(
     })
 }
 
-/// Codex's app-server for `project` and one `model` with TLDR on or off (Codex's instructions are fixed per thread,
-/// so the owner keeps one adapter per combination).
+/// Codex's app-server for `project` and one `model`.
 #[allow(clippy::too_many_arguments)]
 pub fn codex(
     isolation: &Isolation,
@@ -94,17 +93,14 @@ pub fn codex(
     launch: &Launch,
     skills_directory: &Path,
     model: &str,
-    tldr_enabled: bool,
     lifetime: Arc<dyn Send + Sync>,
     check: Check,
 ) -> Result<Adapter, String> {
     let skills = skills_directory.canonicalize().map_err(text)?;
-    let writing = std::fs::read_to_string(skills.join("tldr/default.md")).map_err(text)?;
     let bundle = Bundle::new(
         skills
             .to_str()
             .ok_or("The bundled skills path isn't UTF-8")?,
-        &writing,
     )
     .map_err(text)?;
     let provider = crate::codex_fixture::CodexFixture::configured(CodexLaunchContext {
@@ -116,8 +112,7 @@ pub fn codex(
         path: launch.path.clone(),
         user_name: launch.user_name.clone(),
         model: model.to_owned(),
-        developer_instructions: bundle.milagre_instructions(tldr_enabled, None, false),
-        tldr_enabled,
+        developer_instructions: bundle.milagre_instructions(None, false),
         lifetime,
         check,
     })

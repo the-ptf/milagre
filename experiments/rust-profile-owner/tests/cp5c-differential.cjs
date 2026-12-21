@@ -82,7 +82,7 @@ async function setup(rootArg) {
   fs.writeFileSync(path.join(layout.beta, "a.txt"), "alpha\nchanged needle\n");
   fs.writeFileSync(path.join(layout.beta, "untracked.txt"), "loose needle\n");
   const at = new Date(DATE).toISOString();
-  const entry = (folder, name) => ({ id: folder, path: folder, name, position: null, openedAt: at });
+  const entry = (folder, name) => ({ id: path.join(folder, ".git"), path: folder, name, position: null, openedAt: at });
   fs.writeFileSync(
     path.join(layout.dataDir, "project-registry.json"),
     JSON.stringify(
@@ -90,11 +90,11 @@ async function setup(rootArg) {
         scanned: true,
         projects: [entry(layout.alpha, "alpha"), entry(layout.beta, "beta"), entry(layout.gamma, "gamma")],
         links: [
-          { id: "link-1", a: { project_id: layout.alpha, worktree_path: layout.alpha }, b: { project_id: layout.beta }, created_at: at },
+          { id: "link-1", a: { project_id: path.join(layout.alpha, ".git"), worktree_path: layout.alpha }, b: { project_id: path.join(layout.beta, ".git") }, created_at: at },
           {
             id: "link-2",
-            a: { project_id: layout.alpha, worktree_path: layout.feature },
-            b: { project_id: layout.gamma, worktree_path: layout.gamma },
+            a: { project_id: path.join(layout.alpha, ".git"), worktree_path: layout.feature },
+            b: { project_id: path.join(layout.gamma, ".git"), worktree_path: layout.gamma },
             created_at: at,
           },
         ],

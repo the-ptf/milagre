@@ -3,15 +3,15 @@
   "generatedBy": "fixtures/session-retention-node.cjs",
   "scope": "Actual Node SessionManager with explicit synthetic native-session double; no native execution or provider-lifecycle equivalence claim.",
   "sources": {
-    "packages/core/src/agents/session-manager.cjs": "263480c4d3c4d2f92386c850fa85151b503c5cfe613ddafa32eb063e9e4f0198",
+    "packages/core/src/agents/session-manager.cjs": "26270082493de4d7751ec4ac921dd3d3bfb8af09f5c98b16825eb752392eaead",
     "packages/core/src/agents/subagents.cjs": "ee35b4b15e457c7416f0c21a49df5d14cd825e5a9cb52fd5c9f2104bbc6d939e",
-    "packages/core/src/agents/events.cjs": "f51fc685e1649272093dc5cccbd4ec1f8ce4bcfc8fdb8c5516b0fc1be4845261",
-    "packages/core/src/agents/permissions.cjs": "a87dd743ee176d0faea25edb19cd58779fcd3037841e7f2c7d340ec8743c9da7",
-    "packages/shared/src/agent-runs.mjs": "32bb67894ed45112e2476dbe85b62f3d6aa1fbb81c4088b71ae6768c4b76c733",
-    "packages/shared/src/provider-capabilities.mjs": "cd5cac55bbfa89c9c2607f46db8120b44d20f69784e2cb6bc643e85d7589543e",
+    "packages/core/src/agents/events.cjs": "b5f8e87fb73a651a25abc86afb25280aed2f3b603f7b970dee64533ddf4393e3",
+    "packages/core/src/agents/permissions.cjs": "f8dfa276cb0dca9f95eb985176948b29b12d3b75d942f0d391025ee266ad99d2",
+    "packages/shared/src/agent-runs.mjs": "946514e9ab38ba224a4e330543c8a6bd4a2cd649ec34c8567063e4495467e364",
+    "packages/shared/src/provider-capabilities.mjs": "934488846ce8032d69b7934b210881cc124d2fe5e87ac8856469eb4e8f2d0c02",
     "packages/shared/src/chat-activity.mjs": "56fe80b4fd7c3c725a1d6af0f2677d66930688ac7d31adf6b7718782d2a9da03",
     "packages/shared/src/providers.mjs": "b920d31d174bfabe09f5d0b2e296cafdae30dc6f3b46fd59b1b1aa50a5d66fb1",
-    "experiments/rust-runtime/fixtures/session-retention-node.cjs": "29144df46e86e255b0177bf2e7b91332ce05be4fd1acdd03033a2e1b0e711e7e"
+    "experiments/rust-runtime/fixtures/session-retention-node.cjs": "679a44c929d6723fffdeda602c91da9643f2e8387f26c6835462e319e540cffd"
   },
   "predicate": [
     {
@@ -77,7 +77,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -95,7 +95,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -122,7 +122,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -152,7 +152,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -174,7 +174,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -188,7 +188,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s1-t2",
@@ -199,7 +199,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -226,7 +226,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -248,7 +248,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -262,7 +262,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s1-t3",
@@ -273,7 +273,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [3],
             "activeChildren": [],
@@ -296,7 +296,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [3],
             "activeChildren": [],
@@ -323,7 +323,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [3],
             "activeChildren": ["child"],
@@ -345,7 +345,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [3],
             "activeChildren": ["child"],
@@ -359,7 +359,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s1-t4",
@@ -370,7 +370,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [4],
             "activeChildren": ["child"],
@@ -397,7 +397,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [4],
             "activeChildren": [],
@@ -419,7 +419,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [4],
             "activeChildren": [],
@@ -433,7 +433,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s2-t1",
@@ -444,7 +444,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [4, 1],
             "activeChildren": [],
@@ -471,7 +471,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [4, 1],
             "activeChildren": ["child"],
@@ -501,7 +501,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [4, 1],
             "activeChildren": ["child"],
@@ -523,7 +523,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [4, 1],
             "activeChildren": ["child"],
@@ -542,7 +542,7 @@
             "created": 2,
             "closed": [1, 2],
             "provider": null,
-            "tldrEnabled": null,
+            "accountId": null,
             "resumeId": null,
             "starts": [4, 1],
             "activeChildren": [],
@@ -561,7 +561,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -570,7 +569,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": "native-1"
         }
       ],
@@ -679,14 +677,14 @@
       ]
     },
     {
-      "name": "foreground-retains-tldr-on",
+      "name": "foreground-retains-account-back",
       "initial": {
         "chatId": "/fixture/retention#1",
         "provider": "claude",
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": false,
+        "accountId": "work",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -704,7 +702,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -731,7 +729,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -753,7 +751,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -767,7 +765,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": true
+            "accountId": "default"
           },
           "result": {
             "turnId": "s1-t2",
@@ -778,7 +776,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -805,7 +803,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -827,7 +825,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -841,7 +839,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": true
+            "accountId": "default"
           },
           "result": {
             "turnId": "s2-t1",
@@ -852,7 +850,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "native-1",
             "starts": [2, 1],
             "activeChildren": [],
@@ -871,7 +869,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": null
         },
         {
@@ -880,7 +877,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "native-1"
         }
       ],
@@ -922,14 +918,14 @@
       ]
     },
     {
-      "name": "background-retention-tldr-on",
+      "name": "background-retention-account-back",
       "initial": {
         "chatId": "/fixture/retention#1",
         "provider": "claude",
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": false,
+        "accountId": "work",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -947,7 +943,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -974,7 +970,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1004,7 +1000,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1026,7 +1022,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1040,7 +1036,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": true
+            "accountId": "default"
           },
           "result": {
             "turnId": "s1-t2",
@@ -1051,7 +1047,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -1078,7 +1074,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -1100,7 +1096,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -1114,7 +1110,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": true
+            "accountId": "default"
           },
           "result": {
             "turnId": "s1-t3",
@@ -1125,7 +1121,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [3],
             "activeChildren": [],
@@ -1148,7 +1144,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [3],
             "activeChildren": [],
@@ -1170,7 +1166,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": null,
             "starts": [3],
             "activeChildren": [],
@@ -1184,7 +1180,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "stale-request-native"
           },
           "result": {
@@ -1196,7 +1192,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "native-1",
             "starts": [3, 1],
             "activeChildren": [],
@@ -1215,7 +1211,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": null
         },
         {
@@ -1224,7 +1219,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "native-1"
         }
       ],
@@ -1288,14 +1282,14 @@
       ]
     },
     {
-      "name": "running-turn-retains-tldr",
+      "name": "running-turn-retains-account",
       "initial": {
         "chatId": "/fixture/retention#1",
         "provider": "claude",
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -1313,7 +1307,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -1327,7 +1321,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s1-t2",
@@ -1338,7 +1332,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -1360,7 +1354,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -1374,7 +1368,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s2-t1",
@@ -1385,7 +1379,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [2, 1],
             "activeChildren": [],
@@ -1404,7 +1398,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -1413,7 +1406,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": "native-1"
         }
       ],
@@ -1443,7 +1435,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -1461,7 +1453,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -1488,7 +1480,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1515,7 +1507,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1542,7 +1534,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -1570,7 +1562,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child", "nested"],
@@ -1612,7 +1604,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child", "nested"],
@@ -1648,7 +1640,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child", "nested"],
@@ -1670,7 +1662,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child", "nested"],
@@ -1692,7 +1684,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child", "nested"],
@@ -1719,7 +1711,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["nested"],
@@ -1746,7 +1738,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["nested"],
@@ -1774,7 +1766,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -1797,7 +1789,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -1820,7 +1812,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -1834,7 +1826,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s2-t1",
@@ -1845,7 +1837,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -1864,7 +1856,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -1873,7 +1864,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": "native-1"
         }
       ],
@@ -2009,7 +1999,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -2027,7 +2017,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2054,7 +2044,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2076,7 +2066,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2102,7 +2092,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2126,7 +2116,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2153,7 +2143,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2179,7 +2169,7 @@
             "created": 2,
             "closed": [1],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2198,7 +2188,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -2207,7 +2196,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -2256,7 +2244,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -2274,7 +2262,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2296,7 +2284,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2310,7 +2298,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s2-t1",
@@ -2321,7 +2309,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2349,7 +2337,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2377,7 +2365,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2400,7 +2388,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2422,7 +2410,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": false,
+            "accountId": "work",
             "resumeId": "native-1",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2441,7 +2429,7 @@
             "created": 2,
             "closed": [1, 2],
             "provider": null,
-            "tldrEnabled": null,
+            "accountId": null,
             "resumeId": null,
             "starts": [1, 1],
             "activeChildren": [],
@@ -2460,7 +2448,7 @@
             "created": 2,
             "closed": [1, 2],
             "provider": null,
-            "tldrEnabled": null,
+            "accountId": null,
             "resumeId": null,
             "starts": [1, 1],
             "activeChildren": [],
@@ -2488,7 +2476,7 @@
             "created": 2,
             "closed": [1, 2],
             "provider": null,
-            "tldrEnabled": null,
+            "accountId": null,
             "resumeId": null,
             "starts": [1, 1],
             "activeChildren": [],
@@ -2507,7 +2495,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -2516,7 +2503,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": false,
           "resumeId": "native-1"
         }
       ],
@@ -2545,7 +2531,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -2563,7 +2549,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2590,7 +2576,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2620,7 +2606,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2642,7 +2628,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2656,7 +2642,7 @@
         {
           "action": "start",
           "request": {
-            "tldrEnabled": false
+            "accountId": "work"
           },
           "result": {
             "turnId": "s1-t2",
@@ -2667,7 +2653,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -2689,7 +2675,7 @@
             "created": 1,
             "closed": [],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -2715,7 +2701,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [2, 1],
             "activeChildren": [],
@@ -2734,7 +2720,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -2743,7 +2728,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -2795,7 +2779,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -2813,7 +2797,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2840,7 +2824,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2862,7 +2846,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2887,7 +2871,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -2914,7 +2898,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2936,7 +2920,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -2962,7 +2946,7 @@
             "created": 2,
             "closed": [1],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -2981,7 +2965,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -2990,7 +2973,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3035,7 +3017,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -3053,7 +3035,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3080,7 +3062,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3102,7 +3084,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3127,7 +3109,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3154,7 +3136,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3176,7 +3158,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3202,7 +3184,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -3221,7 +3203,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -3230,7 +3211,6 @@
           "cwd": "/fixture/other",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3275,7 +3255,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -3293,7 +3273,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3320,7 +3300,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3342,7 +3322,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3369,7 +3349,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": ["child"],
@@ -3396,7 +3376,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -3418,7 +3398,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -3445,7 +3425,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [2, 1],
             "activeChildren": [],
@@ -3464,7 +3444,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -3473,7 +3452,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/new-link"],
           "workspaceInstructions": "Changed fixture instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3522,7 +3500,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -3540,7 +3518,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3567,7 +3545,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3589,7 +3567,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3615,7 +3593,7 @@
             "created": 2,
             "closed": [1],
             "provider": "codex",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -3634,7 +3612,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -3643,7 +3620,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3677,7 +3653,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -3695,7 +3671,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3722,7 +3698,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3744,7 +3720,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3770,7 +3746,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -3789,7 +3765,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -3798,7 +3773,6 @@
           "cwd": "/fixture/other",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3832,7 +3806,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/linked"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -3850,7 +3824,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -3877,7 +3851,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3899,7 +3873,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": ["child"],
@@ -3926,7 +3900,7 @@
             "created": 2,
             "closed": [1],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": "request-native",
             "starts": [1, 1],
             "activeChildren": [],
@@ -3945,7 +3919,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/linked"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         },
         {
@@ -3954,7 +3927,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/new-link"],
           "workspaceInstructions": "Changed fixture instructions.",
-          "tldrEnabled": true,
           "resumeId": "request-native"
         }
       ],
@@ -3988,7 +3960,7 @@
         "cwd": "/fixture/worktree",
         "workspaceRoots": ["/fixture/z", "/fixture/a"],
         "workspaceInstructions": "Fixture workspace instructions.",
-        "tldrEnabled": true,
+        "accountId": "default",
         "model": "fixture-model",
         "permissionMode": "ask",
         "prompt": "Synthetic turn"
@@ -4006,7 +3978,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -4028,7 +4000,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [1],
             "activeChildren": [],
@@ -4053,7 +4025,7 @@
             "created": 1,
             "closed": [],
             "provider": "claude",
-            "tldrEnabled": true,
+            "accountId": "default",
             "resumeId": null,
             "starts": [2],
             "activeChildren": [],
@@ -4072,7 +4044,6 @@
           "cwd": "/fixture/worktree",
           "workspaceRoots": ["/fixture/z", "/fixture/a"],
           "workspaceInstructions": "Fixture workspace instructions.",
-          "tldrEnabled": true,
           "resumeId": null
         }
       ],

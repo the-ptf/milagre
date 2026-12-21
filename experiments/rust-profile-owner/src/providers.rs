@@ -1,5 +1,5 @@
 //! One provider name over adapters made per Project folder: the configured Claude and Codex adapters each serve one
-//! folder (Codex also one model and TLDR choice), while the profile owner's `ChatHost` routes every Project's turns to
+//! folder (Codex also one model), while the profile owner's `ChatHost` routes every Project's turns to
 //! a single provider per name. A new adapter is made on a thread of its own, since making one reads its folder and
 //! bundled files, and the turns waiting for it start once it is made. An adapter that failed for good is dropped, its
 //! last events kept, and made again on its folder's next turn. One still being made when the owner stops is shut down
@@ -34,37 +34,21 @@ fn refused(message: impl Into<String>) -> ProviderError {
     ProviderError::new(ProviderErrorKind::Refused, message)
 }
 
-/// Claude's adapters are per folder.
-pub fn claude_key(request: &Value) -> Option<String> {
+/// Every provider's adapters but Codex's are per folder.
+pub fn folder_key(request: &Value) -> Option<String> {
     request["cwd"]
         .as_str()
         .filter(|cwd| cwd.starts_with('/'))
         .map(str::to_owned)
 }
 
-/// Codex's adapters are per folder, model and TLDR choice.
+/// Codex's adapters are per folder and model.
 pub fn codex_key(request: &Value) -> Option<String> {
-    let cwd = claude_key(request)?;
+    let cwd = folder_key(request)?;
     let model = request["model"]
         .as_str()
         .filter(|model| !model.is_empty())?;
-    let tldr = match request.get("tldrEnabled") {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => return None,
-    };
-    Some(json!([cwd, model, tldr]).to_string())
-}
-
-/// OpenCode's and Pi's adapters are per folder and TLDR choice: their instructions are fixed per adapter.
-pub fn tldr_key(request: &Value) -> Option<String> {
-    let cwd = claude_key(request)?;
-    let tldr = match request.get("tldrEnabled") {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => return None,
-    };
-    Some(json!([cwd, tldr]).to_string())
+    Some(json!([cwd, model]).to_string())
 }
 
 /// A turn that waits for its adapter to be made.
@@ -538,7 +522,7 @@ mod tests {
 
     #[test]
     fn makes_one_adapter_per_folder_and_routes_each_chat_to_its_own() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -610,7 +594,6 @@ mod tests {
         for request in [
             json!({"chatId":"/a#1","cwd":"relative","model":"m"}),
             json!({"chatId":"/a#1","cwd":"/a","model":""}),
-            json!({"chatId":"/a#1","cwd":"/a","model":"m","tldrEnabled":"yes"}),
             json!({"cwd":"/a","model":"m"}),
         ] {
             assert!(router.start_turn(TurnId(1), &RawJson(request)).is_err());
@@ -632,7 +615,7 @@ mod tests {
 
     #[test]
     fn a_refused_start_records_no_session() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -672,7 +655,7 @@ mod tests {
 
     #[test]
     fn a_turn_closed_while_its_adapter_is_made_never_starts() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -685,7 +668,7 @@ mod tests {
 
     #[test]
     fn keeps_at_most_eight_adapters_and_drops_one_no_chat_uses() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         for index in 0..ADAPTERS {
             let folder = format!("/f{index}");
             router
@@ -721,7 +704,7 @@ mod tests {
 
     #[test]
     fn an_adapter_whose_sessions_closed_themselves_makes_room() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         for index in 0..ADAPTERS {
             let folder = format!("/f{index}");
             router
@@ -758,7 +741,7 @@ mod tests {
 
     #[test]
     fn a_failed_adapter_is_dropped_with_its_events_kept_and_made_again() {
-        let (mut router, made) = router("claude", claude_key);
+        let (mut router, made) = router("claude", folder_key);
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -794,7 +777,7 @@ mod tests {
                 .map_err(|_| "made on the caller's thread".to_string())?;
             Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
         });
-        let mut router = Router::new("claude", claude_key, make, Arc::default());
+        let mut router = Router::new("claude", folder_key, make, Arc::default());
         let begun = std::time::Instant::now();
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
@@ -835,7 +818,7 @@ mod tests {
             Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
         });
         let drains: Drains = Arc::default();
-        let mut router = Router::new("claude", claude_key, make, drains.clone());
+        let mut router = Router::new("claude", folder_key, make, drains.clone());
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -859,7 +842,7 @@ mod tests {
             Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
         });
         let drains: Drains = Arc::default();
-        let mut router = Router::new("claude", claude_key, make, drains.clone());
+        let mut router = Router::new("claude", folder_key, make, drains.clone());
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
@@ -871,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_keys_keep_folder_model_and_tldr_apart() {
+    fn codex_keys_keep_folder_and_model_apart() {
         let key = |cwd: &str, model: &str| codex_key(&json!({"cwd": cwd, "model": model})).unwrap();
         assert_ne!(key("/a\nb", "c"), key("/a", "b\nc"));
     }

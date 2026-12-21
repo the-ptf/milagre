@@ -378,8 +378,6 @@ async function main() {
         "done:settings:save",
         "context:settings:read",
         "context:settings:save",
-        "device-notes:read",
-        "device-notes:save",
         "linked:remote-enabled:read",
         "linked:remote-enabled:save",
         "app-update:auto:read",

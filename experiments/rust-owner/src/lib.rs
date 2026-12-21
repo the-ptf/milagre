@@ -42,6 +42,7 @@ pub mod project;
 pub mod search;
 pub mod states;
 pub mod tool_activity;
+pub mod tool_results;
 pub mod transcripts;
 pub mod write;
 

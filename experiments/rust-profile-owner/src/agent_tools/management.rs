@@ -64,11 +64,11 @@ impl Profile {
         chat: &str,
         publication: &Publication<'_>,
         change: impl FnOnce(Option<&Value>) -> Result<Value, String>,
-    ) -> Tool {
+    ) -> Tool<Value> {
         self.admit_chat_project(core, project_of_key(chat))?;
         let plan = core.host.update_plan(chat, change).map_err(store);
         self.publish_chat_notices(core, publication)?;
-        Ok(crate::chat_plan::format_plan(Some(&plan?)))
+        Ok(plan?)
     }
 
     /// local-mcp-host.cjs updateChat: a new title, or archived as chat-lifecycle.cjs patchChat archives.

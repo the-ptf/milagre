@@ -5,6 +5,15 @@ for now; the Tauri shell is parked. See "Current plan" in
 [BACKEND-MIGRATION.md](BACKEND-MIGRATION.md) for the client commits and open items. The checkpoints
 below describe the owned Rust backend, which stays the later replacement for the Node daemon.
 
+**Caught up with main (2026-12-21):** every Node comparison in `rust-profile-owner` (17 suites), `rust-owner`,
+`rust-registry`, `rust-claude`, `rust-runtime` (all features), `rust-agent-providers`, `rust-remote` and
+`rust-daemon-client` passes again on main of 2026-12-20. Ported: registry format without the recent-Projects cap,
+account limits and pins, agent tools up to main's contract, steering notes, tool loading hints, Antigravity steering
+and typed answers, Done with Subchats, phones recorded as seen on their first message. Removed with main: TLDR
+writing, the QA agent, Device notes. What main has and Rust doesn't is listed under "Not ported from main yet" in
+[rust-profile-owner/README.md](../rust-profile-owner/README.md). The desktop app is Rune now, not GPUI: it
+calls 315 commands, of which the profile owner serves about 35.
+
 ## Owner takeover plan (2026-11-12, branch `milagre/chat-brbl`)
 
 Goal: the Rust owner replaces the Node daemon behind the same client API, one service at a time, until
@@ -1139,7 +1148,7 @@ state publication from late/foreign events; actual save failure retains the lock
 stuck terminal fold retains its active turn. The full rerun passes with native PID evidence
 `[80576,80576,80576,80576,80577]` and cleanup true. Failure logs remain alongside accepted
 logs under `/tmp/milagre-retention-root-*`; exact commands and limits are in
-[CLAUDE-FIXTURE.md](../rust-runtime/CLAUDE-FIXTURE.md#ordinary-launch-and-tldr-restart).
+[CLAUDE-FIXTURE.md](../rust-runtime/CLAUDE-FIXTURE.md#ordinary-launch-and-session-retention).
 The client detaches its renderer subscription before forget, so active-subscription forget
 is not covered. Implicit extra turns, real CLI equivalence, account routing, images and
 broader workspace/provider authority remain open. No production gate is lifted.

@@ -45,7 +45,7 @@ Every state answered is the Project's saved state as Node holds it in memory: ma
 | Commands                                                                                        | Node-format files and effects                                                                                                                                                  |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `done:settings:read/save`, `context:settings:read/save`                                         | `done.json`, `context-settings.json`; normalization, patch merges and corresponding `done:settings` / `context:settings` events                                                |
-| `device-notes:read/save`, `linked:remote-enabled:read/save`                                     | `device-notes.json`, `remote-delegation.json`; cached booleans updated only after successful private-file writes; changed events                                               |
+| `linked:remote-enabled:read/save`                                     | `remote-delegation.json`; cached boolean updated only after successful private-file writes; changed events                                               |
 | `app-update:auto:read/save`, `limits:auto-switch:read/save`, `limits:resume-at-reset:read/save` | `app-update.json`, `limit-switch.json`; preserved unknown fields and Node defaults; only auto-update emits an event                                                            |
 | `linear:enabled:read/save`, `linear:move-to-started:save`                                       | `linear/settings.json`; private directory/file modes, preserved unknown fields; only enabled save emits an event; no credential files read                                     |
 | `keybindings:read/set-command/reset-command/reset`                                              | `keybindings.json`, `keybindings.seen.json`; JSONC, validation, new-default migration, unbound commands, broken-file protection, Node formatting and changed events            |
@@ -160,8 +160,8 @@ exactly `skillsDirectory` (Milagre's bundled skills) and at least one of `claude
 64 KiB, every path must already exist, and nothing in a request can choose any of these. The owner never reads
 a credential; the CLIs use their own sign-in.
 
-The rust-runtime adapters are bound to one folder (Codex also to one model and `tldrEnabled`), so a router per
-provider makes an adapter the first time a Chat needs that folder (or folder, model and tldr) and routes each
+The rust-runtime adapters are bound to one folder (Codex also to one model), so a router per
+provider makes an adapter the first time a Chat needs that folder (or folder and model) and routes each
 Chat to it. A router keeps at most eight adapters: a ninth drops an idle one (no Chat routed to it), and a turn is
 refused while all eight are in use. A Chat moves to another adapter only once its turn has started there; its old
 session is closed afterwards, so a refused start leaves the Chat on its old session. A turn's folder must be an
@@ -184,6 +184,20 @@ Known differences from Node (also in MIGRATION-STATUS.md, CP4c):
   (about 50k tokens against Node's 115k on the same turn).
 - Node writes `local-mcp/endpoint.json`, `relay-identity.json` and `secrets-bin/` during these turns; this owner
   doesn't. (`checkpoints/`, `turn-defaults.json` and `.milagre/.gitignore` are written since CP5a.)
+
+## Not ported from main yet
+
+Found while catching up with main on 2026-12-21; each comparison test above leaves these out on purpose.
+
+- **Phone:** holding a first pairing until the computer allows it. Known phones reconnect as on Node.
+- **Chats:** `typed`, `starter` and the tool gate; resuming a turn cut off by quitting (`resumeTurn`,
+  `resumeStoppedAt`); `queueRefused` and `noQueue`; the per-Chat scratch folder; letting an agent read its saved
+  tool results without asking.
+- **Accounts:** a Claude session isn't replaced when the Chat's account changes, since accounts are read at launch.
+- **Computers and Links:** Fleet access; other computers in `linked_overview`; dropping host Links at startup.
+- **Angelo:** `lookup-cancelled` receipts.
+- **Claude launch:** `ENABLE_TOOL_SEARCH` isn't set from the app's setting. Rust also waits for the undo snapshot
+  before a turn starts, where Node starts both at once.
 
 `tests/real_providers.rs` drives the composition with a stand-in Codex (Milagre's fake app server) through the
 unchanged `InstalledOwner` client: the opt-in boundary, a bad launch file refused before the profile is taken,
@@ -354,7 +368,7 @@ Node's `assertWritable` does; the Worktree checks (changing Chat mode, a shared-
 The provider launch also takes `opencode` and `kiro` (`{program, home, path, user}`) and `pi`, `antigravity` and
 `grok` (`{program, home, configDirectory, path, user}`, the folder being the profile Milagre owns for the agent:
 `PI_CODING_AGENT_DIR`, `GEMINI_HOME`, `GROK_HOME`). Their adapters come from `milagre-agent-providers` through
-`milagre_rust_runtime::agent_providers`; a router per provider keys them by folder and `tldrEnabled`, since each
+`milagre_rust_runtime::agent_providers`; a router per provider keys them by folder, since each
 adapter's instructions are fixed. All OpenCode adapters of one owner share one `opencode serve` per program, stopped
 with the owner; Pi's adapters share `listPiModels`' cache; ACP agents report the owner's `--app-version` in
 `initialize`.

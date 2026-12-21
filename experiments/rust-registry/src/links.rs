@@ -13,11 +13,33 @@ pub fn valid_group(group: &Value) -> bool {
                     == ids.len()
         })
 }
+/// project-links.cjs `host`: an end on another computer, never a folder of this one.
+pub(crate) fn elsewhere(endpoint: &Value) -> bool {
+    endpoint.get("host").is_some()
+}
+/// project-registry.cjs remoteLink: saved under `remoteLinks`, which an older Milagre never reads.
+pub(crate) fn remote_link(link: &Value) -> bool {
+    elsewhere(&link["a"]) || elsewhere(&link["b"])
+}
+/// project-links.cjs validRemote.
+fn remote_shape(endpoint: &Value) -> bool {
+    let filled = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty());
+    filled(&endpoint["host"])
+        && filled(&endpoint["project_id"])
+        && endpoint.get("worktree_path").is_none_or(filled)
+}
+/// project-links.cjs endKept: an end on another computer can't be checked here, so it stays.
+pub(crate) fn end_kept(endpoint: &Value, ids: &[Value]) -> bool {
+    elsewhere(endpoint) || ids.contains(&endpoint["project_id"])
+}
 /// Syntactically meaningful endpoints can be preserved without being admitted.
 /// Includes foreign absolute paths, which the native owner treats as outside.
 pub(crate) fn saved_edge_shape(link: &Value) -> bool {
     ["a", "b"].iter().all(|side| {
         let endpoint = &link[*side];
+        if elsewhere(endpoint) {
+            return true;
+        }
         endpoint.is_object()
             && absolute(&endpoint["project_id"])
             && endpoint.get("worktree_path").is_none_or(absolute)
@@ -30,6 +52,9 @@ pub(crate) fn admitted_edge_shape(link: &Value) -> bool {
         && link["id"].as_str().is_some_and(|id| !id.is_empty())
         && ["a", "b"].iter().all(|side| {
             let endpoint = &link[*side];
+            if elsewhere(endpoint) {
+                return remote_shape(endpoint);
+            }
             Path::new(endpoint["project_id"].as_str().unwrap()).is_absolute()
                 && endpoint
                     .get("worktree_path")
@@ -42,20 +67,27 @@ fn active_has(active: &Value, id: &Value, path: &Value) -> bool {
         .is_some_and(|paths| paths.contains(path))
 }
 fn endpoint_valid(endpoint: &Value, projects: &[Value], active: &Value) -> bool {
+    if elsewhere(endpoint) {
+        return remote_shape(endpoint);
+    }
     endpoint["project_id"].is_string()
         && projects.iter().any(|p| p["id"] == endpoint["project_id"])
         && (endpoint.get("worktree_path").is_none()
             || endpoint["worktree_path"].is_string()
                 && active_has(active, &endpoint["project_id"], &endpoint["worktree_path"]))
 }
-fn same(a: &Value, b: &Value) -> bool {
-    a["project_id"] == b["project_id"] && a.get("worktree_path") == b.get("worktree_path")
+pub(crate) fn same(a: &Value, b: &Value) -> bool {
+    ["project_id", "worktree_path", "host"]
+        .iter()
+        .all(|key| a.get(*key) == b.get(*key))
 }
 pub fn can_link(a: &Value, b: &Value, projects: &[Value], active: &Value) -> bool {
     endpoint_valid(a, projects, active)
         && endpoint_valid(b, projects, active)
+        && !(elsewhere(a) && elsewhere(b))
         && !same(a, b)
         && !(a["project_id"] == b["project_id"]
+            && a.get("host") == b.get("host")
             && (a.get("worktree_path").is_none() || b.get("worktree_path").is_none()))
 }
 pub fn prune(links: &[Value], projects: &[Value], active: &Value) -> Vec<Value> {
@@ -82,7 +114,8 @@ pub fn linked_worktrees(source: &Value, links: &[Value], active: &Value) -> Resu
             return Err("Malformed saved canvas Link.".into());
         }
         let matches = |endpoint: &Value| {
-            endpoint["project_id"] == source["project_id"]
+            !elsewhere(endpoint)
+                && endpoint["project_id"] == source["project_id"]
                 && (endpoint.get("worktree_path").is_none()
                     || endpoint["worktree_path"] == source["worktree_path"])
         };
@@ -93,6 +126,9 @@ pub fn linked_worktrees(source: &Value, links: &[Value], active: &Value) -> Resu
         } else {
             continue;
         };
+        if elsewhere(target) {
+            continue;
+        }
         let paths = if target.get("worktree_path").is_some() {
             vec![target["worktree_path"].clone()]
         } else {

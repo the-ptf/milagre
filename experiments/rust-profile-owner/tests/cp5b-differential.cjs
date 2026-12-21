@@ -126,7 +126,7 @@ async function setup(rootArg) {
     await saveProjectState(folder, state);
   }
   const at = new Date(DATE).toISOString();
-  const entry = (folder, name) => ({ id: folder, path: folder, name, position: null, openedAt: at });
+  const entry = (folder, name) => ({ id: path.join(folder, ".git"), path: folder, name, position: null, openedAt: at });
   fs.writeFileSync(
     path.join(layout.dataDir, "recent-projects.json"),
     JSON.stringify([

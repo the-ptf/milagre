@@ -109,7 +109,14 @@ fn is_note(message: &Value) -> bool {
     matches!(
         context_kind(message),
         Some(
-            "git-action" | "worktree-linked" | "reload" | "checkpoint-restore" | "babysit-stopped"
+            "git-action"
+                | "worktree-linked"
+                | "reload"
+                | "checkpoint-restore"
+                | "validation"
+                | "babysit-stopped"
+                | "orchestrator-answer"
+                | "lookup-cancelled"
         )
     )
 }
@@ -213,6 +220,104 @@ pub fn pull_request_refs(messages: &[MsgRef]) -> Vec<String> {
         .collect()
 }
 
+/// Any character JavaScript's `.` matches.
+const JS_DOT: &str = r"[^\n\r\x{2028}\x{2029}]";
+
+fn choice() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    regex(&CELL, || {
+        format!(
+            r#"^I chose the design "{JS_DOT}*?" \(([a-z0-9-]+), version [0-9]+\)\. Continue from this one\.(?:\n|$)"#
+        )
+    })
+}
+
+fn unchoice() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    regex(&CELL, || {
+        format!(
+            r#"^I took back my choice of the design "{JS_DOT}*" \(([a-z0-9-]+), version [0-9]+\)\. Don't continue from it\.$"#
+        )
+    })
+}
+
+/// design-choice.mjs designsToPick: the designs offered together since the user's last pick, with none picked.
+fn designs_to_pick(messages: &[MsgRef]) -> Vec<Value> {
+    const MAX_OPTIONS: usize = 6;
+    let mut since: Map<String, Value> = Map::new();
+    let mut cleared: Map<String, Value> = Map::new();
+    let mut chosen: Option<String> = None;
+    for message in messages {
+        let message = message.value();
+        if message.get("role").and_then(Value::as_str) == Some("user") {
+            let body = message
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(picked) = choice().captures(body) {
+                if since.contains_key(&picked[1]) {
+                    cleared = std::mem::take(&mut since);
+                }
+                since.clear();
+                chosen = Some(picked[1].to_owned());
+            }
+            if let Some(taken) = unchoice().captures(body) {
+                if chosen.as_deref() == Some(&taken[1]) {
+                    chosen = None;
+                    let shown = std::mem::take(&mut since);
+                    since = std::mem::take(&mut cleared);
+                    since.extend(shown);
+                }
+            }
+            continue;
+        }
+        let steps = message.get("steps").and_then(Value::as_array);
+        for step in steps.into_iter().flatten() {
+            let tool = step.get("tool").and_then(Value::as_str);
+            let Some(design) = step.get("artifact").and_then(Value::as_object) else {
+                continue;
+            };
+            let id = design.get("id").and_then(Value::as_str);
+            let Some(id) = id.filter(|id| chosen.as_deref() != Some(id)) else {
+                continue;
+            };
+            if !matches!(tool, Some("design_show" | "design_apply"))
+                || design.get("format").and_then(Value::as_str) == Some("html")
+                || jsjson::truthy(design.get("inline"))
+            {
+                continue;
+            }
+            since.shift_remove(id);
+            since.insert(id.to_owned(), Value::Object(design.clone()));
+        }
+    }
+    let mut groups: Vec<(&str, Vec<Value>)> = Vec::new();
+    for design in since.values() {
+        let group = design
+            .get("group")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mut option = Map::new();
+        for key in ["id", "title"] {
+            if let Some(value) = design.get(key) {
+                option.insert(key.into(), value.clone());
+            }
+        }
+        match groups.iter_mut().find(|(name, _)| *name == group) {
+            Some((_, designs)) => designs.push(Value::Object(option)),
+            None => groups.push((group, vec![Value::Object(option)])),
+        }
+    }
+    let mut options = groups
+        .into_iter()
+        .rev()
+        .find(|(_, designs)| designs.len() >= 2)
+        .map(|(_, designs)| designs)
+        .unwrap_or_default();
+    options.truncate(MAX_OPTIONS);
+    options
+}
+
 /// summarizeChat: the summary of a Chat whose messages, in the Project's order, are `messages`.
 pub fn summarize_chat(messages: &[MsgRef]) -> Map<String, Value> {
     let value = |message: &MsgRef| message.value().clone();
@@ -281,6 +386,10 @@ pub fn summarize_chat(messages: &[MsgRef]) -> Map<String, Value> {
             "pullRequests".into(),
             Value::Array(refs.into_iter().map(Value::String).collect()),
         );
+    }
+    let designs = designs_to_pick(messages);
+    if !designs.is_empty() {
+        summary.insert("designOptions".into(), Value::Array(designs));
     }
     if let Some(model) = last_model {
         summary.insert("lastModel".into(), model);

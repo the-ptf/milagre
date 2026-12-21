@@ -127,7 +127,6 @@ async function main() {
       replies: "concise",
       clientMessageId: "codex-entry-1",
       permissionMode: modes[0],
-      tldrEnabled: true,
     },
   ]);
   assert.equal((await terminal).type, "turn-completed");
@@ -173,7 +172,6 @@ async function main() {
       replies: "normal",
       clientMessageId: "codex-entry-2",
       permissionMode: modes[1],
-      tldrEnabled: true,
     },
   ]);
   assert.equal((await resumed).type, "turn-completed");
@@ -187,7 +185,7 @@ async function main() {
   assert.equal(threads[1].params.threadId, state.state.sessions["1"].native_session_id);
   assert.equal(threads[0].params.developerInstructions, threads[1].params.developerInstructions);
   const { sessionInstructions } = require("../../../packages/core/src/agents/events.cjs");
-  assert.equal(threads[0].params.developerInstructions, sessionInstructions({ tldrEnabled: true }));
+  assert.equal(threads[0].params.developerInstructions, sessionInstructions({}));
   // Call the real Node implementation, not a duplicated request builder. React's
   // provider-independent reply preference is deliberately absent from native Codex.
   const { CodexSession, codexPolicy } = require("../../../packages/core/src/agents/codex-provider.cjs");
@@ -195,7 +193,7 @@ async function main() {
     let native;
     const session = Object.assign(Object.create(CodexSession.prototype), {
       cwd: first.project,
-      access: { roots: [], learned() {} },
+      access: { roots: [], learned() {}, writable: () => [] },
       permissions: {
         setMode(value) {
           this.mode = value;
@@ -218,7 +216,6 @@ async function main() {
       images: [],
       effort,
       replies,
-      tldrEnabled: true,
       ultracode: false,
       fastMode: false,
     });

@@ -14,6 +14,33 @@ fn shell(detail: &str, status: &str) -> Value {
     json!({ "kind": "shell", "status": status, "title": "sh", "detail": detail })
 }
 
+fn design(id: &str, group: Option<&str>) -> Value {
+    json!({ "kind": "tool", "tool": "design_show", "artifact": { "id": id, "title": format!("Design {id}"), "group": group } })
+}
+
+fn design_cases() -> Vec<Value> {
+    let shown = json!({ "role": "assistant", "steps": [design("a", None), design("b", None), design("c", Some("more")),
+        { "tool": "design_apply", "artifact": { "id": "a", "title": "A again" } },
+        { "tool": "design_show", "artifact": { "id": "h", "title": "H", "format": "html" } },
+        { "tool": "design_show", "artifact": { "id": "i", "title": "I", "inline": true } },
+        { "tool": "artifact_show", "artifact": { "id": "p", "title": "Page" } }] });
+    let pick = |id: &str| json!({ "role": "user", "body": format!("I chose the design \"Design {id}\" ({id}, version 2). Continue from this one.\nThanks") });
+    let back = json!({ "role": "user", "body": "I took back my choice of the design \"Design a\" (a, version 2). Don't continue from it." });
+    let more = json!({ "role": "assistant", "steps": [design("a", None), design("d", Some("more")), design("c", Some("more"))] });
+    let many = json!({ "role": "assistant", "steps": (0..9).map(|n| design(&format!("n{n}"), None)).collect::<Vec<_>>() });
+    let cancelled = json!({ "role": "assistant", "body": "gone", "outcome": "failed", "context": { "kind": "lookup-cancelled" } });
+    vec![
+        json!([shown]),
+        json!([shown, pick("a")]),
+        json!([shown, pick("elsewhere")]),
+        json!([shown, pick("a"), more]),
+        json!([shown, pick("a"), back]),
+        json!([shown, pick("a"), more, back]),
+        json!([shown, back, many]),
+        json!([{ "role": "assistant", "body": "Done", "outcome": "completed" }, cancelled]),
+    ]
+}
+
 fn cases() -> Vec<Value> {
     let long = format!("{}\u{1F600} tail", "x".repeat(199));
     vec![
@@ -35,7 +62,7 @@ fn cases() -> Vec<Value> {
         ]),
         json!([
             { "id": 7, "role": "user", "body": "", "context": { "kind": "linear-issue", "key": "ENG-9", "workspace": "" } },
-            { "id": 8, "role": "assistant", "steps": { "kind": "shell", "status": "done", "detail": "$ gh pr merge 5 --repo bad/repo/x" } },
+            { "id": 8, "role": "assistant", "steps": [{ "kind": "shell", "status": "done", "detail": "$ gh pr merge 5 --repo bad/repo/x" }] },
             { "id": 9, "role": "assistant", "outcome": 0, "context": { "kind": "handoff", "status": "preparing" }, "clientMessageId": "c" },
         ]),
         json!((1..=8).map(|n| json!({ "id": n, "role": "user", "body": format!("m{n}"), "clientMessageId": format!("id{n}") })).collect::<Vec<_>>()),
@@ -47,7 +74,7 @@ fn summaries_match_nodes_summarize_chat() {
     let Some(node) = common::node() else { return };
     let module = common::crate_dir().join("../../packages/shared/src/chat-summary.mjs");
     let module = std::fs::canonicalize(module).unwrap();
-    let cases = Value::Array(cases());
+    let cases = Value::Array(cases().into_iter().chain(design_cases()).collect());
     let script = format!(
         "import {{ summarizeChat }} from {};\nconst cases = JSON.parse(process.argv[1]);\nprocess.stdout.write(JSON.stringify(cases.map((messages) => summarizeChat(messages))));",
         serde_json::to_string(&format!("file://{}", module.display())).unwrap()

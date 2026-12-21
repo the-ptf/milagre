@@ -318,7 +318,7 @@ impl Session {
         json!({ "turnId": turn_id, "steered": false })
     }
 
-    fn send_prompt(&mut self, turn_id: String, blocks: Vec<Value>) {
+    pub(super) fn send_prompt(&mut self, turn_id: String, blocks: Vec<Value>) {
         let params = json!({ "sessionId": self.session_id, "prompt": blocks });
         let future: RpcFuture = match self.rpc.clone() {
             Some(rpc) => Box::pin(async move {

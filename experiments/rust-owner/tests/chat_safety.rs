@@ -1090,7 +1090,10 @@ fn steering_is_gated_or_recorded_never_sent() {
         .expect("the steer was told");
     assert_eq!(request["provider"], "claude");
     assert_eq!(request["model"], "m");
-    assert_eq!(request["prompt"], "steer");
+    assert_eq!(
+        request["prompt"],
+        format!("steer\n\n{}", milagre_owner_store::chat_host::STEER_NOTE)
+    );
     // The reply so far sits above the steering message; the run goes on, steered.
     let bodies: Vec<String> = copy
         .messages()

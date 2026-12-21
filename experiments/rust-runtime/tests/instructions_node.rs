@@ -1,8 +1,7 @@
 //! Exact comparison with `fixtures/instructions-node.json`, recorded from the actual Node
 //! `events.cjs`, `bundled-skills.cjs` and `SessionManager` over explicit synthetic bundles.
 use milagre_rust_runtime::instructions::{
-    bundled_agents, persona_agent, prompt_suggestions_enabled, session_workspace, Bundle,
-    HostNetwork,
+    prompt_suggestions_enabled, session_workspace, Bundle, HostNetwork,
 };
 use serde_json::Value;
 
@@ -17,15 +16,7 @@ fn instruction_texts_match_node_byte_for_byte() {
     let text = |index: &Value| texts[index.as_u64().unwrap() as usize].as_str().unwrap();
     let mut compared = 0;
     for bundle in oracle["bundles"].as_array().unwrap() {
-        let b = Bundle::new(
-            bundle["skillsDir"].as_str().unwrap(),
-            bundle["tldrDefault"].as_str().unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            b.writing_instructions(),
-            bundle["writing"].as_str().unwrap()
-        );
+        let b = Bundle::new(bundle["skillsDir"].as_str().unwrap()).unwrap();
         assert_eq!(
             b.subagent_context(false),
             bundle["subagentPlan"].as_str().unwrap()
@@ -36,7 +27,6 @@ fn instruction_texts_match_node_byte_for_byte() {
         );
         for case in bundle["instructions"].as_array().unwrap() {
             let actual = b.milagre_instructions(
-                case["tldrEnabled"].as_bool().unwrap(),
                 case["workspace"].as_str(),
                 case["sharedLink"].as_bool().unwrap(),
             );
@@ -57,33 +47,13 @@ fn instruction_texts_match_node_byte_for_byte() {
             let composed = session_workspace(case["workspace"].as_str(), &host_text);
             assert_eq!(composed.as_deref(), case["composed"].as_str(), "{case}");
             assert_eq!(
-                b.milagre_instructions(true, composed.as_deref(), false),
+                b.milagre_instructions(composed.as_deref(), false),
                 text(&case["text"])
             );
             compared += 1;
         }
-        let personas: Vec<(&str, &str)> = bundle["personas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| (p[0].as_str().unwrap(), text(&p[1])))
-            .collect();
-        let mut expected = bundle["agents"].clone();
-        for agent in expected.as_object_mut().unwrap().values_mut() {
-            agent["prompt"] = Value::from(text(&agent["prompt"]));
-        }
-        let agents = bundled_agents(text(&bundle["agentMd"]), &personas).unwrap();
-        // Same keys in the same order, and the same values.
-        assert_eq!(
-            serde_json::to_string(&Value::Object(agents)).unwrap(),
-            serde_json::to_string(&expected).unwrap()
-        );
     }
-    assert_eq!(compared, 81);
-    for case in oracle["personaErrors"].as_array().unwrap() {
-        let result = persona_agent(case["text"].as_str().unwrap(), "rules");
-        assert_eq!(case["throws"].is_string(), result.is_err(), "{case}");
-    }
+    assert_eq!(compared, 21);
 }
 
 /// `promptSuggestionsEnabled` cases recorded through the actual ClaudeSession (ordinary trace), and
@@ -107,30 +77,17 @@ fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
     let oracle = oracle();
     let fresh = &oracle["ordinaryTrace"];
     let b = &trace["bundle"];
-    assert_eq!(fresh["tldrDefault"], b["tldrDefault"]);
     assert_eq!(fresh["host"], trace["host"]);
-    let bundle = Bundle::new(
-        b["skillsDir"].as_str().unwrap(),
-        b["tldrDefault"].as_str().unwrap(),
-    )
-    .unwrap();
+    let bundle = Bundle::new(b["skillsDir"].as_str().unwrap()).unwrap();
     let host = HostNetwork {
         name: trace["host"]["name"].as_str().map(str::to_owned),
         addresses: vec![trace["host"]["addresses"][0].as_str().unwrap().into()],
     };
     let workspace = session_workspace(None, &host.instructions());
-    let prompts = fresh["prompts"].as_array().unwrap();
-    assert_eq!(prompts.len(), 2);
-    for prompt in prompts {
-        assert_eq!(
-            bundle.milagre_instructions(
-                prompt["tldrEnabled"].as_bool().unwrap(),
-                workspace.as_deref(),
-                false
-            ),
-            prompt["text"].as_str().unwrap()
-        );
-    }
+    assert_eq!(
+        bundle.milagre_instructions(workspace.as_deref(), false),
+        fresh["text"].as_str().unwrap()
+    );
     for query in trace["queries"].as_array().unwrap() {
         assert_eq!(
             bundle.subagent_context(false),
@@ -149,16 +106,12 @@ fn local_model_instructions_match_node() {
         .canonicalize()
         .unwrap();
     let events = skills.join("../agents/events.cjs");
-    let bundle = Bundle::new(
-        skills.to_str().unwrap(),
-        &std::fs::read_to_string(skills.join("tldr/default.md")).unwrap(),
-    )
-    .unwrap();
-    for (tldr, workspace) in [(true, ""), (false, ""), (true, "Workspace: here.")] {
+    let bundle = Bundle::new(skills.to_str().unwrap()).unwrap();
+    for workspace in ["", "Workspace: here."] {
         let output = std::process::Command::new("node")
             .arg("-e")
             .arg(format!(
-                "process.stdout.write(require({:?}).localModelInstructions({tldr}, {workspace:?}))",
+                "process.stdout.write(require({:?}).localModelInstructions({workspace:?}))",
                 events.to_str().unwrap()
             ))
             .output()
@@ -166,9 +119,9 @@ fn local_model_instructions_match_node() {
         assert!(output.status.success(), "{output:?}");
         let live = String::from_utf8(output.stdout).unwrap();
         assert_eq!(
-            bundle.local_model_instructions(tldr, Some(workspace)),
+            bundle.local_model_instructions(Some(workspace)),
             live,
-            "tldr {tldr}, workspace {workspace:?}"
+            "workspace {workspace:?}"
         );
     }
 }

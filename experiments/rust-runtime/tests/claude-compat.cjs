@@ -315,7 +315,6 @@ async function modes({ client, events, project, child }) {
         ultracode: false,
         fastMode: false,
         replies: trace.request.replies,
-        tldrEnabled: true,
       },
     ]);
     const decision = answer(index);
@@ -425,11 +424,6 @@ async function imageInputs({ client, events, project }) {
 }
 
 async function backgroundRetention({ client, runtime, events, project, retention }) {
-  const oracle = require("../fixtures/session-retention-node.json");
-  const expected = oracle.cases
-    .find((entry) => entry.name === "background-retention")
-    .steps.filter((step) => step.action === "start")
-    .map((step) => step.snapshot.session);
   const terminals = () => events.filter((event) => ["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type));
   const pids = [];
   for (let turn = 1; turn <= 5; turn++) {
@@ -445,19 +439,14 @@ async function backgroundRetention({ client, runtime, events, project, retention
         permissionMode: "ask",
         effort: "high",
         replies: "normal",
-        tldrEnabled: turn === 1,
       },
     ]);
     await until(`retention turn ${turn}`, () => terminals().length === turn);
-    await until(`retention PID ${turn}`, () => retention.pids.length === (turn === 5 ? 2 : 1));
+    await until(`retention PID ${turn}`, () => retention.pids.length === 1);
     pids.push(retention.pids.at(-1));
     assert.equal(terminals().at(-1).type, "turn-completed");
   }
-  assert.deepEqual(
-    pids.map((pid) => (pid === pids[0] ? 1 : 2)),
-    expected,
-  );
-  assert.notEqual(pids[4], pids[0]);
+  assert.equal(new Set(pids).size, 1, JSON.stringify(pids));
   const messages = await client.call("chat:messages", [project, 1]);
   for (let turn = 1; turn <= 5; turn++) assert.equal(messages.messages.filter((message) => message.body === `retention ${turn}`).length, 1);
   assert.equal(messages.messages.filter((message) => message.body === "Claude fixture hello").length, 5);
@@ -470,7 +459,7 @@ async function backgroundRetention({ client, runtime, events, project, retention
   console.log(JSON.stringify({ retentionPids: pids, cleanup: retention.stopped }));
 }
 
-// Three composer-shaped sends (the desktop's agentRuns.send payload, default Settings first) through the
+// The composer-shaped sends of the first recorded launch (the desktop's agentRuns.send payload, default Settings first) through the
 // production Node client. The fake child asserts the Node-recorded launch options and control order
 // itself; this checks processes, generations and the saved transcript.
 async function ordinary({ client, events, project, child }) {
@@ -483,8 +472,8 @@ async function ordinary({ client, events, project, child }) {
       .split("\n")
       .map(Number);
   const pids = [];
-  let overlap = false;
-  for (const [index, turn] of trace.turns.entries()) {
+  const turns = trace.turns.filter((turn) => !turn.accountId);
+  for (const [index, turn] of turns.entries()) {
     const sent = await client.call("chat:send", [
       {
         projectPath: project,
@@ -502,46 +491,31 @@ async function ordinary({ client, events, project, child }) {
         ultracode: false,
         fastMode: false,
         replies: turn.replies,
-        tldrEnabled: turn.tldrEnabled,
       },
     ]);
     assert.equal(sent.sessionId, 1);
     await until("ordinary turn " + (index + 1), () => terminals().length === index + 1);
     const live = nativePids();
     const fresh = live.filter((pid) => !pids.includes(pid));
-    if (index > 0 && live.includes(pids[0]) && fresh.length) overlap = true;
     pids.push(fresh.length === 1 ? fresh[0] : live.length === 1 ? live[0] : NaN);
     assert.ok(Number.isSafeInteger(pids[index]) && pids[index] > 1, JSON.stringify(live));
   }
   assert.deepEqual(
     terminals().map((e) => e.type),
-    ["turn-completed", "turn-completed", "turn-completed"],
+    ["turn-completed", "turn-completed"],
   );
   assert.equal(pids[1], pids[0], "concise -> normal keeps the native process");
-  assert.notEqual(pids[2], pids[0], "TLDR off starts a new native process");
-  await until("old native process reaped", () => {
-    try {
-      process.kill(pids[0], 0);
-      return false;
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-      return true;
-    }
-  });
-  console.log(JSON.stringify({ ordinaryPids: pids, oldStillExitingWhenTurn3Completed: overlap }));
-  const argv = execFileSync("ps", ["-p", String(pids[2]), "-o", "command="], { encoding: "utf8" });
-  assert.ok(argv.includes("--resume=fixture-session"), argv);
+  console.log(JSON.stringify({ ordinaryPids: pids }));
+  const argv = execFileSync("ps", ["-p", String(pids[0]), "-o", "command="], { encoding: "utf8" });
   assert.ok(!argv.includes("Milagre"), "instructions stay in the private file");
   assert.deepEqual(
     events.filter((e) => ["turn-started", "session-started", "turn-completed"].includes(e.type)).map((e) => e.type),
-    trace.events,
+    ["turn-started", "session-started", "turn-completed", "turn-started", "turn-completed"],
   );
-  // Let the old generation's late Exited arrive, then check the new turn stayed completed.
-  await delay(800);
   assert.equal(events.filter((e) => e.type === "turn-failed").length, 0);
   const messages = await client.call("chat:messages", [project, 1]);
-  for (const turn of trace.turns) assert.equal(messages.messages.filter((m) => m.body === turn.prompt).length, 1);
-  assert.equal(messages.messages.filter((m) => m.body === "Claude fixture hello").length, 3);
+  for (const turn of turns) assert.equal(messages.messages.filter((m) => m.body === turn.prompt).length, 1);
+  assert.equal(messages.messages.filter((m) => m.body === "Claude fixture hello").length, 2);
 }
 (async () => {
   const scenarios = [

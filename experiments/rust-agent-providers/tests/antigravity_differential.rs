@@ -14,6 +14,15 @@ fn run(fake: &'static str, steps: Vec<Value>) -> Vec<String> {
     )))
 }
 
+fn steered_reply(records: &[Value]) -> &str {
+    records
+        .iter()
+        .rev()
+        .find(|record| record["event"]["type"] == "text-delta")
+        .and_then(|record| record["event"]["text"].as_str())
+        .expect("the agent replied to the message")
+}
+
 #[test]
 fn plain_reply() {
     let kinds = run("reply", vec![start("hi"), wait("turn-completed", 1)]);
@@ -150,6 +159,127 @@ fn interrupt_cancels_a_queued_message() {
         2,
         "{kinds:?}"
     );
+}
+
+#[test]
+fn a_typed_answer_follows_as_the_next_prompt() {
+    let records = differential(Scenario::new(
+        Vendor::Antigravity,
+        "typed-answer",
+        vec![
+            start("pick"),
+            wait("question-request", 1),
+            json!({ "answer": { "0": ["Something bluish"] } }),
+            wait("turn-completed", 1),
+        ],
+    ));
+    let reply = steered_reply(&records);
+    assert!(reply.contains("Something bluish"), "{reply}");
+}
+
+#[test]
+fn two_answers_to_one_choice_are_typed_answers() {
+    run(
+        "typed-answer",
+        vec![
+            start("pick"),
+            wait("question-request", 1),
+            json!({ "answer": { "0": ["Red", "but darker"] } }),
+            wait("turn-completed", 1),
+        ],
+    );
+}
+
+#[test]
+fn a_message_steers_the_running_turn() {
+    let records = differential(Scenario::new(
+        Vendor::Antigravity,
+        "steer",
+        vec![
+            start("work"),
+            wait("text-delta", 1),
+            start("the other file"),
+            wait("turn-completed", 1),
+        ],
+    ));
+    let reply = steered_reply(&records);
+    assert!(reply.contains("the other file"), "{reply}");
+    assert_eq!(
+        kinds(&records)
+            .iter()
+            .filter(|kind| *kind == "turn-started")
+            .count(),
+        1
+    );
+    assert!(records
+        .iter()
+        .any(|record| record["started"]["steered"] == true));
+}
+
+#[test]
+fn a_message_steers_past_an_open_permission() {
+    run(
+        "permission",
+        vec![
+            start("clean"),
+            wait("permission-request", 1),
+            start("wait, stop"),
+            wait("permission-request", 2),
+            json!({ "permission": "allow" }),
+            wait("turn-completed", 1),
+        ],
+    );
+}
+
+#[test]
+fn a_compaction_waits_for_the_turn() {
+    run(
+        "steer",
+        vec![
+            start("work"),
+            wait("text-delta", 1),
+            start("/compact"),
+            json!({ "sleep": 200 }),
+            json!({ "interrupt": true }),
+            wait("started", 2),
+        ],
+    );
+}
+
+#[test]
+fn an_agent_that_holds_the_cancel_is_stopped_and_the_message_starts_a_fresh_turn() {
+    let mut scenario = Scenario::new(
+        Vendor::Antigravity,
+        "stubborn",
+        vec![
+            start("work"),
+            wait("text-delta", 1),
+            start("next"),
+            wait("turn-cancelled", 1),
+            wait("text-delta", 2),
+        ],
+    );
+    scenario.grace_ms = 300;
+    scenario.idle_ms = Some(60_000);
+    differential(scenario);
+}
+
+#[test]
+fn stop_after_steering_cancels_the_steered_message() {
+    let mut scenario = Scenario::new(
+        Vendor::Antigravity,
+        "stubborn",
+        vec![
+            start("work"),
+            wait("text-delta", 1),
+            start("next"),
+            json!({ "sleep": 50 }),
+            json!({ "interrupt": true }),
+            wait("started", 2),
+        ],
+    );
+    scenario.grace_ms = 300;
+    differential(scenario);
 }
 
 #[test]

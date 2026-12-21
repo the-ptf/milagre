@@ -103,7 +103,9 @@ async function run(tracesFile, name, dir) {
     host = new m.ChatHost({
       states,
       startTurn: async (request) => {
-        turns.push(cleanValue(request));
+        // What only the owner's own features read: Routines (`typed`), Angelo (`starter`) and the undo capture's gate.
+        const { typed: _typed, starter: _starter, toolGate: _toolGate, ...asked } = request;
+        turns.push(cleanValue(asked));
         sessions.add(request.chatId);
         if (failNextStart) {
           const message = failNextStart;
@@ -119,7 +121,7 @@ async function run(tracesFile, name, dir) {
       broadcast: () => notices.push({ broadcast: true }),
       nameChat: async (_path, sessionId) => notices.push({ nameChat: sessionId }),
       onQueuedStart: (_chatId, entry) => notices.push({ queueStartedWithoutSender: entry.id }),
-      onQueuedRemoved: (_chatId, entry) => notices.push({ queueRemovedWithoutSender: entry.id }),
+      onQueuedRemoved: (_chatId, entry, waited) => waited || notices.push({ queueRemovedWithoutSender: entry.id }),
       handoverTools: {
         writeTranscript: async ({ projectPath, sessionId, markdown }) => {
           const file = handover.transcriptPath(handovers, projectPath, sessionId);

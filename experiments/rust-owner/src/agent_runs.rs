@@ -921,28 +921,20 @@ pub fn apply_agent_event_mut(
             }
             let text = text_of(&run).to_string();
             let steps = array(&run, "steps");
-            if completed
-                && jsjson::truthy(run.get("split"))
-                && js_trim(&text).is_empty()
-                && steps.is_empty()
-            {
-                return Ok((
-                    state,
-                    context_usage.is_some() || unfinished.is_some() || suggestion_updated,
-                ));
-            }
             let last_user = session_messages(&state, session_id)
                 .filter(|m| m.get("role").and_then(Value::as_str) == Some("user"))
                 .last()
                 .cloned();
-            let compaction_request = last_user.is_some_and(|m| {
-                m.get("context")
-                    .and_then(|c| c.get("kind"))
-                    .and_then(Value::as_str)
-                    == Some("compaction")
-            });
-            if completed && js_trim(&text).is_empty() && steps.is_empty() && compaction_request {
-                return Ok((state, true));
+            if completed && js_trim(&text).is_empty() && steps.is_empty() {
+                let last_user = last_user.map_or(Value::Null, |message| message.value().clone());
+                if jsjson::truthy(run.get("split")) && !last_user["answered"].is_array() {
+                    let changed =
+                        context_usage.is_some() || unfinished.is_some() || suggestion_updated;
+                    return Ok((state, changed));
+                }
+                if last_user["context"]["kind"] == "compaction" {
+                    return Ok((state, true));
+                }
             }
             let next_id = state
                 .get("next_id")
@@ -965,6 +957,7 @@ pub fn apply_agent_event_mut(
                     for (key, value) in limit {
                         context.insert(key.clone(), value.clone());
                     }
+                    context.insert("notice".into(), json!(reply_body("", event, false)));
                     Value::Object(context)
                 }
                 None => Value::Null,
@@ -1448,11 +1441,7 @@ pub fn record_answers(
         "model".into(),
         run.get("model").cloned().unwrap_or(Value::Null),
     );
-    if let Some(answered) =
-        answered.filter(|answered| answered.as_array().is_some_and(|items| !items.is_empty()))
-    {
-        message.insert("answered".into(), answered);
-    }
+    message.insert("answered".into(), answered.unwrap_or_else(|| json!([])));
     let next_runs = apply_run_event(
         runs,
         chat,

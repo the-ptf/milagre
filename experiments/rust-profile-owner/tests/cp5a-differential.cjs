@@ -148,7 +148,7 @@ function scenario(alpha) {
     { call: ["checkpoint:restore", [{ chatId: chat(1), token: "x", approved: true }]] },
     { call: ["checkpoint:rewind", [{ chatId: chat(1), messageId: "x" }]] },
     { call: ["checkpoint:rewind", [{ chatId: chat(1), messageId: 0 }]] },
-    ...turn(1, "  Edit the files  ", "cm-1", { replies: "concise", tldrEnabled: true }, [
+    ...turn(1, "  Edit the files  ", "cm-1", { replies: "concise" }, [
       { write: { "a.txt": "changed\n", "new.txt": "fresh\n", "src/b.txt": null, 1: "uno\n", "notes.log": "more log\n", ".env": "SECRET=2\n" } },
     ]),
     { state: true },
@@ -191,7 +191,7 @@ function scenario(alpha) {
     { call: ["checkpoint:restore", [{ chatId: chat(1), token: "$redo.token", approved: true, decisions: { "0:1": "restore", "0:a.txt": "restore", "0:src/b.txt": "restore" } }]] },
     { state: true },
     { disk: true },
-    ...turn(1, "Second edit", "cm-2", { permissionMode: "auto", replies: "normal", tldrEnabled: false }, [{ write: { "a.txt": "second\n", 10: "dix\n" } }]),
+    ...turn(1, "Second edit", "cm-2", { permissionMode: "auto", replies: "normal" }, [{ write: { "a.txt": "second\n", 10: "dix\n" } }]),
     { call: ["checkpoint:rewind", [{ chatId: chat(1), messageId: 9999 }]] },
     { call: ["checkpoint:rewind", [{ chatId: chat(1), messageId: 0 }]], save: "rewind" },
     {
@@ -412,6 +412,7 @@ async function nodeRun(layout, out) {
       turnActive: false,
       closed: false,
       async startTurn(request) {
+        await request.toolGate;
         session.turnActive = true;
         turns[provider].push({ prompt: request.prompt, model: request.model, compactWindow: request.compactWindow ?? null, replies: request.replies ?? null });
         const n = turns[provider].length;

@@ -17,14 +17,13 @@ API-token inheritance or provider process runs during construction.
 Configured launches use the native `app-server` argument, an exact six-variable
 replacement environment, normal transport/start timeouts and three-second
 interrupt grace. They inject the captured developerInstructions in thread start.
-The configured model and TLDR instruction selection are fixed; a mismatched turn
+The configured model is fixed; a mismatched turn
 refuses before dispatch. Configured text sends in Ask/Auto/Full are supported, including the ordinary
-React composer's typed `replies:"concise"|"normal"` preference and captured TLDR
-true. Node Codex does not consume `replies`; its actual `beginTurn` oracle proves
+React composer's typed `replies:"concise"|"normal"` preference. Node Codex does not consume `replies`; its actual `beginTurn` oracle proves
 both styles produce identical native frames. This is contract parity, not a
 Codex reply-style feature. Effort remains exact on native `turn/start` (null is
 omitted; an explicit string is retained). Image sends, fast mode,
-user MCP extras and dynamic instruction/TLDR switching remain refused.
+user MCP extras and dynamic instruction switching remain refused.
 The context's instructions must come from the parent's actual Node-compatible
 assembly. A supplied text is not proof that packing or production account adoption
 is complete.
@@ -63,7 +62,7 @@ review remains required. No app is installed by this checkpoint.
 The dedicated entrypoint test now sends the same ordinary option shape as
 `App.tsx`'s captured `executeSend` options: explicit model/provider/Ask, client
 message ID, worktree/session, body/prompt, empty images/files, effort, disabled
-ultracode/fast mode, the global Claude reply preference and TLDR true. The first
+ultracode/fast mode, the global Claude reply preference. The first
 turn uses concise and null effort; the resumed turn uses normal and high effort.
 The fake child's actual `turn/start` frames deep-equal calls through the real
 Node `CodexSession.beginTurn`. Each oracle also compares concise, normal, null
@@ -75,8 +74,8 @@ starts; empty arrays are not accepted as a configured reply style.
 No MonoCode source was needed for this increment: it closes a Milagre-specific
 provider-independent composer contract using Milagre's Node behavior. Existing
 upstream notices are unchanged. This remains fake-native evidence, not a real
-Codex/account run or app refresh. Dynamic TLDR changes and enabled fast mode
-remain separate work.
+Codex/account run or app refresh. Enabled fast mode
+remains separate work.
 
 Logs: `/tmp/milagre-codex-composer-{entry,full,clippy,mutant}.log`.
 The initial compile attempt inserted validation in the wrong function; its error

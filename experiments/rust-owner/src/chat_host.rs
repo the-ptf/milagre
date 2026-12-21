@@ -93,11 +93,11 @@ pub fn provider_capabilities(provider: Option<&str>) -> Capabilities {
             steer: true,
             compact: true,
         },
-        Some("codex") => Capabilities {
+        Some("antigravity") => Capabilities {
             steer: true,
             compact: false,
         },
-        Some("opencode" | "pi") => Capabilities {
+        Some("codex" | "opencode" | "pi") => Capabilities {
             steer: true,
             compact: true,
         },
@@ -435,7 +435,7 @@ struct PendingAnswer {
 /// shared lock or move between threads.
 ///
 /// - `start_turn(turn, request)`: begin a turn for `request.chatId` (`{ provider, model, permissionMode, effort,
-///   ultracode, fastMode, replies, tldrEnabled, prompt, chatId, cwd, images, resumeId }`, undefined fields left out).
+///   ultracode, fastMode, replies, prompt, chatId, cwd, images, resumeId }`, undefined fields left out).
 ///   `Err` only for a refusal known at once; otherwise `Started` or `StartFailed` follows, then the turn's events.
 /// - `interrupt(chat, turn)`: ask that turn to stop; its `turn-cancelled` follows.
 /// - `respond_permission` / `answer_question`: hand the user's answer to the session of `turn` (the Chat's latest
@@ -1058,7 +1058,8 @@ fn starter_chat(
                     worktree
                         .get("id")
                         .is_some_and(|wid| jsjson::strict_equals(id, wid))
-                }) && !jsjson::truthy(item.get("readOnlyReason"))
+                }) && !jsjson::truthy(item.get("archived"))
+                    && !jsjson::truthy(item.get("readOnlyReason"))
                     && !jsjson::truthy(item.get("handoverPending"))
                     && item.get("handoverDraft").is_none()
                     && !jsjson::truthy(item.get("routine"))
@@ -1626,7 +1627,6 @@ impl ChatHost {
             "ultracode",
             "fastMode",
             "replies",
-            "tldrEnabled",
         ] {
             if let Some(value) = request.get(key) {
                 start.insert(key.into(), value.clone());
@@ -1989,7 +1989,6 @@ impl ChatHost {
                                 "ultracode",
                                 "fastMode",
                                 "replies",
-                                "tldrEnabled",
                             ] {
                                 if let Some(value) = request.get(key) {
                                     turn.insert(key.into(), value.clone());
@@ -2372,13 +2371,18 @@ impl ChatHost {
             "ultracode",
             "fastMode",
             "replies",
-            "tldrEnabled",
         ] {
             if let Some(value) = request.get(key) {
                 turn.insert(key.into(), value.clone());
             }
         }
-        let prompt = send_prompt(request);
+        let mut prompt = send_prompt(request);
+        if steering {
+            prompt = json!(format!(
+                "{}\n\n{STEER_NOTE}",
+                prompt.as_str().unwrap_or_default()
+            ));
+        }
         turn.insert("prompt".into(), prompt);
         self.turns.insert(chat.clone(), Value::Object(turn.clone()));
         let mut start = turn;
@@ -5490,11 +5494,6 @@ impl ChatHost {
     /// unlike Node's unguarded turn map, a late callback cannot rewrite that newer turn's active settings.
     fn note_mode(&mut self, chat: &str, generation: Option<TurnId>, mode: &str) -> Result<()> {
         self.require_ready_chat(chat)?;
-        if self.latest.get(chat).copied() == generation {
-            if let Some(turn) = self.turns.get_mut(chat).and_then(Value::as_object_mut) {
-                turn.insert("permissionMode".into(), json!(mode));
-            }
-        }
         let project = PathBuf::from(agent_runs::project_of_key(chat));
         let session_id = session_of_key(chat).expect("validated Chat");
         let (_, changed) = self.states.update(&project, Some(&[]), true, |latest| {
@@ -5505,6 +5504,11 @@ impl ChatHost {
             session.insert("permissionMode".into(), json!(mode));
             Some(agent_runs::with_session(latest, session_id, session))
         })?;
+        if self.latest.get(chat).copied() == generation {
+            if let Some(turn) = self.turns.get_mut(chat).and_then(Value::as_object_mut) {
+                turn.insert("permissionMode".into(), json!(mode));
+            }
+        }
         if changed {
             self.broadcast(&project);
         }
@@ -6344,6 +6348,9 @@ fn ticket_value(ticket: AnswerTicket) -> Value {
 const IDENTITY_REFUSED: &str =
     "An id, path or model holding an unpaired UTF-16 surrogate can't be handed to an agent.";
 
+/// handover.cjs STEER_NOTE: what a message sent into a running turn ends with for the agent.
+pub const STEER_NOTE: &str = "<milagre_note>This message arrived while you were working. If it asks something, answer in your reply text before your next tool call: Milagre folds your thinking away, so an answer left only there goes unseen.</milagre_note>";
+
 fn send_prompt(request: &Value) -> Value {
     [request.get("prompt"), request.get("body")]
         .into_iter()
@@ -6388,7 +6395,7 @@ enum Outbound {
     NoImages,
 }
 
-const OUTBOUND_REQUEST: [(&str, Outbound); 15] = [
+const OUTBOUND_REQUEST: [(&str, Outbound); 14] = [
     ("prompt", Outbound::FreeText),
     ("provider", Outbound::Exact),
     ("model", Outbound::Exact),
@@ -6398,7 +6405,6 @@ const OUTBOUND_REQUEST: [(&str, Outbound); 15] = [
     ("fastMode", Outbound::Exact),
     // A reply style's name ("concise", claude-provider.cjs applyReplyStyle), not text.
     ("replies", Outbound::Exact),
-    ("tldrEnabled", Outbound::Exact),
     ("chatId", Outbound::Exact),
     ("cwd", Outbound::Exact),
     ("resumeId", Outbound::Exact),

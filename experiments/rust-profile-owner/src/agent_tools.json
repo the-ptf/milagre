@@ -280,7 +280,7 @@
     },
     {
       "name": "task_update",
-      "description": "Change one task in this Chat's task list: mark a subtask in_progress when you start it and completed when it is done, or rename it. A parent's status follows its subtasks.",
+      "description": "Change one task in this Chat's task list: mark a subtask in_progress when you start it and completed when it is done, or rename it. A parent's status follows its subtasks. Returns the task and its parents as they now stand.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -371,7 +371,7 @@
     },
     {
       "name": "worktree_list",
-      "description": "List registered Worktrees in a Project. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
+      "description": "List a Project's registered Worktrees, most recently registered (highest id) first: 50 unless limit says otherwise, from offset, with a count of the rest. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -379,10 +379,24 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 8192
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "projectPath"
+          "projectPath",
+          "limit",
+          "offset"
         ],
         "additionalProperties": false
       },
@@ -430,7 +444,7 @@
     },
     {
       "name": "chat_list",
-      "description": "List Chats and current progress in an allowed Project.",
+      "description": "List Chats and current progress in an allowed Project, newest first: the newest 50 unless limit says otherwise, with a count of the rest. Archived Chats are left out unless archived is true.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -443,10 +457,22 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "archived": {
+            "default": false,
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
           }
         },
         "required": [
-          "projectPath"
+          "projectPath",
+          "archived",
+          "limit"
         ],
         "additionalProperties": false
       },
@@ -562,7 +588,7 @@
     },
     {
       "name": "chat_start",
-      "description": "Send a task to an existing Chat through Milagre. Nothing comes back from it: an agent that wants the result uses delegate, which reports back. A Chat whose agent can't take a message mid-turn starts it after its running turn (the answer's note says so). provider, model and effort switch the Chat as its pickers do (a new provider hands off). permissionMode sets its mode; otherwise the prompt runs in the Chat's own mode, and a Chat with no running agent takes the calling Chat's. If that mode is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. files and images are absolute paths inside the Chat's Worktree. Reuse requestId on retry.",
+      "description": "Send a task to an existing Chat through Milagre. Nothing comes back from it: an agent that wants the result uses delegate, which reports back. A busy Chat that can't take the message now, such as one whose agent can't take a message mid-turn, queues it and starts it after its running turn (the answer's note says so); an outside app can't queue one above Ask. provider, model and effort switch the Chat as its pickers do (a new provider hands off). permissionMode sets its mode; otherwise the prompt runs in the Chat's own mode, and a Chat with no running agent takes the calling Chat's. If that mode is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. An outside app may use up to the mode the user allowed it in Milagre. files and images are absolute paths inside the Chat's Worktree. Reuse requestId on retry.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -687,7 +713,7 @@
     },
     {
       "name": "chat_set_mode",
-      "description": "Switch a running Chat's permission mode. More than the caller's own needs the user's approval. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
+      "description": "Switch a running Chat's permission mode. More than the caller's own needs the user's approval; an outside app may go up to the mode the user allowed it in Milagre. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1150,6 +1176,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8192
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -1204,6 +1242,16 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "archived": {
+          "default": false,
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
         }
       },
       "required": [

@@ -185,7 +185,6 @@ fn request(setup: &Setup, start: &Value) -> Value {
         "ultracode": false,
         "fastMode": false,
         "replies": null,
-        "tldrEnabled": true,
         "prompt": start["prompt"],
         "compactWindow": null,
         "chatId": CHAT,

@@ -152,14 +152,21 @@ impl Session {
                 "question": question,
                 "options": labels,
                 "multiSelect": false,
-                "allowOther": false,
+                "allowOther": self.driver.vendor.steers(),
                 "secret": false,
             }],
         });
         let Value::Object(request) = request else {
             return;
         };
-        let event = self.questions.add(request, QuestionToken { id, choices });
+        let event = self.questions.add(
+            request,
+            QuestionToken {
+                id,
+                question: question.to_owned(),
+                choices,
+            },
+        );
         self.emit(event);
     }
 }
