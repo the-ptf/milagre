@@ -99,10 +99,12 @@ function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
 
 function ComposerLedge({ children, top = "pt-1" }: { children: ReactNode; top?: "pt-1" | "pt-2" }) {
   return (
-    <div
-      className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 [mask-image:linear-gradient(to_bottom,black_calc(100%-0.875rem),transparent_calc(100%-0.875rem))] ${top}`}
-    >
-      {children}
+    <div className={`relative mx-4 border border-b-0 border-transparent pb-4.5 ${top}`}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-px -top-px bottom-0 rounded-t-window border border-b-0 border-line bg-inset [mask-image:linear-gradient(to_bottom,black_calc(100%-0.875rem),transparent_calc(100%-0.875rem))]"
+      />
+      <div className="relative">{children}</div>
     </div>
   );
 }
