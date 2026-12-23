@@ -172,6 +172,22 @@ async function browserChecks() {
       ['[data-new-chat-pickers]', '.promptbar-surface'].map(selector => [selector, document.querySelector(selector).getBoundingClientRect().toJSON()])
     )`;
     await waitFor('document.querySelector("[data-new-chat-pickers]").parentElement.getAnimations().every(animation => animation.playState === "finished")');
+    await evaluate('document.querySelector("[data-new-chat-pickers] button").click()');
+    await waitFor('document.querySelector("[data-picker-panel]")?.getAnimations().every(animation => animation.playState === "finished")');
+    assert.deepEqual(
+      await evaluate(`(() => {
+        const panel = document.querySelector('[data-picker-panel]');
+        const box = panel.getBoundingClientRect();
+        const covered = [0.1, 0.5, 0.9].filter(at => !panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * at)));
+        const masks = [];
+        for (let node = panel.parentElement; node; node = node.parentElement) if (getComputedStyle(node).maskImage !== 'none') masks.push(node.className);
+        return { covered, masks };
+      })()`),
+      { covered: [], masks: [] },
+      "A New Chat setup picker opens in front of the composer, unclipped by the tray",
+    );
+    await evaluate('document.querySelector("[data-new-chat-pickers] button").click()');
+    await waitFor('!document.querySelector("[data-picker-panel]")');
     const beforeTray = await evaluate(newChatGeometry);
     for (const token of ["/", "@"]) {
       await openTray(token);
