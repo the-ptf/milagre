@@ -161,6 +161,9 @@ An Experimental bot the user talks to in one conversation. It answers questions 
 Work **Angelo** proposes on its own, as one of its messages in the conversation with Do it and Not now under it. It only reads until the user says Do it, which starts it as a **Task Chat**.
 _Avoid_: suggestion (that is the composer offer from another **Chat**), proposal
 
+**Reaction**:
+An emoji the user or **Angelo** puts on a message in **Angelo**'s conversation, at most one from each. It needs no reply.
+
 **Task Chat**:
 A **Chat** that **Angelo** started. It stays in **Angelo**'s task list and out of the sidebar until the user moves it to the sidebar.
 

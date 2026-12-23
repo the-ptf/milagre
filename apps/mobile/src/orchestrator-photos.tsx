@@ -46,7 +46,7 @@ function open(photos: ViewerImage[], index: number, thumbs: (ViewInstance | null
 }
 
 /** The photos the owner sent, as Chats show them: thumbnails that open full screen. The count stands in once they're gone. */
-export function SentPhotos({ message, client }: { message: OrchestratorMessage; client: Client | null }) {
+export function SentPhotos({ message, client, onLongPress }: { message: OrchestratorMessage; client: Client | null; onLongPress?: () => void }) {
   const { colors } = useTheme();
   const [photos, setPhotos] = useState<OrchestratorImage[] | null>(null);
   const thumbs = useRef<(ViewInstance | null)[]>([]);
@@ -72,7 +72,10 @@ export function SentPhotos({ message, client }: { message: OrchestratorMessage; 
             }}
             accessibilityRole="imagebutton"
             accessibilityLabel={`${photo.name}. Open full screen`}
+            accessibilityActions={onLongPress ? [{ name: "react", label: "React" }] : undefined}
+            onAccessibilityAction={(event) => event.nativeEvent.actionName === "react" && onLongPress?.()}
             onPress={() => open(viewer, index, thumbs.current)}
+            onLongPress={onLongPress}
           >
             <Image
               source={{ uri: photo.dataUrl }}

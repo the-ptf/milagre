@@ -72,6 +72,7 @@ export function IdeaMessage({
   quote,
   className = "",
   onReply,
+  onReact,
 }: {
   message: OrchestratorMessage;
   idea: OrchestratorIdea;
@@ -79,6 +80,7 @@ export function IdeaMessage({
   quote: ReactNode;
   className?: string;
   onReply: () => void;
+  onReact?: (emoji: string | null) => void;
 }) {
   const { busy, act } = useResolve(message.id);
   const open = idea.status === "open";
@@ -86,7 +88,7 @@ export function IdeaMessage({
   const project = idea.projectPath ? env.projectName(idea.projectPath) : "";
   return (
     <>
-      <Replyable onReply={onReply}>
+      <Replyable onReply={onReply} reactions={message.reactions} onReact={onReact}>
         <div data-idea={idea.id} className={`${ANGELO_COLUMN} min-w-0 bg-surface px-4 pt-2.5 pb-3 text-ink transition-shadow ${className}`} style={BUBBLE}>
           {quote}
           <div className="flex items-center gap-2">

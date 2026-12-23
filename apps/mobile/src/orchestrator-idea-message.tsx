@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { ideaLabel, type IdeaAction, type OrchestratorIdea } from "@milagre/shared/orchestrator-ideas";
@@ -10,6 +10,7 @@ import { projectName } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import { PromptDisclosure } from "./orchestrator-prompt-disclosure";
 import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
+import { Badged } from "./orchestrator-reactions";
 import { bubbleRadius } from "./orchestrator-thread";
 import { PillButton } from "./primitives/pill-button";
 import { ProjectIcon } from "./project-icon";
@@ -68,6 +69,8 @@ export function IdeaMessage({
   projects,
   resolve,
   onReply,
+  onPress,
+  badge,
 }: {
   message: OrchestratorMessage;
   idea: OrchestratorIdea;
@@ -75,6 +78,10 @@ export function IdeaMessage({
   projects: Projects;
   resolve: (action: IdeaAction) => Promise<unknown>;
   onReply?: () => void;
+  /** A tap on the idea shows its React and Reply actions. */
+  onPress?: () => void;
+  /** The message's emoji, worn on the card's top corner. */
+  badge?: ReactNode;
 }) {
   const { colors, textPx } = useTheme();
   const [busy, setBusy] = useState(false);
@@ -91,60 +98,63 @@ export function IdeaMessage({
   const footnote = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote };
   const where = [project, idea.detail].filter(Boolean).join(" · ");
   const bubble = (
-    <View
-      testID="idea-message"
-      style={{
-        alignSelf: "flex-start",
-        maxWidth: ANGELO_COLUMN,
-        backgroundColor: colors.surface,
-        borderRadius: bubbleRadius,
-        borderCurve: "continuous",
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        gap: space.sm,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 24 }}>
-        <Text numberOfLines={1} style={[footnote, { flex: 1 }]}>
-          {ideaLabel(idea)}
-        </Text>
-        {open ? <MoreMenu busy={busy} run={run} /> : null}
-      </View>
-      <View
-        accessible
-        accessibilityLabel={[idea.title, message.text, where]
-          .filter(Boolean)
-          .map((part) => part.replace(/[.\s]+$/, ""))
-          .join(". ")}
-        accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }] : undefined}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "reply") onReply?.();
+    <Badged end={false} badge={badge} style={{ alignSelf: "flex-start", maxWidth: ANGELO_COLUMN }}>
+      <Pressable
+        testID="idea-message"
+        accessible={false}
+        onPress={onPress}
+        style={{
+          backgroundColor: colors.surface,
+          borderRadius: bubbleRadius,
+          borderCurve: "continuous",
+          paddingHorizontal: space.lg,
+          paddingVertical: space.md,
+          gap: space.sm,
         }}
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}
       >
-        {idea.projectPath ? (
-          <View style={{ marginTop: Math.max(0, (body.lineHeight - 20) / 2) }}>
-            <ProjectIcon client={client} path={idea.projectPath} name={project} size={20} />
-          </View>
-        ) : null}
-        <View style={{ flexShrink: 1 }}>
-          <Text selectable style={[body, { color: faded ? colors.ink3 : colors.ink, fontWeight: "600" }]}>
-            {idea.title}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 24 }}>
+          <Text numberOfLines={1} style={[footnote, { flex: 1 }]}>
+            {ideaLabel(idea)}
           </Text>
-          <Text selectable style={[body, { color: faded ? colors.ink3 : colors.ink2 }]}>
-            {message.text}
-          </Text>
-          {where ? (
-            <Text numberOfLines={1} style={[footnote, { marginTop: 2 }]}>
-              {where}
-            </Text>
-          ) : null}
+          {open ? <MoreMenu busy={busy} run={run} /> : null}
         </View>
-      </View>
-      <View style={{ marginTop: -space.sm, paddingLeft: idea.projectPath ? 20 + space.md : 0 }}>
-        <PromptDisclosure name="brief" text={idea.brief} />
-      </View>
-    </View>
+        <View
+          accessible
+          accessibilityLabel={[idea.title, message.text, where]
+            .filter(Boolean)
+            .map((part) => part.replace(/[.\s]+$/, ""))
+            .join(". ")}
+          accessibilityActions={onReply ? [{ name: "reply", label: "Reply" }, ...(onPress ? [{ name: "react", label: "React" }] : [])] : undefined}
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === "reply") onReply?.();
+            else if (event.nativeEvent.actionName === "react") onPress?.();
+          }}
+          style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}
+        >
+          {idea.projectPath ? (
+            <View style={{ marginTop: Math.max(0, (body.lineHeight - 20) / 2) }}>
+              <ProjectIcon client={client} path={idea.projectPath} name={project} size={20} />
+            </View>
+          ) : null}
+          <View style={{ flexShrink: 1 }}>
+            <Text selectable style={[body, { color: faded ? colors.ink3 : colors.ink, fontWeight: "600" }]}>
+              {idea.title}
+            </Text>
+            <Text selectable style={[body, { color: faded ? colors.ink3 : colors.ink2 }]}>
+              {message.text}
+            </Text>
+            {where ? (
+              <Text numberOfLines={1} style={[footnote, { marginTop: 2 }]}>
+                {where}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        <View style={{ marginTop: -space.sm, paddingLeft: idea.projectPath ? 20 + space.md : 0 }}>
+          <PromptDisclosure name="brief" text={idea.brief} />
+        </View>
+      </Pressable>
+    </Badged>
   );
   return (
     <>
