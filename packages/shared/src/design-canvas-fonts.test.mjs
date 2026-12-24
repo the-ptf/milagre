@@ -59,9 +59,9 @@ function page({ laidOut = true } = {}) {
     performance: { timeOrigin: 0 },
     document: { getElementById: (id) => nodes[id], createElement: element, addEventListener() {}, elementFromPoint: () => null },
     matchMedia: () => ({ matches: true }),
-    setTimeout: (callback) => {
+    setTimeout: (callback, delay) => {
       const id = ++nextTimer;
-      timers.set(id, callback);
+      timers.set(id, { callback, delay });
       return id;
     },
     clearTimeout: (id) => timers.delete(id),
@@ -74,10 +74,10 @@ function page({ laidOut = true } = {}) {
   const run = (message) => window.milagreCanvas.run(message);
   if (laidOut) run({ t: "set", rows: [{ designs: [{ id: "home", w: 390, h: 844 }] }] });
   const touch = (type, x, y, at) => nodes.port.listeners[type]({ type, pointerId: 1, clientX: x, clientY: y, timeStamp: at });
-  const wait = () => {
-    const due = [...timers.values()];
-    timers.clear();
-    for (const callback of due) callback();
+  const wait = (longest = Infinity) => {
+    const due = [...timers].filter(([, timer]) => timer.delay <= longest);
+    for (const [id] of due) timers.delete(id);
+    for (const [, timer] of due) timer.callback();
   };
   const drag = (from, to, { hold = false } = {}) => {
     touch("pointerdown", from[0], from[1], 0);
@@ -370,6 +370,44 @@ test("a design that never gives a picture stops running too, and isn't tried aga
   assert.ok(p.most() <= 3);
   assert.equal(p.framesOf("still").includes("d3"), false);
   assert.equal(p.framesOf("still").length, 19, "it doesn't hold up the others");
+});
+
+test("opening a design while three others are still being pictured never runs a fourth", () => {
+  const p = busyCanvas({ answers: () => false });
+  p.run({ t: "set", rows: grid });
+  p.send();
+  for (const id of ["d5", "d9", "d14", "d19"]) {
+    p.run({ t: "overview" });
+    p.wait(1000);
+    p.run({ t: "focus", id });
+    p.wait(1000);
+    assert.ok(p.framesOf("design").includes(id));
+    assert.ok(p.framesOf("design").length <= 3, `${p.framesOf("design").length} designs ran at once`);
+  }
+});
+
+test("a picture of an earlier version never stands in for a design that changed while it loaded", () => {
+  const p = busyCanvas();
+  p.run({ t: "set", rows: grid.slice(0, 1), focus: "d0" });
+  const html = (text) => p.run({ t: "html", id: "d0", doc: artifactDocument(`<p>${text}</p>`, { code: true }), run: true });
+  const board = () => p.boards().get("d0").children;
+  const stills = () => board().filter((child) => child.className.startsWith("still"));
+  const frame = () => board().find((child) => child.className.startsWith("design"));
+  const answer = (text) => {
+    frame().contentWindow = { postMessage() {} };
+    frame().listeners.load();
+    p.fromFrame(frame().contentWindow, { milagreStill: 1, html: text });
+  };
+  html("one");
+  answer("one");
+  const [first] = stills();
+  html("two");
+  first.listeners.load();
+  answer("two");
+  const second = stills().at(-1);
+  assert.equal(second.srcdoc, "two");
+  second.listeners.load();
+  assert.deepEqual(stills(), [second], "the earlier picture is gone");
 });
 
 test("a canvas that reloads goes back to the place and zoom it reported, not to the design it was opened on", () => {
