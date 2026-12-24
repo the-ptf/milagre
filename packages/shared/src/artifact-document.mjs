@@ -63,7 +63,8 @@ export function artifactDocument(html, { page = false, diagrams = "", assets = "
   const bare = /<html[\s>]/i.test(html) ? "" : '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
   const pele = diagrams && hasDiagrams(html) ? `<script>${diagrams}</script>` : "";
   const helper = page ? `<script>${ARTIFACT_PAGE_SCRIPT}</script>` : "";
-  return `${doctype ? html.slice(0, at) : "<!doctype html>"}${policy}${bare}${ESCAPE_OUT}${pele}${helper}${html.slice(at)}`;
+  const still = code ? `<script>${DESIGN_STILL_SCRIPT}</script>` : "";
+  return `${doctype ? html.slice(0, at) : "<!doctype html>"}${policy}${bare}${ESCAPE_OUT}${still}${pele}${helper}${html.slice(at)}`;
 }
 
 export function hasDiagrams(html) {
@@ -189,6 +190,37 @@ export const ARTIFACT_ESCAPE = "milagre:artifact-escape";
 export const ARTIFACT_ESCAPE_SCRIPT = `addEventListener("keydown",function(e){if(e.key==="Escape")parent.postMessage("${ARTIFACT_ESCAPE}","*")},true)`;
 const ESCAPE_OUT = `<script>${ARTIFACT_ESCAPE_SCRIPT}</script>`;
 
+/** The longest still picture a viewer takes from a design. */
+export const DESIGN_STILL_LIMIT = 4_000_000;
+
+/**
+ * Runs inside an interactive design. Asked once by its viewer (`{milagreStill: 1}`), it waits for the page to settle and
+ * answers `{milagreStill: 1, html}`: the page as drawn, with no scripts and its animations at rest, or null when it can't
+ * be copied. A viewer shows it in a frame that runs nothing (`sandbox=""`) in place of the running design.
+ */
+export const DESIGN_STILL_SCRIPT = `(function(){
+var asked=false,REST="*,*::before,*::after{animation-delay:-600s!important;animation-play-state:paused!important;transition:none!important;caret-color:transparent!important}";
+function rules(sheet){return Array.prototype.map.call(sheet.cssRules,function(rule){return rule.cssText}).join(" ")}
+function sheetStyle(text){var el=document.createElement("style");el.textContent=text;return el}
+function drawing(from){var image=document.createElement("img"),box=getComputedStyle(from);["id","class","style"].forEach(function(name){if(from.hasAttribute(name))image.setAttribute(name,from.getAttribute(name))});
+image.style.width=box.width;image.style.height=box.height;image.src=from.toDataURL();return image}
+function copyState(from,to){var name=from.localName;
+if(name==="canvas"){try{to.replaceWith(drawing(from))}catch(e){}}
+else if(name==="input"){if(from.type==="checkbox"||from.type==="radio")to.toggleAttribute("checked",from.checked);else if(from.type!=="file"&&from.type!=="password")to.setAttribute("value",from.value)}
+else if(name==="textarea")to.textContent=from.value;
+else if(name==="option")to.toggleAttribute("selected",from.selected);
+else if(name==="style"&&!from.textContent.trim()&&from.sheet)to.textContent=rules(from.sheet)}
+function picture(){var root=document.documentElement,copy=root.cloneNode(true),from=root.querySelectorAll("*"),to=copy.querySelectorAll("*"),head=copy.querySelector("head")||copy;
+for(var i=0;i<from.length;i++)copyState(from[i],to[i]);
+copy.querySelectorAll("script,noscript").forEach(function(el){el.remove()});
+(document.adoptedStyleSheets||[]).forEach(function(sheet){head.appendChild(sheetStyle(rules(sheet)))});head.appendChild(sheetStyle(REST));
+return "<!doctype html>"+copy.outerHTML}
+function answer(){var html=null;try{html=picture()}catch(e){}parent.postMessage({milagreStill:1,html:html&&html.length<=${DESIGN_STILL_LIMIT}?html:null},"*")}
+function settle(){var start=performance.now(),changed=start,seen=new MutationObserver(function(){changed=performance.now()});seen.observe(document.documentElement,{childList:true,subtree:true,attributes:true,characterData:true});
+(function wait(){var now=performance.now();if(now-changed<400&&now-start<3000){setTimeout(wait,100);return}seen.disconnect();answer()})()}
+addEventListener("message",function(e){if(e.source!==parent||!e.data||e.data.milagreStill!==1)return;e.stopImmediatePropagation();if(!asked){asked=true;settle()}},true);
+})()`;
+
 const attribute = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 /**
@@ -249,15 +281,19 @@ if(on&&!css.parentNode)(document.head||document.documentElement).appendChild(css
 
 /**
  * The phone's canvas page. The app drives it through `milagreCanvas.run(command)` (set, html, pins, focus, overview,
- * reveal) and hears back through ReactNativeWebView: ready, view, press, pin, anchor, painted, play.
+ * reveal, restore) and hears back through ReactNativeWebView: ready, view, press, pin, anchor, painted, play, at.
+ *
+ * Interactive designs share the web view's one process, which iOS kills when it grows too big. At most LIVE of them run:
+ * the one in view, then the last ones used. The rest show the still picture each gave after its first run, and those
+ * without one take turns, nearest the centre first. `at` reports where the canvas is, for `restore` after a reload.
  */
 export const DESIGNS_CANVAS_SCRIPT = `(function(){
 var port=document.getElementById("port"),world=document.getElementById("world"),marks=document.getElementById("marks");
 var still=matchMedia("(prefers-reduced-motion: reduce)");
-var GAP=80,EDGE=48,PAD=16,HOLD=450,DRAW_HOLD=300;
+var GAP=80,EDGE=48,PAD=16,HOLD=450,DRAW_HOLD=300,LIVE=3,STILL_WAIT=8000,PAUSE=200;
 var boards=new Map(),early=new Map(),fonts=new Map(),order=[],rows=[],W=1,H=1,pins=[],pinNodes=new Map(),areaNodes=new Map(),labels=[];
 var x=0,y=0,s=1,pad={top:0,bottom:0},ink="#888",accent="#888",draft="#e8890c",current=null,mode="design",sent="",placed=false,commenting=false,playing=null,chosenId=null;
-var flight=0,glide=0,points=new Map(),track=[],down=null,lastTap=null,hold=0,pinched=false,drawing=null,MIN=12,grabbed=new Map(),offsets=new Map();
+var flight=0,glide=0,points=new Map(),track=[],down=null,lastTap=null,hold=0,pinched=false,drawing=null,MIN=12,grabbed=new Map(),offsets=new Map(),uses=0,pause=0,lastAt="",restoring=null,viewed=null,portW=port.clientWidth,portH=port.clientHeight;
 var POLICY=/^(?:\\s|<!--[\\s\\S]*?-->)*<!doctype[^>]*><meta http-equiv="Content-Security-Policy"[^>]*>/i;
 var ROUTER='<script data-milagre-router>'+${JSON.stringify(DESIGN_FRAME_ROUTER)}+'<\\/script>';
 var ring=document.createElement("div");ring.className="ring";marks.appendChild(ring);
@@ -270,27 +306,47 @@ function unit(v){return Math.min(1,Math.max(0,v))}
 function layout(next){
 var seen=new Set(),width=0;rows=[];order=[];
 next.forEach(function(row){var left=0,items=[];(Array.isArray(row.designs)?row.designs:[]).forEach(function(d){var id=String(d.id),b=boards.get(id);
-if(!b){var el=document.createElement("div");el.className="board";el.innerHTML=DRAW;world.appendChild(el);b={id:id,el:el,frame:null,doc:""};boards.set(id,b)}
+if(!b){var el=document.createElement("div");el.className="board";el.innerHTML=DRAW;world.appendChild(el);b={id:id,el:el,frame:null,still:null,doc:""};boards.set(id,b)}
 b.w=Math.max(1,+d.w||1);b.h=Math.max(1,+d.h||1);b.x=left;left+=b.w+GAP;items.push(b);order.push(b);seen.add(id)});
 rows.push({group:row.group?String(row.group):"",items:items});width=Math.max(width,left-GAP)});
-boards.forEach(function(b,id){if(!seen.has(id)){drop(b);b.el.remove();boards.delete(id)}});
+boards.forEach(function(b,id){if(!seen.has(id)){unmount(b);b.el.remove();boards.delete(id)}});
 early.forEach(function(a,id){if(boards.has(id)){early.delete(id);setDoc(id,a[0],a[1],a[2])}});
 W=Math.max(1,width);var gap=Math.max(160,44*W/Math.max(1,pw()-2*PAD)),top=0;
 rows.forEach(function(row){var tall=0;row.y=top;row.items.forEach(function(b){b.y=top;tall=Math.max(tall,b.h);
 b.el.style.left=b.x+"px";b.el.style.top=b.y+"px";b.el.style.width=b.w+"px";b.el.style.height=b.h+"px";
-if(b.frame){b.frame.width=b.w;b.frame.height=b.h;b.frame.style.width=b.w+"px";b.frame.style.height=b.h+"px"}});top+=tall+gap});
+if(b.frame)measure(b,b.frame);if(b.still)measure(b,b.still)});top+=tall+gap});
 H=Math.max(1,top-gap);
 labels.forEach(function(l){l.el.remove()});labels=[];
 rows.forEach(function(row){if(!row.group)return;var el=document.createElement("div");el.className="label";el.textContent=row.group;el.style.color=ink;marks.insertBefore(el,ring);labels.push({el:el,row:row})});
 if(current&&!boards.has(current))current=null;markChosen()}
 function setDoc(id,doc,font,run){var b=boards.get(id);if(!b){early.set(id,[doc,font,run]);return}
 if(font){var at=doc.toLowerCase().indexOf("</head>");if(!fonts.has(font)||at<0)return;doc=doc.slice(0,at)+"<style>"+fonts.get(font)+"</style>"+doc.slice(at)}
-var policy=run&&POLICY.exec(doc);if(policy)doc=doc.slice(0,policy[0].length)+ROUTER+doc.slice(policy[0].length);b.run=run;b.routed=!!policy;
-if(!b.frame){var f=document.createElement("iframe");f.setAttribute("referrerpolicy","no-referrer");f.setAttribute("tabindex","-1");f.width=b.w;f.height=b.h;f.style.width=b.w+"px";f.style.height=b.h+"px";f.addEventListener("load",function(){b.talk=null;drop(b);wake();if(!b.doc)return;b.el.classList.add("ready");post({t:"painted",id:b.id})});b.el.appendChild(f);b.frame=f}
-var box=run?"allow-scripts":"";if(b.frame.getAttribute("sandbox")!==box){b.frame.setAttribute("sandbox",box);b.doc=""}wake();
-if(b.doc!==doc){b.doc=doc;b.el.classList.remove("ready");b.frame.srcdoc=doc}}
+var policy=run&&POLICY.exec(doc);if(policy)doc=doc.slice(0,policy[0].length)+ROUTER+doc.slice(policy[0].length);var changed=b.doc!==doc||b.run!==run;b.run=run;b.routed=!!policy;b.doc=doc;
+if(changed){b.pictured=b.failed=false;if(b.frame)load(b);else if(!run)load(b)}tend()}
+function measure(b,f){f.width=b.w;f.height=b.h;f.style.width=b.w+"px";f.style.height=b.h+"px"}
+function framed(b,name){var f=document.createElement("iframe");f.className=name;f.setAttribute("referrerpolicy","no-referrer");f.setAttribute("tabindex","-1");measure(b,f);return f}
+function load(b){var fresh=!b.frame,f=b.frame||framed(b,"design");f.setAttribute("sandbox",b.run?"allow-scripts":"");f.classList.remove("on");if(!b.still)b.el.classList.remove("ready");
+clearTimeout(b.wait);b.settled=!b.run;b.used=++uses;if(b.run){b.failed=false;b.wait=setTimeout(function(){pictured(b,null)},STILL_WAIT)}
+f.srcdoc=b.doc;if(!fresh)return;b.frame=f;f.addEventListener("load",function(){if(b.frame!==f)return;b.talk=null;drop(b);wake();
+if(!b.still)show(b);if(b.run&&f.contentWindow)f.contentWindow.postMessage({milagreStill:1},"*")});b.el.appendChild(f)}
+function show(b){if(!b.frame)return;b.frame.classList.add("on");b.el.classList.add("ready");post({t:"painted",id:b.id})}
+function unmount(b){clearTimeout(b.wait);drop(b);if(!b.frame)return;b.frame.remove();b.frame=null;if(!b.still)b.el.classList.remove("ready")}
+function pictured(b,html){if(!b.frame||b.settled)return;clearTimeout(b.wait);b.settled=true;
+if(typeof html==="string"&&html&&html.length<=${DESIGN_STILL_LIMIT}){if(!b.pictured){var old=b.still,f=framed(b,"still");f.setAttribute("sandbox","");f.srcdoc=html;b.still=f;f.addEventListener("load",function(){if(b.still!==f)return;f.classList.add("on");b.el.classList.add("ready");b.pictured=true;if(old)old.remove();tend()});b.el.appendChild(f)}}
+else if(!b.pictured){b.failed=true;if(b.still){b.still.remove();b.still=null}}show(b);tend()}
+function running(){return order.filter(function(b){return b.run&&b.frame})}
+function pinned(b){return b.id===playing||b.id===viewed}
+function makeRoom(most){var on=running(),spare=on.filter(function(b){return !pinned(b)&&(b.pictured||b.failed)}).sort(function(a,b){return a.used-b.used});while(on.length>most&&spare.length){var b=spare.shift();unmount(b);on.splice(on.indexOf(b),1)}return on.length<=most}
+function moving(){return points.size>0||flight!==0||glide!==0}
+function tend(){if(!placed)return;if(mode==="design")viewed=current;var b=boards.get(playing||(mode==="design"?current:null));if(b&&b.run&&b.doc){if(b.frame)b.used=++uses;else load(b)}makeRoom(LIVE);if(moving()||(b&&!b.settled))return;
+var cx=(pw()/2-x)/s,cy=(pad.top+room()/2-y)/s;function far(b){return Math.hypot(b.x+b.w/2-cx,b.y+b.h/2-cy)}
+order.filter(function(b){return b.run&&b.doc&&!b.frame&&!b.pictured&&!b.failed}).sort(function(a,b){return far(a)-far(b)}).every(function(b){if(!makeRoom(LIVE-1))return false;load(b);return true})}
+function report(){var b=boards.get(current);if(!placed||!b)return;var at={t:"at",id:b.id,x:(pw()/2-x)/s-b.x,y:(pad.top+room()/2-y)/s-b.y,s:s},key=JSON.stringify(at);if(key!==lastAt){lastAt=key;post(at)}}
+function soon(){if(!pause)pause=setTimeout(function(){pause=0;report();if(moving())soon();else tend()},PAUSE)}
+function restored(){var at=restoring,b=at&&boards.get(String(at.id));restoring=null;if(!b||![at.x,at.y,at.s].every(function(v){return typeof v==="number"&&isFinite(v)}))return false;
+current=b.id;s=bounds(at.s);x=pw()/2-(b.x+at.x)*s;y=pad.top+room()/2-(b.y+at.y)*s;placed=true;return true}
 function markChosen(){rows.forEach(function(row){row.items.forEach(function(b){b.el.classList.toggle("chosen",b.id===chosenId)})})}
-function setPlay(id){playing=id&&boards.has(id)&&boards.get(id).frame&&boards.get(id).frame.getAttribute("sandbox")==="allow-scripts"?id:null;wake();post({t:"play",id:playing})}
+function setPlay(id){var b=id&&boards.get(id);playing=b&&b.run&&b.doc?id:null;tend();wake();post({t:"play",id:playing})}
 function live(b){return b.id===playing||(commenting&&b.routed===true&&mode==="design"&&b.id===current)}
 function drop(b){offsets.forEach(function(o,id){if(id.indexOf(b.id+":")!==0)return;offsets.delete(id);grabbed.delete(id);if(points.delete(id)&&!points.size){down=null;drawing=null;clearTimeout(hold);box.style.display="none"}})}
 function wake(){boards.forEach(function(b){if(!b.frame)return;var on=live(b),talk=on&&commenting;b.frame.style.pointerEvents=on?"auto":"none";if(b.talk!==talk&&b.frame.contentWindow){b.talk=talk;b.frame.contentWindow.postMessage({milagreCanvas:1,t:"comment",on:talk},"*")}})}
@@ -323,7 +379,7 @@ function sketch(px,py){var r=spanOf(drawing,px,py);box.style.display="block";box
 function pressAt(b,px,py){return {t:"press",id:b.id,x:unit((px-x-b.x*s)/(b.w*s)),y:unit((py-y-b.y*s)/(b.h*s))}}
 function marked(px,py){var d=drawing,b=d.b,r=spanOf(d,px,py);drawing=null;box.style.display="none";if(r.w<MIN||r.h<MIN)return false;lastTap=null;
 post({t:"press",id:b.id,x:unit((r.l-x-b.x*s)/(b.w*s)),y:unit((r.t-y-b.y*s)/(b.h*s)),w:unit(r.w/(b.w*s)),h:unit(r.h/(b.h*s))});return true}
-function paint(){var w=pw(),h=port.clientHeight;x=Math.min(w-EDGE,Math.max(EDGE-W*s,x));y=Math.min(h-EDGE,Math.max(EDGE-H*s,y));world.style.transform="translate("+x+"px,"+y+"px) scale("+s+")";judge();place()}
+function paint(){var w=pw(),h=port.clientHeight;x=Math.min(w-EDGE,Math.max(EDGE-W*s,x));y=Math.min(h-EDGE,Math.max(EDGE-H*s,y));world.style.transform="translate("+x+"px,"+y+"px) scale("+s+")";judge();place();soon()}
 function stop(){cancelAnimationFrame(flight);cancelAnimationFrame(glide);flight=glide=0}
 function fly(v,done){stop();if(still.matches){x=v.x;y=v.y;s=v.s;paint();if(done)done();return}
 var cx=pw()/2,cy=pad.top+room()/2,a={x:(cx-x)/s,y:(cy-y)/s,s:s},z={x:(cx-v.x)/v.s,y:(cy-v.y)/v.s,s:v.s},t0=performance.now();
@@ -331,7 +387,7 @@ function frame(now){var k=Math.min(1,(now-t0)/360),e=1-Math.pow(1-k,3);s=a.s*Mat
 flight=requestAnimationFrame(frame)}
 function velocity(at){var a=track[0],b=track[track.length-1];if(!a||b.t<=a.t||at-b.t>60)return null;return {x:(b.x-a.x)/(b.t-a.t),y:(b.y-a.y)/(b.t-a.t)}}
 function fling(at){var v=velocity(at);if(still.matches||!v||Math.hypot(v.x,v.y)<.2)return;var vx=v.x,vy=v.y,prev=performance.now();
-function step(now){var dt=Math.min(now-prev,32),k=Math.pow(.996,dt);prev=now;x+=vx*dt;y+=vy*dt;vx*=k;vy*=k;paint();if(Math.hypot(vx,vy)>.03)glide=requestAnimationFrame(step)}glide=requestAnimationFrame(step)}
+function step(now){var dt=Math.min(now-prev,32),k=Math.pow(.996,dt);prev=now;x+=vx*dt;y+=vy*dt;vx*=k;vy*=k;paint();glide=Math.hypot(vx,vy)>.03?requestAnimationFrame(step):0}glide=requestAnimationFrame(step)}
 function settle(at){var b=nearest(pw()/2,pad.top+room()/2);
 if(b&&mode==="design"&&s<=fitOf(b)*1.15){var v=velocity(at),row=rowOf(b);if(v&&Math.abs(v.x)>.3&&Math.abs(v.x)>Math.abs(v.y)&&row){var i=row.items.indexOf(b),n=row.items[i+(v.x<0?1:-1)];if(n&&!pinched)b=n}current=b.id;fly(focusView(b));return}
 if(mode==="canvas"&&pinched){fly(overview(true));return}
@@ -358,17 +414,18 @@ var d=down;down=null;if(d&&d.held){if(drawing){var hb=drawing.b;if(!marked(e.cli
 if(e.type==="pointerup"&&d&&!d.far&&e.timeStamp-d.t<300){tapAt(e.clientX,e.clientY,e.timeStamp);return}
 settle(e.timeStamp)}
 port.addEventListener("pointerup",up);port.addEventListener("pointercancel",up);port.addEventListener("lostpointercapture",up);
-addEventListener("message",function(e){var d=e.data,b=null;if(!d||d.milagreCanvas!==1||typeof d.id!=="number")return;boards.forEach(function(v){if(v.frame&&v.frame.contentWindow===e.source)b=v});if(!b)return;
+addEventListener("message",function(e){var d=e.data,b=null;if(!d||(d.milagreStill!==1&&(d.milagreCanvas!==1||typeof d.id!=="number")))return;boards.forEach(function(v){if(v.frame&&v.frame.contentWindow===e.source)b=v});if(!b)return;if(d.milagreStill===1){if(b.run)pictured(b,d.html);return}
 function n(v){return typeof v==="number"&&isFinite(v)?v:null}var id=b.id+":"+d.id;if(d.t==="down"?!commenting||!live(b):!offsets.has(id))return;var fx=n(d.x),fy=n(d.y),sx=n(d.sx),sy=n(d.sy),at=n(d.at);if(fx===null||fy===null||sx===null||sy===null||at===null)return;
 if(d.t==="down")offsets.set(id,{x:x+(b.x+fx)*s-sx,y:y+(b.y+fy)*s-sy});var o=offsets.get(id);if(!o)return;if(d.t!=="down"&&d.t!=="move")offsets.delete(id);
 var ev={pointerId:id,clientX:sx+o.x,clientY:sy+o.y,timeStamp:at-performance.timeOrigin,type:d.t==="up"?"pointerup":"pointercancel"};
 if(d.live===true&&!points.has(id)){var g=grabbed.get(id);if(d.t==="down"){stop();g={x:ev.clientX,y:ev.clientY,at:ev.timeStamp,far:false};grabbed.set(id,g);if(d.page===true)setTimeout(function(){if(grabbed.get(id)!==g||grabbed.size!==1||g.far||points.size||!commenting||!b.frame||!b.frame.contentWindow)return;grabbed.delete(id);press({pointerId:id,clientX:g.x,clientY:g.y,timeStamp:g.at});clearTimeout(hold);held();b.frame.contentWindow.postMessage({milagreCanvas:1,t:"seize",id:d.id},"*")},DRAW_HOLD)}else if(g&&d.t==="move"){if(Math.hypot(ev.clientX-g.x,ev.clientY-g.y)>10)g.far=true}else if(g){grabbed.delete(id);if(d.t==="up"&&!g.far&&!points.size)tapAt(ev.clientX,ev.clientY,ev.timeStamp)}return}
 if(d.t==="down")press(ev);else if(d.t==="move")drag(ev);else up(ev)});
 document.addEventListener("gesturestart",function(e){e.preventDefault()});
-new ResizeObserver(function(){if(!placed)return;stop();track=[];var b=boards.get(current),v=mode==="design"&&b?focusView(b):overview();x=v.x;y=v.y;s=v.s;paint()}).observe(port);
+new ResizeObserver(function(){var w=port.clientWidth,h=port.clientHeight;if(!placed||(w===portW&&h===portH))return;portW=w;portH=h;stop();track=[];var b=boards.get(current),v=mode==="design"&&b?focusView(b):overview();x=v.x;y=v.y;s=v.s;paint()}).observe(port);
 window.milagreCanvas={run:function(c){if(!c||typeof c!=="object")return;
 if(c.t==="set"){if(c.ink)ink=String(c.ink);if(c.accent)accent=String(c.accent);if(c.draft)draft=String(c.draft);if(c.pad)pad={top:+c.pad.top||0,bottom:+c.pad.bottom||0};var was=boards.get(current),wx=was&&was.x,wy=was&&was.y;layout(Array.isArray(c.rows)?c.rows:[]);if(was&&boards.get(current)===was){x-=(was.x-wx)*s;y-=(was.y-wy)*s}if(Array.isArray(c.pins))setPins(c.pins);
-var b=boards.get(String(c.focus||""))||boards.get(current)||order[0];if(b&&(!placed||!boards.has(current))){current=b.id;if(c.overview&&!placed)mode="canvas";var v=mode==="canvas"?overview():focusView(b);x=v.x;y=v.y;s=v.s;placed=true}paint()}
+var b=boards.get(String(c.focus||""))||boards.get(current)||order[0];if(!placed&&restored()){}else if(b&&(!placed||!boards.has(current))){current=b.id;if(c.overview&&!placed)mode="canvas";var v=mode==="canvas"?overview():focusView(b);x=v.x;y=v.y;s=v.s;placed=true}paint();tend()}
+else if(c.t==="restore")restoring=c.at||null;
 else if(c.t==="fonts"){if(typeof c.key==="string"&&typeof c.css==="string"&&c.css)fonts.set(c.key,c.css)}
 else if(c.t==="html")setDoc(String(c.id),String(c.doc||""),c.font,c.run===true);
 else if(c.t==="play")setPlay(c.id==null?null:String(c.id));
@@ -386,5 +443,5 @@ const CANVAS_BACKGROUND = /^(#[0-9a-f]{3,8}|rgba?\([\d.,%\s/]+\))$/i;
 export function designsCanvasShell(background = "#f2f2f2") {
   const color = CANVAS_BACKGROUND.test(background) ? background : "#f2f2f2";
   const policy = `${DESIGN_CODE_CSP}; frame-src 'none'`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html,body{margin:0;height:100%;overflow:hidden;background:${color}}#port{position:fixed;inset:0;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#world{position:absolute;left:0;top:0;transform-origin:0 0}.board{position:absolute;background:#fff;box-shadow:0 2px 16px rgba(0,0,0,.18);overflow:hidden;transition:opacity .2s}.board.chosen{outline:2px solid var(--chosen,#fff);outline-offset:3px}iframe{display:block;border:0;pointer-events:none;opacity:0;transition:opacity .25s}.board.ready iframe{opacity:1}.draw{position:absolute;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;color:#c4c7cf;transition:opacity .2s}.board.ready .draw{opacity:0}.board.ready .draw *{animation:none;stroke-dashoffset:0}.draw svg{width:18%;min-width:28px;max-width:96px}.draw *{stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.8s ease-in-out infinite}@keyframes draw{0%{stroke-dashoffset:100;opacity:1}55%{stroke-dashoffset:0;opacity:1}85%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}@media (prefers-reduced-motion:reduce){.draw *{animation:none;stroke-dashoffset:0}iframe{transition:none}}#marks{position:absolute;inset:0;pointer-events:none}#marks>*{position:absolute;left:0;top:0}.label{font:500 13px/16px -apple-system,system-ui,sans-serif;white-space:nowrap;transition:opacity .2s}.ring{display:none;box-sizing:border-box;border:2px solid;border-radius:12px}.area{display:none;box-sizing:border-box;border:1.5px dashed;border-radius:6px}.pin{pointer-events:auto;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:0 12px 12px 12px;font:700 11px -apple-system,system-ui,sans-serif;box-shadow:0 0 0 1.5px #fff,0 1px 3px rgba(0,0,0,.3)}</style></head><body><main id="port" aria-label="Paradise. Pinch to zoom, drag to pan, double-tap to fit, enable comments, then tap a design to pin a comment or drag to mark an area."><div id="world"></div><div id="marks"></div></main><script>${DESIGNS_CANVAS_SCRIPT}</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html,body{margin:0;height:100%;overflow:hidden;background:${color}}#port{position:fixed;inset:0;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#world{position:absolute;left:0;top:0;transform-origin:0 0}.board{position:absolute;background:#fff;box-shadow:0 2px 16px rgba(0,0,0,.18);overflow:hidden;transition:opacity .2s}.board.chosen{outline:2px solid var(--chosen,#fff);outline-offset:3px}iframe{position:absolute;left:0;top:0;border:0;pointer-events:none;opacity:0;transition:opacity .25s}iframe.design{z-index:1}iframe.on{opacity:1}.draw{position:absolute;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;color:#c4c7cf;transition:opacity .2s}.board.ready .draw{opacity:0}.board.ready .draw *{animation:none;stroke-dashoffset:0}.draw svg{width:18%;min-width:28px;max-width:96px}.draw *{stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.8s ease-in-out infinite}@keyframes draw{0%{stroke-dashoffset:100;opacity:1}55%{stroke-dashoffset:0;opacity:1}85%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}@media (prefers-reduced-motion:reduce){.draw *{animation:none;stroke-dashoffset:0}iframe{transition:none}}#marks{position:absolute;inset:0;pointer-events:none}#marks>*{position:absolute;left:0;top:0}.label{font:500 13px/16px -apple-system,system-ui,sans-serif;white-space:nowrap;transition:opacity .2s}.ring{display:none;box-sizing:border-box;border:2px solid;border-radius:12px}.area{display:none;box-sizing:border-box;border:1.5px dashed;border-radius:6px}.pin{pointer-events:auto;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:0 12px 12px 12px;font:700 11px -apple-system,system-ui,sans-serif;box-shadow:0 0 0 1.5px #fff,0 1px 3px rgba(0,0,0,.3)}</style></head><body><main id="port" aria-label="Paradise. Pinch to zoom, drag to pan, double-tap to fit, enable comments, then tap a design to pin a comment or drag to mark an area."><div id="world"></div><div id="marks"></div></main><script>${DESIGNS_CANVAS_SCRIPT}</script></body></html>`;
 }

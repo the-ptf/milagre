@@ -55,6 +55,14 @@ type CanvasCommand = Record<string, unknown> & { t: string };
 
 const EMPTY_DESIGNS: Record<string, Artifact> = {};
 const TOOLBAR_ROOM = 64;
+function canvasMessage(data: string): Record<string, unknown> | null {
+  try {
+    const message: unknown = JSON.parse(data);
+    return message && typeof message === "object" ? (message as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 const refOf = (design: Artifact): ArtifactRef => ({ id: design.id, version: design.version, title: design.title, format: design.format });
 
 /**
@@ -345,13 +353,8 @@ export function DesignsSheet({
 
   const onMessage = useCallback(
     (data: string) => {
-      let message: Record<string, unknown>;
-      try {
-        message = JSON.parse(data);
-      } catch {
-        return;
-      }
-      if (!message || typeof message !== "object") return;
+      const message = canvasMessage(data);
+      if (!message) return;
       const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
       switch (message.t) {
         case "ready":
@@ -613,10 +616,22 @@ function DrawingDesignIcon() {
  * The canvas page from a cache file of its own. It runs only its fixed script (designsCanvasShell's policy allows it
  * by hash), and each design is a frame that runs none, so nothing a design holds can read the phone's files or post
  * to the app. The Expo modules bridge stays off; the app reads only the canvas script's messages, by their shape.
+ * When the page reloads (its process was killed), it goes back to the place and zoom it last reported.
  */
-export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef>; onMessage: (data: string) => void }) {
+export function DesignsCanvas({ ref, onMessage }: { ref: React.RefObject<DomWebViewRef | null>; onMessage: (data: string) => void }) {
   const { colors } = useTheme();
   const revival = useWebViewRevival();
+  const place = useRef<unknown>(null);
+  const receive = (data: string) => {
+    const message = canvasMessage(data);
+    if (message?.t === "at") {
+      place.current = message;
+      return;
+    }
+    if (message?.t === "ready" && place.current)
+      ref.current?.injectJavaScript(`window.milagreCanvas&&window.milagreCanvas.run(${JSON.stringify({ t: "restore", at: place.current })});true;`);
+    onMessage(data);
+  };
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = designsCanvasShell(colors.surface);
@@ -653,7 +668,7 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
       automaticallyAdjustContentInsets={false}
       contentInsetAdjustmentBehavior="never"
       scrollEnabled={false}
-      onMessage={(event) => onMessage(event.nativeEvent.data)}
+      onMessage={(event) => receive(event.nativeEvent.data)}
       onContentProcessDidTerminate={revival.gone}
       onRenderProcessGone={revival.gone}
     />

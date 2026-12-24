@@ -501,6 +501,7 @@ export {
   ARTIFACT_SHELL_SCRIPT,
   DESIGNS_CANVAS_SCRIPT,
   DESIGN_CODE_CSP,
+  DESIGN_STILL_LIMIT,
   artifactDocument,
   artifactShell,
   designsCanvasShell,

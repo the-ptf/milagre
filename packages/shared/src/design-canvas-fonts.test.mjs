@@ -5,7 +5,11 @@ import { DESIGNS_CANVAS_SCRIPT, artifactDocument } from "./artifact-document.mjs
 
 const element = () => {
   const classes = new Set();
+  let home = null;
   return {
+    adopt(parent) {
+      home = parent;
+    },
     style: { setProperty() {} },
     children: [],
     clientWidth: 390,
@@ -18,6 +22,7 @@ const element = () => {
     },
     appendChild(child) {
       this.children.push(child);
+      child.adopt(this);
     },
     insertBefore(child) {
       this.children.push(child);
@@ -34,7 +39,10 @@ const element = () => {
       this.listeners[type] = listener;
     },
     setPointerCapture() {},
-    remove() {},
+    remove() {
+      home?.children.splice(home.children.indexOf(this), 1);
+      home = null;
+    },
   };
 };
 
@@ -271,8 +279,7 @@ test("the chosen design is outlined and every other design keeps its look", () =
       { designs: [{ id: "c", w: 390, h: 844 }] },
     ],
   });
-  // The first board is the page()'s own "home", which the new rows replace.
-  const board = (index) => p.world.children[index + 1];
+  const board = (index) => p.world.children[index];
   p.run({ t: "chosen", id: "b", ink: "#fff" });
   assert.deepEqual([...board(0).classes], [], "an option beside it keeps its look");
   assert.deepEqual([...board(1).classes], ["chosen"]);
@@ -296,4 +303,92 @@ test("a design that arrives before its layout is drawn once the layout makes its
   const frame = p.frame();
   p.run({ t: "set", rows: [{ designs: [{ id: "home", w: 390, h: 844 }] }] });
   assert.equal(p.frame(), frame);
+});
+
+const designs = Array.from({ length: 20 }, (_, index) => `d${index}`);
+const grid = [0, 5, 10, 15].map((from) => ({ designs: designs.slice(from, from + 5).map((id) => ({ id, w: 1440, h: 900 })) }));
+
+/** The canvas with 20 interactive designs, whose frames load and answer with a still picture when `settle` runs. */
+function busyCanvas({ answers = () => true } = {}) {
+  const p = page({ laidOut: false });
+  const answered = new WeakSet();
+  const boards = () => new Map(p.world.children.map((board, index) => [designs[index], board]));
+  const framesOf = (name) => [...boards()].filter(([, board]) => board.children.some((child) => child.className === name)).map(([id]) => id);
+  let most = 0;
+  const step = () => {
+    most = Math.max(most, framesOf("design").length);
+    let moved = false;
+    for (const [id, board] of boards())
+      for (const frame of board.children.slice()) {
+        if (frame.tagName === "svg" || answered.has(frame) || !frame.listeners.load) continue;
+        answered.add(frame);
+        moved = true;
+        const asked = [];
+        frame.contentWindow = { postMessage: (message) => asked.push(message) };
+        frame.listeners.load();
+        if (frame.className === "design" && asked.some((message) => message.milagreStill === 1) && answers(id))
+          p.fromFrame(frame.contentWindow, { milagreCanvas: undefined, milagreStill: 1, html: `<p>${id}</p>` });
+      }
+    return moved;
+  };
+  const settle = () => {
+    for (let idle = 0; idle < 2;) idle = step() ? 0 : (p.wait(), idle + 1);
+  };
+  const send = () => {
+    for (const id of designs) p.run({ t: "html", id, doc: artifactDocument(`<p>${id}</p>`, { code: true }), run: true });
+  };
+  return { ...p, settle, send, framesOf, boards, most: () => most, at: () => p.posted.findLast((message) => message.t === "at") };
+}
+
+test("zoomed out over 20 interactive designs, three run at most and the rest show still pictures", () => {
+  const p = busyCanvas();
+  p.run({ t: "set", rows: grid, focus: "d7" });
+  p.send();
+  assert.deepEqual(p.framesOf("design"), ["d7"], "the design in view runs first, before the others take turns");
+  p.run({ t: "overview" });
+  p.settle();
+  assert.ok(p.most() <= 3, `${p.most()} designs ran at once`);
+  assert.deepEqual(p.framesOf("still"), designs, "every design has its picture");
+  assert.ok(p.framesOf("design").includes("d7"), "the design last in view keeps running, with what the person did in it");
+  const still = p
+    .boards()
+    .get("d0")
+    .children.find((child) => child.className === "still");
+  assert.equal(still.getAttribute("sandbox"), "", "a picture runs no script");
+  p.run({ t: "focus", id: "d0" });
+  p.settle();
+  assert.ok(p.framesOf("design").includes("d0"), "a design runs again when it comes into view");
+  assert.ok(p.framesOf("design").length <= 3);
+});
+
+test("a design that never gives a picture stops running too, and isn't tried again until it is in view", () => {
+  const p = busyCanvas({ answers: (id) => id !== "d3" });
+  p.run({ t: "set", rows: grid, focus: "d0" });
+  p.send();
+  p.run({ t: "overview" });
+  p.settle();
+  assert.ok(p.most() <= 3);
+  assert.equal(p.framesOf("still").includes("d3"), false);
+  assert.equal(p.framesOf("still").length, 19, "it doesn't hold up the others");
+});
+
+test("a canvas that reloads goes back to the place and zoom it reported, not to the design it was opened on", () => {
+  const p = busyCanvas();
+  p.run({ t: "set", rows: grid, focus: "d0" });
+  p.run({ t: "overview" });
+  p.settle();
+  const at = p.at();
+  assert.ok(at.s < 0.1, "the overview is reported");
+  const fresh = busyCanvas();
+  fresh.run({ t: "restore", at });
+  fresh.run({ t: "set", rows: grid, focus: "d0" });
+  assert.equal(fresh.posted.find((message) => message.t === "view").mode, "canvas");
+  fresh.settle();
+  const back = fresh.at();
+  assert.equal(back.id, at.id);
+  for (const key of ["x", "y", "s"]) assert.ok(Math.abs(back[key] - at[key]) < 0.01, key);
+  const gone = busyCanvas();
+  gone.run({ t: "restore", at: { ...at, id: "deleted" } });
+  gone.run({ t: "set", rows: grid, focus: "d4" });
+  assert.deepEqual(gone.posted.at(-1), { t: "view", mode: "design", id: "d4" }, "a place on a deleted design falls back to the one asked for");
 });
