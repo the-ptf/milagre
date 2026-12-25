@@ -69,4 +69,4 @@ function checkTrigger(value, current) {
   }
 }
 
-module.exports = { LINEAR_EVENTS, checkTrigger, watchesPullRequest };
+module.exports = { LINEAR_EVENTS, checkFlag, checkText, checkTrigger, isObject, watchesPullRequest };

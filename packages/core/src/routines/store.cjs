@@ -5,7 +5,7 @@ const util = require("node:util");
 const { checkDraftSteps, checkFlowSteps } = require("@milagre/shared/routine-flows");
 const { COMMENT_MAX_WAIT_MS, claimable, issueNames, restoreQueuedRun, slots } = require("./run-queue.cjs");
 const { everyToCron, nextRun } = require("./cron.cjs");
-const { LINEAR_EVENTS, checkTrigger, watchesPullRequest } = require("./trigger.cjs");
+const { LINEAR_EVENTS, checkFlag, checkText, checkTrigger, isObject, watchesPullRequest } = require("./trigger.cjs");
 
 const DEFAULT_EXPIRY_MS = 7 * 864e5;
 const MAX_EXPIRY_MS = 30 * 864e5;
@@ -58,20 +58,6 @@ function parseExpiresIn(value) {
 }
 
 const copy = (value) => (value === undefined ? value : structuredClone(value));
-
-const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-function checkText(value, field, max = Infinity) {
-  if (typeof value !== "string" || value.trim() === "" || value.length > max) {
-    throw new Error(`${field} must be a non-empty string${max === Infinity ? "" : ` of at most ${max} characters`}`);
-  }
-  return value;
-}
-
-function checkFlag(value, field) {
-  if (typeof value !== "boolean") throw new Error(`${field} must be true or false`);
-  return value;
-}
 
 function checkMaxRuns(value) {
   if (!Number.isInteger(value) || value < 1 || value > MAX_RUNS_LIMIT) throw new Error(`maxRuns must be a whole number from 1 to ${MAX_RUNS_LIMIT}`);
