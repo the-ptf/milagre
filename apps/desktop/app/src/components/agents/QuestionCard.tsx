@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Cancel01Icon, Image01Icon, Mic01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { useSettings } from "../../lib/settings";
+import { withDictation } from "@milagre/shared/question-composer";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { IMAGE_ERRORS, IMAGE_TYPES, MAX_ATTACHMENT_BYTES } from "@milagre/shared/limits";
 import type { AgentQuestion, QuestionAnswers, QuestionImages, QuestionRequest } from "../../model";
@@ -24,7 +25,6 @@ import {
   setAnswerImages,
   tabLabel,
   typeAnswer,
-  withDictation,
 } from "../../lib/question-answers";
 import type { QuestionDrafts } from "../../lib/question-answers";
 import { SPRING_SWAP } from "../../lib/ease";

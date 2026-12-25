@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Cancel01Icon, Mic01Icon } from "@hugeicons/core-free-icons";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { useSettings } from "../lib/settings";
-import { withDictation } from "../lib/question-answers";
+import { withDictation } from "@milagre/shared/question-composer";
 import { DictationNotice } from "./DictationNotice";
 import { DownloadRing, DroppingArrow } from "./DownloadRing";
 import { Icon } from "./primitives/Icon";

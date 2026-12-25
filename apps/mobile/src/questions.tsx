@@ -5,6 +5,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
+import { withDictation } from "@milagre/shared/question-composer";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
 import { advisorLabel, approvalActions } from "@milagre/shared/approval-copy";
@@ -32,12 +33,6 @@ export type AnswerImages = Record<string, Attachment[]>;
 const NO_ANSWERS: QuestionAnswers = {};
 const NO_IMAGES: Attachment[] = [];
 const MAX_IMAGES = 10;
-
-function withDictation(typed: string, words: string): string {
-  const said = words.trim();
-  if (!said) return typed;
-  return typed && !/\s$/.test(typed) ? `${typed} ${said}` : `${typed}${said}`;
-}
 
 const imagesLabel = (count: number) => (count === 1 ? "1 image" : `${count} images`);
 
