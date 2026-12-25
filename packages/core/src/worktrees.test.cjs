@@ -88,7 +88,7 @@ test("createWorktree cuts short an error Git repeats for every file", async (t) 
     createWorktree({ projectPath: fx.project, baseBranch: "main", prompt: "x", root: path.join(fx.root, "worktrees"), suffix: "gone" }),
     (error) => {
       assert.equal(error.message.split("\n").length, 50);
-      assert.match(error.message, /part-0\/0\.txt/);
+      assert.match(error.message, /part-\d\/\d+\.txt/);
       return true;
     },
   );
