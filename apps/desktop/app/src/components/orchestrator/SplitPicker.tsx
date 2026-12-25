@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMotionScale } from "../../lib/ease";
 import { Mascot } from "./Mascot";
 
+const SIZE = 20;
 const MINI = 14;
 const HOP_MS = 320;
 const JOBS = [[0, 3], [1], [2]] as const;
@@ -21,14 +22,12 @@ export function SplitPicker({
   chips,
   picked,
   color,
-  size = 20,
   onDone,
 }: {
   title: ReactNode;
   chips: readonly ReactNode[];
   picked: boolean;
   color: string;
-  size?: number;
   onDone?: () => void;
 }) {
   const scale = useMotionScale();
@@ -105,12 +104,12 @@ export function SplitPicker({
     <div ref={box} className="relative flex flex-col gap-1.5">
       <div className="flex items-start gap-2 pr-7">
         <span ref={main} className="mt-0.5 flex shrink-0" style={{ transition: pop, transform: stage === "split" ? "scale(0)" : "none" }}>
-          <Mascot size={size} color={color} mood={stage === "merged" ? "happy" : "thinking"} look={stage === "merged" ? null : { x: 0.2, y: 0.8 }} />
+          <Mascot size={SIZE} color={color} mood={stage === "merged" ? "happy" : "thinking"} look={stage === "merged" ? null : { x: 0.2, y: 0.8 }} />
         </span>
         <span className="min-w-0 text-13 font-medium text-ink">{title}</span>
       </div>
       {count > 0 && (
-        <div className="flex flex-wrap gap-1.5" style={{ paddingLeft: size + 8 }}>
+        <div className="flex flex-wrap gap-1.5" style={{ paddingLeft: SIZE + 8 }}>
           {chips.map((chip, index) => (
             <span
               key={index}

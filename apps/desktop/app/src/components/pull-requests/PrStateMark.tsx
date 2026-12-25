@@ -12,7 +12,7 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { PULL_REQUEST_BADGES, pullRequestBadge, type PullRequestBadge, type PullRequestListItem } from "@milagre/shared/pull-request-list";
-import { Icon, type IconSize } from "../primitives/Icon";
+import { Icon } from "../primitives/Icon";
 
 export function stateGlyph(row: Pick<PullRequestListItem, "state" | "isDraft">): { icon: IconSvgElement; className: string; label: string } {
   if (row.state === "MERGED") return { icon: GitMergeIcon, className: "text-purple", label: "Merged" };
@@ -30,13 +30,7 @@ const BADGE: Record<PullRequestBadge, { icon: IconSvgElement; className: string 
 };
 
 /** A PR's state icon with the one thing it most needs as a badge at its corner: conflicts, failed checks, changes asked, checks running or ready. */
-export function StateMark({
-  row,
-  size = 18,
-}: {
-  row: Pick<PullRequestListItem, "state" | "isDraft" | "mergeable" | "checks" | "reviewDecision">;
-  size?: IconSize;
-}) {
+export function StateMark({ row }: { row: Pick<PullRequestListItem, "state" | "isDraft" | "mergeable" | "checks" | "reviewDecision"> }) {
   const glyph = stateGlyph(row);
   const badge = pullRequestBadge(row);
   const label = badge ? `${glyph.label}, ${PULL_REQUEST_BADGES[badge].toLowerCase()}` : glyph.label;
@@ -49,7 +43,7 @@ export function StateMark({
       title={label}
       className={`relative flex shrink-0 ${glyph.className}`}
     >
-      <Icon icon={glyph.icon} size={size} />
+      <Icon icon={glyph.icon} size={18} />
       {badge && (
         <span
           className={`absolute -right-1.5 -bottom-1.5 flex size-[13px] items-center justify-center rounded-full ring-2 ring-page ${BADGE[badge].className}`}

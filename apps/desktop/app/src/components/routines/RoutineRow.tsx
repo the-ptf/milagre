@@ -35,10 +35,10 @@ function routineChat(routine: RoutineWithRuns): string | undefined {
 
 type MenuEntry = { key: string; label: string; icon: HugeIconData; danger?: boolean; onSelect: () => void };
 
-function RoutineTile({ routine, large = false }: { routine: Routine; large?: boolean }) {
+function RoutineTile({ routine }: { routine: Routine }) {
   return (
-    <span className={`flex shrink-0 items-center justify-center ${large ? "size-10 rounded-card bg-field" : "size-8"}`}>
-      <Icon icon={routineIcon(routine)} size={large ? 18 : 16} className={routine.enabled ? "text-ink-2" : "text-ink-3"} />
+    <span className="flex size-8 shrink-0 items-center justify-center">
+      <Icon icon={routineIcon(routine)} size={16} className={routine.enabled ? "text-ink-2" : "text-ink-3"} />
     </span>
   );
 }

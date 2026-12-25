@@ -5,10 +5,10 @@ import { FLOW_STEP_TYPES } from "@milagre/shared/routine-flows";
 import { STEP_LOOK, type HugeIconData } from "./flow-look";
 import { MenuRow, Popover, usePopover } from "./FlowPopover";
 
-export function StepTile({ kind, dim = false }: { kind: FlowStepKind | "trigger"; dim?: boolean }) {
+export function StepTile({ kind }: { kind: FlowStepKind | "trigger" }) {
   const look = STEP_LOOK[kind];
   return (
-    <span className={`flex size-8 shrink-0 items-center justify-center rounded-control ${look.tile} ${dim ? "opacity-60" : ""}`}>
+    <span className={`flex size-8 shrink-0 items-center justify-center rounded-control ${look.tile}`}>
       <HugeiconsIcon icon={look.icon} size={16} strokeWidth={1.8} color="currentColor" />
     </span>
   );

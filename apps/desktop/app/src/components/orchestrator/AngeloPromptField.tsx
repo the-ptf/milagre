@@ -33,7 +33,6 @@ export function AngeloPromptField({
   placeholder,
   disabled,
   className,
-  wrapperClassName = "",
   ref,
 }: {
   value: string;
@@ -50,7 +49,6 @@ export function AngeloPromptField({
   placeholder: string;
   disabled: boolean;
   className: string;
-  wrapperClassName?: string;
   ref?: Ref<PromptEditorHandle>;
 }) {
   const editor = useRef<PromptEditorHandle | null>(null);
@@ -191,7 +189,7 @@ export function AngeloPromptField({
   }
 
   return (
-    <div className={`min-w-0 flex-1 ${wrapperClassName}`}>
+    <div className="min-w-0 flex-1">
       {menu && (
         <PromptMenu
           label={menu === "slash" ? "Commands and skills" : "Projects, computers and files"}
