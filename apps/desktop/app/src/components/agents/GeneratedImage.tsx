@@ -76,10 +76,8 @@ export const GeneratedImage = memo(function GeneratedImage({ step }: { step: Cha
       }
     >
       <ImageGeneration
-        size="fluid"
         className="max-w-80"
         status={status}
-        showStatus={false}
         label={step.detail ? `Generated image: ${step.detail}` : "Generated image"}
         aspectRatio={size ? `${size.width} / ${size.height}` : "1 / 1"}
         actions={
