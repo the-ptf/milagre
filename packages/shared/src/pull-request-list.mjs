@@ -118,11 +118,6 @@ export function filterPullRequests(items, filters = PULL_REQUEST_FILTER_DEFAULTS
   return items.filter((item) => matchesFilters(item, filters) && matchesQuery(item, query));
 }
 
-/** How many filters differ from the defaults, for the Filters button's count. The state filter is not counted. */
-export function activePullRequestFilters(filters) {
-  return Object.keys(PULL_REQUEST_FILTER_DEFAULTS).filter((key) => key !== "state" && filters[key] !== PULL_REQUEST_FILTER_DEFAULTS[key]).length;
-}
-
 const reviewed = (item) => item.reviewDecision === "APPROVED" || item.reviewDecision === null;
 
 /** Nothing is left but the merge: approved, or no review required and the checks passed. */

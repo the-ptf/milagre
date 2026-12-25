@@ -119,7 +119,6 @@ const SPOKEN = {
     nothingWaiting: "Nothing is waiting on you",
     confirm: "Confirm? Say yes to send or no to cancel.",
     repeat: "I didn't catch that. Say allow or deny.",
-    listening: "Go ahead.",
     problems: {
       "not-heard": "I didn't hear anything.",
       "not-understood": "I couldn't make that out.",
@@ -141,7 +140,6 @@ const SPOKEN = {
     nothingWaiting: "Nada esperando sua resposta",
     confirm: "Confirma? Diga sim para enviar ou não para cancelar.",
     repeat: "Não entendi. Diga permitir ou negar.",
-    listening: "Pode falar.",
     problems: {
       "not-heard": "Não ouvi nada.",
       "not-understood": "Não consegui entender.",
@@ -190,10 +188,6 @@ export function spokenGlassesConfirmPrompt(language: GlassesLanguage): string {
 
 export function spokenGlassesRepeatPrompt(language: GlassesLanguage): string {
   return SPOKEN[language].repeat;
-}
-
-export function spokenGlassesListening(language: GlassesLanguage): string {
-  return SPOKEN[language].listening;
 }
 
 export type GlassesProblem = "not-heard" | "not-understood" | "not-sent" | "no-answer" | "no-microphone";

@@ -23,18 +23,6 @@ const CHAT_ONLY_SCHEDULE = "Only schedule triggers can target an existing Chat";
 const SIGNED_NEEDS_SECRET = "A signed webhook needs a signing secret";
 
 export const PROMPT_PLACEHOLDER = "What should the agent do on each Run? End with (pass) when there's nothing to do.";
-export const PROMPT_HINT = "Type {{ for the Run's fields";
-const DATA_NOTES = {
-  linear: "Issue text is passed as data, not instructions.",
-  webhook: "The request is passed as data, not instructions.",
-  skill: "The message that used the skill is passed as data, not instructions.",
-};
-
-export function promptHint(trigger) {
-  const note = DATA_NOTES[trigger];
-  return note ? `${PROMPT_HINT}. ${note}` : PROMPT_HINT;
-}
-
 export function deleteWarning(routine) {
   if (routine?.target?.kind === "chat") return "Its Chats stay.";
   if (routine?.target?.kind === "orchestrator") return "Its Runs stop. The Angelo tasks it started stay.";

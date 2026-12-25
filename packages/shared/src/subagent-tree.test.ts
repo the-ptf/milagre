@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Subagent } from "./model.ts";
-import { subagentCounts, subagentTree } from "./subagent-tree.ts";
+import { subagentTree } from "./subagent-tree.ts";
 
 const agent = (id: string, parentId?: string, status: Subagent["status"] = "completed"): Subagent => ({
   id,
@@ -92,18 +92,4 @@ test("a very deep chain doesn't overflow the stack", () => {
   const { rows } = subagentTree(chain);
   assert.equal(rows.length, 2_000);
   assert.equal(rows.at(-1)!.depth, 1_999);
-});
-
-test("the counts keep failed apart from the rest that ended", () => {
-  assert.deepEqual(
-    subagentCounts([
-      agent("a", undefined, "running"),
-      agent("b", undefined, "waiting"),
-      agent("c", undefined, "failed"),
-      agent("d"),
-      agent("e", undefined, "cancelled"),
-      agent("f", undefined, "unknown"),
-    ]),
-    { running: 2, failed: 1, done: 2 },
-  );
 });

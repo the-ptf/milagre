@@ -57,7 +57,6 @@ export type QuoteSegment = { kind: "quote" | "text"; text: string };
 export function quoteSegments(body: string): QuoteSegment[];
 /** A sent message back as a composer draft, its quotes as `[Quote #N]` tokens. */
 export function quotedDraft(body: string): { quotes: string[]; text: string };
-export function quoteKeys(quotes: readonly string[]): { key: string; text: string }[];
 /** A message's leading blockquotes and the rest; a body without leading quotes comes back whole. */
 export function splitQuotes(body: string): { quotes: string[]; text: string };
 

@@ -130,15 +130,6 @@ export function quotedDraft(body) {
   return { quotes, text };
 }
 
-export function quoteKeys(quotes) {
-  const seen = new Map();
-  return quotes.map((text) => {
-    const count = (seen.get(text) ?? 0) + 1;
-    seen.set(text, count);
-    return { key: `${count}:${text}`, text };
-  });
-}
-
 /**
  * A message's leading blockquotes and the rest, the inverse of `quotedMessage`. A blank line ends a quote; the first
  * line that isn't one ends them all. A body without leading quotes (or with an empty one) comes back whole.

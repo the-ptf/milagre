@@ -96,12 +96,6 @@ export function chatsNeedingAttention(runs, currentChat = "", hidden = NO_HIDDEN
     .map(([key]) => key);
 }
 
-export function waitingFor(run) {
-  const approval = run?.approvals?.[0];
-  if (approval) return approval.command?.split("\n")[0].trim() || approval.title;
-  return run?.questions?.[0]?.questions?.[0]?.question;
-}
-
 const unansweredApproval = (session, run) => run?.approvals?.find((request) => !run.answered?.[request.requestId]) ?? advisorApprovals(session)[0];
 
 const inboxPriority = (item) => (item.status === "approval" || item.status === "question" ? 0 : 1);

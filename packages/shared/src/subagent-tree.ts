@@ -76,16 +76,3 @@ export function subagentTree(agents: readonly Subagent[], folded: ReadonlySet<st
   for (const agent of byId.values()) if (!seen.has(agent.id)) walk(agent);
   return { rows, nested: rows.some((row) => row.children > 0) };
 }
-
-/** The header's counts: failed ones apart from the rest that ended. */
-export function subagentCounts(agents: readonly Subagent[]): { running: number; failed: number; done: number } {
-  let running = 0;
-  let failed = 0;
-  let done = 0;
-  for (const agent of agents) {
-    if (subagentActive(agent)) running++;
-    else if (agent.status === "failed") failed++;
-    else if (agent.status === "completed" || agent.status === "cancelled") done++;
-  }
-  return { running, failed, done };
-}

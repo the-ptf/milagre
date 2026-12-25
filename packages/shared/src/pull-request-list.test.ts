@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   PULL_REQUEST_FILTER_DEFAULTS,
-  activePullRequestFilters,
   filterPullRequests,
   mergePullRequestLists,
   parsePullRequestQuery,
@@ -127,7 +126,6 @@ test("filters narrow by involvement, checks, review, drafts, Chats and Project",
   assert.deepEqual(numbers({ chat: "chat" }), [2]);
   assert.deepEqual(numbers({ chat: "none" }), [1, 3]);
   assert.deepEqual(numbers({ state: "all", project: "/code/api" }), [4]);
-  assert.equal(activePullRequestFilters({ ...PULL_REQUEST_FILTER_DEFAULTS, state: "all", chat: "chat", label: "bug" }), 2);
 });
 
 test("one flat list: review requests and your PRs are filters, not groups", () => {
