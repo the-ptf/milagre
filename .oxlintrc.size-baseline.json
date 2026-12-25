@@ -1158,19 +1158,6 @@
       }
     },
     {
-      "files": ["packages/shared/src/browser-receiver.mjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 472,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["packages/shared/src/design-components.mjs"],
       "rules": {
         "complexity": ["error", 53]

@@ -551,10 +551,6 @@
       "types": "./src/terminal-client.d.mts",
       "default": "./src/terminal-client.mjs"
     },
-    "./browser-receiver": {
-      "types": "./src/browser-receiver.d.mts",
-      "default": "./src/browser-receiver.mjs"
-    },
     "./message-navigation": "./src/message-navigation.ts",
     "./message-search": {
       "types": "./src/message-search.d.mts",

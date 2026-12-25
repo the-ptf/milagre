@@ -231,6 +231,19 @@ test("failed close does not keep retry attached to a dead session", async () => 
   assert.equal(replies[2].result?.viewerId, "viewer-2");
   bridge.dispose();
 });
+test("wrapper keeps one viewer open and rewrites its frames", async () => {
+  const replies = [];
+  const bridge = createSimulatorBridge(
+    async (method) => (method === "open" ? { viewerId: "mine" } : { data: "jpeg" }),
+    (value) => replies.push(value.result ?? value.error),
+    async (method, result) => (method === "frame" ? { uri: "file:///frame.jpg" } : result),
+  );
+  await bridge.receive(request(1, "open", { deviceId: "sim" }));
+  await bridge.receive(request(2, "frame", { viewerId: "mine", after: 0 }));
+  await bridge.receive(request(3, "open", { deviceId: "sim" }));
+  await bridge.receive({ ...request(4, "frame", { viewerId: "mine" }), channel: "another-viewer" });
+  assert.deepEqual(replies, [{ viewerId: "mine" }, { uri: "file:///frame.jpg" }, "Close the current viewer before opening another."]);
+});
 test("wrapper rejects unknown commands and foreign viewers; dispose releases only owned viewers", async () => {
   const calls = [];
   const replies = [];
