@@ -1,13 +1,11 @@
 import { createContext, use, useId, useMemo, type HTMLAttributes, type InputHTMLAttributes } from "react";
 import { CHECK_BOX } from "./Checkbox";
 
-const Group = createContext<{ name: string; value?: string; onValueChange?: (value: string) => void; disabled?: boolean } | null>(null);
+const Group = createContext<{ name: string; value?: string; onValueChange?: (value: string) => void } | null>(null);
 
 export function RadioGroup({
   value,
   onValueChange,
-  name,
-  disabled,
   orientation,
   className = "",
   children,
@@ -15,12 +13,10 @@ export function RadioGroup({
 }: Omit<HTMLAttributes<HTMLDivElement>, "onChange"> & {
   value?: string;
   onValueChange?: (value: string) => void;
-  name?: string;
-  disabled?: boolean;
   orientation?: "horizontal" | "vertical";
 }) {
-  const id = useId();
-  const group = useMemo(() => ({ name: name ?? id, value, onValueChange, disabled }), [name, id, value, onValueChange, disabled]);
+  const name = useId();
+  const group = useMemo(() => ({ name, value, onValueChange }), [name, value, onValueChange]);
   return (
     <div role="radiogroup" aria-orientation={orientation} {...props} className={`grid gap-3 ${className}`}>
       <Group value={group}>{children}</Group>
@@ -31,12 +27,9 @@ export function RadioGroup({
 export function RadioGroupItem({
   value,
   className = "",
-  tone: _tone,
-  disabled,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "checked" | "onChange"> & {
   value: string;
-  tone?: "ink" | "accent";
 }) {
   const group = use(Group);
   const checked = group?.value === value;
@@ -50,7 +43,6 @@ export function RadioGroupItem({
         checked={checked}
         aria-checked={checked}
         data-state={checked ? "checked" : "unchecked"}
-        disabled={disabled ?? group?.disabled}
         onChange={() => group?.onValueChange?.(value)}
         {...props}
         className={`${CHECK_BOX} rounded-full`}

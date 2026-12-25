@@ -13,9 +13,9 @@ const DOT: Record<AccountTone, string> = {
   muted: "bg-ink-4",
 };
 
-export function StatusLine({ tone, label, className = "" }: { tone: AccountTone; label: string; className?: string }) {
+export function StatusLine({ tone, label }: { tone: AccountTone; label: string }) {
   return (
-    <span className={`flex min-w-0 items-center gap-1.5 text-12 text-ink-3 ${className}`}>
+    <span className="flex min-w-0 items-center gap-1.5 text-12 text-ink-3">
       <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
       <span className="truncate">{label}</span>
     </span>
@@ -80,10 +80,10 @@ export function DetailRow({
   );
 }
 
-export function TerminalCommand({ command, lead = "Switch it from a terminal" }: { command: string; lead?: string }) {
+export function TerminalCommand({ command }: { command: string }) {
   return (
     <span className="flex flex-wrap items-center gap-2 text-12 text-ink-3">
-      {lead}
+      Switch it from a terminal
       <code className="rounded-inline bg-inset px-1.5 py-0.5 font-mono text-12 text-ink">{command}</code>
     </span>
   );

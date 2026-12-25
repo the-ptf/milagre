@@ -144,7 +144,7 @@ export function useProjectAccounts(scope: string) {
   return { shown, error, warnings: shown?.cleanupWarnings ?? warnings, busy, signingIn, load, act, assign };
 }
 
-function ProjectAccountRows({ scope, empty }: { scope: string; empty?: string }) {
+function ProjectAccountRows({ scope }: { scope: string }) {
   const { shown, error, warnings, busy, signingIn, load, act, assign } = useProjectAccounts(scope);
   if (error)
     return (
@@ -158,7 +158,7 @@ function ProjectAccountRows({ scope, empty }: { scope: string; empty?: string })
   if (!shown)
     return (
       <p role="status" className="px-4 py-3 text-13 text-ink-3">
-        {scope ? "Checking accounts…" : empty}
+        {scope && "Checking accounts…"}
       </p>
     );
   return shown.providers.map((group) => {

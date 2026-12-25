@@ -19,9 +19,9 @@ export function updateTitle(item: ProviderUpdateItem) {
   return `${name} ${item.version}`;
 }
 
-export function UpdateMark({ item, size = 18 }: { item: ProviderUpdateItem; size?: 14 | 18 }) {
-  if (item.status === "done") return <Icon icon={CheckmarkCircle02Icon} size={size} className="text-green" />;
-  return <ProviderLogo provider={item.provider} size={size} />;
+export function UpdateMark({ item }: { item: ProviderUpdateItem }) {
+  if (item.status === "done") return <Icon icon={CheckmarkCircle02Icon} size={18} className="text-green" />;
+  return <ProviderLogo provider={item.provider} size={18} />;
 }
 
 export function UpdateLogos({ providers, app, size }: { providers: ModelProvider[]; app: boolean; size: 14 | 18 }) {
@@ -81,11 +81,11 @@ function FailureDetails({ item }: { item: ProviderUpdateItem }) {
 }
 
 /** The card for a single CLI update: what you have, then the download, then the result. */
-export function ProviderUpdateBody({ item, computer, onInstall }: { item: ProviderUpdateItem; computer?: string; onInstall: () => void }) {
+export function ProviderUpdateBody({ item, onInstall }: { item: ProviderUpdateItem; onInstall: () => void }) {
   return (
     <>
       <div id="update-description" className="mt-3 text-13 text-ink-2" aria-live="polite">
-        {item.status === "available" && <p>{installedLine(item, computer)}</p>}
+        {item.status === "available" && <p>{installedLine(item)}</p>}
         {item.status === "updating" && <UpdateProgress item={item} />}
         {item.status === "done" && <p>New Chats start on {item.version}.</p>}
         {item.status === "failed" && (

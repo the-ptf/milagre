@@ -11,13 +11,12 @@ import { SectionLabel } from "./primitives/SectionLabel";
 import { SpinnerRing } from "./primitives/SpinnerRing";
 import { thisComputer } from "../lib/shortcut-hints";
 import { SETTINGS_CARD } from "./settings/SettingsGroup";
-import { SettingsTitle } from "./settings/SettingsTitle";
 
 const keyOf = (account: Pick<McpAccount, "provider" | "accountId">) => `${account.provider}:${account.accountId}`;
 type Entry = { account: McpAccount; check: McpAccountCheck | null; checking: boolean };
 const whereOf = (source: string) => (source === "Project" ? ".mcp.json" : source.startsWith("Plugin") ? "Claude Code plugin" : null);
 
-export function McpSettings({ bridge = window.milagre, remote = false, title }: { bridge?: MilagreBridge; remote?: boolean; title?: string }) {
+export function McpSettings({ bridge = window.milagre, remote = false }: { bridge?: MilagreBridge; remote?: boolean }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -145,18 +144,11 @@ export function McpSettings({ bridge = window.milagre, remote = false, title }: 
   );
 
   return (
-    <div data-mcp-page className={title ? "" : "mt-6"}>
-      {title ? (
-        <>
-          <SettingsTitle title={title} action={actions} />
-          <div className="mt-5">{intro}</div>
-        </>
-      ) : (
-        <div className="flex items-center justify-between gap-4">
-          {intro}
-          {actions}
-        </div>
-      )}
+    <div data-mcp-page className="mt-6">
+      <div className="flex items-center justify-between gap-4">
+        {intro}
+        {actions}
+      </div>
       <div className="mt-6 space-y-6">
         <InlineError>{error}</InlineError>
         {problems.length > 0 && (

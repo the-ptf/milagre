@@ -59,9 +59,9 @@ export function updateListTitle(items: ProviderUpdateItem[], extra = 0) {
 }
 
 /** One line under the card title: the version you have and how it was installed. */
-export function installedLine(item: ProviderUpdate, computer?: string) {
+export function installedLine(item: ProviderUpdate) {
   const via = channelLabel(item.channel);
-  return `You have ${item.installedVersion}${via ? `, installed with ${via}` : ""}${computer ? ` on ${computer}` : ""}.`;
+  return `You have ${item.installedVersion}${via ? `, installed with ${via}` : ""}.`;
 }
 
 export type UpdatePill =

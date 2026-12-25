@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { IconSvgElement } from "@hugeicons/react";
 import {
@@ -46,7 +46,6 @@ function Part({
   tight = false,
   inline = false,
   className = "",
-  style,
   children,
   ...rest
 }: {
@@ -56,7 +55,6 @@ function Part({
   tight?: boolean;
   inline?: boolean;
   className?: string;
-  style?: CSSProperties;
   children?: ReactNode;
   [data: `data-${string}`]: string | boolean | undefined;
 }) {
@@ -69,7 +67,7 @@ function Part({
       data-preview-area={area}
       data-highlighted={outlined || undefined}
       className={`transition-[opacity,outline-color] duration-base ease-enter ${tight ? "outline-[3px] outline-offset-[3px]" : "outline-4 outline-offset-[6px]"} ${outlined ? "outline-accent" : "outline-transparent"} ${className}`}
-      style={{ ...style, opacity: dim ? 0.4 : 1 }}
+      style={{ opacity: dim ? 0.4 : 1 }}
       {...rest}
     >
       {children}

@@ -58,14 +58,12 @@ export function ToastCard({
   ms,
   paused = false,
   leaving = false,
-  className = "",
   attrs,
 }: {
   toast: ToastContent;
   ms: number;
   paused?: boolean;
   leaving?: boolean;
-  className?: string;
   attrs?: Record<`data-${string}`, string>;
 }) {
   const { text, detail, actions } = toast;
@@ -74,7 +72,7 @@ export function ToastCard({
       role="status"
       aria-live="polite"
       {...attrs}
-      className={`relative flex min-h-11 items-center gap-2.5 overflow-hidden rounded-card bg-ink py-2 pl-3 text-13 text-on-ink shadow-overlay ${actions?.length ? "pr-1.5" : "pr-3.5"} ${className}`}
+      className={`relative flex min-h-11 items-center gap-2.5 overflow-hidden rounded-card bg-ink py-2 pl-3 text-13 text-on-ink shadow-overlay ${actions?.length ? "pr-1.5" : "pr-3.5"}`}
       style={{
         animation: leaving ? `toast-out ${TOAST_EXIT_MS}ms var(--ease-enter) forwards` : "toast-in var(--duration-slow) var(--ease-enter) backwards",
       }}
