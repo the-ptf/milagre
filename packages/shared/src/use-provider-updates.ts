@@ -143,7 +143,6 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     legacyTail.current = legacyTail.current.then(run);
     return legacyTail.current;
   };
-  const installAll = () => Promise.all(items.filter((item) => item.status === "available" || item.status === "failed").map((item) => install(item.provider)));
   const dismiss = (selection = items) => {
     const keys = selection.filter((item) => item.status === "available" || item.status === "failed").map(keyOf);
     setDismissed((previous) => new Set([...previous, ...keys]));
@@ -153,5 +152,5 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     setRuns((previous) => new Map([...previous].filter(([provider, run]) => run.status !== "failed" || !keys.includes(`${provider}:${run.version}`))));
   };
   const clearDone = useCallback(() => setDone([]), []);
-  return { items, install, installAll, dismiss, clearDone, refresh };
+  return { items, install, dismiss, clearDone, refresh };
 }

@@ -306,7 +306,6 @@ export function useFleet({ command, connect, initialLink = "", scanToken, scanIn
     perform,
     invite: () => run({ op: "invite" }),
     invitation: me && invitation && invitation.until > now ? invitation : null,
-    dismissInvite: () => setInvitation(null),
   };
 }
 type MapMember = FleetMember & { pending?: boolean };
