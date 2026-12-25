@@ -1,23 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-
-let sqlite;
-function sqliteModule() {
-  if (!sqlite) {
-    const emit = process.emitWarning;
-    process.emitWarning = (warning, ...rest) => {
-      if (String(warning?.message ?? warning).includes("SQLite is an experimental feature")) return;
-      return emit.call(process, warning, ...rest);
-    };
-    try {
-      sqlite = require("node:sqlite");
-    } finally {
-      process.emitWarning = emit;
-    }
-  }
-  return sqlite;
-}
+const { database } = require("../chat-db.cjs");
 
 function withSnapshot(file, read) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-import-"));
@@ -25,7 +9,7 @@ function withSnapshot(file, read) {
     const copy = path.join(folder, "state.sqlite");
     fs.copyFileSync(file, copy);
     if (fs.existsSync(`${file}-wal`)) fs.copyFileSync(`${file}-wal`, `${copy}-wal`);
-    const db = new (sqliteModule().DatabaseSync)(copy);
+    const db = new (database().DatabaseSync)(copy);
     try {
       return read(db);
     } finally {
