@@ -2,7 +2,7 @@ import { Text } from "react-native";
 import { ArrowDataTransferHorizontalIcon } from "./icon-data";
 import type { HandoffContext } from "@milagre/shared/model";
 import { ProviderLogo, SpinnerRing } from "./icons";
-import { handoffSides } from "./handoff-sides";
+import { handoffSides } from "@milagre/shared/handoff";
 import { lineHeight, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { TranscriptDivider } from "./ui";
