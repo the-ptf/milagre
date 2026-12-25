@@ -1,6 +1,6 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { over } from "@milagre/shared/themes";
-import { hitSlopFor, lineHeight, radius, type } from "../design-tokens";
+import { hitSlopFor, radius } from "../design-tokens";
 import { useTheme } from "../theme";
 import { Icon, type IconData } from "../icons";
 import { tap } from "./tap";
@@ -10,23 +10,19 @@ import { pressStyle } from "./press-style";
 export function CircleButton({
   label,
   icon,
-  iconSize = 20,
   onPress,
   onLongPress,
   filled = false,
   selected,
-  badge,
   asTrigger = false,
   disabled = false,
 }: {
   label: string;
   icon: IconData;
-  iconSize?: number;
   onPress?: () => void;
   onLongPress?: () => void;
   filled?: boolean;
   selected?: boolean;
-  badge?: number;
   asTrigger?: boolean;
   disabled?: boolean;
 }) {
@@ -46,38 +42,7 @@ export function CircleButton({
         borderColor: colors.lineStrong,
       }}
     >
-      <Icon icon={icon} size={iconSize} tone={filled ? "onInk" : "ink"} />
-      {badge ? (
-        <View
-          style={{
-            position: "absolute",
-            top: -4,
-            right: -4,
-            minWidth: 20,
-            minHeight: 20,
-            paddingHorizontal: 4,
-            borderRadius: radius.full,
-            borderWidth: 2,
-            borderColor: colors.surface,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: colors.ink,
-          }}
-        >
-          <Text
-            maxFontSizeMultiplier={1.3}
-            style={{
-              color: colors.onInk,
-              fontSize: type.caption2,
-              lineHeight: lineHeight.caption2,
-              fontWeight: "600",
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {badge}
-          </Text>
-        </View>
-      ) : null}
+      <Icon icon={icon} size={20} tone={filled ? "onInk" : "ink"} />
     </View>
   );
   if (asTrigger && !onPress)

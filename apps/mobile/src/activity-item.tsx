@@ -12,22 +12,11 @@ import { lineHeight, radius, type } from "./design-tokens";
 type ActivityState = "idle" | "running" | "waiting" | "failed";
 const TITLE_LINE = lineHeight.subheadline;
 
-export function ActivityTitle({
-  title,
-  shimmer,
-  numberOfLines = 1,
-  style: styleProp,
-}: {
-  title: string;
-  shimmer: boolean;
-  numberOfLines?: number;
-  style?: TextStyle;
-}) {
+export function ActivityTitle({ title, shimmer, style }: { title: string; shimmer: boolean; style: TextStyle }) {
   const { colors } = useTheme();
   const active = useScreenActive();
   const reduced = useShimmerReducedMotion(active && shimmer);
   const sweeping = shimmer && active && !reduced;
-  const style = styleProp ?? { color: colors.ink2, fontSize: type.subheadline, lineHeight: TITLE_LINE };
   const spans = (moving: boolean) =>
     titleSpans(title).map((span, index) =>
       span.code ? (
@@ -47,11 +36,11 @@ export function ActivityTitle({
       ),
     );
   return sweeping ? (
-    <ShimmerText settledChildren={spans(false)} style={style} numberOfLines={numberOfLines}>
+    <ShimmerText settledChildren={spans(false)} style={style} numberOfLines={1}>
       {spans(true)}
     </ShimmerText>
   ) : (
-    <Text selectable numberOfLines={numberOfLines} style={[style, shimmer && { color: colors.ink3 }]}>
+    <Text selectable numberOfLines={1} style={[style, shimmer && { color: colors.ink3 }]}>
       {spans(false)}
     </Text>
   );
@@ -103,12 +92,7 @@ export function ActivityItem({
         {leading ?? <Icon icon={failed ? Alert02Icon : icon} tone={failed ? "red" : "ink2"} size={16} />}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <ActivityTitle
-          title={title}
-          shimmer={state === "running"}
-          numberOfLines={1}
-          style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: TITLE_LINE }}
-        />
+        <ActivityTitle title={title} shimmer={state === "running"} style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: TITLE_LINE }} />
         {!!note && <Text style={styles.label}>{note}</Text>}
       </View>
     </View>

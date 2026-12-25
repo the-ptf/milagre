@@ -14,16 +14,8 @@ const MEMORY_GROUP_LABEL: Record<MemoryGroup, string> = {
 const toggleNote = (notes: readonly OrchestratorMemoryNote[], id: string) => notes.map((note) => (note.id === id ? { ...note, enabled: !note.enabled } : note));
 const dropNote = (notes: readonly OrchestratorMemoryNote[], id: string) => notes.filter((note) => note.id !== id);
 
-/** What the Orchestrator knows about you, grouped, each note kept while checked; `deletable` adds a delete button. */
-export function MemoryNotes({
-  notes,
-  onChange,
-  deletable = false,
-}: {
-  notes: readonly OrchestratorMemoryNote[];
-  onChange: (notes: OrchestratorMemoryNote[]) => void;
-  deletable?: boolean;
-}) {
+/** What the Orchestrator knows about you, grouped, each note kept while checked. */
+export function MemoryNotes({ notes, onChange }: { notes: readonly OrchestratorMemoryNote[]; onChange: (notes: OrchestratorMemoryNote[]) => void }) {
   return (
     <View style={{ gap: space.section }}>
       {MEMORY_GROUPS.map((group) => {
@@ -40,11 +32,7 @@ export function MemoryNotes({
                 titleLines={3}
                 checked={note.enabled}
                 onPress={() => onChange(toggleNote(notes, note.id))}
-                trailing={
-                  deletable ? (
-                    <IconButton label={`Forget “${note.text}”`} icon={Delete02Icon} size={32} onPress={() => onChange(dropNote(notes, note.id))} />
-                  ) : undefined
-                }
+                trailing={<IconButton label={`Forget “${note.text}”`} icon={Delete02Icon} size={32} onPress={() => onChange(dropNote(notes, note.id))} />}
               />
             ))}
           </Group>

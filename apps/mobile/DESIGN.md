@@ -180,8 +180,8 @@ Every primitive is exported from `src/ui.tsx` unless a path is given. Buttons, r
   32, regular 44, large 52 (as `minHeight`); `loading` keeps the width. Not for icon-only actions.
 - `Button`: deprecated, an old call site's PillButton. Don't use it.
 - `CircleButton`: the 40 pt outlined round button of sheets and panels (close, back, done, viewer tools); `filled` is
-  the primary, `selected` an on toggle (`hover2`), `badge` a count, `asTrigger` for a PullDown's child. Not in a header
-  (HeaderButton) or a dense row (IconButton).
+  the primary, `selected` an on toggle (`hover2`), `asTrigger` for a PullDown's child. Not in a header (HeaderButton) or
+  a dense row (IconButton).
 - `IconButton`: round, no edge, 32/36/40/44/48 with 16, 20 or 24 glyphs in `ink2`; `filled` (ink, or `fill` such as
   Ultracode's purple), `selected`, `loading`. Not for a sheet's close (CircleButton).
 - `GlassIconButton`: a floating round button over content (the Chat's sidebar and close buttons); `prominent` is ink.
