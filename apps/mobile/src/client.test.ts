@@ -688,6 +688,7 @@ test("chat lists name their Projects in one encoded route, and a Mac without the
   const busy = createClient(
     { address: "http://127.0.0.1:8787", token: "token" },
     async () => new Response(JSON.stringify({ v: 1, error: { message: "Too many pending requests" } }), { status: 429 }),
+    600,
   );
   await assert.rejects(busy.chatLists(["/a"]), (error) => (error as { code?: string }).code === undefined);
 });
