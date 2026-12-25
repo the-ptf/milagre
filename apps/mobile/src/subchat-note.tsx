@@ -8,13 +8,13 @@ import {
   type SubchatSuggestionContext,
   type SubchatSuggestionOutcomeContext,
   type SubchatWaitingContext,
+  type SubchatNote,
 } from "@milagre/shared/subchat-escalation";
 import { hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { PillButton } from "./primitives/pill-button";
 import { pressStyle } from "./ui";
 import { useTheme } from "./theme";
-import type { SubchatNote } from "./subchat-notes";
 
 function NoteLine({ text, label, onOpen, hint }: { text: string; label?: string; onOpen?: () => void; hint?: string }) {
   const { colors } = useTheme();

@@ -1,28 +1,6 @@
-import {
-  isSubchatWake,
-  waitingNote,
-  type SubchatAnsweredByContext,
-  type SubchatEscalationContext,
-  type SubchatSuggestionContext,
-  type SubchatSuggestionOutcomeContext,
-  type SubchatWaitingContext,
-} from "@milagre/shared/subchat-escalation";
+import { isSubchatWake, subchatNote, waitingNote } from "@milagre/shared/subchat-escalation";
 
 type Message = { id: number; role?: "user" | "assistant"; context?: unknown };
-
-export type SubchatNote =
-  | SubchatEscalationContext
-  | SubchatSuggestionContext
-  | SubchatSuggestionOutcomeContext
-  | SubchatAnsweredByContext
-  | SubchatWaitingContext;
-
-const KINDS = new Set(["subchat-escalation", "subchat-suggestion", "subchat-suggestion-outcome", "subchat-answered-by", "subchat-waiting"]);
-
-export function subchatNote(message: Pick<Message, "context">): SubchatNote | null {
-  const context = message.context as { kind?: unknown } | null | undefined;
-  return context && typeof context === "object" && typeof context.kind === "string" && KINDS.has(context.kind) ? (context as SubchatNote) : null;
-}
 
 export function hiddenSubchatNotes(messages: readonly Message[]): Set<number> {
   const hidden = new Set<number>();

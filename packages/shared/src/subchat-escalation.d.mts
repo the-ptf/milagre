@@ -40,4 +40,12 @@ export function escalationLine(context: Pick<SubchatEscalationContext, "fromTitl
 export function suggestionOutcomeLine(context: Pick<SubchatSuggestionOutcomeContext, "outcome" | "fromTitle" | "label">): string | null;
 export function suggestionOutcomes(messages: readonly { context?: unknown }[]): Map<string, SubchatSuggestionOutcomeContext>;
 export function isSubchatWake(message: { context?: unknown } | null | undefined): boolean;
+/** The escalation note a message carries, if any; a wake is not a note. */
+export type SubchatNote =
+  | SubchatWaitingContext
+  | SubchatEscalationContext
+  | SubchatSuggestionContext
+  | SubchatSuggestionOutcomeContext
+  | SubchatAnsweredByContext;
+export function subchatNote(message: { context?: unknown }): SubchatNote | null;
 export function ancestorChats(sessions: Record<string, { parent?: number }> | undefined, sessionId: number): number[];

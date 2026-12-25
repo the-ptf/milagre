@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ancestorChats, escalationLine, isSubchatWake, suggestionOutcomeLine, suggestionOutcomes, waitingNote } from "./subchat-escalation.mjs";
+import { ancestorChats, escalationLine, isSubchatWake, subchatNote, suggestionOutcomeLine, suggestionOutcomes, waitingNote } from "./subchat-escalation.mjs";
 
 test("the notes read the real wait", () => {
   assert.equal(waitingNote({ ask: "question", parentTitle: "Panel", waitedMs: 3 * 60_000 }), "Waiting 3 min. Asked Panel for help.");
@@ -36,4 +36,10 @@ test("a wake's own message is told apart", () => {
   assert.equal(isSubchatWake({ context: { kind: "subchat-wake", requests: [] } }), true);
   assert.equal(isSubchatWake({ context: { kind: "subchat-escalation" } }), false);
   assert.equal(isSubchatWake(null), false);
+});
+
+test("only the escalation kinds are notes", () => {
+  assert.equal(subchatNote({ context: { kind: "subchat-waiting", ask: "question", parentTitle: "A", waitedMs: 1 } })?.kind, "subchat-waiting");
+  for (const context of [{ kind: "delegation-report" }, { kind: "subchat-wake", requests: [] }, null, undefined, "handover"])
+    assert.equal(subchatNote({ context }), null);
 });
