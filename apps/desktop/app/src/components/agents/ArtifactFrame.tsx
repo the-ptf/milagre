@@ -35,6 +35,7 @@ export function ArtifactFrame({
   preview = false,
   format = "design",
   code = false,
+  still = false,
   page,
   onPage,
   frameRef,
@@ -46,6 +47,8 @@ export function ArtifactFrame({
   preview?: boolean;
   format?: "design" | "html";
   code?: boolean;
+  /** A still picture of an interactive design: nothing in it runs. */
+  still?: boolean;
   files?: PageFiles;
   page?: PageState;
   onPage?: (message: ArtifactPageMessage) => void;
@@ -107,12 +110,12 @@ export function ArtifactFrame({
   const filesRef = useRef(files);
   filesRef.current = files;
   useEffect(() => {
-    if ((format !== "html" && !code) || !window.milagre?.createArtifactPreview) return;
+    if ((format !== "html" && !code && !still) || !window.milagre?.createArtifactPreview) return;
     let live = true;
     let url: string | undefined;
     setPreviewError("");
     void window.milagre
-      .createArtifactPreview(html, code ? { code: true } : filesRef.current)
+      .createArtifactPreview(html, still ? { inline: true } : code ? { code: true } : filesRef.current)
       .then((value) => {
         url = value;
         if (live) setRegistered({ html, files: filesKey, url });
@@ -125,13 +128,13 @@ export function ArtifactFrame({
       live = false;
       if (url) void window.milagre.releaseArtifactPreview(url);
     };
-  }, [html, format, code, filesKey]);
-  const isolated = (format === "html" || code) && !!window.milagre?.createArtifactPreview;
+  }, [html, format, code, still, filesKey]);
+  const isolated = (format === "html" || code || still) && !!window.milagre?.createArtifactPreview;
   const url = registered?.html === html && registered.files === filesKey ? registered.url : undefined;
   if (isolated && !url)
     return (
       <div role={previewError ? "alert" : "status"} className={`grid size-full place-items-center text-12 ${previewError ? "text-red-ink" : "text-ink-3"}`}>
-        {previewError || (code ? "Loading design…" : "Loading artifact…")}
+        {previewError || (code || still ? "Loading design…" : "Loading artifact…")}
       </div>
     );
   return (
@@ -141,9 +144,9 @@ export function ArtifactFrame({
       title={title}
       srcDoc={isolated ? undefined : document}
       src={isolated ? url : undefined}
-      sandbox="allow-scripts"
+      sandbox={still ? "" : "allow-scripts"}
       // The policy a second time, as the embedder's (Chromium holds the document to it), beside the <meta> inside.
-      {...{ csp: code ? DESIGN_CODE_CSP : isolated ? PREVIEW_CSP : ARTIFACT_CSP }}
+      {...{ csp: code ? DESIGN_CODE_CSP : isolated && !still ? PREVIEW_CSP : ARTIFACT_CSP }}
       referrerPolicy="no-referrer"
       tabIndex={preview ? -1 : undefined}
       className={`block size-full border-0 bg-paper ${preview ? "pointer-events-none" : ""}`}

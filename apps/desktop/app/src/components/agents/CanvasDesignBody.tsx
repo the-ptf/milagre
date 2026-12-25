@@ -4,20 +4,10 @@ import { designDocumentForMode } from "@milagre/shared/design";
 import { designHtmlForMode, type DesignMode } from "@milagre/shared/design-modes";
 import { ArtifactFrame, type PageFiles } from "./ArtifactFrame";
 import { isVersionKept, useFramedHtml } from "./artifact-read";
+import { InteractiveDesignBody } from "./InteractiveDesignBody";
 import { designPreviews, designPreviewScale } from "./design-preview-cache";
 
-export function CanvasDesignBody({
-  artifact,
-  files,
-  title,
-  previewKey,
-  scale,
-  pixelRatio,
-  allowLive,
-  live,
-  mode = "light",
-  onPainted,
-}: {
+type CanvasDesignBodyProps = {
   artifact: Artifact;
   /** The color mode to draw: the preview image and the saved page switch together. */
   mode?: DesignMode;
@@ -29,7 +19,13 @@ export function CanvasDesignBody({
   allowLive: boolean;
   live: boolean;
   onPainted: (ready: boolean) => void;
-}) {
+};
+
+export function CanvasDesignBody(props: CanvasDesignBodyProps) {
+  return isInteractiveDesign(props.artifact) ? <InteractiveDesignBody {...props} /> : <LayerDesignBody {...props} />;
+}
+
+function LayerDesignBody({ artifact, files, title, previewKey, scale, pixelRatio, allowLive, live, mode = "light", onPainted }: CanvasDesignBodyProps) {
   type Preview = { key: string; result: NonNullable<ReturnType<typeof designPreviews.get>> };
   const [preview, setPreview] = useState<Preview | null>(null);
   const [readyPreview, setReadyPreview] = useState<{ key: string; src: string } | null>(null);
@@ -150,10 +146,9 @@ function PaintedFrame({ artifact, mode, title, onPainted }: { artifact: Artifact
       style={{ opacity: ready ? 1 : 0 }}
     >
       <ArtifactFrame
-        html={artifact.format === "design" && !isInteractiveDesign(artifact) ? designHtmlForMode(html, mode) : html}
+        html={artifact.format === "design" ? designHtmlForMode(html, mode) : html}
         title={title}
         format={artifact.format}
-        code={isInteractiveDesign(artifact)}
         onLoad={() => setReady(true)}
       />
     </div>
