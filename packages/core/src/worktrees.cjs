@@ -10,6 +10,13 @@ const client = createGit();
 const git = client.read.checked;
 
 const DEFAULT_WORKTREE_ROOT = path.join(os.homedir(), ".milagre", "worktrees");
+const PARALLEL_CHECKOUT = Object.freeze({ config: ["checkout.workers=8"] });
+const MAX_ERROR_LINES = 50;
+
+function shortenError(error) {
+  error.message = error.message.split("\n").slice(0, MAX_ERROR_LINES).join("\n");
+  throw error;
+}
 
 // The commit a new worktree starts from. A local branch that only trails its upstream (a `main` behind
 // `origin/main`) starts from the freshly fetched upstream; one with commits of its own, one without an
@@ -106,7 +113,9 @@ async function createWorktree({
   const worktreePath = path.join(root, path.basename(projectPath), name);
   await fs.mkdir(path.dirname(worktreePath), { recursive: true });
   beforeCreate?.();
-  await client.write.checked(projectPath, ["worktree", "add", trackBase ? "--track" : "--no-track", "-b", branch, "--end-of-options", worktreePath, start]);
+  await client.write
+    .checked(projectPath, ["worktree", "add", trackBase ? "--track" : "--no-track", "-b", branch, "--end-of-options", worktreePath, start], PARALLEL_CHECKOUT)
+    .catch(shortenError);
   const copy = await copyFilesToWorktree({ projectPath, worktreePath, setting: copyPatterns, limits: copyLimits });
   return { branch, path: worktreePath, base: start, ...(copy.copied.length || copy.notes.length ? { copy } : {}) };
 }

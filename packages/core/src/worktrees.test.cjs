@@ -49,6 +49,51 @@ test("createWorktree branches from the base outside the project", async (t) => {
   assert.equal(git("rev-parse", created.branch).trim(), git("rev-parse", "release/v2").trim());
 });
 
+async function commitParts({ project, git }) {
+  for (let index = 0; index < 300; index++) {
+    const folder = path.join(project, `part-${index % 7}`);
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, `${index}.txt`), `file ${index}\n`);
+  }
+  git("add", ".");
+  git("commit", "-qm", "Parts");
+}
+
+test("createWorktree has Git write the files side by side, all of them there", async (t) => {
+  const fx = await fixture(t);
+  await commitParts(fx);
+  const seen = path.join(fx.root, "workers");
+  const hooks = path.join(fx.project, ".git", "hooks");
+  await fs.mkdir(hooks, { recursive: true });
+  await fs.writeFile(path.join(hooks, "post-checkout"), `#!/bin/sh\ngit config checkout.workers > '${seen}'\n`, { mode: 0o755 });
+
+  const created = await createWorktree({ projectPath: fx.project, baseBranch: "main", prompt: "x", root: path.join(fx.root, "worktrees"), suffix: "side" });
+
+  assert.equal(await fs.readFile(seen, "utf8"), "8\n");
+  const inWorktree = (...args) => execFileSync("git", ["-C", created.path, ...args], { encoding: "utf8" });
+  assert.equal(inWorktree("status", "--porcelain"), "");
+  assert.equal(inWorktree("ls-files").trim().split("\n").length, 301);
+  assert.equal(await fs.readFile(path.join(created.path, "part-5", "299.txt"), "utf8"), "file 299\n");
+});
+
+test("createWorktree cuts short an error Git repeats for every file", async (t) => {
+  const fx = await fixture(t);
+  await commitParts(fx);
+  for (const line of fx.git("ls-files", "--stage", "part-*").trim().split("\n")) {
+    const id = line.split(" ")[1];
+    await fs.rm(path.join(fx.project, ".git", "objects", id.slice(0, 2), id.slice(2)), { force: true });
+  }
+
+  await assert.rejects(
+    createWorktree({ projectPath: fx.project, baseBranch: "main", prompt: "x", root: path.join(fx.root, "worktrees"), suffix: "gone" }),
+    (error) => {
+      assert.equal(error.message.split("\n").length, 50);
+      assert.match(error.message, /part-0\/0\.txt/);
+      return true;
+    },
+  );
+});
+
 test("createWorktree falls back to a generic name and reports git errors", async (t) => {
   const { root, project } = await fixture(t);
   const worktreeRoot = path.join(root, "worktrees");
