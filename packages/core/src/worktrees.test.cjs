@@ -65,6 +65,7 @@ test("createWorktree has Git write the files side by side, all of them there", a
   const seen = path.join(fx.root, "workers");
   const hooks = path.join(fx.project, ".git", "hooks");
   await fs.mkdir(hooks, { recursive: true });
+  fx.git("config", "core.hooksPath", hooks);
   await fs.writeFile(path.join(hooks, "post-checkout"), `#!/bin/sh\ngit config checkout.workers > '${seen}'\n`, { mode: 0o755 });
 
   const created = await createWorktree({ projectPath: fx.project, baseBranch: "main", prompt: "x", root: path.join(fx.root, "worktrees"), suffix: "side" });
