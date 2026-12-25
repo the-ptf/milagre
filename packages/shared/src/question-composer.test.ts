@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QuestionRequest } from "./model.ts";
-import { answerPlaceholder, asksInComposer, questionSelection, saveQuestionSelection } from "./question-composer.ts";
+import { answerPlaceholder, asksInComposer, questionSelection, saveQuestionSelection, withDictation } from "./question-composer.ts";
 
 const question = { id: "q", header: "Pick", question: "Which one?", options: [{ label: "A" }], multiSelect: false, allowOther: true, secret: false };
 
@@ -25,4 +25,11 @@ test("the prompt's placeholder says what typing does for the question", () => {
   assert.equal(answerPlaceholder(question), "Or type your own answer…");
   assert.equal(answerPlaceholder({ options: [], allowOther: true }), "Type your answer…");
   assert.equal(answerPlaceholder({ options: [{ label: "A" }], allowOther: false }), "Choose an option above");
+});
+
+test("dictated words go after the typed answer, a space between them", () => {
+  assert.equal(withDictation("", " teal "), "teal");
+  assert.equal(withDictation("Red", "and teal"), "Red and teal");
+  assert.equal(withDictation("Red ", "and teal"), "Red and teal");
+  assert.equal(withDictation("Red", "  "), "Red");
 });

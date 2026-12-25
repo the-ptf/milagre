@@ -8,7 +8,7 @@ export default function UsageScreen() {
     <>
       <Stack.Screen options={{ title: "Usage" }} />
       <SettingsScroll>
-        <UsageSection header navigation={<UsageTabs value="plan" />} />
+        <UsageSection navigation={<UsageTabs value="plan" />} />
       </SettingsScroll>
     </>
   );

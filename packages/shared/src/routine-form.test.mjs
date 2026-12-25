@@ -6,7 +6,6 @@ import {
   emptyRoutineForm,
   fallbackApplies,
   firstRunAt,
-  promptHint,
   formFromRoutine,
   isCommentRoutine,
   formToInput,
@@ -381,12 +380,6 @@ test("deleteWarning: a Heartbeat's Chat stays; a Routine that opens Chats archiv
     deleteWarning({ target: { kind: "new-chat", projectPath: "/p", workspace: "worktree" } }),
     "Its Runs stop, and its Run Chats you haven't kept are archived.",
   );
-});
-
-test("promptHint says an event's fields are data, not instructions", () => {
-  assert.equal(promptHint("schedule"), "Type {{ for the Run's fields");
-  assert.equal(promptHint("linear"), "Type {{ for the Run's fields. Issue text is passed as data, not instructions.");
-  assert.equal(promptHint("webhook"), "Type {{ for the Run's fields. The request is passed as data, not instructions.");
 });
 
 test("firstRunAt reads the schedule on its own time zone's clock", () => {

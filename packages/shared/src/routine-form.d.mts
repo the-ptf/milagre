@@ -3,7 +3,6 @@ import type { ModelProvider, Routine, RoutineFallback, RoutineTarget, RoutineTri
 export const EVERY_MINUTES: number[];
 export const EVERY_HOURS: number[];
 export const ROUTINE_REPEAT_PRESETS: readonly { unit: "min" | "h"; every: number }[];
-export function promptHint(trigger: RoutineFormState["trigger"]): string;
 /** When a new Every or At a time schedule's first Run starts after `now`, in the schedule's own time zone; null otherwise. */
 export function firstRunAt(state: RoutineFormState, now?: number): number | null;
 
@@ -123,5 +122,4 @@ export function formToUpdate(
   now?: number,
 ): { patch: RoutineFormPatch; field?: undefined } | (RoutineFormProblem & { patch?: undefined });
 export const PROMPT_PLACEHOLDER: string;
-export const PROMPT_HINT: string;
 export function deleteWarning(routine: Pick<Routine, "target">): string;

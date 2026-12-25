@@ -14,6 +14,7 @@
     "src/design-catalog-fonts/*",
     "src/*.d.mts",
     "src/checkpoints.ts",
+    "src/use-call.ts",
     "src/use-checkpoints.ts",
     "src/use-message-edit.ts",
     "src/model.ts",
@@ -30,7 +31,6 @@
     "src/babysit-autosave.ts",
     "src/provider-logo-marks.tsx",
     "src/reply-parts.ts",
-    "src/dispatch-groups.ts",
     "src/desktop-steps.ts",
     "src/streaming-markdown.ts",
     "src/streaming-blocks.ts",
@@ -183,6 +183,7 @@
       "default": "./src/appearance.mjs"
     },
     "./checkpoints": "./src/checkpoints.ts",
+    "./use-call": "./src/use-call.ts",
     "./use-checkpoints": "./src/use-checkpoints.ts",
     "./use-message-edit": "./src/use-message-edit.ts",
     "./model": "./src/model.ts",
@@ -457,7 +458,6 @@
       "default": "./src/reconcile.mjs"
     },
     "./reply-parts": "./src/reply-parts.ts",
-    "./dispatch-groups": "./src/dispatch-groups.ts",
     "./desktop-steps": "./src/desktop-steps.ts",
     "./streaming-markdown": "./src/streaming-markdown.ts",
     "./streaming-blocks": "./src/streaming-blocks.ts",
@@ -550,10 +550,6 @@
     "./terminal-client": {
       "types": "./src/terminal-client.d.mts",
       "default": "./src/terminal-client.mjs"
-    },
-    "./browser-receiver": {
-      "types": "./src/browser-receiver.d.mts",
-      "default": "./src/browser-receiver.mjs"
     },
     "./message-navigation": "./src/message-navigation.ts",
     "./message-search": {

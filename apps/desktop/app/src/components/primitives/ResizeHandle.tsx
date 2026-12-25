@@ -17,7 +17,6 @@ export function ResizeHandle({
   onResize,
   onCommit,
   onResizingChange,
-  className = "",
 }: {
   label: string;
   side: "left" | "right";
@@ -28,7 +27,6 @@ export function ResizeHandle({
   onResize: (width: number) => void;
   onCommit: (width: number) => void;
   onResizingChange?: (resizing: boolean) => void;
-  className?: string;
 }) {
   const [resizing, setResizing] = useState(false);
   const bound = () => Math.max(min, typeof max === "function" ? max() : max);
@@ -100,7 +98,7 @@ export function ResizeHandle({
       onPointerDown={start}
       onDoubleClick={() => onCommit(clamp(reset))}
       onKeyDown={keys}
-      className={`no-drag group absolute bottom-0 top-0 z-10 flex w-3 cursor-col-resize justify-center outline-none ${side === "right" ? "right-[-6px]" : "left-[-6px]"} ${className}`}
+      className={`no-drag group absolute bottom-0 top-0 z-10 flex w-3 cursor-col-resize justify-center outline-none ${side === "right" ? "right-[-6px]" : "left-[-6px]"}`}
     >
       <span
         className={`my-3 w-0.5 rounded-full transition-colors group-hover:bg-line-strong group-focus-visible:bg-accent ${resizing ? "bg-line-strong" : "bg-transparent"}`}

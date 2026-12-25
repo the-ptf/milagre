@@ -9,10 +9,6 @@ export function documentWarning(document: ChatDocument, listing: Pick<ChatDocume
   return document.access === false ? "no-access" : null;
 }
 
-export function documentsCount(listing: Pick<ChatDocumentsListing, "documents" | "inherited">) {
-  return new Set([...listing.documents, ...listing.inherited].map((document) => document.url)).size;
-}
-
 export function attachBlocker(listing: Pick<ChatDocumentsListing, "documents" | "connectors">, url: string): string | null {
   const canonical = notionDocumentUrl(url);
   if (!canonical) return "Paste a notion.so or notion.site page or database URL.";

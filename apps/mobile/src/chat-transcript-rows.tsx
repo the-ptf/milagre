@@ -10,7 +10,8 @@ import { LinkedMessageLine } from "./linked-message-line";
 import { RoutineRunDivider } from "./routine-run-divider";
 import { isRoutineRun, routineRunOf } from "@milagre/shared/routines";
 import { Approval } from "./questions";
-import { subchatNote, subchatNotes, suggestionArguments } from "./subchat-notes";
+import { subchatNote } from "@milagre/shared/subchat-escalation";
+import { subchatNotes, suggestionArguments } from "./subchat-notes";
 import { SubchatNoteView } from "./subchat-note";
 
 import type { AgentRun } from "@milagre/shared/agent-runs";

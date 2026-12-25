@@ -1,5 +1,5 @@
 /**
- * The host side of a viewer receiver (simulator or browser): one viewer at a time, only `methods`, only to the viewer it
+ * The host side of a simulator viewer receiver: one viewer at a time, only `methods`, only to the viewer it
  * opened. A receiver cannot address another viewer or call arbitrary RPC. `transform` may rewrite a result before it is
  * sent (mobile swaps frame bytes for a local file); it does not run once the bridge is disposed.
  */

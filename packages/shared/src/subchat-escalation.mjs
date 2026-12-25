@@ -44,6 +44,12 @@ export function isSubchatWake(message) {
   return message?.context?.kind === "subchat-wake";
 }
 
+const NOTE_KINDS = new Set(["subchat-waiting", "subchat-escalation", "subchat-suggestion", "subchat-suggestion-outcome", "subchat-answered-by"]);
+
+export function subchatNote(message) {
+  return NOTE_KINDS.has(message.context?.kind) ? message.context : null;
+}
+
 /** Nearest first; a chain that loops ends where it does. */
 export function ancestorChats(sessions, sessionId) {
   const seen = new Set([sessionId]);

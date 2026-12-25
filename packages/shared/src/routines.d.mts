@@ -103,7 +103,6 @@ export function routineWhereText(target: Routine["target"], chatTitle?: (chatId:
 /** What a Routine whose Runs become Orchestrator tasks says for where it runs. */
 export const ORCHESTRATOR_WHERE: string;
 /** Whether each Run of the Routine becomes a new Orchestrator task, which picks the Project. */
-export function isOrchestratorRoutine(routine: Pick<Routine, "target"> | null | undefined): boolean;
 /** A Run's name: its own `title`, else "<key> <title>" for a Linear event, else the Routine's name. */
 export function runTitle(run: RoutineRun, routineName: string): string;
 /** The line of a Run's attempt that failed and was retried: "First try on gpt-6.1-sol failed: <first line of its error>". */

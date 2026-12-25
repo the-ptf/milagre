@@ -36,7 +36,7 @@ function MemoryList({
         <Row title="Read again" value={busy ? "Reading…" : undefined} chevron={false} disabled={busy} onPress={onReadAgain} />
         <Row title="Forget everything" destructive chevron={false} onPress={onForget} />
       </Group>
-      {memory.notes.length ? <MemoryNotes notes={memory.notes} onChange={onNotes} deletable /> : null}
+      {memory.notes.length ? <MemoryNotes notes={memory.notes} onChange={onNotes} /> : null}
     </View>
   );
 }

@@ -1,54 +1,18 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Alert02Icon, RotateClockwiseIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { DURATION, EASE_IN_OUT, EASE_OUT } from "../../lib/ease";
-import { Button } from "../primitives/Button";
-import { Icon } from "../primitives/Icon";
+import { DURATION, EASE_OUT } from "../../lib/ease";
 
 // Adapted from beUI's Image Generation (https://beui.dev/components/agents/image-generation, MIT).
 
-export type ImageGenerationStatus = "queued" | "generating" | "refining" | "complete" | "error";
-
-export interface ImageGenerationProps {
-  children?: ReactNode;
-  status?: ImageGenerationStatus;
-  label?: string;
-  prompt?: string;
-  /** CSS aspect ratio reserved before the generated media is available. */
-  aspectRatio?: CSSProperties["aspectRatio"];
-  size?: "compact" | "fluid";
-  /** Lets the active dither cluster follow a fine pointer. */
-  interactive?: boolean;
-  statusText?: string;
-  showStatus?: boolean;
-  onRetry?: () => void;
-  /** Controls over the completed media, e.g. copy and download; shown on hover or keyboard focus. */
-  actions?: ReactNode;
-  className?: string;
-  mediaClassName?: string;
-  statusClassName?: string;
-}
-
-const cx = (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(" ");
-
-const STATUS_TEXT: Record<ImageGenerationStatus, string> = {
-  queued: "Waiting to generate",
-  generating: "Generating image",
-  refining: "Refining details",
-  complete: "Image ready",
-  error: "Generation failed",
-};
+export type ImageGenerationStatus = "generating" | "complete";
 
 const MEDIA_STATE: Record<ImageGenerationStatus, { filter: string; opacity: number; scale: number }> = {
-  queued: { filter: "blur(4px) saturate(0.75)", opacity: 0, scale: 1.02 },
   generating: { filter: "blur(3px) saturate(0.85)", opacity: 0, scale: 1.015 },
-  refining: { filter: "blur(1.5px) saturate(0.95)", opacity: 0.62, scale: 1.005 },
   complete: { filter: "blur(0px) saturate(1)", opacity: 1, scale: 1 },
-  error: { filter: "blur(2px) saturate(0.5)", opacity: 0.28, scale: 1 },
 };
 
-const OVERLAY_OPACITY: Record<ImageGenerationStatus, number> = { queued: 1, generating: 1, refining: 0.48, complete: 0, error: 0 };
+const OVERLAY_OPACITY: Record<ImageGenerationStatus, number> = { generating: 1, complete: 0 };
 
 const DOT_GAP = 10;
 const TWO_PI = Math.PI * 2;
@@ -64,25 +28,7 @@ function useHoverCapable() {
   return capable;
 }
 
-function DitherMark({ status, reduce }: { status: ImageGenerationStatus; reduce: boolean }) {
-  if (status === "complete") return <Icon icon={Tick02Icon} size={14} />;
-  if (status === "error") return <Icon icon={Alert02Icon} size={14} />;
-  return (
-    <motion.span
-      aria-hidden="true"
-      animate={reduce ? { opacity: [1, 0.4, 1] } : { rotate: 360 }}
-      transition={{ duration: reduce ? 1.2 : 2.4, ease: EASE_IN_OUT, repeat: Number.POSITIVE_INFINITY }}
-      className="grid size-3.5 grid-cols-2 place-items-center gap-0.5"
-    >
-      <span className="size-1 rounded-card bg-current" />
-      <span className="size-1 rounded-card bg-current opacity-55" />
-      <span className="size-1 rounded-card bg-current opacity-55" />
-      <span className="size-1 rounded-card bg-current" />
-    </motion.span>
-  );
-}
-
-function DitherField({ interactive, reduce, status }: { interactive: boolean; reduce: boolean; status: ImageGenerationStatus }) {
+function DitherField({ reduce, status }: { reduce: boolean; status: ImageGenerationStatus }) {
   const canHover = useHoverCapable();
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -96,7 +42,7 @@ function DitherField({ interactive, reduce, status }: { interactive: boolean; re
     let height = 0;
     let dotColor = "currentColor";
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0, inside: false };
-    const pointerEnabled = interactive && canHover && !reduce;
+    const pointerEnabled = canHover && !reduce;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -177,7 +123,7 @@ function DitherField({ interactive, reduce, status }: { interactive: boolean; re
       canvas.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerleave", handlePointerLeave);
     };
-  }, [canHover, interactive, reduce]);
+  }, [canHover, reduce]);
 
   return (
     <motion.div
@@ -194,97 +140,58 @@ function DitherField({ interactive, reduce, status }: { interactive: boolean; re
 
 export function ImageGeneration({
   children,
-  status = "generating",
+  status,
   label,
-  prompt,
-  aspectRatio = "1 / 1",
-  size = "compact",
-  interactive = true,
-  statusText,
-  showStatus = true,
-  onRetry,
+  aspectRatio,
   actions,
   className,
-  mediaClassName,
-  statusClassName,
-}: ImageGenerationProps) {
+}: {
+  children: ReactNode;
+  status: ImageGenerationStatus;
+  label: string;
+  /** CSS aspect ratio reserved before the generated media is available. */
+  aspectRatio: CSSProperties["aspectRatio"];
+  /** Controls over the completed media, e.g. copy and download; shown on hover or keyboard focus. */
+  actions?: ReactNode;
+  className: string;
+}) {
   const reduce = useReducedMotion() ?? false;
-  const active = status === "queued" || status === "generating" || status === "refining";
+  const active = status === "generating";
   const mediaState = MEDIA_STATE[status];
-  const resolvedStatusText = statusText ?? STATUS_TEXT[status];
-  const resolvedLabel = label ?? (prompt ? `${resolvedStatusText}: ${prompt}` : resolvedStatusText);
 
   return (
-    <div data-slot="image-generation" data-state={status} aria-busy={active} className={cx("w-full", className)}>
-      <div className={cx("w-full", size === "compact" && "mx-auto max-w-52")}>
-        <div style={{ aspectRatio }} className="group/media relative isolate w-full overflow-hidden rounded-card bg-field">
-          <div role="img" aria-label={resolvedLabel} className="absolute inset-0" />
-          <motion.div
-            aria-hidden={children ? undefined : true}
-            initial={false}
-            animate={reduce ? { opacity: mediaState.opacity } : { filter: mediaState.filter, opacity: mediaState.opacity, scale: mediaState.scale }}
-            transition={reduce ? { duration: 0 } : { duration: DURATION.slow, ease: EASE_OUT }}
-            className={cx("absolute inset-0 [&>*]:size-full [&>*]:object-cover [&_img]:size-full [&_img]:object-cover", mediaClassName)}
-          >
-            {children}
-          </motion.div>
+    <div data-slot="image-generation" data-state={status} aria-busy={active} className={`w-full ${className}`}>
+      <div style={{ aspectRatio }} className="group/media relative isolate w-full overflow-hidden rounded-card bg-field">
+        <div role="img" aria-label={label} className="absolute inset-0" />
+        <motion.div
+          aria-hidden={children ? undefined : true}
+          initial={false}
+          animate={reduce ? { opacity: mediaState.opacity } : { filter: mediaState.filter, opacity: mediaState.opacity, scale: mediaState.scale }}
+          transition={reduce ? { duration: 0 } : { duration: DURATION.slow, ease: EASE_OUT }}
+          className="absolute inset-0 [&>*]:size-full [&>*]:object-cover [&_img]:size-full [&_img]:object-cover"
+        >
+          {children}
+        </motion.div>
 
-          <AnimatePresence initial={false}>
-            {active ? (
-              <motion.div
-                key="dither-field"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: reduce ? 0 : DURATION.slow, ease: EASE_OUT }}
-                className="absolute inset-0"
-              >
-                <DitherField interactive={interactive} reduce={reduce} status={status} />
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-
-          {status === "complete" && actions ? (
-            <div className="absolute right-2 bottom-2 z-10 flex gap-1 opacity-0 transition-opacity duration-fast group-hover/media:opacity-100 focus-within:opacity-100">
-              {actions}
-            </div>
+        <AnimatePresence initial={false}>
+          {active ? (
+            <motion.div
+              key="dither-field"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduce ? 0 : DURATION.slow, ease: EASE_OUT }}
+              className="absolute inset-0"
+            >
+              <DitherField reduce={reduce} status={status} />
+            </motion.div>
           ) : null}
-        </div>
+        </AnimatePresence>
 
-        {showStatus || prompt ? (
-          <div className="mt-2 text-left">
-            {showStatus ? (
-              <div
-                aria-live="polite"
-                className={cx("flex min-h-5 items-center gap-2 text-12 font-medium text-ink", status === "error" && "text-red-ink", statusClassName)}
-              >
-                <DitherMark status={status} reduce={reduce} />
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={resolvedStatusText}
-                    initial={reduce ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduce ? undefined : { opacity: 0, y: -4 }}
-                    transition={{ duration: reduce ? 0 : DURATION.fast, ease: EASE_OUT }}
-                  >
-                    {resolvedStatusText}
-                  </motion.span>
-                </AnimatePresence>
-              </div>
-            ) : null}
-            {prompt ? (
-              <div className="mt-0.5 truncate text-12 text-ink-3" title={prompt}>
-                "{prompt}"
-              </div>
-            ) : null}
+        {status === "complete" && actions ? (
+          <div className="absolute right-2 bottom-2 z-10 flex gap-1 opacity-0 transition-opacity duration-fast group-hover/media:opacity-100 focus-within:opacity-100">
+            {actions}
           </div>
-        ) : null}
-
-        {status === "error" && onRetry ? (
-          <Button variant="ghost" onClick={onRetry} className="mt-2">
-            <Icon icon={RotateClockwiseIcon} size={14} />
-            Try again
-          </Button>
         ) : null}
       </div>
     </div>

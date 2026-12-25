@@ -11,11 +11,10 @@ export type AccountPick = { kind: "account"; key: string } | { kind: "terminal";
 const ROW =
   "flex w-full min-w-0 items-center gap-3 rounded-control px-2.5 text-left transition-colors duration-fast hover:bg-hover aria-[current=true]:bg-hover-2";
 
-function Heading({ children, action }: { children: ReactNode; action?: ReactNode }) {
+function Heading({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-8 items-center justify-between gap-2 px-2.5 pt-3 pb-1">
       <span className="text-12 font-medium text-ink-3">{children}</span>
-      {action}
     </div>
   );
 }

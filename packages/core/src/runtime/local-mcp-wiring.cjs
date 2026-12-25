@@ -1,6 +1,4 @@
-const path = require("node:path");
 const { isLinkScopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
-const { existsSync } = require("node:fs");
 const { worktreeStatus } = require("../worktree-cleanup.cjs");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { activeWorktrees } = require("../project-identity.cjs");
@@ -40,7 +38,6 @@ function createLocalMcpWiring({
   limitSwitch,
   integrations,
 }) {
-  const designAdapter = path.join(__dirname, "..", "design-mcp-tools.cjs");
   const localMcpHost = require("../local-mcp-host.cjs").createLocalMcpHost({
     invoke: (channel, args) => handlers.get(channel)(null, ...args),
     projects: async () => [...withoutHomes(await projectRegistry().list()), ...(await chatsHomeEntries())],
@@ -105,7 +102,7 @@ function createLocalMcpWiring({
     environmentReady,
     clientOptions: options.localMcpClients,
     secretsRequest,
-    designGroup: existsSync(designAdapter) ? require(designAdapter).createDesignToolGroup({ artifacts }) : undefined,
+    designGroup: require("../design-mcp-tools.cjs").createDesignToolGroup({ artifacts }),
     connectorGroup: integrations.connectorToolGroup,
     agentScope: (chatId) => {
       const projectPath = projectOfKey(chatId);

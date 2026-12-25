@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hiddenSubchatNotes, pendingWaitingNote, subchatNote } from "./subchat-transcript.ts";
+import { hiddenSubchatNotes, pendingWaitingNote } from "./subchat-transcript.ts";
 
 const note = (id: number, context: unknown, role: "user" | "assistant" = "assistant") => ({ id, role, context });
-
-test("subchatNote reads only the escalation kinds", () => {
-  assert.equal(subchatNote({ context: { kind: "subchat-waiting", ask: "question", parentTitle: "A", waitedMs: 1 } })?.kind, "subchat-waiting");
-  assert.equal(subchatNote({ context: { kind: "delegation-report" } }), null);
-  assert.equal(subchatNote({ context: null }), null);
-  assert.equal(subchatNote({ context: "handover" }), null);
-});
 
 test("hiddenSubchatNotes: an escalation line goes when a suggestion for its request follows, outcomes and waiting notes always", () => {
   const messages = [

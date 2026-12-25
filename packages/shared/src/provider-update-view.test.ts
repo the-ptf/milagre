@@ -40,5 +40,5 @@ test("progress reads in whole percent and megabytes, and installing has no perce
 
 test("the card says the version you have and how it was installed", () => {
   assert.equal(installedLine(codex), "You have 0.170.0, installed with Homebrew.");
-  assert.equal(installedLine({ ...codex, channel: "other" }, "Studio"), "You have 0.170.0 on Studio.");
+  assert.equal(installedLine({ ...codex, channel: "other" }), "You have 0.170.0.");
 });

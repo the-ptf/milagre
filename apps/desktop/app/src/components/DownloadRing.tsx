@@ -1,20 +1,22 @@
 import type { ReactNode } from "react";
 
-export function DownloadRing({ size, stroke = 2, progress, children }: { size: number; stroke?: number; progress: number; children?: ReactNode }) {
-  const radius = (size - stroke) / 2;
+const STROKE = 2;
+
+export function DownloadRing({ size, progress, children }: { size: number; progress: number; children?: ReactNode }) {
+  const radius = (size - STROKE) / 2;
   const circumference = 2 * Math.PI * radius;
   const filled = Math.max(0, Math.min(1, progress));
   return (
     <span aria-hidden className="relative flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="absolute inset-0 -rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--line-strong)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--line-strong)" strokeWidth={STROKE} />
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           fill="none"
           stroke="var(--ink)"
-          strokeWidth={stroke}
+          strokeWidth={STROKE}
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - filled)}

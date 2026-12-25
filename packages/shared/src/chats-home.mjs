@@ -9,7 +9,6 @@ export const NO_PROJECT_LABEL = "No Project";
 export const CHATS_GROUP_LABEL = "Chats";
 export const ALL_CHATS_LABEL = "All Chats";
 export const CHATS_ACCOUNT_LABEL = "Chats without a Project";
-export const CHATS_ACCOUNT_DETAIL = "Every quick Chat on this computer";
 
 export const JUST_CHAT_HEADING = "Just chat";
 export const CHATS_TRAY_LABEL = "Yapping around";

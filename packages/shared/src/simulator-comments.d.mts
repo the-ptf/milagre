@@ -1,5 +1,4 @@
 export const SIMULATOR_CLICK_CAPTURE: number;
-export const SIMULATOR_MIN_DRAG: number;
 
 /** A box on the simulator screen, as fractions of it from its top-left corner. */
 export type SimulatorArea = { x: number; y: number; w: number; h: number };

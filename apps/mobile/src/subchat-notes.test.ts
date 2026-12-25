@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { subchatNote, subchatNotes, suggestionArguments } from "./subchat-notes.ts";
+import { subchatNotes, suggestionArguments } from "./subchat-notes.ts";
 
 const message = (id: number, context?: unknown) => ({ id, context });
 const escalation = (requestId: string) => ({ kind: "subchat-escalation", from: "/p#2", fromTitle: "Write pill tests", requestId, waitedMs: 180_000 });
@@ -13,13 +13,6 @@ const suggestion = (id: string, requestId: string) => ({
   question: "Which badge should Closed use?",
   answerLabel: "Grey, like Draft",
   answers: { q1: ["Grey, like Draft"] },
-});
-
-test("only the escalation notes are notes", () => {
-  assert.equal(subchatNote(message(1)), null);
-  assert.equal(subchatNote(message(1, "handover")), null);
-  assert.equal(subchatNote(message(1, { kind: "git-action" })), null);
-  assert.equal(subchatNote(message(1, escalation("r1")))?.kind, "subchat-escalation");
 });
 
 test("an escalation line is dropped when a suggestion for the same request follows, and kept for another", () => {

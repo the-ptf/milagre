@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HandoffContext, ModelOption } from "../model";
 import { ArrowDataTransferHorizontalIcon } from "@hugeicons/core-free-icons";
-import { handoffLabel } from "../lib/handover";
+import { handoffSides } from "@milagre/shared/handoff";
 import { ProviderLogo } from "./ProviderLogo";
 import { Markdown } from "./markdown/Markdown";
 import { SpinnerRing } from "./primitives/SpinnerRing";
@@ -12,7 +12,7 @@ import { TranscriptDivider } from "./primitives/TranscriptDivider";
 
 export function HandoffDivider({ context, models }: { context: HandoffContext; models: ModelOption[] }) {
   const [open, setOpen] = useState(false);
-  const label = handoffLabel(context, models);
+  const label = handoffSides(context, models);
   const canOpen = context.status === "done" && Boolean(context.brief);
   return (
     <TranscriptDivider

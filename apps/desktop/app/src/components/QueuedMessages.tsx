@@ -1,7 +1,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import type { AgentSession, QueuedMessage } from "../model";
 import type { MilagreBridge } from "../electron";
-import { queueStatus } from "@milagre/shared/queued-messages";
+import { attachmentNote, queueStatus } from "@milagre/shared/queued-messages";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import Tooltip from "./primitives/Tooltip";
@@ -68,10 +68,4 @@ export function queueControls(
     onSendNow: (id) => void bridge.sendQueuedNow(chatId, id).catch(report("send")),
     onRemove: (id) => void bridge.removeQueued(chatId, id).catch(report("remove")),
   };
-}
-
-function attachmentNote(item: QueuedMessage) {
-  const images = item.images?.length ?? 0;
-  const files = item.files?.length ?? 0;
-  return [images ? `${images} image${images === 1 ? "" : "s"}` : "", files ? `${files} file${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
 }

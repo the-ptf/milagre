@@ -20,7 +20,6 @@ export function CommentLayer({
   bottom,
   bar,
   onStop,
-  onCovered,
 }: {
   drafts: CommentDrafts;
   threads: ReturnType<typeof useCommentThreads>;
@@ -31,7 +30,6 @@ export function CommentLayer({
   bottom: number;
   bar?: ReactNode;
   onStop: () => void;
-  onCovered?: (by: number) => void;
 }) {
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const toast = useSentToast();
@@ -61,7 +59,6 @@ export function CommentLayer({
           onPhotos={(photos) => drafts.patch(note.key, { photos })}
           onKeep={drafts.keep}
           onDelete={() => drafts.discard(note.key)}
-          onCovered={onCovered}
         />
       )}
       {anchor && comment && (

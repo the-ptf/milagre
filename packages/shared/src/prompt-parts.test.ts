@@ -19,7 +19,6 @@ import {
   onlyImageMentions,
   promptTitle,
   composerQuote,
-  quoteKeys,
   quoteMarkdown,
   quoteSource,
   quotedMessage,
@@ -374,10 +373,6 @@ test("a quote chip keeps its passage and source, and an empty passage makes none
   assert.equal(quoteSource("user", "codex"), "Your message");
   assert.equal(quoteSource("assistant", "codex"), "Codex reply");
   assert.equal(quoteSource("assistant", undefined), "Claude reply");
-  assert.deepEqual(
-    quoteKeys(["a", "b", "a"]).map((quote) => quote.key),
-    ["1:a", "1:b", "2:a"],
-  );
 });
 
 test("@Angelo, or the old @Orchestrator, is a call to Angelo, never a file chip", () => {

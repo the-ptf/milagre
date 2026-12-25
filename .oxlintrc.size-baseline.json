@@ -186,7 +186,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 473,
+            "max": 463,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -224,12 +224,6 @@
       "files": ["apps/desktop/app/src/components/agents/StepRow.tsx"],
       "rules": {
         "complexity": ["error", 45]
-      }
-    },
-    {
-      "files": ["apps/desktop/app/src/components/agents/tool-approval.tsx"],
-      "rules": {
-        "complexity": ["error", 42]
       }
     },
     {
@@ -1063,7 +1057,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1091,
+            "max": 1080,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1085,7 +1079,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1550,
+            "max": 1547,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1093,7 +1087,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1456,
+            "max": 1453,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1161,19 +1155,6 @@
       "files": ["packages/shared/src/attention.mjs"],
       "rules": {
         "complexity": ["error", 42]
-      }
-    },
-    {
-      "files": ["packages/shared/src/browser-receiver.mjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 472,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
       }
     },
     {

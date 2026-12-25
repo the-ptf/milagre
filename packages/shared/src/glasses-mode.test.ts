@@ -9,7 +9,6 @@ import {
   normalizeGlassesSpeech,
   parseGlassesApprovalIntent,
   spokenGlassesConfirmPrompt,
-  spokenGlassesListening,
   spokenGlassesPromptSummary,
   spokenGlassesProblem,
   spokenGlassesStatusSummary,
@@ -45,7 +44,6 @@ test("spoken summaries in Portuguese when the call language is Portuguese", () =
     spokenGlassesStatusSummary({ running: 2, waiting: 1, runningDetail: "Revisar PR", waitingDetail: "Escolha o modelo" }, "pt"),
     "2 tarefas estão rodando. Precisa de você: Escolha o modelo",
   );
-  assert.equal(spokenGlassesListening("pt"), "Pode falar.");
   assert.equal(spokenGlassesProblem("not-heard", "pt"), "Não ouvi nada.");
 });
 
@@ -56,7 +54,6 @@ test("spoken summaries in English when the call language is English", () => {
   );
   assert.equal(spokenGlassesStatusSummary({ running: 0, waiting: 0 }, "en"), "Nothing is running right now. Nothing is waiting on you");
   assert.equal(spokenGlassesStatusSummary({ running: 1, waiting: 3, runningDetail: "Review PR" }, "en"), "One task running: Review PR. 3 things need you");
-  assert.equal(spokenGlassesListening("en"), "Go ahead.");
   assert.equal(spokenGlassesConfirmPrompt("en"), "Confirm? Say yes to send or no to cancel.");
   assert.equal(spokenGlassesProblem("no-answer", "en"), "No answer yet. It will be in the chat.");
 });

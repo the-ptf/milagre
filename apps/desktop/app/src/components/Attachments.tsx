@@ -1,5 +1,5 @@
 import { canCopyImage } from "../lib/media";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Cancel01Icon, File01Icon } from "@hugeicons/core-free-icons";
 import type { ImageAttachment } from "../model";
 import type { AttachmentUpload } from "./usePastedImages";
@@ -27,7 +27,6 @@ export function Attachments({
   localFiles,
   removeImage,
   removeFile,
-  leading,
   previewId,
   onPreview,
   uploads = NO_UPLOADS,
@@ -39,7 +38,6 @@ export function Attachments({
   localFiles?: Map<string, File>;
   removeImage?: (id: string) => void;
   removeFile?: (path: string) => void;
-  leading?: ReactNode;
   previewId?: string | null;
   onPreview?: (id: string | null) => void;
   uploads?: AttachmentUpload[];
@@ -94,10 +92,9 @@ export function Attachments({
   const setOpen = (index: number) => setOpenId(media[index]?.id ?? null);
   const thumbFor = useCallback((id: string) => thumbs.current.get(id), []);
   const showing = (id: string) => openId === id;
-  if (!items.length && !uploads.length && !leading) return null;
+  if (!items.length && !uploads.length) return null;
   return (
     <div className="mb-2 flex flex-wrap items-start gap-2" aria-label="Attachments">
-      {leading}
       {items.map((item) => (
         <div key={item.id} className="relative max-w-full rounded-control border border-line bg-inset p-1">
           {failedRemote(item) ? (

@@ -161,7 +161,7 @@ function ProviderRows({
   );
 }
 
-export function UsageSection({ header = false, navigation }: { header?: boolean; navigation?: ReactNode }) {
+export function UsageSection({ navigation }: { navigation: ReactNode }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const session = useSession();
@@ -217,14 +217,9 @@ export function UsageSection({ header = false, navigation }: { header?: boolean;
   );
   return (
     <View style={{ gap: 24 }}>
-      {header ? <Stack.Screen options={{ title: "Usage" }} /> : null}
+      <Stack.Screen options={{ title: "Usage" }} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        {navigation ??
-          (!header ? (
-            <Text accessibilityRole="header" style={styles.section}>
-              Plan usage
-            </Text>
-          ) : null)}
+        {navigation}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <PullDown
             label="Plan usage display"

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatDocument, ChatDocumentsListing } from "@milagre/shared/chat-documents";
-import { attachBlocker, documentLabel, documentsCount, documentWarning } from "./documents.ts";
+import { attachBlocker, documentLabel, documentWarning } from "./documents.ts";
 
 const doc = (url: string, extra: Partial<ChatDocument> = {}): ChatDocument => ({ connectorId: "notion", url, title: "", ...extra });
 const listing = (extra: Partial<ChatDocumentsListing> = {}): ChatDocumentsListing => ({
@@ -22,10 +22,6 @@ test("a missing connector outranks a page the connector can't open", () => {
   assert.equal(documentWarning(doc("https://notion.so/a", { access: false }), listing()), "no-access");
   assert.equal(documentWarning(doc("https://notion.so/a", { access: true }), listing()), null);
   assert.equal(documentWarning(doc("https://notion.so/a"), listing()), null);
-});
-
-test("the count joins the Chat's and the Named Link's Documents once per URL", () => {
-  assert.equal(documentsCount(listing({ documents: [doc("https://notion.so/a")], inherited: [doc("https://notion.so/a"), doc("https://notion.so/b")] })), 2);
 });
 
 test("attaching is refused for other services, a missing connector and the 21st Document, but not for an update", () => {

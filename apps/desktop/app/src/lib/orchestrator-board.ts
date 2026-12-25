@@ -285,6 +285,3 @@ export function replyQuote(message: Pick<OrchestratorMessage, "text" | "brief">)
 }
 
 export const replyLabel = (message: Pick<OrchestratorMessage, "role">, botName: string) => (message.role === "user" ? "yourself" : botName);
-
-/** Messages you can reply to: what you and the Orchestrator said, not its time and event lines. */
-export const canReplyTo = (message: Pick<OrchestratorMessage, "role">) => message.role !== "event";

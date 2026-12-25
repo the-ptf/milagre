@@ -31,8 +31,8 @@ function ActivityIcon({ source, size = 14 }: { source: Source; size?: IconSize }
   return source.linear ? <LinearLogo size={size} /> : <Icon icon={ICONS[source.kind as StepKind] ?? Wrench01Icon} size={size} />;
 }
 
-export function StepIcon({ step, size = 14 }: { step: ChatStep; size?: IconSize }) {
-  return <ActivityIcon source={stepSource(step)} size={size} />;
+export function StepIcon({ step }: { step: ChatStep }) {
+  return <ActivityIcon source={stepSource(step)} />;
 }
 
 const SUMMARY_ORDER: StepKind[] = ["thinking", "read", "search", "edit", "shell", "other", "image", "artifact"];

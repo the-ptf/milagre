@@ -225,6 +225,5 @@ module.exports = {
   createLearning,
   LEARN_SCHEMA,
   learnFrom,
-  describeLearnRequest: describe,
   LEARNED_SOURCE: SOURCE,
 };

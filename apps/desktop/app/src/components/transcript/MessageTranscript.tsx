@@ -1,6 +1,6 @@
 import { SubchatMessage } from "../agents/SubchatMessages";
-import { hiddenSubchatNotes, subchatNote } from "../../lib/subchat-transcript";
-import { suggestionOutcomes } from "@milagre/shared/subchat-escalation";
+import { hiddenSubchatNotes } from "../../lib/subchat-transcript";
+import { subchatNote, suggestionOutcomes } from "@milagre/shared/subchat-escalation";
 import { useEvent } from "../../lib/stable";
 import { useRunText } from "../../lib/agent-runs-store";
 import { type ContextType, Fragment, memo, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

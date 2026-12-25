@@ -835,7 +835,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/validation" && !(id in modules)) return require(id);
       if (base === "validation-card" && !(id in modules))
         return { ValidationCard: "ValidationCard", isValidation: require("@milagre/shared/validation").isValidation };
-      if (base === "handoff-sides" && !(id in modules)) return require("../apps/mobile/src/handoff-sides.ts");
       if (base === "project-validation-settings" && !(id in modules)) return { ProjectValidationSettings: () => null };
       // The runs reply merge is plain logic; which Chats are on screen only narrows the host's runs reads, so UI tests
       // register nothing.
@@ -4829,7 +4828,6 @@ function chatHost({
     "../agent-controls": { AgentControls: "AgentControls", PermissionChip: "PermissionChip" },
     "../ultracode-glow": { UltracodeGlow: () => null },
     "../turn-options": require("../apps/mobile/src/turn-options.ts"),
-    "../handoff-sides": require("../apps/mobile/src/handoff-sides.ts"),
     "../handoff-divider": { HandoffDivider: "HandoffDivider" },
     "../linked-message-line": { LinkedMessageLine: "LinkedMessageLine" },
     "../worktree-link-divider": { WorktreeLinkDivider: "WorktreeLinkDivider" },

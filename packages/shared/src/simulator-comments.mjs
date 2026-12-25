@@ -1,7 +1,5 @@
 /** A click captures a square this share of the screen's shorter side, centred on the click and kept on the screen. */
 export const SIMULATOR_CLICK_CAPTURE = 0.4;
-/** A drag shorter than this many CSS pixels on either side is a click. */
-export const SIMULATOR_MIN_DRAG = 8;
 
 const FOOTER =
   "Coordinates are fractions of the simulator screen, from its top-left corner. Each comment's capture of the screen is attached, in order; the screen may have changed since.";

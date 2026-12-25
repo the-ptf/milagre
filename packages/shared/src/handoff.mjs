@@ -1,3 +1,5 @@
+import { providerName } from "./providers.mjs";
+
 export function isHandoff(message) {
   return message?.context?.kind === "handoff";
 }
@@ -34,4 +36,9 @@ export function handoffKind(state, sessionId, provider) {
   if (session?.forkedFrom && !session?.native_session_id) return null;
   const replied = chatMessages(state, sessionId).some((message) => message.role === "assistant" && message.outcome === "completed");
   return replied && !session?.native_session_id ? "restore" : null;
+}
+
+export function handoffSides(context, models) {
+  const side = ({ provider, model }) => models.find((item) => item.id === model)?.name ?? providerName(provider);
+  return { from: side(context.from), to: side(context.to), restored: context.from.provider === context.to.provider };
 }

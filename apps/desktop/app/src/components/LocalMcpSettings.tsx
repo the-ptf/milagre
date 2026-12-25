@@ -406,26 +406,14 @@ function McpCheckbox({
   label,
   checked,
   expanded,
-  controls,
   disabled,
   onClick,
 }: {
   label: string;
   checked: boolean;
   expanded: boolean;
-  controls?: string;
   disabled: boolean;
   onClick: () => void;
 }) {
-  return (
-    <Checkbox
-      aria-label={label}
-      checked={checked}
-      aria-expanded={expanded}
-      aria-controls={controls}
-      disabled={disabled}
-      onCheckedChange={onClick}
-      className="size-6"
-    />
-  );
+  return <Checkbox aria-label={label} checked={checked} aria-expanded={expanded} disabled={disabled} onCheckedChange={onClick} className="size-6" />;
 }

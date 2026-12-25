@@ -71,7 +71,7 @@ export function InspectorCard({
   );
 }
 
-function InsertField({ fields, onInsert, label = "Insert field" }: { fields: FlowReadable[]; onInsert: (ref: string) => void; label?: string }) {
+function InsertField({ fields, onInsert }: { fields: FlowReadable[]; onInsert: (ref: string) => void }) {
   const popover = usePopover(300, "end");
   return (
     <>
@@ -86,7 +86,7 @@ function InsertField({ fields, onInsert, label = "Insert field" }: { fields: Flo
         className="inline-flex h-6 items-center gap-1 rounded-chip px-1.5 text-12 font-medium text-accent-ink transition-colors hover:bg-accent-tint disabled:opacity-40"
       >
         <HugeiconsIcon icon={PlusSignIcon} size={12} strokeWidth={1.6} color="currentColor" />
-        {label}
+        Insert field
       </button>
       <Popover state={popover} label="Insert field" width={300} role="menu" data-flow-insert-menu>
         <ScrollArea className="flex-1 p-1.5">

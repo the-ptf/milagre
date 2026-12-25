@@ -7,7 +7,6 @@ import {
   withTaskConnection,
   boardCounts,
   caretPoint,
-  canReplyTo,
   cardsIn,
   gazeToward,
   replyLabel,
@@ -407,5 +406,4 @@ test("a reply quotes one line of the message, or the brief's summary", () => {
   assert.equal(replyQuote({ text: "x".repeat(300), brief: null }).length, 200);
   assert.equal(replyLabel({ role: "user" }, "Pele"), "yourself");
   assert.equal(replyLabel({ role: "bot" }, "Pele"), "Pele");
-  assert.deepEqual([canReplyTo({ role: "user" }), canReplyTo({ role: "bot" }), canReplyTo({ role: "event" })], [true, true, false]);
 });

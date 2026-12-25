@@ -13,8 +13,8 @@ export type BrowserStatus = {
   /** Absent on older hosts. Only send viewport input when explicitly supported. */
   supportsViewport?: boolean;
 };
-/** `data` is a base64 JPEG on the wire; the mobile wrapper swaps it for a local `uri` before the receiver sees it. */
-export type BrowserFrame = { sequence: number; data: string; uri?: string; viewport: { width: number; height: number }; generation: number };
+/** `data` is a base64 JPEG. */
+export type BrowserFrame = { sequence: number; data: string; viewport: { width: number; height: number }; generation: number };
 export type BrowserInput =
   | {
       kind: "mouse";
@@ -51,8 +51,6 @@ export interface BrowserApi {
   input(request: { viewerId: string; sequence: number; generation: number; event: BrowserInput }): Promise<{ accepted: boolean }>;
   close(request: { viewerId: string }): Promise<null>;
 }
-export type BrowserMethod = Exclude<keyof BrowserApi, "list" | "attach" | "detach">;
-export type BrowserRpcResponse = { channel: "milagre-browser"; id: number; result?: unknown; error?: string };
 
 /** What the browser address bar loads for the typed text: an address as is, a local one over http, anything else as a search. */
 export function addressToUrl(text: string): string {

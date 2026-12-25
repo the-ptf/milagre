@@ -26,13 +26,11 @@ export function DetailPane({
   width,
   title,
   trailing,
-  closeLabel = "Close",
   onClose,
   children,
 }: {
   width: number;
   title?: string;
-  closeLabel?: string;
   trailing?: ReactNode;
   onClose?: () => void;
   children: ReactNode;
@@ -53,7 +51,7 @@ export function DetailPane({
         },
       ]}
     >
-      {onClose ? <SheetHeader title={title} leading={<CircleButton label={closeLabel} icon={Cancel01Icon} onPress={onClose} />} trailing={trailing} /> : null}
+      {onClose ? <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={onClose} />} trailing={trailing} /> : null}
       <View style={{ flex: 1 }}>{children}</View>
     </View>
   );

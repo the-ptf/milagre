@@ -500,7 +500,6 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (!importing) importing = readMemory().finally(() => (importing = null));
       return store.read().memory;
     },
-    whenImported: () => importing ?? Promise.resolve(),
     ...learning.actions,
     messageTask: (taskId, text) => {
       if (typeof text !== "string" || !text.trim()) throw new Error("Type what to tell the task.");

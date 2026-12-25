@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSession, ChatMessage } from "./model.ts";
-import { catchUpStart, handoffKind, isHandoff, lastTurnProvider } from "./handoff.mjs";
+import { catchUpStart, handoffKind, handoffSides, isHandoff, lastTurnProvider, type HandoffContext } from "./handoff.mjs";
 
 const session: AgentSession = { id: 1, worktree_id: 1, agent_name: "main", status: "Created", provider: "claude", native_session_id: "c1" };
 const user = (id: number, body = "hi"): ChatMessage => ({ id, session_id: 1, body, context: null, role: "user" });
@@ -60,4 +60,19 @@ test("a failed divider marks no switch: the last turn's provider and the catch-u
   assert.equal(lastTurnProvider(state(switched, { provider: "codex" }), 1), "codex");
   assert.equal(catchUpStart(state(switched, { provider: "codex", native_sessions: { claude: "c1" } }), 1, "claude"), 4);
   assert.equal(catchUpStart(state([user(2), reply(3), divider(4, "claude", "codex", "failed")], { native_sessions: { claude: "c1" } }), 1, "claude"), null);
+});
+
+test("a divider names each side by model when the catalog knows it, else by provider, and one provider is a restore", () => {
+  const models = [
+    { id: "claude-opus-5-5", name: "Opus 5.5" },
+    { id: "gpt-6", name: "GPT-6" },
+  ];
+  const between = (from: HandoffContext["from"], to: HandoffContext["to"]) => handoffSides({ kind: "handoff", from, to, status: "done" }, models);
+  assert.deepEqual(between({ provider: "claude", model: "claude-opus-5-5" }, { provider: "codex", model: "gpt-6" }), {
+    from: "Opus 5.5",
+    to: "GPT-6",
+    restored: false,
+  });
+  assert.deepEqual(between({ provider: "claude", model: "gone" }, { provider: "codex" }), { from: "Claude", to: "Codex", restored: false });
+  assert.deepEqual(between({ provider: "codex", model: "gpt-6" }, { provider: "codex" }), { from: "GPT-6", to: "Codex", restored: true });
 });

@@ -16,3 +16,5 @@ export function isHandoff(message: ChatMessage | undefined): message is ChatMess
 export function lastTurnProvider(state: HandoffState, sessionId: number): ModelProvider | undefined;
 export function catchUpStart(state: HandoffState, sessionId: number, provider: ModelProvider): number | null;
 export function handoffKind(state: HandoffState, sessionId: number, provider: ModelProvider): "switch" | "restore" | null;
+/** A divider's sides: each named by its model when the catalog knows it, else by its provider. */
+export function handoffSides(context: HandoffContext, models: readonly { id: string; name: string }[]): { from: string; to: string; restored: boolean };

@@ -21,8 +21,8 @@ const HEIGHT = 168;
 const ROW = HEIGHT / PHASES.length;
 const FALLBACK_WIDTH = 260;
 
-export function PhaseGraph({ plan, now: fixedNow, action }: { plan: ChatPlan; now?: number; action?: ReactNode }) {
-  const [opened] = useState(() => fixedNow ?? Date.now());
+export function PhaseGraph({ plan, action }: { plan: ChatPlan; action?: ReactNode }) {
+  const [opened] = useState(() => Date.now());
   const [cell, setCell] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(FALLBACK_WIDTH);
   useEffect(() => {

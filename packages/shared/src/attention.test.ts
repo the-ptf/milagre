@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentEvent, CoordinatorState } from "./model.ts";
-import { attentionContext, attentionNotice, attentionTitle, chatsNeedingAttention, hiddenHere, waitingFor } from "./attention.mjs";
+import { attentionContext, attentionNotice, attentionTitle, chatsNeedingAttention, hiddenHere } from "./attention.mjs";
 
 const context = { projectName: "rd-events", worktreeName: "new-events-structure", chatTitle: "Split the events table", provider: "claude" as const };
 const question = (text: string) => ({ id: text, header: "", question: text, options: [], multiSelect: false, allowOther: true, secret: false });
@@ -139,10 +139,4 @@ test("hiddenHere reads a Chat or scope key against hidden Projects and computers
   assert.equal(hiddenHere("studio|/gym#2", new Set(), new Set(["studio"])), true);
   assert.equal(hiddenHere("/gym#2", new Set(), new Set(["local"])), true);
   assert.equal(hiddenHere("/gym#2"), false);
-});
-
-test("a waiting run reads as its command, its approval title, or its first question", () => {
-  assert.equal(waitingFor({ approvals: [{ title: "Run?", command: "git log --oneline\ngit status" }], questions: [] } as never), "git log --oneline");
-  assert.equal(waitingFor({ approvals: [{ title: "Edit README.md" }], questions: [] } as never), "Edit README.md");
-  assert.equal(waitingFor({ approvals: [], questions: [{ questions: [{ question: "Which branch?" }] }] } as never), "Which branch?");
 });

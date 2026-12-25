@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, Ref } from "react";
+import type { InputHTMLAttributes } from "react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "./Icon";
 
@@ -10,14 +10,10 @@ export function Checkbox({
   checked = false,
   onCheckedChange,
   className = "",
-  tone: _tone,
-  ref,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "checked" | "onChange"> & {
   checked?: boolean | "indeterminate";
   onCheckedChange?: (checked: boolean) => void;
-  tone?: "ink" | "accent";
-  ref?: Ref<HTMLInputElement>;
 }) {
   const mixed = checked === "indeterminate";
   const state = mixed ? "indeterminate" : checked ? "checked" : "unchecked";
@@ -26,8 +22,6 @@ export function Checkbox({
       <input
         ref={(node) => {
           if (node) node.indeterminate = mixed;
-          if (typeof ref === "function") ref(node);
-          else if (ref) ref.current = node;
         }}
         type="checkbox"
         role="checkbox"
@@ -62,13 +56,11 @@ export function SettingCheckbox({
   checked,
   onChange,
   disabled = false,
-  tone = "ink",
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
-  tone?: "ink" | "accent";
 }) {
   return (
     <Checkbox
@@ -77,7 +69,6 @@ export function SettingCheckbox({
       checked={checked}
       onCheckedChange={(value) => onChange(value === true)}
       disabled={disabled}
-      tone={tone}
       className="size-6 justify-items-end"
     />
   );

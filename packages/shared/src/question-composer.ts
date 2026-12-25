@@ -60,3 +60,10 @@ export function answerPlaceholder(question: Pick<AgentQuestion, "options" | "all
 export function questionPosition(active: number, count: number): string {
   return `${active + 1} of ${count}`;
 }
+
+/** Dictated words go after the typed answer, a space between them. */
+export function withDictation(typed: string, words: string): string {
+  const said = words.trim();
+  if (!said) return typed;
+  return typed && !/\s$/.test(typed) ? `${typed} ${said}` : `${typed}${said}`;
+}

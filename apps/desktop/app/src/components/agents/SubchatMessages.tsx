@@ -7,11 +7,12 @@ import {
   type SubchatEscalationContext,
   type SubchatSuggestionContext,
   type SubchatSuggestionOutcomeContext,
+  subchatNote,
 } from "@milagre/shared/subchat-escalation";
 import { chatKey } from "@milagre/shared/agent-runs";
 import type { QuestionAnswers } from "../../model";
 import { useScope } from "../../lib/computer-bridge";
-import { pendingWaitingNote, subchatNote } from "../../lib/subchat-transcript";
+import { pendingWaitingNote } from "../../lib/subchat-transcript";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
 
