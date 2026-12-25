@@ -8,15 +8,12 @@ import {
   earlyTranscript,
   holdThinking,
   resumeAll,
-  toggleMicrophone,
   createTurnTracker,
   pcm16,
   speakReply,
   reportsBefore,
-  announceWhenQuiet,
   replyTimeout,
   callPlayback,
-  type CallMessage,
   type CallSend,
   voiceTiming,
   CONTINUATION_MS,
@@ -26,15 +23,15 @@ import {
   type CallWaiting,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
-import type { SpokenIdea } from "@milagre/shared/idea-mentions";
 import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
+import { useMute, useSpeakingUp, type CallPhase } from "@milagre/shared/use-call";
 import { speakLine } from "../../lib/call-voice";
 import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
 import { useSettings } from "../../lib/settings";
 import { callChime, thinkingChime } from "./call-chime";
 import { createSpeaker, type Speaker } from "./voice-speaker";
 
-export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
+export type { CallPhase };
 
 const REPLY_WAIT_MS = 90_000;
 const FINISHED = 0.6;
@@ -135,47 +132,6 @@ function resumeReply(current: Speaker | null, move: (phase: CallPhase) => void) 
   void current.audio.resume();
   move("speaking");
   return true;
-}
-
-/** Whether the caller muted themselves, at any point of the call, through the shared rule in `toggleMicrophone`. */
-function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void) {
-  const [muted, setMuted] = useState(false);
-  const micOff = useRef(false);
-  const toggle = useCallback(
-    (carryOn: { speaking: () => boolean; waiting: () => boolean }) => {
-      const off = toggleMicrophone({ live, micOff }, move, carryOn);
-      if (off !== null) setMuted(off);
-    },
-    [live, move],
-  );
-  const reset = useCallback(() => {
-    micOff.current = false;
-    setMuted(false);
-  }, []);
-  return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
-}
-
-/**
- * What Angelo says first in a call: each report it posts, once the call only listens and the caller isn't mid-request,
- * and an idea when `mention` is asked to bring one up.
- */
-function useSpeakingUp(
-  phase: CallPhase,
-  messages: readonly CallMessage[],
-  call: {
-    response: () => Pick<ReturnType<typeof callPlayback>, "announce" | "mention">;
-    heard: { current: Set<string> };
-    tracker: { current: { speaking: boolean } };
-    request: { current: { busy: boolean } };
-  },
-) {
-  const { response, heard, tracker, request } = call;
-  const quiet = useCallback(() => !tracker.current.speaking && !request.current.busy, [tracker, request]);
-  useEffect(() => {
-    if (phase === "off" || phase === "setup") return;
-    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
-  }, [messages, phase, response, heard, quiet]);
-  return useCallback((idea: SpokenIdea) => response().mention(messages, idea, quiet), [response, messages, quiet]);
 }
 
 /**

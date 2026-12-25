@@ -6,7 +6,6 @@ import {
   dueStops,
   holdThinking,
   resumeAll,
-  toggleMicrophone,
   micWatchdog,
   checkInterruption,
   createEchoGate,
@@ -15,8 +14,6 @@ import {
   earlyTranscript,
   speakReply,
   reportsBefore,
-  announceWhenQuiet,
-  type CallMessage,
   replyTimeout,
   callPlayback,
   type CallSend,
@@ -29,8 +26,9 @@ import {
   waveLevel,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
-import { ideaToBringUp, mentionWhenQuiet, type SpokenIdea } from "@milagre/shared/idea-mentions";
+import { ideaToBringUp } from "@milagre/shared/idea-mentions";
 import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
+import { useIdeaMention, useMute, useSpeakingUp, type CallPhase } from "@milagre/shared/use-call";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
 import { readDictationModel } from "./hosts-native";
@@ -40,7 +38,7 @@ import { useRealtimeCall } from "./orchestrator-realtime-call";
 import { askForMicrophone } from "./voice-recorder";
 import { fetchSpeechModel, getTranscriber } from "./voice-models";
 
-export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
+export type { CallPhase };
 
 /** The call's microphone: opened once per call, closed for good on hang-up, reopened when it went quiet. */
 function useCallMic(live: { current: CallPhase }, onFrame: { current: (frame: Float32Array) => void }) {
@@ -161,24 +159,6 @@ async function prepareCall(client: Client, language: Language, silero: PhoneSile
   return { model, silero: detector };
 }
 
-/** Whether the caller muted themselves, at any point of the call, through the shared rule in `toggleMicrophone`. */
-function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void) {
-  const [muted, setMuted] = useState(false);
-  const micOff = useRef(false);
-  const toggle = useCallback(
-    (carryOn: { speaking: () => boolean; waiting: () => boolean }) => {
-      const off = toggleMicrophone({ live, micOff }, move, carryOn);
-      if (off !== null) setMuted(off);
-    },
-    [live, move],
-  );
-  const reset = useCallback(() => {
-    micOff.current = false;
-    setMuted(false);
-  }, []);
-  return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
-}
-
 /** The check whether a voice over the reply was a real interruption ends, and the reply is back at full volume. */
 function endConfirm(confirming: { current: unknown }, speaker: PhoneSpeaker | null) {
   if (!confirming.current) return false;
@@ -192,29 +172,6 @@ function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => v
   current.resume();
   move("speaking");
   return true;
-}
-
-/**
- * What Angelo says first in a call: each report it posts, once the call only listens and the caller isn't mid-request,
- * and an idea when `mention` is asked to bring one up.
- */
-function useSpeakingUp(
-  phase: CallPhase,
-  messages: readonly CallMessage[],
-  call: {
-    response: () => Pick<ReturnType<typeof callPlayback>, "announce" | "mention">;
-    heard: { current: Set<string> };
-    tracker: { current: { speaking: boolean } };
-    request: { current: { busy: boolean } };
-  },
-) {
-  const { response, heard, tracker, request } = call;
-  const quiet = useCallback(() => !tracker.current.speaking && !request.current.busy, [tracker, request]);
-  useEffect(() => {
-    if (phase === "off" || phase === "setup") return;
-    return announceWhenQuiet(() => response().announce(messages, heard.current, quiet));
-  }, [messages, phase, response, heard, quiet]);
-  return useCallback((idea: SpokenIdea) => response().mention(messages, idea, quiet), [response, messages, quiet]);
 }
 
 /**
@@ -493,21 +450,6 @@ export function useOrchestratorCall(
   const setup = useCallUpkeep(phase, client, microphone, fail, end);
 
   return { phase, muted: mute.muted, callId, error, level, setup, start, end, toggleMute, interrupt, mention };
-}
-
-/** Brings `idea` up once the call is quiet, and no more than one idea in a call. */
-function useIdeaMention({ phase, callId, mention }: Pick<ReturnType<typeof useOrchestratorCall>, "phase" | "callId" | "mention">, idea: SpokenIdea | null) {
-  const mentionedIn = useRef<string | null>(null);
-  const ideaId = idea?.id;
-  const line = idea?.line;
-  useEffect(() => {
-    if (phase !== "listening" || !callId || !line || !ideaId || mentionedIn.current === callId) return;
-    return mentionWhenQuiet(() => {
-      const outcome = mention({ id: ideaId, line });
-      if (outcome === "said") mentionedIn.current = callId;
-      return outcome;
-    });
-  }, [phase, callId, ideaId, line, mention]);
 }
 
 /**
