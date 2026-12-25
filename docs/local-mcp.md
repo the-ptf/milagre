@@ -74,7 +74,7 @@ The Designs entry point can also pass that same Designs-only input to `bridge.lo
 
 The shared types are in `packages/shared/src/local-mcp.ts`. Grant keys are `projects`, `worktrees`, `chats`, `designs` and `connectors`; an omitted group gives no access. Management scopes contain `projectPaths` (`"*"` or `string[]`) and capabilities (`projects: read/create`, `worktrees: read/create`, `chats: read/create/start`). Designs scopes contain `chatId`, `designIds` and `read/write`. Connectors scopes contain `ids` (`"*"` or Connector ids) and `use`. Tool arguments cannot modify permissions without user approval in the calling Chat.
 
-## Tool registration and branch composition
+## Tool registration
 
 `createLocalMcpRegistry({connection})` exports `registerToolGroup(group)` and `toolsFor(connectionId)`. A group is:
 
@@ -90,9 +90,7 @@ Definitions keep `{name, description, input, readOnly, run}` and require `capabi
 
 The `connectors` group is `connectorToolGroup` in `packages/core/src/connectors/tools.cjs`, built by `createConnectorsWiring` and registered through `integrations.connectorToolGroup`; agent connections never carry a `connectors` grant, since a Chat already gets its Account's Connectors in `milagre`.
 
-The Designs branch owns `packages/core/src/design-mcp-tools.cjs` and its `createDesignToolGroup({artifacts})` export. This branch intentionally does not duplicate that file, schemas, store, editor or publishing tools. `runtime.cjs` registers that export when present. Until the two branches are composed, design-only connection creation and isolation work, with zero design tools available.
-
-Compose both diffs into an integration checkout. In `runtime.cjs`, retain the Designs branch's artifact initialization/settings/events and this branch's Local MCP initialization. Keep the adapter registered once; `extraTools` uses its registry definitions when the adapter exists, falling back to the original artifacts only on the pre-Designs checkout. Run both `design-mcp-tools.test.cjs` and the local MCP/runtime tests after composition. The composed adapter carries `assertActive` into the asynchronous design store queue and checks again immediately before committing version metadata or resolved comments. The registry post-check also withholds responses after access changes. A composed regression holds the queue, edits or revokes the grant, releases the queue and verifies no mutation occurred for `design_show`, `design_apply` or `artifact_resolve_comment`. The runtime regression exercises design creation, listing, reading and editing through the authenticated HTTP endpoint, including Designs OFF/ON.
+The `designs` group is `createDesignToolGroup({artifacts})` in `packages/core/src/design-mcp-tools.cjs`. It carries `assertActive` into the asynchronous design store queue and checks again immediately before committing version metadata or resolved comments, so a grant edited or revoked while the queue waits changes nothing.
 
 ## Operations and recovery
 

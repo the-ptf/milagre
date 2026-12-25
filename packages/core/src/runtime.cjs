@@ -11,7 +11,7 @@ const { ChatTitles, createChatTitleModels, generateChatTitle, generateRunTitle }
 const { createGit } = require("./git/client.cjs");
 const fs = require("node:fs/promises");
 const { acquireOwnership } = require("./ownership.cjs");
-const { mkdirSync, realpathSync, existsSync } = require("node:fs");
+const { mkdirSync, realpathSync } = require("node:fs");
 const path = require("node:path");
 const { migrateImages } = require("./project-content.cjs");
 const { ensureProjectIgnore } = require("./project-ignore.cjs");
@@ -161,7 +161,7 @@ function createRuntime(options) {
   const commands = require("./command-dispatcher.cjs").createRuntimeCommands();
   const handlers = commands;
   const { simulatorToolDefinitions } = require("./chat-simulators.cjs");
-  const { artifactToolDefinitions, htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
+  const { htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
   const { pageCommentToolDefinitions } = require("./chat-page-comments.cjs");
   const existingChat = require("./runtime/existing-chat.cjs").createExistingChat(() => scopeStates);
   const toolServices = createToolServices({
@@ -1171,9 +1171,6 @@ function createRuntime(options) {
         },
         require("./chat-browser-tools.cjs").chatUploads(chatId, worktreePaths, agents),
       ),
-      ...(existsSync(path.join(__dirname, "design-mcp-tools.cjs"))
-        ? []
-        : artifactToolDefinitions(chatId, artifacts).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name))),
       ...designToolDefinitions(chatId),
       ...localMcp.agentTools(chatId).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name)),
       ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, { roots: () => worktreePaths(chatId) }),
