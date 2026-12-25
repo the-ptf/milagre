@@ -206,16 +206,6 @@ export function deeperSubchats(sessions: Record<string, { id: number; parent?: n
   return deeper.sort((a, b) => Number(a.slice(a.lastIndexOf("#") + 1)) - Number(b.slice(b.lastIndexOf("#") + 1)));
 }
 
-export const KIND_TONE: Record<SubchatKind, "orange" | "red" | "accent" | "purple" | "green" | "ink3"> = {
-  "needs-you": "orange",
-  failed: "red",
-  working: "accent",
-  holding: "purple",
-  queued: "ink3",
-  stopped: "ink3",
-  done: "green",
-};
-
 const RECOMMENDED = /\s*\((recommended)\)\s*$/i;
 
 export function isRecommended(label: string): boolean {

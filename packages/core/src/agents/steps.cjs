@@ -4,7 +4,7 @@ const { capText, claudeEditDiff, codexChangesDiff, compact, unwrapShell } = requ
 //   title   what it did, past tense, with code between backticks: "Ran `npm test`", "Edited `App.tsx`"
 //   detail  a command and its output ("$ npm test\n…"), a unified diff, or the tool's result text.
 
-const { MAX_OUTPUT, capOutput } = require("@milagre/shared/agent-runs");
+const { capOutput } = require("@milagre/shared/agent-runs");
 const { toolMetadata } = require("@milagre/shared/tool-activity");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 const { bundledSkillRead } = require("../bundled-skills.cjs");
@@ -328,7 +328,6 @@ function codexStepResult(item) {
 }
 
 module.exports = {
-  MAX_OUTPUT,
   capOutput,
   closeThinking,
   code,

@@ -2,12 +2,11 @@ import type { AgentModels, ModelProvider, Subagent } from "./model.ts";
 import { providerCapabilities } from "./provider-capabilities.mjs";
 import { PROVIDERS, providerName } from "./providers.mjs";
 import { subagentIdentity, subagentModel, subagentState } from "./subagent-identity.ts";
-import { SUBCHAT_KINDS, SUBCHAT_LABELS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
+import { SUBCHAT_KINDS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
 
 /** One state word for every agent the Agents pill lists, Subchats and subagents alike, loudest first. */
 export type AgentKind = SubchatKind;
 export const AGENT_KINDS = SUBCHAT_KINDS;
-export const AGENT_LABELS = SUBCHAT_LABELS;
 
 export type AgentEntry =
   | { type: "subchat"; key: string; kind: AgentKind; subchat: SubchatState }

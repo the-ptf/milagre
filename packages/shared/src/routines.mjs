@@ -469,8 +469,6 @@ const lastSegment = (path) => String(path).split(/[\\/]/).findLast(Boolean) ?? S
 
 export const ORCHESTRATOR_WHERE = "New Angelo task";
 
-export const isOrchestratorRoutine = (routine) => routine?.target?.kind === "orchestrator";
-
 export function routineWhereText(target, chatTitle) {
   if (target.kind === "chat") return `In ${chatTitle?.(target.chatId) || "a Chat"}`;
   if (target.kind === "orchestrator") return ORCHESTRATOR_WHERE;
