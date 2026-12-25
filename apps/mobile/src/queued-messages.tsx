@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from "react-native";
 import { Cancel01Icon } from "./icon-data";
 import type { QueuedMessage } from "@milagre/shared/model";
-import { queueStatus } from "@milagre/shared/queued-messages";
+import { attachmentNote, queueStatus } from "@milagre/shared/queued-messages";
 import { hitSlopFor, lineHeight, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { IconButton, pressStyle, tap, useStyles } from "./ui";
@@ -70,10 +70,4 @@ export function QueuedMessages({
       )}
     </View>
   );
-}
-
-function attachmentNote(item: QueuedMessage) {
-  const images = item.images?.length ?? 0;
-  const files = item.files?.length ?? 0;
-  return [images ? `${images} image${images === 1 ? "" : "s"}` : "", files ? `${files} file${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
 }

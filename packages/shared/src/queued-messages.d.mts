@@ -1,3 +1,5 @@
+import type { QueuedMessage } from "./model.ts";
+
 /** The line above a chat's queued messages: when they go. */
 export function queueStatus(options: { count: number; held: boolean; running: boolean }): string;
 export type MessageDelivery = "queue" | "now";
@@ -13,3 +15,5 @@ export function followUpSend(
   followUps: FollowUps | undefined,
   options: { steers?: boolean; compacting?: boolean; provider: string | undefined },
 ): { delivery: MessageDelivery | undefined; queuesFollowUp: boolean };
+/** "1 image, 2 files" beside a queued message, or nothing. */
+export function attachmentNote(item: Pick<QueuedMessage, "images" | "files">): string;

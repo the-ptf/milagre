@@ -36,3 +36,9 @@ export function followUpSend(followUps, { steers = false, compacting = false, pr
   const delivery = followUpDelivery(followUps, steers);
   return { delivery, queuesFollowUp: delivery === "queue" || compacting || !providerCapabilities(provider).steer };
 }
+
+export function attachmentNote(item) {
+  const images = item.images?.length ?? 0;
+  const files = item.files?.length ?? 0;
+  return [images ? `${images} image${images === 1 ? "" : "s"}` : "", files ? `${files} file${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+}
