@@ -57,13 +57,10 @@ function getMessagePreview(message: HTMLElement, assistantResponse?: HTMLElement
 
 export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   followOutput?: boolean;
-  followThreshold?: number;
   smooth?: boolean;
   onFollowChange?: (following: boolean) => void;
-  label?: string;
   busy?: boolean;
   navigation?: "rail" | "none";
-  navigationLabel?: string;
   viewportClassName?: string;
   contentClassName?: string;
   autoScrollKey?: string | number;
@@ -72,6 +69,7 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 }
 
 const END_SLACK = 16;
+const FOLLOW_THRESHOLD = 56;
 
 function useAtEndReport(onAtEndChange: ((atEnd: boolean) => void) | undefined) {
   const last = useRef<boolean | null>(null);
@@ -109,13 +107,10 @@ function scrollsInside(target: EventTarget | null, viewport: HTMLElement, direct
 
 export function MessageScroller({
   followOutput = true,
-  followThreshold = 56,
   smooth = true,
   onFollowChange,
-  label = "Conversation",
   busy,
   navigation = "rail",
-  navigationLabel = "Message navigation",
   viewportClassName = "",
   contentClassName = "",
   className = "",
@@ -171,13 +166,13 @@ export function MessageScroller({
       return;
     }
 
-    if (viewport.scrollTop <= followThreshold) {
+    if (viewport.scrollTop <= FOLLOW_THRESHOLD) {
       setActiveRailId((current) => (current === first[0] ? current : first[0]));
       return;
     }
 
     const distanceFromEnd = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    if (distanceFromEnd <= followThreshold) {
+    if (distanceFromEnd <= FOLLOW_THRESHOLD) {
       const lastId = targets.at(-1)?.[0] ?? "";
       setActiveRailId((current) => (current === lastId ? current : lastId));
       return;
@@ -209,7 +204,7 @@ export function MessageScroller({
     const nearestId = target[0];
 
     setActiveRailId((current) => (current === nearestId ? current : nearestId));
-  }, [followThreshold, navigation]);
+  }, [navigation]);
 
   const syncRailItems = useCallback(() => {
     if (navigation !== "rail") return;
@@ -320,9 +315,9 @@ export function MessageScroller({
       return;
     }
     const distance = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    setShowJumpToBottom(distance > followThreshold);
+    setShowJumpToBottom(distance > FOLLOW_THRESHOLD);
     reportAtEnd(distance <= END_SLACK);
-  }, [followThreshold, reportAtEnd]);
+  }, [reportAtEnd]);
 
   const handleScroll = useCallback(() => {
     const viewport = viewportRef.current;
@@ -341,8 +336,8 @@ export function MessageScroller({
       if (inputDirectionRef.current > 0 && viewport.scrollTop > previousTop && distance <= 1) setFollowing(true);
       return;
     }
-    setFollowing(distance <= followThreshold);
-  }, [followThreshold, scheduleActiveRailItem, setFollowing, updateJumpToBottom]);
+    setFollowing(distance <= FOLLOW_THRESHOLD);
+  }, [scheduleActiveRailItem, setFollowing, updateJumpToBottom]);
 
   const manualScroll = useCallback(
     (direction: number, target: EventTarget | null) => {
@@ -538,7 +533,7 @@ export function MessageScroller({
   const viewport = (
     <section
       ref={viewportRef}
-      aria-label={label}
+      aria-label="Conversation"
       onScroll={handleScroll}
       onWheel={(event) => {
         if (!event.defaultPrevented && !event.ctrlKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) manualScroll(event.deltaY, event.target);
@@ -587,15 +582,8 @@ export function MessageScroller({
       {navigation === "rail" ? (
         <PreviewRail
           items={railOverflowing ? railItems : []}
-          label={navigationLabel}
           activeId={activeRailId}
           onItemSelect={scrollToRailItem}
-          previewSide="after"
-          highlightActive
-          itemSize={14}
-          className="h-full min-h-0 overflow-hidden"
-          previewContainerClassName="right-3 left-16"
-          previewClassName="mr-1 w-64 max-w-full"
           // The ticks stay out of the gutter at rest and come in while the pointer is over the transcript (or a tick has focus).
           railClassName={`transition-opacity duration-base ${railOverflowing ? "pointer-events-auto opacity-0 group-hover/scroller:opacity-100 focus-within:opacity-100" : "pointer-events-none opacity-0"}`}
         >

@@ -1,33 +1,25 @@
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useCallback, useMemo, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useMemo, useId, useLayoutEffect, useRef, useState } from "react";
 import { DURATION, EASE_OUT, SPRING_LAYOUT, scaled, scaledSpring, useMotionScale } from "../../lib/ease";
 
 export interface PreviewRailItem {
   id: string;
   label: string;
-  ariaLabel?: string;
-  description?: ReactNode;
+  ariaLabel: string;
+  description?: string;
 }
 
 interface PreviewRailProps {
   items: PreviewRailItem[];
-  label?: string;
-  activeId?: string;
-  onActiveChange?: (id: string) => void;
-  onItemSelect?: (item: PreviewRailItem) => void;
-  renderPreview?: (item: PreviewRailItem) => ReactNode;
-  showPreview?: boolean;
-  previewSide?: "before" | "after";
-  highlightActive?: boolean;
-  itemSize?: number;
-  children?: ReactNode;
-  className?: string;
-  railClassName?: string;
-  previewContainerClassName?: string;
-  previewClassName?: string;
+  activeId: string;
+  onItemSelect: (item: PreviewRailItem) => void;
+  children: ReactNode;
+  railClassName: string;
 }
 
-function DefaultPreview({ item }: { item: PreviewRailItem }) {
+const ITEM_SIZE = 14;
+
+function Preview({ item }: { item: PreviewRailItem }) {
   return (
     <div data-slot="preview-rail-card" className="rounded-card bg-surface p-3 shadow-raised">
       <p data-slot="preview-rail-title" className="text-13 font-medium text-ink">
@@ -42,27 +34,10 @@ function DefaultPreview({ item }: { item: PreviewRailItem }) {
   );
 }
 
-export function PreviewRail({
-  items,
-  label = "Section navigation",
-  activeId,
-  onActiveChange,
-  onItemSelect,
-  renderPreview,
-  showPreview = true,
-  previewSide = "after",
-  highlightActive = false,
-  itemSize = 24,
-  children,
-  className = "",
-  railClassName = "",
-  previewContainerClassName = "",
-  previewClassName = "",
-}: PreviewRailProps) {
+export function PreviewRail({ items, activeId, onItemSelect, children, railClassName }: PreviewRailProps) {
   const uid = useId();
   const speed = useMotionScale();
   const reduce = speed === 0;
-  const [internalActiveId, setInternalActiveId] = useState(items[0]?.id ?? "");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -70,11 +45,10 @@ export function PreviewRail({
   const previewRowRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewBounds, setPreviewBounds] = useState<{ offset: number; maxHeight?: number }>({ offset: 0 });
-  const selectedId = activeId ?? internalActiveId;
   const displayedId = hoveredId ?? pinnedId ?? focusedId ?? "";
-  const highlightedId = displayedId || (highlightActive ? selectedId : "");
+  const highlightedId = displayedId || activeId;
   const displayedIndex = items.findIndex((item) => item.id === highlightedId);
-  const rowTemplate = items.length ? `repeat(${items.length}, minmax(0, ${itemSize}px))` : undefined;
+  const rowTemplate = items.length ? `repeat(${items.length}, minmax(0, ${ITEM_SIZE}px))` : undefined;
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -98,28 +72,19 @@ export function PreviewRail({
     observer.observe(root);
     observer.observe(preview);
     return () => observer.disconnect();
-  }, [displayedId, items, itemSize, showPreview]);
-
-  const selectItem = useCallback(
-    (item: PreviewRailItem) => {
-      if (activeId === undefined) setInternalActiveId(item.id);
-      onActiveChange?.(item.id);
-      onItemSelect?.(item);
-    },
-    [activeId, onActiveChange, onItemSelect],
-  );
+  }, [displayedId, items]);
 
   const navigation = useMemo(
     () => (
       <>
         <nav
-          aria-label={label}
+          aria-label="Message navigation"
           onPointerLeave={() => setHoveredId(null)}
           style={{ gridTemplateRows: rowTemplate, bottom: "var(--composer-dock, 0px)" }}
           className={`absolute inset-y-0 left-0 z-10 grid w-6 content-center ${railClassName}`}
         >
           {items.map((item, index) => {
-            const selected = item.id === selectedId;
+            const selected = item.id === activeId;
             const highlighted = item.id === highlightedId;
             const distance = displayedIndex < 0 ? Number.POSITIVE_INFINITY : Math.abs(index - displayedIndex);
             const scale = highlighted ? 1 : distance === 1 ? 0.68 : distance === 2 ? 0.44 : 0.25;
@@ -129,7 +94,7 @@ export function PreviewRail({
                 key={item.id}
                 data-slot="preview-rail-item"
                 type="button"
-                aria-label={item.ariaLabel ?? item.label}
+                aria-label={item.ariaLabel}
                 aria-current={selected ? "location" : undefined}
                 onPointerEnter={(event) => {
                   if (event.pointerType === "mouse") setHoveredId(item.id);
@@ -143,7 +108,7 @@ export function PreviewRail({
                 onBlur={(event) => {
                   if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) setFocusedId(null);
                 }}
-                onClick={() => selectItem(item)}
+                onClick={() => onItemSelect(item)}
                 style={{ height: "100%" }}
                 className="relative flex size-6 items-center justify-start text-ink-3 outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
@@ -159,11 +124,11 @@ export function PreviewRail({
           })}
         </nav>
 
-        {showPreview && displayedId ? (
+        {displayedId ? (
           <div
             aria-hidden="true"
             style={{ gridTemplateRows: rowTemplate, bottom: "var(--composer-dock, 0px)" }}
-            className={`pointer-events-none absolute inset-y-0 right-16 left-4 z-50 grid content-center ${previewSide === "after" ? "right-4 left-16" : ""} ${previewContainerClassName}`}
+            className="pointer-events-none absolute inset-y-0 right-16 left-16 z-50 grid content-center"
           >
             {items.map((item) => (
               <div key={item.id} ref={item.id === displayedId ? previewRowRef : undefined} className="relative flex min-h-0 items-center">
@@ -171,7 +136,7 @@ export function PreviewRail({
                   <div
                     ref={previewRef}
                     style={{ transform: `translateY(${previewBounds.offset}px)`, maxHeight: previewBounds.maxHeight }}
-                    className={`w-full max-w-sm overflow-hidden ${previewSide === "before" ? "ml-auto" : ""} ${previewClassName}`}
+                    className="mr-1 w-full max-w-sm overflow-hidden"
                   >
                     <motion.div layoutId={`preview-rail-card-${uid}`} transition={scaledSpring(SPRING_LAYOUT, speed)}>
                       <AnimatePresence mode="wait" initial={false}>
@@ -186,7 +151,7 @@ export function PreviewRail({
                           }
                           transition={{ duration: scaled(DURATION.base, speed), ease: EASE_OUT }}
                         >
-                          {renderPreview ? renderPreview(item) : <DefaultPreview item={item} />}
+                          <Preview item={item} />
                         </motion.div>
                       </AnimatePresence>
                     </motion.div>
@@ -198,30 +163,11 @@ export function PreviewRail({
         ) : null}
       </>
     ),
-    [
-      items,
-      label,
-      selectedId,
-      highlightedId,
-      displayedIndex,
-      railClassName,
-      rowTemplate,
-      reduce,
-      speed,
-      selectItem,
-      showPreview,
-      previewSide,
-      previewContainerClassName,
-      displayedId,
-      previewBounds,
-      previewClassName,
-      uid,
-      renderPreview,
-    ],
+    [items, activeId, highlightedId, displayedIndex, railClassName, rowTemplate, reduce, speed, onItemSelect, displayedId, previewBounds, uid],
   );
 
   return (
-    <motion.div ref={rootRef} layoutRoot className={`isolate relative flex w-full ${className}`}>
+    <motion.div ref={rootRef} layoutRoot className="isolate relative flex h-full min-h-0 w-full overflow-hidden">
       {navigation}
 
       <div className="min-h-0 min-w-0 flex-1">{children}</div>
