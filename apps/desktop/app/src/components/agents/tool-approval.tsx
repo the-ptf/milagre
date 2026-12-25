@@ -23,7 +23,6 @@ export interface ToolApprovalParameter {
 export interface ToolApprovalCodeProps {
   code: string;
   language?: ToolApprovalCodeLanguage;
-  className?: string;
   plain?: boolean;
 }
 
@@ -34,16 +33,13 @@ export interface ToolApprovalProps {
   description?: ReactNode;
   parameters?: ToolApprovalParameter[];
   status?: ToolApprovalStatus;
-  open?: boolean;
   defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
   onApprove?: () => void;
   onAlwaysAllow?: () => void;
   alwaysAllowLabel?: ReactNode;
   approveLabel?: ReactNode;
   denyLabel?: ReactNode;
   onDeny?: () => void;
-  className?: string;
 }
 
 const NO_PARAMETERS: ToolApprovalParameter[] = [];
@@ -75,15 +71,15 @@ function StatusIcon({ status }: { status: ToolApprovalStatus }) {
   return <Icon icon={SecurityCheckIcon} size={14} />;
 }
 
-export function ToolApprovalCode({ code, language = "bash", className = "", plain = false }: ToolApprovalCodeProps) {
+export function ToolApprovalCode({ code, language = "bash", plain = false }: ToolApprovalCodeProps) {
   if (plain)
     return (
-      <pre className={`min-w-0 whitespace-pre-wrap break-words text-12 leading-5 text-ink-2 ${className}`}>
+      <pre className="min-w-0 whitespace-pre-wrap break-words text-12 leading-5 text-ink-2">
         <code>{code}</code>
       </pre>
     );
   return (
-    <div data-language={language} className={`min-w-0 overflow-hidden rounded-control border border-line bg-inset ${className}`}>
+    <div data-language={language} className="min-w-0 overflow-hidden rounded-control border border-line bg-inset">
       <pre className="max-h-44 overflow-auto px-3 py-2 text-12 leading-5 text-ink-2">
         <code className="whitespace-pre-wrap break-words">{code}</code>
       </pre>
@@ -114,35 +110,23 @@ export function ToolApproval({
   description,
   parameters = NO_PARAMETERS,
   status = "pending",
-  open,
   defaultOpen = false,
-  onOpenChange,
   onApprove,
   onAlwaysAllow,
   alwaysAllowLabel = "Always allow",
   approveLabel = "Allow once",
   denyLabel = "Deny",
   onDeny,
-  className = "",
 }: ToolApprovalProps) {
   const reduce = useReducedMotion();
   const inline = variant === "inline";
-  const [internalOpen, setInternalOpen] = useState(defaultOpen);
-  const detailsOpen = open ?? internalOpen;
+  const [detailsOpen, setDetailsOpen] = useState(defaultOpen);
   const isPending = status === "pending";
   const isBusy = status === "approving" || status === "running";
 
   useEffect(() => {
-    if (!isPending && detailsOpen) {
-      setInternalOpen(false);
-      onOpenChange?.(false);
-    }
-  }, [detailsOpen, isPending, onOpenChange]);
-
-  function setDetailsOpen(next: boolean) {
-    if (open === undefined) setInternalOpen(next);
-    onOpenChange?.(next);
-  }
+    if (!isPending && detailsOpen) setDetailsOpen(false);
+  }, [detailsOpen, isPending]);
 
   return (
     <motion.section
@@ -153,7 +137,7 @@ export function ToolApproval({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reduce ? undefined : { opacity: 0, y: 6, scale: 0.985 }}
       transition={reduce ? { duration: 0 } : SPRING_SWAP}
-      className={`${inline ? "flex w-full flex-col gap-4" : "flex max-h-[min(72vh,620px)] w-full flex-col overflow-hidden rounded-card bg-surface shadow-card"} ${className}`}
+      className={inline ? "flex w-full flex-col gap-4" : "flex max-h-[min(72vh,620px)] w-full flex-col overflow-hidden rounded-card bg-surface shadow-card"}
     >
       <div className={`flex items-start gap-3 ${inline ? "" : "p-4"}`}>
         <div className="min-w-0 flex-1">

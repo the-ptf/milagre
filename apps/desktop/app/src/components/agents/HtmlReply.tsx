@@ -66,14 +66,12 @@ function HtmlFrame({
   initialTheme,
   host,
   onHeight,
-  onEscape,
 }: {
   html: string;
   title: string;
   initialTheme: HtmlRenderTheme;
   host: RefObject<HTMLElement | null>;
   onHeight?: (height: number) => void;
-  onEscape?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const source = useMemo(() => htmlRenderShell(html, initialTheme), [html, initialTheme]);
@@ -127,7 +125,6 @@ function HtmlFrame({
         setLaidOut((current) => (current?.identity === identity && current?.attempt === attempt ? current : { identity, attempt }));
         onHeight?.(message.height);
       }
-      if (message?.type === "escape") onEscape?.();
       if (message?.type === "link") window.open(message.url, "_blank", "noopener,noreferrer");
     };
     window.addEventListener(THEME_EVENT, changed);
@@ -136,7 +133,7 @@ function HtmlFrame({
       window.removeEventListener(THEME_EVENT, changed);
       window.removeEventListener("message", receive);
     };
-  }, [host, onHeight, onEscape, identity, attempt]);
+  }, [host, onHeight, identity, attempt]);
   if (error)
     return (
       <div role="status" className="text-ink-3">

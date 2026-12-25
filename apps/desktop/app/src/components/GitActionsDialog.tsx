@@ -49,7 +49,6 @@ function GeneratedField({
   multiline,
   rows = 3,
   placeholder,
-  mono,
 }: {
   label: string;
   value: string;
@@ -59,7 +58,6 @@ function GeneratedField({
   multiline?: boolean;
   rows?: number;
   placeholder: string;
-  mono?: boolean;
 }) {
   const spinner = generating && !value;
   const props = {
@@ -74,7 +72,7 @@ function GeneratedField({
   return (
     <div className="relative">
       {multiline ? (
-        <textarea {...props} rows={rows} className={`${FIELD_AREA} resize-y outline-none ${mono ? "font-mono text-12" : ""}`} />
+        <textarea {...props} rows={rows} className={`${FIELD_AREA} resize-y outline-none`} />
       ) : (
         <input {...props} className={`${FIELD} outline-none`} />
       )}

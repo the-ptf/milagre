@@ -227,12 +227,6 @@
       }
     },
     {
-      "files": ["apps/desktop/app/src/components/agents/tool-approval.tsx"],
-      "rules": {
-        "complexity": ["error", 42]
-      }
-    },
-    {
       "files": ["apps/desktop/app/src/components/CanvasView.tsx"],
       "rules": {
         "max-lines-per-function": [

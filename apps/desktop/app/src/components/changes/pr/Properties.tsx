@@ -21,11 +21,11 @@ function initials(login: string) {
   return (words.length > 1 ? `${words[0]![0]}${words[1]![0]}` : login.slice(0, 1)).toUpperCase();
 }
 
-export function Avatar({ login, size = 20, className = "", team = false }: { login: string; size?: number; className?: string; team?: boolean }) {
+export function Avatar({ login, size = 20, team = false }: { login: string; size?: number; team?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (team)
     return (
-      <span style={{ width: size, height: size }} className={`flex shrink-0 items-center justify-center rounded-full bg-field text-ink-2 ${className}`}>
+      <span style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-field text-ink-2">
         {icon(UserGroupIcon, size >= 20 ? 14 : 12)}
       </span>
     );
@@ -34,7 +34,7 @@ export function Avatar({ login, size = 20, className = "", team = false }: { log
       <span
         aria-hidden
         style={{ width: size, height: size }}
-        className={`flex shrink-0 items-center justify-center rounded-full bg-hover-2 text-10 leading-none font-semibold text-ink-2 ${className}`}
+        className="flex shrink-0 items-center justify-center rounded-full bg-hover-2 text-10 leading-none font-semibold text-ink-2"
       >
         {initials(login)}
       </span>
@@ -47,7 +47,7 @@ export function Avatar({ login, size = 20, className = "", team = false }: { log
       height={size}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`shrink-0 rounded-full bg-field ${className}`}
+      className="shrink-0 rounded-full bg-field"
     />
   );
 }
@@ -67,18 +67,17 @@ function useLazyList<T>(load: (() => Promise<T[]>) | undefined) {
 
 const matches = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase().trim());
 
-/** A row of the PR Summary's properties: a 14px glyph (or any `mark` that size), the label, the value, an action. */
+/** A row of the PR Summary's properties: a 14px glyph, the label, the value, an action. */
 function Property({
   glyph,
-  mark,
   label,
   action,
   children,
   ...rest
-}: { glyph?: IconSvgElement; mark?: ReactNode; label: string; action?: ReactNode; children: ReactNode } & Record<`data-${string}`, string>) {
+}: { glyph: IconSvgElement; label: string; action?: ReactNode; children: ReactNode } & Record<`data-${string}`, string>) {
   return (
     <div {...rest} className="flex min-h-8 items-start gap-2">
-      <span className="flex h-8 shrink-0 items-center text-ink-3">{mark ?? (glyph && icon(glyph, 14))}</span>
+      <span className="flex h-8 shrink-0 items-center text-ink-3">{icon(glyph, 14)}</span>
       <span className="flex h-8 w-19 shrink-0 items-center text-12 text-ink-2">{label}</span>
       <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5 py-1">{children}</div>
       {action && <span className="flex h-8 shrink-0 items-center">{action}</span>}

@@ -27,14 +27,12 @@ export function CommentCard({
   label,
   comments,
   onClose,
-  compact = false,
 }: {
   pin: Pick<DesignPin, "key" | "text" | "images" | "resolved" | "replies" | "createdAt"> & CommentCapture;
   sent: boolean;
   label: string;
   comments: CardControls;
   onClose: () => void;
-  compact?: boolean;
 }) {
   const [reply, setReply] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -61,10 +59,10 @@ export function CommentCard({
           {pin.captureError}
         </p>
       )}
-      {sent && !compact && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
+      {sent && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
       {sent &&
         (editing === null ? (
-          <p className={`px-1 text-13 leading-5 whitespace-pre-wrap ${compact ? "line-clamp-3" : ""}`}>{pin.text}</p>
+          <p className="px-1 text-13 leading-5 whitespace-pre-wrap">{pin.text}</p>
         ) : (
           <textarea
             autoFocus
@@ -86,10 +84,7 @@ export function CommentCard({
             className="field-sizing-content max-h-[8lh] min-h-[2lh] w-full resize-none rounded-control bg-surface px-1.5 py-1 text-13 leading-5 shadow-btn outline-none"
           />
         ))}
-      {sent && compact && !!pin.replies?.length && (
-        <span className="px-1 text-11 text-ink-3">{pin.replies.length === 1 ? "1 reply" : `${pin.replies.length} replies`}</span>
-      )}
-      {sent && !compact && !!pin.replies?.length && (
+      {sent && !!pin.replies?.length && (
         <div data-slot="artifact-comment-replies" className="flex flex-col gap-2 px-1">
           {pin.replies.map((item) => (
             <div key={`${item.from}-${item.at}-${item.text.length}`} data-from={item.from} className="flex gap-2 text-13 leading-5 text-ink-2">
@@ -108,7 +103,7 @@ export function CommentCard({
       {canReply && (
         <div data-slot="artifact-comment-reply" className={`flex items-end gap-2 pl-1 ${sent ? "border-t border-line pt-2" : ""}`}>
           <textarea
-            autoFocus={!sent && !compact}
+            autoFocus={!sent}
             rows={1}
             aria-label={sent ? `Reply to ${label}` : label}
             value={value}
