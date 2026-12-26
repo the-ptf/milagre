@@ -499,7 +499,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
           className={`absolute bottom-0 w-[400px] data-[app-only=true]:w-[360px] max-w-[calc(100vw-2rem)] flex max-h-[70vh] flex-col p-5 ${open ? "visible" : HIDDEN_FACE}`}
         >
           <NoticeHeader {...{ single, title, mode, acting, dismiss }} collapse={() => close(true)} />
-          <ScrollArea>
+          <ScrollArea className="-mx-2 px-2">
             {mode === "app" && state && (
               <AppUpdateBody
                 state={state}
