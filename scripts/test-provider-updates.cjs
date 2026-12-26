@@ -96,6 +96,11 @@ async function browserChecks() {
     );
     const restart = "[...document.querySelectorAll('button')].find(b => b.textContent === 'Restart')";
     await wait(`!!${restart}`);
+    assert.equal(
+      await run("(s => s.scrollWidth - s.clientWidth)(document.querySelector('[data-face=card] .scroll-fade'))"),
+      0,
+      "The updates list must not scroll sideways",
+    );
     assert.equal(await run(`${restart}.disabled`), true, "Milagre restarts after the CLIs still to update");
     await click("Update all");
     await run("window.finish()");
