@@ -7,6 +7,7 @@ import {
   frame,
   unframe,
   MAX_PHONES,
+  MAX_UNANSWERED,
   MAX_PENDING_HOSTS,
   PENDING_PER_ADDRESS,
   PROOF_MS,
@@ -30,6 +31,14 @@ const id = hostIdOf(keys.publicKey);
 const randomNonce = () => new Uint8Array(32).fill(7);
 let addresses = 0;
 const anotherAddress = () => `192.0.2.${++addresses}`;
+let networks = 0;
+const anotherNetwork = () => `10.${++networks >> 8}.${networks & 255}.1`;
+function answeredPhone(room, host, address = anotherAddress()) {
+  const phone = fakeSocket();
+  const conn = room.phoneOpened(phone, address);
+  room.hostMessage(host, frame(2, conn, new Uint8Array([2])));
+  return phone;
+}
 
 const gone = (code, reason) => JSON.stringify({ t: "gone", code, reason });
 function assertParked(socket, code, reason, told = true) {
@@ -95,10 +104,11 @@ test("phones are told the host is gone when it leaves, and closed only if they s
 
 test("frames over 1 MiB and a 17th phone are refused", () => {
   const room = createRoom({ id, nonce: randomNonce });
-  connectHost(room);
-  const phones = Array.from({ length: 17 }, fakeSocket);
-  phones.forEach((p) => room.phoneOpened(p, anotherAddress()));
-  assert.equal(phones[16].closed.code, 4429);
+  const host = connectHost(room);
+  const phones = Array.from({ length: MAX_PHONES }, () => answeredPhone(room, host));
+  const extra = fakeSocket();
+  room.phoneOpened(extra, anotherAddress());
+  assert.equal(extra.closed.code, 4429);
   room.phoneMessage(phones[0], new Uint8Array(1024 * 1024 + 1));
   assert.equal(phones[0].closed.code, 1009);
 });
@@ -602,7 +612,7 @@ test("phoneRefusal says why a phone would be turned away, so the worker can refu
   const host = connectHost(room);
   assert.equal(room.phoneRefusal(), null);
   const before = host.sent.length;
-  for (let i = 0; i < MAX_PHONES; i++) room.phoneOpened(fakeSocket(), anotherAddress());
+  for (let i = 0; i < MAX_PHONES; i++) answeredPhone(room, host);
   assert.deepEqual(room.phoneRefusal(), { code: 4429, reason: "too-many-phones" });
   assert.equal(host.sent.length, before + MAX_PHONES, "asking sends nothing");
 });
@@ -691,7 +701,8 @@ test("unproven hosts are bounded per address and per room, and turned away befor
   assert.equal(PENDING_PER_ADDRESS, 2);
   assert.deepEqual(room.hostRefusal("203.0.113.1"), { code: 4429, reason: "too-many-pending" });
   assert.equal(room.hostRefusal("198.51.100.1"), null);
-  for (let i = 2; i < MAX_PENDING_HOSTS; i++) room.hostOpened(fakeSocket(), anotherAddress());
+  room.hostOpened(fakeSocket(), "198.51.100.9");
+  for (let i = 3; i < MAX_PENDING_HOSTS; i++) room.hostOpened(fakeSocket(), anotherNetwork());
   assert.deepEqual(room.hostRefusal("198.51.100.1"), { code: 4429, reason: "too-many-pending" });
   const late = fakeSocket();
   room.hostOpened(late, "198.51.100.1");
@@ -749,19 +760,15 @@ test("an unproven host past its time is parked only when its address or the room
 test("a phone the host hasn't answered within the deadline gives its slot to the next phone, and the host is told", () => {
   const { clock, room } = clockedRoom();
   const host = connectHost(room);
-  const silent = [],
-    answered = [];
-  for (let i = 0; i < MAX_PHONES / 2; i++) {
+  const silent = [];
+  const answered = Array.from({ length: MAX_PHONES / 2 }, () => answeredPhone(room, host));
+  for (let i = 0; i < MAX_UNANSWERED; i++) {
     const phone = fakeSocket();
-    silent.push({ phone, conn: room.phoneOpened(phone, anotherAddress()) });
-    const other = fakeSocket();
-    const conn = room.phoneOpened(other, anotherAddress());
-    room.hostMessage(host, frame(2, conn, new Uint8Array([2])));
-    answered.push(other);
+    silent.push({ phone, conn: room.phoneOpened(phone, anotherNetwork()) });
   }
-  assert.deepEqual(room.phoneRefusal(anotherAddress()), { code: 4429, reason: "too-many-phones" });
+  assert.deepEqual(room.phoneRefusal(anotherNetwork()), { code: 4503, reason: "slow-down" });
   clock.at = ANSWER_MS - 1;
-  assert.deepEqual(room.phoneRefusal(anotherAddress()), { code: 4429, reason: "too-many-phones" });
+  assert.deepEqual(room.phoneRefusal(anotherNetwork()), { code: 4503, reason: "slow-down" });
   clock.at = ANSWER_MS;
   const before = host.sent.length;
   const next = fakeSocket();
@@ -867,4 +874,55 @@ test("a device that sent its one frame before the computer answered can't send a
   revived.phoneMessage(quiet, new Uint8Array([3]));
   assert.deepEqual(unframe(host.sent.at(-1)), { type: 2, conn: quietConn, payload: new Uint8Array([3]) });
   assert.equal(quiet.closed, null);
+});
+
+test("strangers from many addresses can't keep a paired phone out, and each one that loses its place is told", () => {
+  const room = createRoom({ id, nonce: randomNonce });
+  const host = connectHost(room);
+  const strangers = [];
+  for (let subnet = 0; strangers.length < MAX_UNANSWERED; subnet++)
+    for (let i = 0; i < UNANSWERED_PER_ADDRESS; i++) {
+      const stranger = fakeSocket();
+      strangers.push({ stranger, conn: room.phoneOpened(stranger, `2001:db8:1:${subnet.toString(16)}::/64`) });
+    }
+  const phone = fakeSocket();
+  const conn = room.phoneOpened(phone, "198.51.100.1");
+  assert.notEqual(conn, null);
+  assertParked(strangers[0].stranger, 4503, "slow-down");
+  assert.deepEqual(host.sent.slice(-2).map(unframe), [
+    { type: 3, conn: strangers[0].conn, payload: new Uint8Array() },
+    { type: 1, conn, payload: new Uint8Array() },
+  ]);
+  room.phoneOpened(fakeSocket(), "2001:db8:1:ffff::/64");
+  assert.equal(phone.sent.length, 0, "the next stranger can't take the phone's place");
+  room.hostMessage(host, frame(2, conn, new Uint8Array([2])));
+  assert.deepEqual(phone.sent.at(-1), new Uint8Array([2]));
+});
+
+test("strangers from many addresses can't keep the computer out of its own room", () => {
+  const room = createRoom({ id, nonce: randomNonce });
+  const strangers = [];
+  for (let subnet = 0; strangers.length < MAX_PENDING_HOSTS; subnet++)
+    for (let i = 0; i < PENDING_PER_ADDRESS; i++) {
+      const stranger = fakeSocket();
+      strangers.push(stranger);
+      room.hostOpened(stranger, `2001:db8:1:${subnet.toString(16)}::/64`);
+    }
+  const real = fakeSocket();
+  room.hostOpened(real, "198.51.100.1");
+  assertParked(strangers[0], 4503, "slow-down");
+  room.hostOpened(fakeSocket(), "2001:db8:1:ffff::/64");
+  room.hostMessage(real, proofFor(real, keys));
+  assert.deepEqual(JSON.parse(real.sent.at(-1)), { t: "ready" });
+});
+
+test("a phone answered once every device place is taken is turned away, and those connected stay", () => {
+  const room = createRoom({ id, nonce: randomNonce });
+  const host = connectHost(room);
+  const late = fakeSocket();
+  const conn = room.phoneOpened(late, anotherAddress());
+  const connected = Array.from({ length: MAX_PHONES }, () => answeredPhone(room, host));
+  room.hostMessage(host, frame(2, conn, new Uint8Array([2])));
+  assertParked(late, 4429, "too-many-phones");
+  for (const phone of connected) assert.deepEqual(phone.sent.at(-1), new Uint8Array([2]));
 });

@@ -5,6 +5,21 @@ main = "src/worker.ts"
 compatibility_date = "2026-09-01"
 routes = [{ pattern = "relay.milagre.cloud", custom_domain = true }]
 
+# `wrangler dev` serves plain HTTP, which the Worker refuses, so it presents requests as HTTPS.
+[dev]
+upstream_protocol = "https"
+
+# Per client address and Cloudflare location.
+[[ratelimits]]
+name = "HOOK_POSTS"
+namespace_id = "7201"
+simple = { limit = 600, period = 60 }
+
+[[ratelimits]]
+name = "FLEET_CREATES"
+namespace_id = "7202"
+simple = { limit = 5, period = 60 }
+
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "Room"

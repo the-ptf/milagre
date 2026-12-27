@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import nacl from "tweetnacl";
 import { b64url, hostIdOf } from "@milagre/shared/relay-crypto";
-import worker, { Room } from "./worker.ts";
+import worker, { FleetDirectory, Room } from "./worker.ts";
 
 const REAL_RESPONSE = globalThis.Response;
 class WorkersResponse extends REAL_RESPONSE {
@@ -97,4 +97,62 @@ test("a Fleet request without a well-formed credential is refused before it reac
   assert.equal(asked, 0);
   assert.equal((await post({ authorization: `Bearer ${"0".repeat(64)}` })).status, 200);
   assert.equal(asked, 1);
+});
+
+test("a request in the clear or under a broken TLS version is refused before anything reads its secret", async () => {
+  const untouched = new Proxy({}, { get: (_, name) => assert.fail(`${String(name)} was used`) });
+  const ask = (url, tlsVersion) => {
+    const request = new Request(url, { method: "POST", headers: { authorization: `Bearer ${"0".repeat(64)}` }, body: "{}" });
+    return worker.fetch(Object.defineProperty(request, "cf", { value: { tlsVersion } }), untouched);
+  };
+  const paths = [`/hook/${"s".repeat(43)}`, `/v1/fleet/${"a".repeat(43)}`, "/v1/host", "/health"];
+  for (const path of paths) {
+    assert.equal((await ask(`http://relay.test${path}`, "")).status, 426);
+    for (const version of ["TLSv1", "TLSv1.1"]) assert.equal((await ask(`https://relay.test${path}`, version)).status, 426);
+  }
+  for (const version of ["TLSv1.2", "TLSv1.3"]) assert.equal((await ask("https://relay.test/health", version)).status, 200);
+});
+
+const limitOf = (allowed) => {
+  const keys = [];
+  return { keys, limit: async ({ key }) => ({ success: keys.push(key) <= allowed }) };
+};
+
+test("webhook posts past the address's limit are told to wait, and reach no Durable Object", async () => {
+  let asked = 0;
+  const HOOK_POSTS = limitOf(1);
+  const env = { HOOK_POSTS, HOOKS: { idFromName: (name) => name, get: () => ({ fetch: async () => (asked++, new Response("", { status: 404 })) }) } };
+  const post = () =>
+    worker.fetch(
+      new Request(`https://relay.test/hook/${"s".repeat(43)}`, { method: "POST", headers: { "CF-Connecting-IP": "2001:db8:0:1::5" }, body: "{}" }),
+      env,
+    );
+  assert.equal((await worker.fetch(new Request(`https://relay.test/hook/${"s".repeat(43)}`), env)).status, 405, "only posts are counted");
+  assert.equal((await post()).status, 404);
+  const refused = await post();
+  assert.equal(refused.status, 429);
+  assert.equal(refused.headers.get("retry-after"), "60");
+  assert.equal(asked, 1);
+  assert.deepEqual(HOOK_POSTS.keys, ["2001:db8:0:1::/64", "2001:db8:0:1::/64"]);
+});
+
+test("one address can't fill storage with new fleets, and reading a fleet is never limited", async () => {
+  const saved = new Map();
+  const FLEET_CREATES = limitOf(0);
+  const directory = new FleetDirectory(
+    { storage: { kv: { get: (key) => saved.get(key), put: (key, value) => void saved.set(key, value) } } },
+    { FLEET_CREATES },
+  );
+  const send = (op) =>
+    directory.fetch(
+      new Request(`https://relay.test/v1/fleet/${"a".repeat(43)}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${"0".repeat(64)}` },
+        body: JSON.stringify({ op }),
+      }),
+    );
+  assert.equal((await send("create")).status, 429);
+  assert.equal(saved.size, 0);
+  assert.equal((await send("read")).status, 404);
+  assert.equal(FLEET_CREATES.keys.length, 1);
 });
