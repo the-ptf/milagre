@@ -29,6 +29,7 @@ export default {
     const url = new URL(request.url);
     if (/^\/v1\/fleet\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
+      if (!fleetCredential(request)) return fleetReply({ error: "Missing Fleet credential." }, 401);
       return env.FLEETS.get(env.FLEETS.idFromName(url.pathname)).fetch(request);
     }
     if (url.pathname === "/health") return new Response("ok");
@@ -98,9 +99,10 @@ type Role = "host" | "phone";
  * keepalive is protocol-level ping frames, which the runtime answers without waking the object;
  * there is deliberately no setWebSocketAutoResponse.
  *
- * Nothing lives only in memory: each socket carries its role as a tag and the room's mark for it
- * as its attachment, and the room id sits in storage. Every entry point goes through `live()`,
- * which rebuilds the room from those after an eviction.
+ * Nothing lives only in memory: each socket carries its role and the room id as tags and the room's
+ * mark for it as its attachment. Every entry point goes through `live()`, which rebuilds the room from
+ * those after an eviction. The id is stored only once a Mac proves it owns the room: an object with
+ * anything in storage exists forever, so a dial to a made-up id must leave nothing behind.
  */
 export class Room implements DurableObject {
   private room?: RoomLogic;
@@ -110,11 +112,11 @@ export class Room implements DurableObject {
     host: createRateLimit({ burst: 10, perSecond: 0.5 }),
     phone: createRateLimit({ burst: 30, perSecond: 1 }),
   };
-  constructor(
-    private readonly state: DurableObjectState,
-    private readonly env: Env,
-  ) {
-    this.diag("construct", "");
+  private readonly state: DurableObjectState;
+  private readonly env: Env;
+  constructor(state: DurableObjectState, env: Env) {
+    this.state = state;
+    this.env = env;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -128,17 +130,15 @@ export class Room implements DurableObject {
       this.diag("refuse", role, { woke });
       return refusalAnswer(SLOW_DOWN);
     }
-    const kv = this.state.storage.kv;
-    if (kv.get("id") !== id) kv.put("id", id);
     if (this.room && this.roomId !== id) this.room = undefined;
-    const room = this.live();
+    const room = this.live({ id });
     const refusal = role === "phone" ? room.phoneRefusal(address) : room.hostRefusal(address);
     this.diag(refusal ? "refuse" : "open", role, { woke });
     if (refusal) return refusalAnswer(refusal);
     const [client, server] = Object.values(new WebSocketPair());
     if (!client || !server) throw new Error("WebSocketPair did not yield two sockets");
     // Hibernatable sockets hand binary over as an ArrayBuffer, which the room reads with its brand check.
-    this.state.acceptWebSocket(server, [role]);
+    this.state.acceptWebSocket(server, [role, id]);
     if (role === "host") room.hostOpened(server, address);
     else room.phoneOpened(server, address);
     return new Response(null, { status: 101, webSocket: client });
@@ -259,22 +259,26 @@ export class Room implements DurableObject {
   }
 
   private closed(ws: WebSocket): void {
-    const room = this.live(ws);
+    const room = this.live({ ending: ws });
     if (this.roleOf(ws) === "host") room.hostClosed(ws);
     else room.phoneClosed(ws);
   }
 
-  private live(ending?: WebSocket): RoomLogic {
+  private live({ id: dialed, ending }: { id?: string; ending?: WebSocket } = {}): RoomLogic {
     if (this.room) return this.room;
-    const id = this.state.storage.kv.get<string>("id") ?? "";
+    const sockets = this.state.getWebSockets();
+    if (ending && !sockets.includes(ending)) sockets.unshift(ending);
+    const kv = this.state.storage.kv;
+    const id = dialed ?? kv.get<string>("id") ?? this.taggedId(sockets);
     const room = createRoom({
       id,
       mark: (socket, state) => (socket as WebSocket).serializeAttachment(state),
-      onHostReady: () => this.hooks().onHostReady(),
+      onHostReady: () => {
+        if (kv.get("id") !== id) kv.put("id", id);
+        this.hooks().onHostReady();
+      },
       onHostFrame: (type, payload) => this.hooks().onFrame(type, payload),
     });
-    const sockets = this.state.getWebSockets();
-    if (ending && !sockets.includes(ending)) sockets.unshift(ending);
     room.restore(sockets.map((ws) => ({ socket: ws, state: this.stateOf(ws) })));
     this.roomId = id;
     return (this.room = room);
@@ -288,19 +292,33 @@ export class Room implements DurableObject {
     return tag && tag === this.roleOf(ws) ? state : null;
   }
 
-  private roleOf(ws: WebSocket): Role | null {
-    let tags: string[];
+  private tagsOf(ws: WebSocket): string[] {
     try {
-      tags = this.state.getTags(ws);
+      return this.state.getTags(ws);
     } catch {
-      return null;
+      return [];
     }
+  }
+
+  private taggedId(sockets: WebSocket[]): string {
+    for (const socket of sockets) {
+      const id = this.tagsOf(socket).find((tag) => ID.test(tag));
+      if (id) return id;
+    }
+    return "";
+  }
+
+  private roleOf(ws: WebSocket): Role | null {
+    const tags = this.tagsOf(ws);
     return tags.includes("host") ? "host" : tags.includes("phone") ? "phone" : null;
   }
 }
 
 export class HookDirectory implements DurableObject {
-  constructor(private readonly state: DurableObjectState) {}
+  private readonly state: DurableObjectState;
+  constructor(state: DurableObjectState) {
+    this.state = state;
+  }
 
   async fetch(request: Request): Promise<Response> {
     const directory = createHookDirectory({ storage: this.state.storage.kv });
@@ -339,14 +357,19 @@ function frameKind(message: string | ArrayBuffer): string {
   return `${conn0 ? "c0-" : ""}${bytes[0]}`;
 }
 
+const fleetReply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const fleetCredential = (request: Request) => /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("authorization") ?? "")?.[1];
+
 export class FleetDirectory implements DurableObject {
-  constructor(private readonly state: DurableObjectState) {}
+  private readonly state: DurableObjectState;
+  constructor(state: DurableObjectState) {
+    this.state = state;
+  }
   async fetch(request: Request): Promise<Response> {
-    const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-    const match = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("authorization") ?? "");
-    if (!match?.[1]) return reply({ error: "Missing Fleet credential." }, 401);
+    const credential = fleetCredential(request);
+    if (!credential) return fleetReply({ error: "Missing Fleet credential." }, 401);
     const reader = request.body?.getReader();
-    if (!reader) return reply({ error: "Missing Fleet request." }, 400);
+    if (!reader) return fleetReply({ error: "Missing Fleet request." }, 400);
     try {
       let size = 0;
       const decoder = new TextDecoder();
@@ -357,7 +380,7 @@ export class FleetDirectory implements DurableObject {
         size += chunk.value.byteLength;
         if (size > 16384) {
           await reader.cancel();
-          return reply({ error: "Request too large." }, 413);
+          return fleetReply({ error: "Request too large." }, 413);
         }
         text += decoder.decode(chunk.value, { stream: true });
       }
@@ -366,15 +389,15 @@ export class FleetDirectory implements DurableObject {
       const previous = kv.get("directory");
       const { state, result, heartbeat } = fleetCommand({
         fleet: new URL(request.url).pathname.slice(10),
-        actor: fleetId(match[1]),
+        actor: fleetId(credential),
         command,
         state: previous,
         now: Date.now(),
       });
       if (command.op !== "read" || heartbeat) kv.put("directory", state);
-      return reply(result);
+      return fleetReply(result);
     } catch (error) {
-      return reply(
+      return fleetReply(
         {
           error: error instanceof Error ? error.message : "Invalid Fleet request.",
         },
