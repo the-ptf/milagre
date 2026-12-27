@@ -20,6 +20,27 @@ export function addressKey(ip) {
     .join(":")}::/64`;
 }
 
+/** The network an addressKey belongs to: an IPv4 /24 or an IPv6 /48, which one customer can hold whole. */
+export function networkKey(address) {
+  const separator = address.includes(":") ? ":" : ".";
+  return address.split(separator).slice(0, 3).join(separator);
+}
+
+/**
+ * Who gives up a place in a full waiting list so that `address` can wait: the oldest key from the network holding the
+ * most places, or null when no network holds more than `address`'s would. `waiting` maps keys to `{ address }`, oldest first.
+ */
+export function crowdedOut(waiting, address) {
+  const held = new Map();
+  for (const [key, entry] of waiting) {
+    const network = networkKey(entry.address);
+    held.set(network, [...(held.get(network) ?? []), key]);
+  }
+  const own = held.get(networkKey(address))?.length ?? 0;
+  const [most = []] = [...held.values()].sort((a, b) => b.length - a.length);
+  return most.length > own + 1 ? most[0] : null;
+}
+
 /** A token bucket per key: `burst` at once, refilled at `perSecond`. Forgets the least recently seen key past `maxKeys`. */
 export function createRateLimit({ burst, perSecond, now = Date.now, maxKeys = 4096 }) {
   const buckets = new Map();

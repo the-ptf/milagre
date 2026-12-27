@@ -1,9 +1,12 @@
 import nacl from "tweetnacl";
 import { hostIdOf, b64url, fromB64url } from "@milagre/shared/relay-crypto";
+import { crowdedOut } from "./limits.mjs";
 
 const MAX_FRAME = 1024 * 1024;
+// Phones the Mac answered. Anyone who knows the room id can dial, so the ones still waiting are counted apart and can't use up these places.
 export const MAX_PHONES = 16;
-export const MAX_PENDING_HOSTS = 8;
+export const MAX_UNANSWERED = 64;
+export const MAX_PENDING_HOSTS = 64;
 export const PENDING_PER_ADDRESS = 2;
 export const PROOF_MS = 10_000;
 export const UNANSWERED_PER_ADDRESS = 4;
@@ -11,7 +14,9 @@ export const UNANSWERED_PER_ADDRESS = 4;
 export const ANSWER_MS = 15_000;
 export const HELLO_MAX = 16 * 1024;
 export const MAX_PARKED = 1024;
+const HOST_GONE = { code: 4404, reason: "host-offline" };
 const SLOW_DOWN = { code: 4503, reason: "slow-down" };
+const TOO_MANY_PHONES = { code: 4429, reason: "too-many-phones" };
 const TOO_MANY_PENDING = { code: 4429, reason: "too-many-pending" };
 const TOLD_GONE_MAX = 64;
 const OPEN = 1,
@@ -56,33 +61,9 @@ function toBytes(data, max) {
   return bytes.byteLength > max ? TOO_BIG : bytes;
 }
 
-/**
- * One Mac and its phones. Knows nothing about what the frames say.
- *
- * Restorable: the Durable Object can be evicted while every socket stays open, so the room
- * tells `mark(socket, state)` about each socket's role whenever it changes, and a fresh room
- * rebuilds itself from those marks with `restore`. A socket the room closes or forgets is marked
- * null, because a closing socket can still be listed for a while and must not come back as live.
- *   { role: 'pending', challenge, address, since }      a socket still proving it holds the Mac's key
- *   { role: 'host', next: '<decimal>' }                 the proven Mac and the last conn handed out
- *   { role: 'phone', conn, address?, since?, spoke? }   a phone and its connection number; address, since and
- *                                                       spoke (its one frame is used) only until the Mac answers it
- *   { role: 'parked', code, reason }                    a socket the room is done with and has not closed
- *
- * Parking: a Durable Object can't hibernate, and is billed, while a close it started waits on a peer that is already
- * gone, for up to 15 minutes. Cloudflare drops connections without telling the room, so a socket the room is done with
- * may be one of those. The room sends it a `gone` notice instead, which makes a live client close itself, and closes
- * it only if it speaks again.
- */
-export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8Array(32)), now = Date.now, mark = () => {}, onHostReady, onHostFrame }) {
-  let host = null,
-    next = 0n;
-  const pendings = new Map();
-  const phones = new Map();
-  const connOf = new Map();
-  const unanswered = new Map();
+/** Lets go of sockets the room is done with, by closing them (`drop`) or parking them (`park`, see createRoom). */
+function createExits(mark) {
   const parked = new Map();
-  const toldGone = new Set();
   const note = (socket, state) => {
     try {
       mark(socket, state);
@@ -90,7 +71,6 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       /* socket already gone */
     }
   };
-  const noteHost = () => note(host, { role: "host", next: next.toString() });
   const drop = (socket, code, reason) => {
     parked.delete(socket);
     note(socket, null);
@@ -119,6 +99,37 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
     if (exit) drop(socket, exit.code, exit.reason);
     return !!exit;
   };
+  return { note, drop, park, spokeWhileParked, forget: (socket) => parked.delete(socket) };
+}
+
+/**
+ * One Mac and its phones. Knows nothing about what the frames say.
+ *
+ * Restorable: the Durable Object can be evicted while every socket stays open, so the room
+ * tells `mark(socket, state)` about each socket's role whenever it changes, and a fresh room
+ * rebuilds itself from those marks with `restore`. A socket the room closes or forgets is marked
+ * null, because a closing socket can still be listed for a while and must not come back as live.
+ *   { role: 'pending', challenge, address, since }      a socket still proving it holds the Mac's key
+ *   { role: 'host', next: '<decimal>' }                 the proven Mac and the last conn handed out
+ *   { role: 'phone', conn, address?, since?, spoke? }   a phone and its connection number; address, since and
+ *                                                       spoke (its one frame is used) only until the Mac answers it
+ *   { role: 'parked', code, reason }                    a socket the room is done with and has not closed
+ *
+ * Parking: a Durable Object can't hibernate, and is billed, while a close it started waits on a peer that is already
+ * gone, for up to 15 minutes. Cloudflare drops connections without telling the room, so a socket the room is done with
+ * may be one of those. The room sends it a `gone` notice instead, which makes a live client close itself, and closes
+ * it only if it speaks again.
+ */
+export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8Array(32)), now = Date.now, mark = () => {}, onHostReady, onHostFrame }) {
+  let host = null,
+    next = 0n;
+  const pendings = new Map();
+  const phones = new Map();
+  const connOf = new Map();
+  const unanswered = new Map();
+  const toldGone = new Set();
+  const { note, drop, park, spokeWhileParked, forget } = createExits(mark);
+  const noteHost = () => note(host, { role: "host", next: next.toString() });
   const dropPhones = () => {
     for (const phone of phones.values()) park(phone, 4410, "host-gone");
     phones.clear();
@@ -148,6 +159,11 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
   };
   const hostRefusal = (address = "") => {
     reclaimPendings(address);
+    const loser = roomFull() && !addressFull(address) ? crowdedOut(pendings, address) : null;
+    if (loser) {
+      pendings.delete(loser);
+      park(loser, SLOW_DOWN.code, SLOW_DOWN.reason);
+    }
     return roomFull() || addressFull(address) ? TOO_MANY_PENDING : null;
   };
   const forgetPhone = (conn, socket) => {
@@ -168,15 +184,20 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       shut(conn, phones.get(conn), 4408, "no-answer", park);
     }
   };
+  const phonesFull = () => phones.size - unanswered.size >= MAX_PHONES;
   const answered = (conn, phone) => {
     if (unanswered.delete(conn)) note(phone, { role: "phone", conn: conn.toString() });
   };
   const phoneRefusal = (address = "") => {
     expireUnanswered();
-    if (!host) return { code: 4404, reason: "host-offline" };
-    if (phones.size >= MAX_PHONES) return { code: 4429, reason: "too-many-phones" };
+    if (!host) return HOST_GONE;
+    if (phonesFull()) return TOO_MANY_PHONES;
     if (countFrom(unanswered.values(), address) >= UNANSWERED_PER_ADDRESS) return SLOW_DOWN;
-    return null;
+    if (unanswered.size < MAX_UNANSWERED) return null;
+    const loser = crowdedOut(unanswered, address);
+    if (loser === null) return SLOW_DOWN;
+    shut(loser, phones.get(loser), SLOW_DOWN.code, SLOW_DOWN.reason, park);
+    return host ? null : HOST_GONE;
   };
   return {
     hostRefusal,
@@ -222,6 +243,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
         return;
       }
       if (type === DATA) {
+        if (unanswered.has(conn) && phonesFull()) return shut(conn, phone, TOO_MANY_PHONES.code, TOO_MANY_PHONES.reason, park);
         if (sent(phone, payload)) return answered(conn, phone);
         shut(conn, phone, 1011, "send-failed");
       } else if (type === CLOSE) {
@@ -231,7 +253,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       }
     },
     hostClosed(socket) {
-      parked.delete(socket);
+      forget(socket);
       if (pendings.delete(socket)) {
         note(socket, null);
         return;
@@ -283,7 +305,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       toHost(frame(DATA, conn, bytes));
     },
     phoneClosed(socket) {
-      parked.delete(socket);
+      forget(socket);
       const conn = connOf.get(socket);
       if (conn === undefined) return;
       forgetPhone(conn, socket);

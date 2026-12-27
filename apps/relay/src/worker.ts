@@ -10,6 +10,8 @@ export interface Env {
   ROOMS: DurableObjectNamespace;
   HOOKS: DurableObjectNamespace;
   DIAG?: AnalyticsEngineDataset;
+  HOOK_POSTS?: RateLimit;
+  FLEET_CREATES?: RateLimit;
 }
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const HOOK_ID = /^[0-9a-f]{64}$/;
@@ -24,21 +26,36 @@ async function lookupRoom(env: Env, hookId: string): Promise<string | null> {
   return ID.test(roomId) ? roomId : null;
 }
 
+// A hook's URL and a Fleet credential are secrets, so a sender that puts them on the wire in the clear, or under TLS
+// versions with known breaks, is refused instead of served.
+const BROKEN_TLS = /^(?:SSLv\d|TLSv1(?:\.1)?)$/;
+function exposed(request: Request, url: URL): boolean {
+  const tls = request.cf?.tlsVersion;
+  return url.protocol !== "https:" || (typeof tls === "string" && BROKEN_TLS.test(tls));
+}
+
+async function withinLimit(limit: RateLimit | undefined, request: Request): Promise<boolean> {
+  return !limit || (await limit.limit({ key: addressKey(request.headers.get("CF-Connecting-IP")) })).success;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (exposed(request, url)) return Response.json({ error: "Use HTTPS with TLS 1.2 or newer." }, { status: 403, headers: { "cache-control": "no-store" } });
     if (/^\/v1\/fleet\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
       if (!fleetCredential(request)) return fleetReply({ error: "Missing Fleet credential." }, 401);
       return env.FLEETS.get(env.FLEETS.idFromName(url.pathname)).fetch(request);
     }
     if (url.pathname === "/health") return new Response("ok");
-    if (url.pathname.startsWith("/hook/"))
+    if (url.pathname.startsWith("/hook/")) {
+      if (!(await withinLimit(env.HOOK_POSTS, request))) return busyHook(429, 60);
       return handleHookRequest(request, {
         lookupRoom: (hookId) => lookupRoom(env, hookId),
         forwardToRoom: (roomId, hookId, packed) =>
           roomOf(env, roomId).fetch(`${INTERNAL}/hook`, { method: "POST", headers: { "x-milagre-hook": hookId }, body: packed }),
-      }).catch(busyHook);
+      }).catch(() => busyHook(503, 300));
+    }
     const role = url.pathname === "/v1/host" ? "host" : url.pathname === "/v1/phone" ? "phone" : null;
     if (!role) return new Response("Not found", { status: 404 });
     if (!ID.test(url.searchParams.get("id") ?? "")) return new Response("Bad id", { status: 400 });
@@ -68,10 +85,10 @@ type Refusal = { code: number; reason: string };
 // with a code that says to wait.
 const BUSY: Refusal = { code: 4503, reason: "relay-busy" };
 const SLOW_DOWN: Refusal = { code: 4503, reason: "slow-down" };
-const busyHook = () =>
+const busyHook = (status: number, retryAfter: number) =>
   new Response(JSON.stringify({ error: "relay busy" }), {
-    status: 503,
-    headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": "300" },
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": String(retryAfter) },
   });
 
 function parseRefusal(value: string | null): Refusal | null {
@@ -362,8 +379,10 @@ const fleetCredential = (request: Request) => /^Bearer ([a-f0-9]{64})$/.exec(req
 
 export class FleetDirectory implements DurableObject {
   private readonly state: DurableObjectState;
-  constructor(state: DurableObjectState) {
+  private readonly env: Env;
+  constructor(state: DurableObjectState, env: Env) {
     this.state = state;
+    this.env = env;
   }
   async fetch(request: Request): Promise<Response> {
     const credential = fleetCredential(request);
@@ -385,6 +404,8 @@ export class FleetDirectory implements DurableObject {
         text += decoder.decode(chunk.value, { stream: true });
       }
       const command = JSON.parse(text + decoder.decode());
+      if (command?.op === "create" && !(await withinLimit(this.env.FLEET_CREATES, request)))
+        return fleetReply({ error: "Too many new fleets from this network. Try again in a minute." }, 429);
       const kv = this.state.storage.kv;
       const previous = kv.get("directory");
       const { state, result, heartbeat } = fleetCommand({

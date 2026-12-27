@@ -1,4 +1,5 @@
 export const MAX_PHONES: number;
+export const MAX_UNANSWERED: number;
 export const MAX_PENDING_HOSTS: number;
 export const PENDING_PER_ADDRESS: number;
 export const PROOF_MS: number;
@@ -25,14 +26,14 @@ export type RoomSocketState =
   | { role: "parked"; code: number; reason: string };
 type Refusal = { code: number; reason: string };
 export interface Room {
-  /** Why a new host socket from `address` would be turned away right now, or null. Parks the oldest unproven hosts past their time only when one needs their place. */
+  /** Why a new host socket from `address` would be turned away right now, or null. Only when one needs their place, parks the oldest unproven hosts past their time, then one from the network holding the most. */
   hostRefusal(address?: string): Refusal | null;
   /** `address` is the client's addressKey: unproven hosts and unanswered phones are counted per address. */
   hostOpened(socket: RoomSocket, address?: string): void;
   /** Returns the hook frame handler's promise when the frame was HOOK_SET or HOOK_ACK. */
   hostMessage(socket: RoomSocket, data: Payload): void | Promise<void>;
   hostClosed(socket: RoomSocket): void;
-  /** Why a new phone from `address` would be turned away right now, or null. Closes phones the Mac left unanswered past their time. */
+  /** Why a new phone from `address` would be turned away right now, or null. Parks phones the Mac left unanswered past their time and, when too many wait, one from the network holding the most. */
   phoneRefusal(address?: string): Refusal | null;
   /** Sends a whole frame to the proven Mac; false when there is none or the send failed. */
   sendHost(bytes: Uint8Array): boolean;
