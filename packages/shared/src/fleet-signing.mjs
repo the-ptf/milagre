@@ -56,7 +56,7 @@ function openRequests({ chain, requests, secretKey, now }) {
     if (!text) return [];
     const [key, expires] = JSON.parse(text);
     const member = expires > now && openJoinRequest(request, key);
-    return member ? [{ member: { ...member, host: null }, code: joinCode(request, key), until: Math.min(until, expires) }] : [];
+    return member ? [{ member: { ...member, host: null }, code: joinCode(request, key), until: Math.min(until, expires), mac: request.mac }] : [];
   });
 }
 
@@ -155,6 +155,13 @@ const fail = (message, status) => {
   throw Object.assign(new Error(message), { status });
 };
 
+function askedBy(snapshot, { id, code }) {
+  const asked = snapshot?.requests?.find((r) => r.member.id === id);
+  return asked?.code === code ? asked : fail("The request has changed or expired.", 409);
+}
+/** A refusal names the very request it answers, so it can't take away a newer one from the same device. */
+export const signedDenial = ({ state, command }) => ({ op: "deny", id: command.id, mac: askedBy(state.snapshot, command).mac });
+
 /** A change to a signed list, signed by this device and checked here first, as the command the directory takes. */
 export function signedChange({ state, command, me }) {
   const { chain, snapshot, signer } = state;
@@ -163,17 +170,18 @@ export function signedChange({ state, command, me }) {
   if (command.revision !== undefined && command.revision !== chain.count) fail("Fleet changed. Review the current access and try again.", 409);
   const { op, id, access, scope, role = "member" } = command;
   let change = { op };
+  let mac;
   if (op === "remove") change = { op, id };
   if (op === "edit") change = { op, id, access, scope, role };
   if (op === "allow") {
-    const asked = snapshot?.requests?.find((r) => r.member.id === id);
-    if (!asked || asked.code !== command.code) fail("The request has changed or expired.", 409);
+    const asked = askedBy(snapshot, command);
     const { name, kind, key, sign } = asked.member;
+    mac = asked.mac;
     change = { op, member: { id, name, kind, key, sign }, access, scope, role };
   }
   const record = changeRecord(chain, me, change, signer);
   extendChain(chain, record);
-  return { op: "change", record };
+  return { op: "change", record, ...(mac ? { mac } : {}) };
 }
 
 /**

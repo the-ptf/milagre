@@ -6,7 +6,7 @@ import { extendChain, FLEET_PROTOCOL, openRoute } from "@milagre/shared/fleet-ch
  * one as every device will, and hands them on. It decides nothing: a device believes only what it can check itself.
  */
 const MAX_HISTORY = 700_000;
-const MAX_LIST = 48 * 1024;
+const MAX_LIST = 200 * 1024;
 const MAX_CHANGE = 4096;
 const MAX_SEALED = 512;
 const MAX_REQUEST = 1024;
@@ -87,10 +87,11 @@ export function createSignedFleet({ actor, command, now, allowLocalRelay }) {
 /** A key on the list needs no offer. */
 const offersWithoutKey = (signers = {}, members) => Object.fromEntries(Object.entries(signers).filter(([id]) => members.some((m) => m.id === id && !m.sign)));
 
-/** An administrator signs the list the Fleet has now, once. From then on only signed changes count. */
+/** An administrator signs the list the Fleet has now, once, after its open invitations are answered or run out. From then on only signed changes count. */
 export function protectFleet({ actor, command, state, now }) {
   if (state.members.find((m) => m.id === actor)?.role !== "admin") fail("An administrator must do this.", 403);
   if (command.revision !== state.revision) fail("Fleet changed. Review the current access and try again.", 409);
+  if (state.invites.length) fail("Fleet has an open invitation. It is signed once that ends.", 409);
   const next = started(actor, recordOf(command.record, MAX_LIST), now, {
     hosts: Object.fromEntries(state.members.filter((m) => m.host).map((m) => [m.id, m.host])),
     seen: Object.fromEntries(state.members.filter((m) => m.lastSeen).map((m) => [m.id, m.lastSeen])),
@@ -132,11 +133,15 @@ function setHost({ actor, command, state, allowLocalRelay }) {
   state.hosts[actor] = host;
 }
 
+const liveRequest = (state, id, mac) =>
+  state.invites.find((i) => i.member === id && i.request?.mac === mac && typeof mac === "string") ?? fail("The request has changed or expired.", 409);
+
 function change({ actor, command, state }) {
   const { signed } = state;
   const record = recordOf(command.record);
-  const { by, op } = JSON.parse(record.body) ?? {};
+  const { by, op, member } = JSON.parse(record.body) ?? {};
   if (by !== actor) fail("Invalid Fleet record.");
+  if (op === "allow") liveRequest(state, member?.id, command.mac);
   const history = signed.records.reduce((size, r) => size + r.body.length + r.sig.length, record.body.length);
   if (history > MAX_HISTORY && op !== "remove" && op !== "leave") fail("This fleet has changed too many times. Start a new one.");
   signed.chain = extendChain(signed.chain, record);
@@ -162,8 +167,10 @@ export function signedCommand({ actor, command, state, now, allowLocalRelay }) {
   else if (op === "change") change({ actor, command, state });
   else if (op === "invite" || op === "deny") {
     if (me.role === "member") fail("An authorized approver must do this.", 403);
-    if (op === "deny") state.invites = state.invites.filter((i) => i.member !== command.id);
-    else {
+    if (op === "deny") {
+      const denied = liveRequest(state, command.id, command.mac);
+      state.invites = state.invites.filter((i) => i !== denied);
+    } else {
       if (!command.keys) fail(OUTDATED, 409);
       const hash = fleetId(command.invite);
       if (state.invites.length >= 16) fail("Too many invitations.", 409);

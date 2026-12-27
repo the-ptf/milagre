@@ -21,7 +21,7 @@ export type FleetSnapshot = {
   me: string;
   revision: number;
   members: FleetMember[];
-  requests: { member: FleetIdentity; code: string; until: number }[];
+  requests: { member: FleetIdentity; code: string; until: number; mac?: string }[];
   /** Whether your devices sign the member list, so the directory can't change it. */
   signed?: boolean;
   /** For an administrator of an unsigned Fleet: the admins and approvers still on a Milagre that can't sign. */

@@ -523,3 +523,68 @@ test("a device that lost its saved list invites with a signed link, never an uns
   const { link } = await owner.run("invite");
   assert.equal(parseFleetInvite(link).head, directory.state.signed.chain.head);
 });
+
+test("a request that ran out or was denied can't be let in by an approval already on its way", async () => {
+  const directory = relay();
+  const second = device(directory, "Second");
+  const owner = await fleetOf(directory);
+  await admit(owner, second, EVERYTHING);
+  const ask = async () => {
+    const phone = device(directory, "Phone", "phone");
+    await phone.run("join", { link: (await owner.run("invite")).link });
+    const [{ member, code }] = (await second.read()).requests;
+    await owner.read();
+    return { id: member.id, code };
+  };
+  const grant = { access: "full", scope: "all", role: "member" };
+  const denied = await ask();
+  await owner.run("deny", denied);
+  await assert.rejects(second.run("allow", { ...denied, ...grant }), /changed or expired/);
+  const late = await ask();
+  directory.time += FLEET_INVITE_MS - 1;
+  await second.read();
+  directory.time += 2;
+  await assert.rejects(second.run("allow", { ...late, ...grant }), /changed or expired/);
+  assert.equal((await owner.read()).members.length, 2);
+});
+
+test("denying an old request leaves the same device's new one alone", async () => {
+  const directory = relay();
+  const second = device(directory, "Second");
+  const owner = await fleetOf(directory);
+  await admit(owner, second, EVERYTHING);
+  const phone = device(directory, "Phone", "phone");
+  await phone.run("join", { link: (await owner.run("invite")).link });
+  const [old] = (await second.read()).requests;
+  await owner.read();
+  await owner.run("deny", { id: phone.id(), code: old.code });
+  const { snapshot } = await phone.run("join", { link: (await owner.run("invite")).link });
+  await assert.rejects(second.run("deny", { id: phone.id(), code: old.code }), { status: 409 });
+  assert.equal((await owner.read()).requests[0].code, snapshot.code);
+});
+
+test("a second invitation the directory refuses keeps the code of the request still waiting", async () => {
+  const directory = relay();
+  const owner = await fleetOf(directory);
+  const phone = device(directory, "Phone", "phone");
+  const [first, second] = [await owner.run("invite"), await owner.run("invite")];
+  const { snapshot } = await phone.run("join", { link: first.link });
+  await assert.rejects(phone.run("join", { link: second.link }), /Invitation unavailable/);
+  assert.equal((await phone.read()).code, snapshot.code);
+  assert.equal((await owner.read()).requests[0].code, snapshot.code);
+});
+
+test("signing an old Fleet waits for its open invitations, so nobody loses a join", async () => {
+  const directory = relay();
+  const [owner] = await unsignedFleet(directory, [{ name: "Owner" }]);
+  const older = olderApp(directory, owner.disk);
+  const [invite, secret] = [seed(), seed()];
+  await older({ op: "invite", invite });
+  const key = b64url(boxKeyPair(randomBytes).publicKey);
+  const { code } = await directory.request(owner.disk.fleet, secret, { op: "join", invite, member: { name: "Phone", kind: "phone", key, host: null } });
+  assert.equal((await owner.read()).signed, false);
+  await owner.run("allow", { id: fleetId(secret), code, access: "full", scope: "all", role: "member" });
+  await owner.read();
+  assert.equal(owner.client.view().snapshot.signed, true);
+  assert.equal(owner.client.view().snapshot.members.length, 2);
+});

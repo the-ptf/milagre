@@ -85,7 +85,10 @@ export function fleetCommand({ fleet, actor, command, state, now, allowLocalRela
   if (!me) return joinFleet({ op, pending, actor, state, command, allowLocalRelay });
   const heartbeat = !me.lastSeen || now - me.lastSeen >= 30000;
   if (heartbeat) me.lastSeen = now;
-  if (op === "sign-key") return { state: offerKey(state, state.members, actor, command), result: snapshot() };
+  if (op === "sign-key") {
+    state = offerKey(state, state.members, actor, command);
+    return { state, result: snapshot() };
+  }
   if (op === "protect") return protectFleet({ actor, command, state, now });
   if (op === "create" || op === "read" || op === "join") return { state, result: snapshot(), heartbeat };
   if (command.revision !== undefined && command.revision !== state.revision) fail("Fleet changed. Review the current access and try again.", 409);

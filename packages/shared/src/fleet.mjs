@@ -3,7 +3,7 @@ import nacl from "tweetnacl";
 import { b64url, helloName } from "./relay-crypto.mjs";
 import { validRelay } from "./pairing-link.mjs";
 import { canReach, extendChain, firstRecord, inviteKey, inviteTicket, joinCode, joinRequest, signKeyOf } from "./fleet-chain.mjs";
-import { readSigned, readUnsigned, signedChange, signedHost, signedInvite, upkeep } from "./fleet-signing.mjs";
+import { readSigned, readUnsigned, signedChange, signedDenial, signedHost, signedInvite, upkeep } from "./fleet-signing.mjs";
 
 export { canReach, fleetPermission } from "./fleet-chain.mjs";
 
@@ -102,6 +102,7 @@ async function prepare({ state, command, identity, secretKey, random, now }) {
   }
   if (!state.chain) return { outgoing: command };
   if (CHANGES.has(op)) return { outgoing: signedChange({ state, command, me }) };
+  if (op === "deny") return { outgoing: signedDenial({ state, command }) };
   return { outgoing: op === "host" ? signedHost({ state, host: command.host, me, now }) : command };
 }
 
@@ -166,6 +167,7 @@ export function createFleetClient({
   async function ask(command, secretKey, retry = true) {
     if (state.head && !state.chain && AFTER_READING.has(command.op)) await readAgain(secretKey);
     const { save: saved, outgoing, link } = await prepare({ state, command, identity, secretKey, random, now: now() });
+    const before = state;
     if (saved) await save(saved);
     const started = now();
     try {
@@ -174,6 +176,7 @@ export function createFleetClient({
       confirmed = true;
       return { next, answer, link, started };
     } catch (error) {
+      if (command.op === "join" && error.status && before.joinCode) await save(before);
       if (!retry || error.status !== 409 || !AFTER_READING.has(command.op)) throw error;
       await readAgain(secretKey);
       if (!state.chain) throw error;
