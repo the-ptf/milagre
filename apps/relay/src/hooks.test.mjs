@@ -604,6 +604,8 @@ test("the SQL storage keeps order, counts, sums and BLOB bytes (node:sqlite stan
   queries.length = 0;
   hooks.onHostReady(() => true);
   assert.equal(queries.length, 1, "one read flushes every waiting delivery");
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${queries[0]}`).all();
+  assert.ok(!plan.some((step) => step.detail.includes("TEMP B-TREE")), "the backlog streams in order, never sorted in memory");
 });
 
 test("a released hook with an owner key goes back only to that key", async () => {

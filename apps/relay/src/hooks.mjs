@@ -131,6 +131,8 @@ export function sqlHookStorage(sql) {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, hook TEXT NOT NULL, received_at INTEGER NOT NULL, size INTEGER NOT NULL, headers TEXT NOT NULL, query TEXT NOT NULL, body BLOB NOT NULL)",
   );
+  // Without it, reading the backlog oldest first sorts every body in memory before the first one is sent.
+  sql.exec("CREATE INDEX IF NOT EXISTS deliveries_by_age ON deliveries (received_at)");
   const entry = (row) => ({ id: row.id, hook: row.hook, receivedAt: Number(row.received_at), size: Number(row.size) });
   const full = (row) => ({ ...entry(row), headers: JSON.parse(row.headers), query: JSON.parse(row.query), body: new Uint8Array(row.body) });
   return {
