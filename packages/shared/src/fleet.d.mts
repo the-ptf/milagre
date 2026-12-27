@@ -13,13 +13,19 @@ export type FleetIdentity = {
   lastSeen?: number;
   kind: "phone" | "computer";
   host: RelayLink | null;
+  /** The device's public signing key, once the signed member list has it. */
+  sign?: string | null;
 };
 export type FleetMember = FleetIdentity & FleetPermission;
 export type FleetSnapshot = {
   me: string;
   revision: number;
   members: FleetMember[];
-  requests: { member: FleetIdentity; code: string; until: number }[];
+  requests: { member: FleetIdentity; code: string; until: number; mac?: string }[];
+  /** Whether your devices sign the member list, so the directory can't change it. */
+  signed?: boolean;
+  /** For an administrator of an unsigned Fleet: the admins and approvers still on a Milagre that can't sign. */
+  unsigned?: string[];
 };
 export type FleetPending = { pending: true; code: string; until: number };
 export type FleetCommand = { op: string; [name: string]: unknown };
@@ -29,7 +35,9 @@ export function fleetCode(invite: string, member: string): string;
 export function parseFleetInvite(link: string): {
   fleet: string;
   invite: string;
+  head?: string;
 };
+export function fleetInviteLink(invitation: { fleet: string; invite: string; head?: string }): string;
 export function canReach(member: FleetMember, computer: FleetIdentity): boolean;
 export function fleetMember(input: unknown, id: string): FleetIdentity;
 export function fleetPermission(input: unknown, actor: FleetMember, members: FleetMember[]): FleetPermission;
@@ -54,6 +62,7 @@ export function createFleetClient(options: {
   write(state: unknown): Promise<void>;
   discard?(): Promise<void>;
   identity(): Promise<Omit<FleetIdentity, "id">>;
+  keys(): Promise<{ secretKey: Uint8Array }>;
   random(n: number): Uint8Array;
   request?: typeof fleetRequest;
   now?: () => number;

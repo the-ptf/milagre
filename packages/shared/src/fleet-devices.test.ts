@@ -13,6 +13,7 @@ import {
   fleetDirectPairings,
   fleetMapMachines,
   fleetMembership,
+  fleetProtectionLine,
   toggleAllComputers,
   toggleComputer,
   type FleetRequest,
@@ -165,6 +166,14 @@ test("fleetDirectPairings keeps only pairings and computers that aren't fleet me
     out.devices.map((d) => d.key),
     ["direct"],
   );
+});
+
+test("fleetProtectionLine says when only the devices can change the fleet, and what an admin must update first", () => {
+  const unsigned = (names?: string[]) => fleetProtectionLine({ ...snapshot([member("mbp")]), signed: false, unsigned: names });
+  assert.match(fleetProtectionLine({ ...snapshot([member("mbp")]), signed: true }) ?? "", /only your devices/);
+  assert.equal(unsigned(["Studio", "Marcos"]), "Update Milagre on Studio and Marcos to protect this fleet.");
+  assert.equal(unsigned([]), null);
+  assert.equal(unsigned(), null);
 });
 
 test("fleetAdminsLine counts members and names the admins, you first", () => {

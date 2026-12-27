@@ -5,12 +5,16 @@ const path = require("node:path");
 const os = require("node:os");
 const { createFleetHost } = require("./fleet-host.cjs");
 const { createFleetClient } = require("@milagre/shared/fleet");
+const { boxKeyPair } = require("@milagre/shared/relay-crypto");
+const { randomBytes } = require("node:crypto");
 const { writePrivate } = require("./relay-identity.cjs");
 
 const phoneKey = "p".repeat(43);
+const ownKeys = boxKeyPair(randomBytes);
+const device = { random: randomBytes, keys: async () => ownKeys };
 const grant = (checked) => ({
   fleet: "fleet",
-  secret: "secret",
+  secret: "5".repeat(64),
   excluded: [],
   migrated: [],
   checked,
@@ -51,6 +55,7 @@ async function host(t, { enabled, request, state = grant, list = [{ path: "/shar
       settled: async () => {},
     },
     computers: {
+      identity: device.keys,
       syncFleet: async () => synced.push("sync"),
       pauseFleet: async () => synced.push("pause"),
     },
@@ -80,6 +85,7 @@ test("turning Fleet on tracks cached grants, so turning it off drops them even w
 test("a grant the directory rejects is discarded from disk when saving the cleared state fails", async () => {
   let disk = grant(Date.now());
   const client = createFleetClient({
+    ...device,
     read: async () => disk,
     write: async () => {
       throw new Error("disk full");
@@ -98,6 +104,7 @@ test("a grant the directory rejects is discarded from disk when saving the clear
 
 test("after a restart, a cached grant waits for the directory's answer and is only served when the directory can't be reached", async () => {
   const rejected = createFleetClient({
+    ...device,
     read: async () => grant(Date.now()),
     write: async () => {
       throw new Error("read-only");
@@ -115,6 +122,7 @@ test("after a restart, a cached grant waits for the directory's answer and is on
   assert.equal(rejected.access(phoneKey, "phone"), null);
 
   const offline = createFleetClient({
+    ...device,
     read: async () => grant(Date.now()),
     write: async () => {},
     request: async () => {
@@ -131,6 +139,7 @@ test("reads that overlap share one directory request, so an action waits behind 
   let requests = 0;
   let release;
   const client = createFleetClient({
+    ...device,
     read: async () => grant(Date.now()),
     write: async () => {},
     request: async (fleet, secret, command) => {
@@ -194,13 +203,14 @@ test("excluding a Project removes it from the grant, and Projects created later 
   await fleet.command({ op: "exclude", excluded: ["/a", "/b", "/c"] });
   assert.deepEqual(
     sent.findLast((c) => c.op === "host"),
-    { op: "host", host: null },
+    { op: "host", host: null, have: 0 },
   );
 });
 
 test("a saved list of shared Projects migrates to sharing everything", async () => {
   for (const projects of [[], ["/a"]]) {
     const client = createFleetClient({
+      ...device,
       read: async () => ({ ...grant(Date.now()), excluded: undefined, projects }),
       write: async () => {},
       request: async () => grant(Date.now()).snapshot,

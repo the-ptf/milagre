@@ -10,6 +10,7 @@ import { ComputerMap, hostMachine } from "./computer-map";
 import { confirm } from "./confirm-store";
 import { fleetCommand, useFleetEmpty, useFleetPoll, useFleetState } from "./fleet-native";
 import { canInvite, fleetCardDetail, fleetDirectory, fleetMemberFor, fleetNode, fleetSelf, isFleetHost } from "./fleet-choices";
+import { fleetProtectionLine } from "@milagre/shared/fleet-devices";
 import { FLEET_EMPTY, FLEET_HIDDEN, thisDevice } from "./fleet-copy";
 import { EmptyState, ErrorNotice, Group, ListRow, PageScroll, PillButton, useStyles } from "./ui";
 import { space } from "./design-tokens";
@@ -136,7 +137,7 @@ export function FleetComputers() {
         <PageScroll>
           <Text style={styles.muted}>{`Everything your fleet shares with this ${thisDevice()}.`}</Text>
           <FleetMap />
-          <Group title="Fleet">
+          <Group title="Fleet" footer={fleetProtectionLine(directory) ?? undefined}>
             <ListRow title="Your fleet" subtitle={fleetCardDetail(directory)} icon={UserGroupIcon} chevron={false} />
             <ListRow title="Leave fleet" destructive chevron={false} onPress={leave} />
           </Group>

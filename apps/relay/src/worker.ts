@@ -397,7 +397,7 @@ export class FleetDirectory implements DurableObject {
         const chunk = await reader.read();
         if (chunk.done) break;
         size += chunk.value.byteLength;
-        if (size > 16384) {
+        if (size > 262144) {
           await reader.cancel();
           return fleetReply({ error: "Request too large." }, 413);
         }

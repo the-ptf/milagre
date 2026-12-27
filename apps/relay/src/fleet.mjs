@@ -1,4 +1,6 @@
 import { FLEET_INVITE_MS, fleetId, fleetCode, fleetMember, fleetPermission } from "@milagre/shared/fleet";
+import { FLEET_PROTOCOL } from "@milagre/shared/fleet-chain";
+import { createSignedFleet, offerKey, offersFor, protectFleet, signedCommand } from "./fleet-signed.mjs";
 
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status });
@@ -58,8 +60,10 @@ function updateMember(state, me, actor, op, command) {
 export function fleetCommand({ fleet, actor, command, state, now, allowLocalRelay = false }) {
   if (!command || typeof command !== "object") fail("Invalid Fleet request.");
   const op = command.op;
+  if (state?.signed) return signedCommand({ actor, command, state, now, allowLocalRelay });
   if (!state) {
     if (op !== "create" || actor !== fleet) fail("Unknown fleet.", 404);
+    if (command.record) return createSignedFleet({ actor, command, now, allowLocalRelay });
     const owner = fleetMember(command.member, actor, { allowLocalRelay });
     state = {
       revision: 1,
@@ -75,10 +79,17 @@ export function fleetCommand({ fleet, actor, command, state, now, allowLocalRela
     me: actor,
     members: state.members,
     requests: me?.role === "member" ? [] : state.invites.filter((i) => i.member).map((i) => ({ member: i.member, code: i.code, until: i.until })),
+    protocol: FLEET_PROTOCOL,
+    signers: offersFor(state.signers, actor),
   });
   if (!me) return joinFleet({ op, pending, actor, state, command, allowLocalRelay });
   const heartbeat = !me.lastSeen || now - me.lastSeen >= 30000;
   if (heartbeat) me.lastSeen = now;
+  if (op === "sign-key") {
+    state = offerKey(state, state.members, actor, command);
+    return { state, result: snapshot() };
+  }
+  if (op === "protect") return protectFleet({ actor, command, state, now });
   if (op === "create" || op === "read" || op === "join") return { state, result: snapshot(), heartbeat };
   if (command.revision !== undefined && command.revision !== state.revision) fail("Fleet changed. Review the current access and try again.", 409);
   if (op === "invite") {

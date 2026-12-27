@@ -53,7 +53,7 @@ export default function AddComputer() {
         if (inviteOnly && !text.trim().startsWith("milagre://fleet?"))
           throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
         if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
-        const { fleet: id, invite } = parseFleetInvite(text);
+        const { fleet: id, invite, head } = parseFleetInvite(text);
         if (fleetSelf(fleetState))
           throw new Error(
             fleetState.fleet === id
@@ -61,7 +61,7 @@ export default function AddComputer() {
               : `This ${thisDevice()} is already in a fleet. Leave it before joining another.`,
           );
         confirmSheet("Join this fleet?", "An admin will check a code before you're in.", [
-          { text: "Join", onPress: () => router.replace({ pathname: "/fleet-join", params: { id, invite } }) },
+          { text: "Join", onPress: () => router.replace({ pathname: "/fleet-join", params: { id, invite, ...(head ? { head } : {}) } }) },
           { text: "Cancel", style: "cancel", onPress: () => setScanned(false) },
         ]);
         return;
