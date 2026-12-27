@@ -27,7 +27,7 @@ async function lookupRoom(env: Env, hookId: string): Promise<string | null> {
 }
 
 // A hook's URL and a Fleet credential are secrets, so a sender that puts them on the wire in the clear, or under TLS
-// versions with known breaks, is refused instead of served.
+// versions with known breaks, is refused instead of served. Not with 403, which tells a Fleet member it was removed.
 const BROKEN_TLS = /^(?:SSLv\d|TLSv1(?:\.1)?)$/;
 function exposed(request: Request, url: URL): boolean {
   const tls = request.cf?.tlsVersion;
@@ -41,7 +41,7 @@ async function withinLimit(limit: RateLimit | undefined, request: Request): Prom
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (exposed(request, url)) return Response.json({ error: "Use HTTPS with TLS 1.2 or newer." }, { status: 403, headers: { "cache-control": "no-store" } });
+    if (exposed(request, url)) return Response.json({ error: "Use HTTPS with TLS 1.2 or newer." }, { status: 426, headers: { "cache-control": "no-store" } });
     if (/^\/v1\/fleet\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) {
       if (request.method !== "POST") return new Response(null, { status: 405 });
       if (!fleetCredential(request)) return fleetReply({ error: "Missing Fleet credential." }, 401);
@@ -49,7 +49,7 @@ export default {
     }
     if (url.pathname === "/health") return new Response("ok");
     if (url.pathname.startsWith("/hook/")) {
-      if (!(await withinLimit(env.HOOK_POSTS, request))) return busyHook(429, 60);
+      if (request.method === "POST" && !(await withinLimit(env.HOOK_POSTS, request))) return busyHook(429, 60);
       return handleHookRequest(request, {
         lookupRoom: (hookId) => lookupRoom(env, hookId),
         forwardToRoom: (roomId, hookId, packed) =>

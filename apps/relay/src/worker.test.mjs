@@ -107,8 +107,8 @@ test("a request in the clear or under a broken TLS version is refused before any
   };
   const paths = [`/hook/${"s".repeat(43)}`, `/v1/fleet/${"a".repeat(43)}`, "/v1/host", "/health"];
   for (const path of paths) {
-    assert.equal((await ask(`http://relay.test${path}`, "")).status, 403);
-    for (const version of ["TLSv1", "TLSv1.1"]) assert.equal((await ask(`https://relay.test${path}`, version)).status, 403);
+    assert.equal((await ask(`http://relay.test${path}`, "")).status, 426);
+    for (const version of ["TLSv1", "TLSv1.1"]) assert.equal((await ask(`https://relay.test${path}`, version)).status, 426);
   }
   for (const version of ["TLSv1.2", "TLSv1.3"]) assert.equal((await ask("https://relay.test/health", version)).status, 200);
 });
@@ -127,6 +127,7 @@ test("webhook posts past the address's limit are told to wait, and reach no Dura
       new Request(`https://relay.test/hook/${"s".repeat(43)}`, { method: "POST", headers: { "CF-Connecting-IP": "2001:db8:0:1::5" }, body: "{}" }),
       env,
     );
+  assert.equal((await worker.fetch(new Request(`https://relay.test/hook/${"s".repeat(43)}`), env)).status, 405, "only posts are counted");
   assert.equal((await post()).status, 404);
   const refused = await post();
   assert.equal(refused.status, 429);
