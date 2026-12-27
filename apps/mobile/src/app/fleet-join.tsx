@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FLEET_INVITE_MS, canReach, type FleetState } from "@milagre/shared/fleet";
+import { FLEET_INVITE_MS, canReach, fleetInviteLink, type FleetState } from "@milagre/shared/fleet";
 import { Cancel01Icon, Clock01Icon, Tick02Icon, UserGroupIcon } from "../icon-data";
 import { Icon, SpinnerRing, type IconData, type Tone } from "../icons";
 import { fleetCommand, useFleetState } from "../fleet-native";
@@ -27,8 +27,10 @@ class Cancelled extends Error {}
 const answeredNo = (phase: Phase) =>
   phase.kind === "waiting" || (phase.kind === "failed" && phase.refused) || (phase.kind === "result" && phase.outcome !== "allowed");
 
+type Invitation = { id?: string; invite?: string; head?: string };
+
 /** Sends the join, or resumes one already waiting. A retry for the same fleet keeps the saved credential the directory may already hold. */
-async function start(id: string | undefined, invite: string | undefined, stopped: () => boolean, sending: () => void): Promise<Phase> {
+async function start({ id, invite, head }: Invitation, stopped: () => boolean, sending: () => void): Promise<Phase> {
   const local = await fleetCommand({ op: "local" });
   if (!id || !invite) {
     const pending = pendingOf(local);
@@ -40,7 +42,7 @@ async function start(id: string | undefined, invite: string | undefined, stopped
   if (local.fleet && local.fleet !== id) await fleetCommand({ op: "forget" });
   if (stopped()) throw new Cancelled();
   sending();
-  const next = await fleetCommand({ op: "join", link: `milagre://fleet?id=${id}&invite=${invite}` });
+  const next = await fleetCommand({ op: "join", link: fleetInviteLink({ fleet: id, invite, head }) });
   if (fleetSelf(next)) return { kind: "result", outcome: "allowed" };
   const pending = pendingOf(next);
   if (!pending) throw new Error("The Fleet directory sent an incomplete reply.");
@@ -78,7 +80,7 @@ export default function FleetJoin() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { id, invite } = useLocalSearchParams<{ id?: string; invite?: string }>();
+  const { id, invite, head } = useLocalSearchParams<Invitation>();
   const { state } = useFleetState();
   const [phase, setPhase] = useState<Phase>({ kind: "joining" });
   const [error, setError] = useState("");
@@ -96,8 +98,7 @@ export default function FleetJoin() {
       let next: Phase;
       try {
         next = await start(
-          id,
-          invite,
+          { id, invite, head },
           () => cancelled.current,
           () => {
             sent.current = true;
@@ -115,7 +116,7 @@ export default function FleetJoin() {
     return () => {
       live = false;
     };
-  }, [id, invite]);
+  }, [id, invite, head]);
   useEffect(() => {
     if (phase.kind !== "waiting") return;
     let live = true;

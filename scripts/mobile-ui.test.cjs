@@ -360,7 +360,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
-      if (id === "@milagre/shared/fleet" && !(id in modules)) return require(id);
+      if (["@milagre/shared/fleet", "@milagre/shared/fleet-devices"].includes(id) && !(id in modules)) return require(id);
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
@@ -22167,7 +22167,7 @@ function fleetInviteScanner({ state }) {
   const host = hookHost({ effects: true });
   const routes = [];
   const sheets = [];
-  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}&head=${"d".repeat(43)}`;
   const { default: AddComputer } = load("app/add-computer.tsx", {
     react: host,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
@@ -22228,7 +22228,7 @@ test("the Fleet + scanner reads fleet invites only, asks before joining and open
     ["Join", "Cancel"],
   );
   buttons[0].onPress();
-  assert.deepEqual(plain(scanner.routes), [{ pathname: "/fleet-join", params: { id: "a".repeat(43), invite: "b".repeat(64) } }]);
+  assert.deepEqual(plain(scanner.routes), [{ pathname: "/fleet-join", params: { id: "a".repeat(43), invite: "b".repeat(64), head: "d".repeat(43) } }]);
 
   const member = fleetInviteScanner({ state: fleetIn() });
   find(member.render(), (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
@@ -22248,7 +22248,7 @@ function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, 
     "react-native": { Text: "Text", View: "View" },
     "expo-router": {
       router: { replace: (route) => routes.push(route), back: () => routes.push("back"), navigate: (route) => routes.push(route) },
-      useLocalSearchParams: () => ({ id: "a".repeat(43), invite: "b".repeat(64) }),
+      useLocalSearchParams: () => ({ id: "a".repeat(43), invite: "b".repeat(64), head: "d".repeat(43) }),
     },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
     "@milagre/shared/fleet": require("@milagre/shared/fleet"),
@@ -22260,6 +22260,7 @@ function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, 
           return local;
         }
         if (command.op === "join") {
+          assert.equal(command.link, `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}&head=${"d".repeat(43)}`);
           if (holdJoin) await holdJoin;
           if (joined instanceof Error) throw joined;
           return joined;

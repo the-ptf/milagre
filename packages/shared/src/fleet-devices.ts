@@ -55,13 +55,21 @@ export const fleetKindOf = (identity: Pick<FleetIdentity, "name" | "kind">): Map
 
 export const fleetKindLabel = (kind: MapMachineKind) => ({ phone: "Phone", tablet: "Tablet", laptop: "Laptop", desktop: "Computer" })[kind];
 
+const listed = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** Whether only the Fleet's own devices can change its members, or what an administrator still has to update for that. */
+export function fleetProtectionLine({ signed, unsigned }: FleetSnapshot) {
+  if (signed) return "Protected: only your devices can change who is in it.";
+  return unsigned?.length ? `Update Milagre on ${listed(unsigned)} to protect this fleet.` : null;
+}
+
 export function fleetAdminsLine(snapshot: FleetSnapshot) {
   const count = snapshot.members.length;
   const admins = snapshot.members.filter((member) => member.role === "admin");
   const names = [...admins.filter((m) => m.id === snapshot.me).map(() => "you"), ...admins.filter((m) => m.id !== snapshot.me).map((m) => m.name)];
   const members = `${count} ${count === 1 ? "member" : "members"}`;
   if (!names.length) return members;
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const list = listed(names);
   const verb = names.length === 1 ? (names[0] === "you" ? "are the admin" : "is the admin") : "are admins";
   return `${members} · ${list} ${verb}`;
 }

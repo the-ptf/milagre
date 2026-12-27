@@ -24,6 +24,7 @@ const client = createFleetClient({
     key: b64url((await phoneIdentity()).publicKey),
     host: null,
   }),
+  keys: phoneIdentity,
   async read() {
     const raw = await pairingStorage.getItemAsync(storageKey);
     if (!raw) return null;
@@ -38,12 +39,12 @@ const client = createFleetClient({
     return { ...(cache?.fleet === account.fleet ? cache : {}), ...account };
   },
   async write(input) {
-    const { secret, ...cache } = input as { secret?: string; fleet?: string };
+    const { secret, signer, head, ...cache } = input as { secret?: string; signer?: string; head?: string | null; fleet?: string };
     const temp = new File(Paths.document, "fleet-directory.tmp");
     temp.create({ overwrite: true });
     await temp.write(JSON.stringify(cache));
     await temp.move(file(), { overwrite: true });
-    if (secret) await pairingStorage.setItemAsync(storageKey, JSON.stringify({ secret, fleet: cache.fleet }));
+    if (secret) await pairingStorage.setItemAsync(storageKey, JSON.stringify({ secret, signer, head, fleet: cache.fleet }));
     else await pairingStorage.deleteItemAsync(storageKey);
   },
 });

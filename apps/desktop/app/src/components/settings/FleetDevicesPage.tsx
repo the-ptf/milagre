@@ -3,7 +3,7 @@ import { GridViewIcon, Menu01Icon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { FleetMember, FleetSnapshot, FleetState } from "@milagre/shared/fleet";
 import type { PairedDevice } from "../../electron";
-import { fleetAdminsLine, fleetClock, fleetRoleLabel, type FleetMapMachine } from "@milagre/shared/fleet-devices";
+import { fleetAdminsLine, fleetClock, fleetProtectionLine, fleetRoleLabel, type FleetMapMachine } from "@milagre/shared/fleet-devices";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { useComputers } from "../../lib/computers";
 import { bridgeFor } from "../../lib/computer-bridge";
@@ -169,11 +169,13 @@ function PendingGroup({ code, until, onCancel }: { code: string; until: number; 
 }
 
 function FleetCard({ snapshot, onLeave }: { snapshot: FleetSnapshot; onLeave: () => void }) {
+  const protection = fleetProtectionLine(snapshot);
   return (
     <div data-fleet-card className="mt-6 flex items-center gap-3 rounded-card bg-surface px-4 py-3 shadow-card">
       <span className="grid min-w-0 flex-1 gap-px">
         <span className="truncate text-13 font-medium text-ink">Your fleet</span>
         <span className="truncate text-12 text-ink-2">{fleetAdminsLine(snapshot)}</span>
+        {protection && <span className="text-12 text-ink-3">{protection}</span>}
       </span>
       <Button variant="danger-ghost" size={28} data-fleet-leave-open onClick={onLeave}>
         Leave fleet…

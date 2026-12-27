@@ -414,6 +414,10 @@
       "types": "./src/fleet.d.mts",
       "default": "./src/fleet.mjs"
     },
+    "./fleet-chain": {
+      "types": "./src/fleet-chain.d.mts",
+      "default": "./src/fleet-chain.mjs"
+    },
     "./relay-crypto": {
       "types": "./src/relay-crypto.d.mts",
       "default": "./src/relay-crypto.mjs"

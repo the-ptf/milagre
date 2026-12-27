@@ -44,6 +44,7 @@ function createFleetHost({ dataDir, phone, computers, projects, chatsHome, onSet
       name: computerName(),
       host: null,
     }),
+    keys: () => computers.identity(),
     changed: track,
     shared: () => shared,
   });

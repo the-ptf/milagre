@@ -2,6 +2,10 @@ export const FLEET_SETTING_DESCRIPTION = "Pair this device once to reach compute
 import nacl from "tweetnacl";
 import { b64url, helloName } from "./relay-crypto.mjs";
 import { validRelay } from "./pairing-link.mjs";
+import { canReach, extendChain, firstRecord, inviteKey, inviteTicket, joinCode, joinRequest, signKeyOf } from "./fleet-chain.mjs";
+import { readSigned, readUnsigned, signedChange, signedHost, signedInvite, upkeep } from "./fleet-signing.mjs";
+
+export { canReach, fleetPermission } from "./fleet-chain.mjs";
 
 export const FLEET_LEASE_MS = 24 * 60 * 60 * 1000;
 export const FLEET_INVITE_MS = 10 * 60 * 1000;
@@ -18,41 +22,18 @@ export function fleetCode(invite, member) {
   const bytes = nacl.hash(new TextEncoder().encode(JSON.stringify([invite, member])));
   return String(new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) % 1000000).padStart(6, "0");
 }
+/** `head` names the newest change to a signed member list, so the directory can't hand the new device another one. Unsigned Fleets have none. */
 export function parseFleetInvite(link) {
-  const match = /^milagre:\/\/fleet\?id=([a-zA-Z0-9_-]{43})&invite=([a-f0-9]{64})$/.exec(link.trim());
+  const match = /^milagre:\/\/fleet\?id=([a-zA-Z0-9_-]{43})&invite=([a-f0-9]{64})(?:&head=([a-zA-Z0-9_-]{43}))?$/.exec(link.trim());
   if (!match) throw new Error("Paste a Fleet invitation from Milagre.");
-  return { fleet: match[1], invite: match[2] };
+  return { fleet: match[1], invite: match[2], ...(match[3] ? { head: match[3] } : {}) };
 }
-export function canReach(member, computer) {
-  return member.id !== computer.id && computer.kind === "computer" && (member.scope === "all" || member.scope.includes(computer.id));
-}
+export const fleetInviteLink = ({ fleet, invite, head }) => `milagre://fleet?id=${fleet}&invite=${invite}${head ? `&head=${head}` : ""}`;
 export function fleetMember(input, id, options = {}) {
   const name = helloName(input?.name);
   if (!name || !["phone", "computer"].includes(input?.kind) || !keyPattern.test(input.key)) throw new Error("Invalid Fleet member.");
   const host = input.kind === "computer" && input.host ? validRelay(input.host, options) : null;
   return { id, name, kind: input.kind, key: input.key, host };
-}
-export function fleetPermission(input, actor, members) {
-  const scope = input.scope;
-  if (!["full", "chats"].includes(input.access) || (actor.access === "chats" && input.access !== "chats"))
-    throw new Error("Choose an access level you can grant.");
-  if (scope === "all") {
-    if (actor.scope !== "all") throw new Error("You can only grant access to your selected computers.");
-  } else if (
-    !Array.isArray(scope) ||
-    scope.length > 64 ||
-    scope.some((id) => !members.some((m) => m.kind === "computer" && m.id === id) || (actor.scope !== "all" && !actor.scope.includes(id)))
-  ) {
-    throw new Error("Choose computers within your access.");
-  }
-  const role = input.role ?? "member";
-  if (!["admin", "approver", "member"].includes(role) || (role !== "member" && actor.role !== "admin"))
-    throw new Error("Only an administrator can appoint approvers.");
-  return {
-    access: input.access,
-    scope: scope === "all" ? scope : [...new Set(scope)],
-    role,
-  };
 }
 export async function fleetRequest(fleet, secret, command, origin = FLEET_ORIGIN) {
   const controller = new AbortController();
@@ -83,7 +64,69 @@ export function localFleetRequest(origin) {
   return (id, secret, command) => fleetRequest(id, secret, command, origin);
 }
 
-export function createFleetClient({ read, write, discard, identity, random, request = fleetRequest, now = Date.now, changed = () => {}, shared = () => [] }) {
+const CHANGES = new Set(["allow", "edit", "remove", "leave"]);
+/** What another try can fix once this device has read what changed. */
+const AFTER_READING = new Set([...CHANGES, "invite", "host"]);
+const NO_LIST = { chain: null, routes: {}, head: null, joinCode: null };
+
+/** A Fleet command as the directory takes it, and what to save before sending it. */
+async function prepare({ state, command, identity, secretKey, random, now }) {
+  const { op } = command;
+  if (op === "create" || op === "join") {
+    const invite = op === "join" ? parseFleetInvite(command.link) : null;
+    if (state.secret && (state.fleet !== (invite?.fleet ?? fleetId(state.secret)) || state.snapshot?.members))
+      throw new Error("Leave your current fleet first.");
+    const member = await identity();
+    const secret = state.secret ?? fleetSecret(random);
+    const signer = state.signer ?? fleetSecret(random);
+    const listed = { id: fleetId(secret), ...member, sign: signKeyOf(signer) };
+    const saved = { ...state, ...NO_LIST, secret, signer, fleet: invite?.fleet ?? listed.id };
+    if (!invite) {
+      const host = member.host && { hostId: member.host.hostId, key: member.host.key };
+      const record = firstRecord(listed.id, [{ ...listed, host, role: "admin", access: "full", scope: "all" }], signer);
+      return { save: { ...saved, head: extendChain(null, record).head }, outgoing: { op, member, record } };
+    }
+    if (!invite.head) return { save: saved, outgoing: { op, member, invite: invite.invite } };
+    const key = inviteKey(invite.invite);
+    const request = joinRequest(listed, key);
+    return { save: { ...saved, head: invite.head, joinCode: joinCode(request, key) }, outgoing: { op, invite: inviteTicket(invite.invite), request } };
+  }
+  const me = fleetId(state.secret);
+  if (op === "invite") {
+    const invite = fleetSecret(random);
+    const link = fleetInviteLink({ fleet: state.fleet, invite, head: state.chain?.head });
+    return { link, outgoing: state.chain ? signedInvite({ chain: state.chain, secret: invite, secretKey, random }) : { op, invite } };
+  }
+  if (!state.chain) return { outgoing: command };
+  if (CHANGES.has(op)) return { outgoing: signedChange({ state, command, me }) };
+  return { outgoing: op === "host" ? signedHost({ state, host: command.host, me, now }) : command };
+}
+
+/** The state after an answer. Its errors carry no status: one the directory made up must not read as "removed". */
+function settle({ state, answer, secretKey, checked }) {
+  if (answer.pending) return { ...state, checked, snapshot: { pending: true, code: state.joinCode ?? answer.code, until: answer.until } };
+  const me = fleetId(state.secret);
+  if (!state.head && !answer.chain) return { ...state, checked, snapshot: readUnsigned({ state, answer, me, secretKey }) };
+  try {
+    return { ...state, checked, joinCode: null, ...readSigned({ state, answer, me, secretKey }) };
+  } catch (error) {
+    throw new Error(error.message, { cause: error });
+  }
+}
+
+/** `keys` gives this device's own key pair, whose public half `identity` names as `key`. */
+export function createFleetClient({
+  read,
+  write,
+  discard,
+  identity,
+  keys,
+  random,
+  request = fleetRequest,
+  now = Date.now,
+  changed = () => {},
+  shared = () => [],
+}) {
   let state;
   let queue = Promise.resolve();
   let pendingRead = null;
@@ -100,6 +143,36 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     changed();
   }
   const empty = () => ({ excluded: [], migrated: [], checked: 0 });
+  const send = (outgoing) => request(state.fleet, state.secret, { ...outgoing, have: state.chain?.count ?? 0 });
+
+  async function keepUp(answer, secretKey) {
+    for (let step = 0; step < 4; step++) {
+      const outgoing = upkeep({ state, answer, me: fleetId(state.secret), secretKey, random });
+      if (!outgoing) return;
+      const checked = now();
+      answer = await send(outgoing);
+      await save(settle({ state, answer, secretKey, checked }));
+    }
+  }
+
+  async function ask(command, secretKey, retry = true) {
+    const { save: saved, outgoing, link } = await prepare({ state, command, identity, secretKey, random, now: now() });
+    if (saved) await save(saved);
+    const started = now();
+    try {
+      const answer = await send(outgoing);
+      const next = command.op === "leave" ? { ...empty(), migrated: state.migrated } : settle({ state, answer, secretKey, checked: started });
+      confirmed = true;
+      return { next, answer, link, started };
+    } catch (error) {
+      if (!retry || error.status !== 409 || !AFTER_READING.has(command.op)) throw error;
+      const checked = now();
+      await save(settle({ state, answer: await send({ op: "read" }), secretKey, checked }));
+      if (!state.chain) throw error;
+    }
+    return ask(command, secretKey, false);
+  }
+
   async function run(command) {
     if (!state) {
       const saved = { ...(await read()) };
@@ -123,27 +196,14 @@ export function createFleetClient({ read, write, discard, identity, random, requ
         });
       return view();
     }
-    let outgoing = command;
-    let link;
-    if (op === "create" || op === "join") {
-      const invite = op === "join" ? parseFleetInvite(command.link) : null;
-      if (state.secret && (state.fleet !== (invite?.fleet ?? fleetId(state.secret)) || state.snapshot?.members))
-        throw new Error("Leave your current fleet first.");
-      const member = await identity();
-      const secret = state.secret ?? fleetSecret(random);
-      await save({ ...state, fleet: invite?.fleet ?? fleetId(secret), secret });
-      outgoing = { op, member, invite: invite?.invite };
-    } else if (!state.secret) return view();
-    if (op === "invite") {
-      const invite = fleetSecret(random);
-      outgoing = { op, invite };
-      link = "milagre://fleet?id=" + state.fleet + "&invite=" + invite;
+    if (op !== "create" && op !== "join") {
+      if (!state.secret) return view();
+      state = { ...state, signer: state.signer ?? fleetSecret(random) };
     }
-    const started = now();
-    let snapshot;
+    const { secretKey } = await keys();
+    let asked;
     try {
-      snapshot = await request(state.fleet, state.secret, outgoing);
-      confirmed = true;
+      asked = await ask(command, secretKey);
     } catch (error) {
       if (op === "read" && error.status !== 403 && !confirmed) {
         confirmed = true;
@@ -161,11 +221,11 @@ export function createFleetClient({ read, write, discard, identity, random, requ
       }
       throw error;
     }
-    if (op === "leave") await save({ ...empty(), migrated: state.migrated });
-    else await save({ ...state, snapshot, checked: started });
+    await save(asked.next);
+    if (op === "read") await keepUp(asked.answer, secretKey).catch(() => {});
     return {
       ...view(),
-      ...(link ? { link, until: started + FLEET_INVITE_MS } : {}),
+      ...(asked.link ? { link: asked.link, until: asked.started + FLEET_INVITE_MS } : {}),
     };
   }
   function view() {

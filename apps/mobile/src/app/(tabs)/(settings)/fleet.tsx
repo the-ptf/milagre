@@ -9,7 +9,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { fleetQr } from "@milagre/shared/fleet-qr";
 import { useFleet } from "@milagre/shared/use-fleet";
-import { FLEET_CHANNEL_TOKEN, type FleetMember } from "@milagre/shared/fleet";
+import { FLEET_CHANNEL_TOKEN, fleetInviteLink, type FleetMember } from "@milagre/shared/fleet";
 import { relayAddress } from "@milagre/shared/pairing-link";
 import { savedHosts } from "../../../hosts-native";
 import { fleetCommand } from "../../../fleet-native";
@@ -43,7 +43,7 @@ function FleetPage() {
       relayHost: member.host.url,
     });
   }
-  const params = useLocalSearchParams<{ id?: string; invite?: string; scanned?: string }>();
+  const params = useLocalSearchParams<{ id?: string; invite?: string; head?: string; scanned?: string }>();
   async function connect(member: FleetMember) {
     if (!member.host) return;
     await savedHosts.restoreFleet(relayAddress(member.host.hostId));
@@ -60,7 +60,7 @@ function FleetPage() {
     )
       router.replace("/projects");
   }
-  const initialLink = params.id && params.invite ? `milagre://fleet?id=${params.id}&invite=${params.invite}` : "";
+  const initialLink = params.id && params.invite ? fleetInviteLink({ fleet: params.id, invite: params.invite, head: params.head }) : "";
   const ui = useFleet({
       command: fleetCommand,
       connect,

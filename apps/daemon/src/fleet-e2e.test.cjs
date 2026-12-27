@@ -67,6 +67,7 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
       name: "Phone",
       key: b64url(key.publicKey),
     }),
+    keys: async () => key,
     read: async () => null,
     write: async () => {},
     random,
