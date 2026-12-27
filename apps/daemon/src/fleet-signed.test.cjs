@@ -22,7 +22,13 @@ function relay() {
       const actor = fleetId(secret);
       const text = JSON.stringify(command);
       it.sent.push(text);
-      const { state, result } = fleetCommand({ fleet, actor, command: JSON.parse(text), state: structuredClone(it.state), now: it.time });
+      const { state, result } = fleetCommand({
+        fleet,
+        actor,
+        command: JSON.parse(text),
+        state: command.op === "create" ? undefined : structuredClone(it.state),
+        now: it.time,
+      });
       it.state = state;
       const answer = JSON.parse(JSON.stringify(result));
       return it.tamper ? it.tamper(answer, command, actor) : answer;
@@ -427,4 +433,93 @@ test("a device on an older Milagre still sees a signed Fleet, and is told to upd
   const admin = olderApp(directory, owner.disk);
   await assert.rejects(admin({ op: "invite", invite: seed() }), /Update Milagre/);
   await assert.rejects(admin({ op: "remove", id: studio.id() }), /Update Milagre/);
+});
+
+test("an old Fleet whose other members haven't updated can still remove a device and admit another", async () => {
+  const directory = relay();
+  const [owner, phone] = await unsignedFleet(directory, [{ name: "Owner" }, { name: "Lost phone" }]);
+  await owner.read();
+  await owner.run("remove", { id: fleetId(phone.secret) });
+  await admit(owner, device(directory, "Studio"));
+  assert.deepEqual(
+    (await owner.read()).members.map((m) => m.name),
+    ["Owner", "Studio"],
+  );
+});
+
+test("an approver can't read an administrator's invitation, so it can't make up a request with the same code", async () => {
+  const directory = relay();
+  const approver = device(directory, "Approver");
+  const second = device(directory, "Second");
+  const owner = await fleetOf(directory);
+  await admit(owner, approver, { role: "approver", access: "chats", scope: "all" });
+  await admit(owner, second, EVERYTHING);
+  const { link } = await owner.run("invite");
+  await device(directory, "Phone", "phone").run("join", { link });
+  assert.equal((await owner.read()).requests.length, 1);
+  assert.equal((await second.read()).requests.length, 1);
+  assert.equal((await approver.read()).requests.length, 0);
+  assert.deepEqual(Object.keys(directory.state.invites[0].keys).sort(), [owner.id(), second.id()].sort());
+});
+
+test("a hijacked relay can't show an old request again after its invitation ran out", async () => {
+  const directory = relay();
+  const owner = await fleetOf(directory);
+  const { link } = await owner.run("invite");
+  await device(directory, "Phone", "phone").run("join", { link });
+  let kept;
+  directory.tamper = (answer) => ((kept = answer.requests), answer);
+  assert.equal((await owner.read()).requests.length, 1);
+  directory.time += FLEET_INVITE_MS + 1;
+  directory.tamper = (answer) => ({ ...answer, requests: kept.map((r) => ({ ...r, until: directory.time + FLEET_INVITE_MS })) });
+  assert.deepEqual((await owner.read()).requests, []);
+});
+
+test("a device that can't sign yet can't become an admin or approver", async () => {
+  const directory = relay();
+  const [owner, studio] = await unsignedFleet(directory, [{ name: "Owner" }, { name: "Studio" }]);
+  await owner.read();
+  const promote = () => owner.run("edit", { id: fleetId(studio.secret), ...EVERYTHING });
+  await assert.rejects(promote(), /Update Milagre on that device/);
+  await studio.read();
+  await owner.read();
+  await promote();
+  await owner.run("leave");
+  assert.equal((await studio.read()).members[0].role, "admin");
+});
+
+test("a member that offers someone else's signing key doesn't hold up the members after it", async () => {
+  const directory = relay();
+  const [owner, copycat, studio] = await unsignedFleet(directory, [{ name: "Owner" }, { name: "Copycat" }, { name: "Studio" }]);
+  await owner.read();
+  copycat.disk = { ...copycat.disk, signer: owner.disk.signer };
+  copycat.restart();
+  await copycat.read();
+  await studio.read();
+  await owner.read();
+  const keyOf = (name) => directory.state.signed.chain.members.find((m) => m.name === name).sign;
+  assert.equal(keyOf("Copycat"), null);
+  assert.equal(keyOf("Studio"), signKeyOf(studio.disk.signer));
+});
+
+test("a change with padding, or with ids that only look like ids, is refused", async () => {
+  const directory = relay();
+  const approver = device(directory, "Approver");
+  const owner = await fleetOf(directory);
+  await admit(owner, approver, { role: "approver", access: "full", scope: "all" });
+  const { chain } = directory.state.signed;
+  const { listed } = strangerFor();
+  const allow = (member, rest) => changeRecord(chain, approver.id(), { op: "allow", member, access: "chats", scope: "all", ...rest }, approver.disk.signer);
+  const send = (record) => directory.request(owner.disk.fleet, approver.disk.secret, { op: "change", record });
+  await assert.rejects(send(allow(listed, { padding: "x".repeat(5000) })), /Invalid Fleet record/);
+  for (const field of ["id", "key", "sign"]) assert.throws(() => extendChain(chain, allow({ ...listed, [field]: [listed[field]] })), /Invalid Fleet member/);
+});
+
+test("a device that lost its saved list invites with a signed link, never an unsigned one", async () => {
+  const directory = relay();
+  const owner = await fleetOf(directory);
+  owner.disk = { ...owner.disk, chain: null, routes: {}, snapshot: null };
+  owner.restart();
+  const { link } = await owner.run("invite");
+  assert.equal(parseFleetInvite(link).head, directory.state.signed.chain.head);
 });

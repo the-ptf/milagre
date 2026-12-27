@@ -184,7 +184,7 @@ export default function FleetJoin() {
       <>
         <Mark icon={UserGroupIcon} />
         {title("Waiting for an admin")}
-        {body("Every admin of your fleet got a request. Check they see this code.")}
+        {body("The device that invited you got a request. Check that it shows this code.")}
         <View style={{ marginTop: space.xxl }}>
           <CodeCells code={phase.code} large />
         </View>

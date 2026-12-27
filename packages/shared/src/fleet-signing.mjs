@@ -45,13 +45,18 @@ function followRoutes(chain, saved = {}, records = []) {
   return routes;
 }
 
-function openRequests(chain, requests, me, secretKey) {
+/** The inviter can answer a request, and so can every administrator when one of them sent the invitation. */
+const answersFor = (chain, inviter) => chain.members.filter((m) => m.id === inviter.id || (inviter.role === "admin" && m.role === "admin"));
+
+function openRequests({ chain, requests, secretKey, now }) {
   if (!Array.isArray(requests)) return [];
   return requests.flatMap(({ issuer, sealed, request, until }) => {
     const inviter = chain.members.find((m) => m.id === issuer);
-    const key = inviter && openFrom("invite", sealed, inviter.key, secretKey);
-    const member = key && openJoinRequest(request, key);
-    return member ? [{ member: { ...member, host: null }, code: joinCode(request, key), until }] : [];
+    const text = inviter && openFrom("invite", sealed, inviter.key, secretKey);
+    if (!text) return [];
+    const [key, expires] = JSON.parse(text);
+    const member = expires > now && openJoinRequest(request, key);
+    return member ? [{ member: { ...member, host: null }, code: joinCode(request, key), until: Math.min(until, expires) }] : [];
   });
 }
 
@@ -59,7 +64,7 @@ function openRequests(chain, requests, me, secretKey) {
  * What a signed answer means to this device: only members on the signed list, each computer only at a host whose key is
  * signed, and only requests an invitation vouches for. When it was last seen and its addresses are the directory's word.
  */
-export function readSigned({ state, answer, me, secretKey }) {
+export function readSigned({ state, answer, me, secretKey, now }) {
   if (!answer.chain) throw new Error(UNSIGNED);
   const chain = followRecords(state, answer.chain);
   const routes = followRoutes(chain, state.routes, answer.chain.routes);
@@ -70,7 +75,14 @@ export function readSigned({ state, answer, me, secretKey }) {
     const reached = signed && host?.hostId === signed.hostId && host.key === signed.key ? host : null;
     return { ...member, host: reached, ...(Number.isFinite(lastSeen) ? { lastSeen } : {}) };
   });
-  const snapshot = { me, revision: chain.count, members, requests: openRequests(chain, answer.requests, me, secretKey), signed: true, unsigned: [] };
+  const snapshot = {
+    me,
+    revision: chain.count,
+    members,
+    requests: openRequests({ chain, requests: answer.requests, secretKey, now }),
+    signed: true,
+    unsigned: [],
+  };
   return { chain, routes, head: chain.head, snapshot };
 }
 
@@ -110,7 +122,8 @@ export function upkeep({ state, answer, me, secretKey, random }) {
     if (mine.sign !== sign) return null;
     for (const member of members) {
       const key = member.sign ? null : offeredKey(state.fleet, member, offers[member.id], secretKey);
-      if (key) return { op: "change", record: changeRecord(state.chain, me, { op: "sign-key", id: member.id, sign: key }, state.signer) };
+      if (key && !members.some((m) => m.sign === key))
+        return { op: "change", record: changeRecord(state.chain, me, { op: "sign-key", id: member.id, sign: key }, state.signer) };
     }
     return null;
   }
@@ -127,7 +140,14 @@ export function upkeep({ state, answer, me, secretKey, random }) {
     access: m.access,
     scope: m.scope,
   });
-  const list = [listed(mine, sign), ...others.map((m) => listed(m, offeredKey(state.fleet, m, offers[m.id], secretKey)))];
+  const taken = new Set([sign]);
+  const keyOf = (member) => {
+    const key = offeredKey(state.fleet, member, offers[member.id], secretKey);
+    if (!key || taken.has(key)) return null;
+    taken.add(key);
+    return key;
+  };
+  const list = [listed(mine, sign), ...others.map((m) => listed(m, keyOf(m)))];
   return { op: "protect", record: firstRecord(me, list, state.signer), revision: state.snapshot.revision };
 }
 
@@ -156,10 +176,15 @@ export function signedChange({ state, command, me }) {
   return { op: "change", record };
 }
 
-/** An invitation to a signed Fleet: its key goes sealed to everyone who may answer the request, and never to the directory in the clear. */
-export function signedInvite({ chain, secret, secretKey, random }) {
-  const key = inviteKey(secret);
-  const keys = Object.fromEntries(chain.members.filter(manages).map((m) => [m.id, sealFor("invite", key, m.key, secretKey, random)]));
+/**
+ * An invitation to a signed Fleet: its key goes sealed to those who may answer the request, and never to the directory in
+ * the clear. Whoever holds the key can make up a request with a matching code, so an approver never gets an administrator's.
+ */
+export function signedInvite({ chain, me, secret, expires, secretKey, random }) {
+  const inviter = chain.members.find((m) => m.id === me);
+  if (!inviter || !manages(inviter)) fail("An authorized approver must do this.", 403);
+  const text = JSON.stringify([inviteKey(secret), expires]);
+  const keys = Object.fromEntries(answersFor(chain, inviter).map((m) => [m.id, sealFor("invite", text, m.key, secretKey, random)]));
   return { op: "invite", invite: inviteTicket(secret), keys };
 }
 

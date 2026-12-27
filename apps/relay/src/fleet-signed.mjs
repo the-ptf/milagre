@@ -5,9 +5,11 @@ import { extendChain, FLEET_PROTOCOL, openRoute } from "@milagre/shared/fleet-ch
  * A Fleet whose members sign its list (packages/shared/src/fleet-chain.mjs). The directory keeps the records, checks each
  * one as every device will, and hands them on. It decides nothing: a device believes only what it can check itself.
  */
-const MAX_HISTORY = 1_000_000;
-const MAX_RECORD = 48 * 1024;
-const MAX_SEALED = 1024;
+const MAX_HISTORY = 700_000;
+const MAX_LIST = 48 * 1024;
+const MAX_CHANGE = 4096;
+const MAX_SEALED = 512;
+const MAX_REQUEST = 1024;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 const SEEN_MS = 30_000;
 
@@ -19,15 +21,16 @@ const isSealed = (value) => typeof value === "string" && value.length <= MAX_SEA
 const sealedBy = (value, allowed) =>
   Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {}).filter(([id, sealed]) => allowed(id) && isSealed(sealed)));
 
-function recordOf(value) {
-  if (typeof value?.body !== "string" || typeof value.sig !== "string" || value.body.length + value.sig.length > MAX_RECORD) fail("Invalid Fleet record.");
+function recordOf(value, max = MAX_CHANGE) {
+  if (typeof value?.body !== "string" || typeof value.sig !== "string" || value.body.length + value.sig.length > max) fail("Invalid Fleet record.");
   return { body: value.body, sig: value.sig };
 }
 
 /** The signing key a member offers and, for each administrator, the proof that it holds the member's device key. */
-export function offerKey(state, actor, { sign, proofs }) {
-  if (!KEY.test(sign)) fail("Invalid Fleet request.");
-  return { ...state, signers: { ...state.signers, [actor]: { sign, proofs: sealedBy(proofs, (id) => KEY.test(id)) } } };
+export function offerKey(state, members, actor, { sign, proofs }) {
+  if (typeof sign !== "string" || !KEY.test(sign)) fail("Invalid Fleet request.");
+  const isAdmin = (id) => members.some((m) => m.id === id && m.role === "admin");
+  return { ...state, signers: { ...state.signers, [actor]: { sign, proofs: sealedBy(proofs, isAdmin) } } };
 }
 export function offersFor(signers = {}, actor) {
   return Object.fromEntries(
@@ -76,21 +79,24 @@ function started(actor, record, now, rest = {}) {
 }
 export function createSignedFleet({ actor, command, now, allowLocalRelay }) {
   const { host } = fleetMember(command.member, actor, { allowLocalRelay });
-  const state = started(actor, recordOf(command.record), now, { hosts: { [actor]: host } });
+  const state = started(actor, recordOf(command.record, MAX_LIST), now, { hosts: { [actor]: host } });
   if (state.signed.chain.members.length !== 1) fail("Invalid Fleet record.");
   return { state, result: answer(state, actor, command) };
 }
+
+/** A key on the list needs no offer. */
+const offersWithoutKey = (signers = {}, members) => Object.fromEntries(Object.entries(signers).filter(([id]) => members.some((m) => m.id === id && !m.sign)));
 
 /** An administrator signs the list the Fleet has now, once. From then on only signed changes count. */
 export function protectFleet({ actor, command, state, now }) {
   if (state.members.find((m) => m.id === actor)?.role !== "admin") fail("An administrator must do this.", 403);
   if (command.revision !== state.revision) fail("Fleet changed. Review the current access and try again.", 409);
-  const next = started(actor, recordOf(command.record), now, {
+  const next = started(actor, recordOf(command.record, MAX_LIST), now, {
     hosts: Object.fromEntries(state.members.filter((m) => m.host).map((m) => [m.id, m.host])),
     seen: Object.fromEntries(state.members.filter((m) => m.lastSeen).map((m) => [m.id, m.lastSeen])),
-    signers: state.signers,
   });
   const { members } = next.signed.chain;
+  next.signers = offersWithoutKey(state.signers, members);
   if (members.length !== state.members.length || state.members.some((m) => !members.some((n) => n.id === m.id && n.key === m.key && n.role === m.role)))
     fail("Fleet changed. Review the current access and try again.", 409);
   return { state: next, result: answer(next, actor, command) };
@@ -101,7 +107,7 @@ function join({ actor, command, state }) {
   if (command.op === "read" && pending) return { state, result: { pending: true, until: pending.until } };
   if (command.op !== "join") fail("This device has no Fleet access.", 403);
   const { body, mac } = command.request ?? fail("Update Milagre on this device to join this Fleet.");
-  if (typeof body !== "string" || typeof mac !== "string" || body.length > MAX_SEALED || mac.length > 128) fail("Invalid Fleet request.");
+  if (typeof body !== "string" || typeof mac !== "string" || body.length > MAX_REQUEST || mac.length > 128) fail("Invalid Fleet request.");
   const invitation = state.invites.find((i) => i.hash === fleetId(command.invite));
   if (!invitation || (invitation.member && invitation.member !== actor) || (pending && pending !== invitation)) fail("Invitation unavailable.", 403);
   if (JSON.parse(body)?.id !== actor) fail("Invalid Fleet request.");
@@ -137,7 +143,8 @@ function change({ actor, command, state }) {
   signed.records.push(record);
   const listed = (id) => signed.chain.members.some((m) => m.id === id);
   const manages = (id) => signed.chain.members.some((m) => m.id === id && m.role !== "member");
-  for (const kept of [state.hosts, state.seen, state.signers, signed.routes]) for (const id of Object.keys(kept)) if (!listed(id)) delete kept[id];
+  state.signers = offersWithoutKey(state.signers, signed.chain.members);
+  for (const kept of [state.hosts, state.seen, signed.routes]) for (const id of Object.keys(kept)) if (!listed(id)) delete kept[id];
   state.invites = state.invites.filter((i) => manages(i.issuer) && !listed(i.member));
 }
 
@@ -150,7 +157,7 @@ export function signedCommand({ actor, command, state, now, allowLocalRelay }) {
   if (heartbeat) state.seen[actor] = now;
   const done = (next = state) => ({ state: next, result: answer(next, actor, command), heartbeat });
   if (op === "create" || op === "read" || op === "join") return done();
-  if (op === "sign-key") return done(offerKey(state, actor, command));
+  if (op === "sign-key") return done(me.sign ? state : offerKey(state, state.signed.chain.members, actor, command));
   if (op === "host") setHost({ actor, command, state, allowLocalRelay });
   else if (op === "change") change({ actor, command, state });
   else if (op === "invite" || op === "deny") {

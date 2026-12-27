@@ -13,6 +13,7 @@ export const FLEET_PROTOCOL = 2;
 const MAX_MEMBERS = 64;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 const HOST_ID = /^[A-Za-z0-9_-]{22}$/;
+const isKey = (value) => typeof value === "string" && KEY.test(value);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -76,11 +77,11 @@ export const isLastAdmin = (members, target) => target.role === "admin" && !memb
 export const withoutMember = (members, id) =>
   members.filter((m) => m.id !== id).map((m) => (Array.isArray(m.scope) ? { ...m, scope: m.scope.filter((other) => other !== id) } : m));
 
-const isAddress = (host) => HOST_ID.test(host?.hostId) && KEY.test(host?.key);
+const isAddress = (host) => typeof host?.hostId === "string" && HOST_ID.test(host.hostId) && isKey(host.key);
 function identityOf(input) {
   const name = helloName(input?.name);
-  if (!name || !["phone", "computer"].includes(input.kind) || !KEY.test(input.id) || !KEY.test(input.key)) refuse("Invalid Fleet member.");
-  if (input.sign != null && !KEY.test(input.sign)) refuse("Invalid Fleet member.");
+  if (!name || !["phone", "computer"].includes(input.kind) || !isKey(input.id) || !isKey(input.key)) refuse("Invalid Fleet member.");
+  if (input.sign != null && !isKey(input.sign)) refuse("Invalid Fleet member.");
   const host = input.kind === "computer" && isAddress(input.host) ? { hostId: input.host.hostId, key: input.host.key } : null;
   return { id: input.id, name, kind: input.kind, key: input.key, sign: input.sign ?? null, host };
 }
@@ -89,9 +90,12 @@ const OWNER = { role: "admin", access: "full", scope: "all" };
 function firstMembers(entry) {
   if (entry.v !== FLEET_PROTOCOL || entry.op !== "create" || !Array.isArray(entry.members) || !entry.members.length) refuse("Invalid Fleet record.");
   const members = entry.members.map((member) => ({ ...identityOf(member), role: member.role, access: member.access, scope: member.scope }));
-  if (members.length > MAX_MEMBERS || new Set(members.map((m) => m.id)).size !== members.length || new Set(members.map((m) => m.key)).size !== members.length)
+  const repeats = (values) => new Set(values).size !== values.length;
+  const signing = members.flatMap((m) => m.sign ?? []);
+  if (members.length > MAX_MEMBERS || repeats(members.map((m) => m.id)) || repeats(members.map((m) => m.key)) || repeats(signing))
     refuse("Invalid Fleet member.");
   for (const member of members) Object.assign(member, fleetPermission(member, OWNER, members));
+  if (members.some((m) => m.role !== "member" && !m.sign)) refuse("Invalid Fleet member.");
   if (members[0].id !== entry.by || members[0].role !== "admin") refuse("Invalid Fleet record.");
   return members;
 }
@@ -112,7 +116,7 @@ function changedMembers(members, actor, entry) {
   if (actor.role !== "admin") refuse("An administrator must do this.", 403);
   const target = members.find((m) => m.id === entry.id) ?? refuse("Unknown member.", 404);
   if (entry.op === "sign-key") {
-    if (target.sign || !KEY.test(entry.sign) || members.some((m) => m.sign === entry.sign)) refuse("This device already has a signing key.", 409);
+    if (target.sign || !isKey(entry.sign) || members.some((m) => m.sign === entry.sign)) refuse("This device already has a signing key.", 409);
     return members.map((m) => (m === target ? { ...m, sign: entry.sign } : m));
   }
   if (entry.op === "remove") {
@@ -122,6 +126,7 @@ function changedMembers(members, actor, entry) {
   if (entry.op !== "edit") refuse("Unknown Fleet action.");
   if (entry.role !== "admin" && isLastAdmin(members, target)) refuse("Choose another administrator first.");
   const permission = fleetPermission(entry, actor, members);
+  if (permission.role !== "member" && !target.sign) refuse("Update Milagre on that device before making it an admin or approver.");
   return members.map((m) => (m === target ? { ...m, ...permission } : m));
 }
 

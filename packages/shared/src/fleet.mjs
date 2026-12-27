@@ -77,8 +77,8 @@ async function prepare({ state, command, identity, secretKey, random, now }) {
     if (state.secret && (state.fleet !== (invite?.fleet ?? fleetId(state.secret)) || state.snapshot?.members))
       throw new Error("Leave your current fleet first.");
     const member = await identity();
-    const secret = state.secret ?? fleetSecret(random);
-    const signer = state.signer ?? fleetSecret(random);
+    const secret = (invite && state.secret) || fleetSecret(random);
+    const signer = (invite && state.signer) || fleetSecret(random);
     const listed = { id: fleetId(secret), ...member, sign: signKeyOf(signer) };
     const saved = { ...state, ...NO_LIST, secret, signer, fleet: invite?.fleet ?? listed.id };
     if (!invite) {
@@ -95,7 +95,10 @@ async function prepare({ state, command, identity, secretKey, random, now }) {
   if (op === "invite") {
     const invite = fleetSecret(random);
     const link = fleetInviteLink({ fleet: state.fleet, invite, head: state.chain?.head });
-    return { link, outgoing: state.chain ? signedInvite({ chain: state.chain, secret: invite, secretKey, random }) : { op, invite } };
+    return {
+      link,
+      outgoing: state.chain ? signedInvite({ chain: state.chain, me, secret: invite, expires: now + FLEET_INVITE_MS, secretKey, random }) : { op, invite },
+    };
   }
   if (!state.chain) return { outgoing: command };
   if (CHANGES.has(op)) return { outgoing: signedChange({ state, command, me }) };
@@ -108,7 +111,7 @@ function settle({ state, answer, secretKey, checked }) {
   const me = fleetId(state.secret);
   if (!state.head && !answer.chain) return { ...state, checked, snapshot: readUnsigned({ state, answer, me, secretKey }) };
   try {
-    return { ...state, checked, joinCode: null, ...readSigned({ state, answer, me, secretKey }) };
+    return { ...state, checked, joinCode: null, ...readSigned({ state, answer, me, secretKey, now: checked }) };
   } catch (error) {
     throw new Error(error.message, { cause: error });
   }
@@ -155,7 +158,13 @@ export function createFleetClient({
     }
   }
 
+  async function readAgain(secretKey) {
+    const checked = now();
+    await save(settle({ state, answer: await send({ op: "read" }), secretKey, checked }));
+  }
+
   async function ask(command, secretKey, retry = true) {
+    if (state.head && !state.chain && AFTER_READING.has(command.op)) await readAgain(secretKey);
     const { save: saved, outgoing, link } = await prepare({ state, command, identity, secretKey, random, now: now() });
     if (saved) await save(saved);
     const started = now();
@@ -166,8 +175,7 @@ export function createFleetClient({
       return { next, answer, link, started };
     } catch (error) {
       if (!retry || error.status !== 409 || !AFTER_READING.has(command.op)) throw error;
-      const checked = now();
-      await save(settle({ state, answer: await send({ op: "read" }), secretKey, checked }));
+      await readAgain(secretKey);
       if (!state.chain) throw error;
     }
     return ask(command, secretKey, false);
