@@ -74,7 +74,7 @@ function pairingQr(link) {
  * desktop where to reach this Mac.
  * A device's first pairing waits for its owner: `awaitAllow` (handed to the relay and LAN hosts) holds the
  * request until `allowDevice` or `denyDevice` (by key, or by the six-digit `code` both screens show), the end of the
- * pairing window it arrived in, or its channel closing. `onPending(requests)` hears the list of waiting
+ * pairing window it arrived in, or its channel closing (a phone has 30 seconds to redial). `onPending(requests)` hears the list of waiting
  * `{ key, name, kind, code, at }` after each change; `pendingDevices()` reads it.
  * `hooks` ({ ids, receive, refused, owners }, see relay-host.cjs) are the Mac's webhook Routines: the relay host carries
  * them whenever phone access is on, and while it is off a relay host runs for them alone as long as `ids()` has any. Call

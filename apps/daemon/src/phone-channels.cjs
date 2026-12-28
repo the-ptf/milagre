@@ -246,7 +246,7 @@ async function waitForAllow(current, conn, record, accepted, { identity, kind, a
     sendFrame(current, DATA, conn, PENDING_NOTICE);
   };
   try {
-    return await awaitAllow({
+    const verdict = await awaitAllow({
       key: accepted.phoneKey,
       name: accepted.name,
       kind,
@@ -258,6 +258,7 @@ async function waitForAllow(current, conn, record, accepted, { identity, kind, a
         record.pendingTimer = setInterval(notice, pendingRepeatMs);
       },
     });
+    return verdict === "allowed" || current.conns.get(conn) === record ? verdict : "gone";
   } catch {
     abort.abort();
     return "dropped";
@@ -354,7 +355,7 @@ function createPhoneChannels({
     record.key = accepted.phoneKey;
     if (accepted.firstPairing) {
       const verdict = await waitForAllow(current, conn, record, accepted, { identity, kind, awaitAllow, diagnostics, sendFrame, pendingRepeatMs });
-      if (current.conns.get(conn) !== record) return;
+      if (verdict === "gone") return;
       if (verdict !== "allowed") return refuse(current, conn, "unknown-phone", NOT_ALLOWED[verdict]);
       try {
         await phones.add(accepted.phoneKey, { kind, name: accepted.name });

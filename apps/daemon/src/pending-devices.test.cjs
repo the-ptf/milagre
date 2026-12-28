@@ -2,8 +2,9 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createPendingDevices } = require("./pending-devices.cjs");
 
-function queue(t) {
-  const pending = createPendingDevices({ now: () => 0, until: () => 60_000, onPending: () => {} });
+function queue(t, { redialMs } = {}) {
+  const shown = [];
+  const pending = createPendingDevices({ now: () => 0, until: () => 60_000, onPending: (requests) => void shown.push(requests), redialMs });
   const live = [];
   t.after(() => pending.dropAll());
   const ask = (key, kind, code = null) => {
@@ -13,7 +14,7 @@ function queue(t) {
     live.push(request);
     return request;
   };
-  return { pending, ask };
+  return { pending, ask, shown };
 }
 
 test("reopening pairing keeps the kind of a request still waiting", async (t) => {
@@ -29,14 +30,14 @@ test("reopening pairing keeps the kind of a request still waiting", async (t) =>
 
 test("reopening pairing forgets a request that ended", async (t) => {
   const { pending, ask } = queue(t);
-  const asPhone = ask("keyA", "phone");
-  asPhone.abort.abort();
-  assert.equal(await asPhone.verdict, "dropped");
-  pending.reopen();
   const asComputer = ask("keyA", "computer");
-  assert.equal(asComputer.waited, true);
+  asComputer.abort.abort();
+  assert.equal(await asComputer.verdict, "dropped");
+  pending.reopen();
+  const asPhone = ask("keyA", "phone");
+  assert.equal(asPhone.waited, true);
   pending.deny("keyA");
-  assert.equal(await asComputer.verdict, "denied");
+  assert.equal(await asPhone.verdict, "denied");
 });
 
 test("an allowed key keeps its kind while it saves, so a redial can't ask as the other kind", async (t) => {
@@ -50,7 +51,7 @@ test("an allowed key keeps its kind while it saves, so a redial can't ask as the
 });
 
 test("a code stays with the key that showed it, so Allow by code can't reach another key", async (t) => {
-  const { pending, ask } = queue(t);
+  const { pending, ask } = queue(t, { redialMs: 0 });
   const phone = ask("keyA", "phone", "123456");
   phone.abort.abort();
   assert.equal(await phone.verdict, "dropped");
@@ -61,7 +62,7 @@ test("a code stays with the key that showed it, so Allow by code can't reach ano
 });
 
 test("phones that came and went don't use up the history a new computer needs", async (t) => {
-  const { pending, ask } = queue(t);
+  const { pending, ask } = queue(t, { redialMs: 0 });
   for (let i = 0; i < 256; i++) {
     const request = ask(`phone${i}`, "phone");
     request.abort.abort();
@@ -72,4 +73,52 @@ test("phones that came and went don't use up the history a new computer needs", 
   assert.equal(desk.waited, true);
   pending.allow("deskA");
   assert.equal(await desk.verdict, "allowed");
+});
+
+test("a phone that keeps hanging up and redialing stays one request on screen, and Allow reaches it", async (t) => {
+  const { pending, ask, shown } = queue(t);
+  let phone;
+  for (let i = 0; i < 8; i++) {
+    phone = ask("keyA", "phone", "123456");
+    assert.equal(phone.waited, true);
+    phone.abort.abort();
+  }
+  phone = ask("keyA", "phone", "123456");
+  assert.deepEqual(
+    shown.map((requests) => requests.map(({ key, code }) => [key, code])),
+    [[["keyA", "123456"]]],
+  );
+  pending.allow("123456");
+  assert.equal(await phone.verdict, "allowed");
+  assert.deepEqual(pending.list(), []);
+});
+
+test("Allow reaches a phone that hung up and has not redialed yet", async (t) => {
+  const { pending, ask } = queue(t);
+  const phone = ask("keyA", "phone", "123456");
+  phone.abort.abort();
+  pending.allow("123456");
+  assert.equal(await phone.verdict, "allowed");
+});
+
+test("a phone that hung up and never redials leaves the screen", async (t) => {
+  const { pending, ask, shown } = queue(t, { redialMs: 5 });
+  const phone = ask("keyA", "phone", "123456");
+  phone.abort.abort();
+  assert.equal(pending.list().length, 1);
+  assert.equal(await phone.verdict, "dropped");
+  assert.deepEqual(shown.at(-1), []);
+  assert.throws(() => pending.allow("123456"), /no longer waiting/);
+});
+
+test("a redial takes over the wait, so the socket it replaced can't end it", async (t) => {
+  const { pending, ask } = queue(t, { redialMs: 0 });
+  const first = ask("keyA", "phone", "123456");
+  const second = ask("keyA", "phone", "123456");
+  assert.equal(await first.verdict, "dropped");
+  first.abort.abort();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(pending.list().length, 1);
+  pending.allow("123456");
+  assert.equal(await second.verdict, "allowed");
 });

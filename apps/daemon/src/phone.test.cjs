@@ -1030,12 +1030,12 @@ test("a key keeps the kind it asked as after its request ends, until its owner d
   const { phone, ask } = await asking(t);
   const first = ask("keyA", "Ana's iPhone", { kind: "phone" });
   first.abort.abort();
-  assert.equal(await first.verdict, "dropped");
   const swapped = ask("keyA", "Ana's iPhone", { kind: "computer" });
-  assert.equal(swapped.waited, false, "a request that ended still holds its kind");
+  assert.equal(swapped.waited, false, "a phone that hung up still holds its kind");
   assert.equal(await swapped.verdict, "busy");
   const again = ask("keyA", "Ana's iPhone", { kind: "phone" });
   assert.equal(again.waited, true);
+  assert.equal(await first.verdict, "dropped");
   phone.denyDevice("keyA");
   assert.equal(await again.verdict, "denied");
   const asComputer = ask("keyA", "studio", { kind: "computer" });

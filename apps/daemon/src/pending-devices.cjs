@@ -1,5 +1,6 @@
 const MAX_PENDING_DEVICES = 4;
 const MAX_ASKED = 256;
+const REDIAL_MS = 30_000;
 const NOT_WAITING = "That device is no longer waiting. Ask it to pair again.";
 
 function pendingEntry(pending, keyOrCode) {
@@ -15,8 +16,10 @@ function pendingEntry(pending, keyOrCode) {
  * showed it, until its owner denies it or a reopened pairing window finds the request gone, so a decision always grants
  * the key and kind the owner was shown, also to a redial while the allowed key is still saving. A key that was just saved drops its other waiting request (`drop`), so a removal
  * can't be undone by allowing a redial that queued while it saved. Each kind has its own four places and its own history.
+ * A phone that hangs up keeps its request for `redialMs`: its redial takes over the wait without the owner's prompt
+ * changing, and Allow counts even between dials. A computer's request ends with its connection.
  */
-function createPendingDevices({ now, until, onPending }) {
+function createPendingDevices({ now, until, onPending, redialMs = REDIAL_MS }) {
   const pending = new Map();
   const askedAs = new Map();
   const list = () => [...pending.values()].map(({ key, name, kind, code, at }) => ({ key, name, kind, code, at }));
@@ -37,30 +40,57 @@ function createPendingDevices({ now, until, onPending }) {
       if (signal?.aborted) return resolve("dropped");
       const left = until() - now();
       if (left <= 0) return resolve("expired");
-      if (noRoomFor(key, kind, code)) return resolve("busy");
-      const entry = { key, name, kind, code, at: now(), settle };
-      const timer = setTimeout(() => settle("expired"), left);
-      const onAbort = () => settle("dropped");
-      signal?.addEventListener("abort", onAbort, { once: true });
-      function settle(verdict) {
-        if (pending.get(key) !== entry) return;
-        pending.delete(key);
-        if (verdict === "denied") askedAs.delete(key);
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        changed();
-        resolve(verdict);
-      }
-      askedAs.set(key, { kind, code });
-      pending.set(key, entry);
+      const current = pending.get(key);
+      const redial = kind === "phone" && current?.kind === kind && current.code === code && current.name === name;
+      if (!redial && noRoomFor(key, kind, code)) return resolve("busy");
+      const entry = redial ? current : hold({ key, name, kind, code }, left);
+      entry.wait(resolve, signal);
       try {
         waiting?.();
       } catch {
-        settle("dropped");
+        entry.settle("dropped");
         return;
       }
-      changed();
+      if (!redial) changed();
     });
+  }
+  function hold(request, left) {
+    const { key, kind, code } = request;
+    let release = () => {};
+    let answerWaiter;
+    const entry = {
+      ...request,
+      at: now(),
+      wait(resolve, signal) {
+        release();
+        answerWaiter?.("dropped");
+        answerWaiter = resolve;
+        let redialTimer;
+        const onAbort = () => {
+          if (kind === "phone") redialTimer = setTimeout(() => settle("dropped"), redialMs);
+          else settle("dropped");
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        release = () => {
+          clearTimeout(redialTimer);
+          signal?.removeEventListener("abort", onAbort);
+        };
+      },
+      settle,
+    };
+    const timer = setTimeout(() => settle("expired"), left);
+    function settle(verdict) {
+      if (pending.get(key) !== entry) return;
+      pending.delete(key);
+      if (verdict === "denied") askedAs.delete(key);
+      clearTimeout(timer);
+      release();
+      changed();
+      answerWaiter(verdict);
+    }
+    askedAs.set(key, { kind, code });
+    pending.set(key, entry);
+    return entry;
   }
   function answer(keyOrCode, verdict) {
     pendingEntry(pending, keyOrCode).settle(verdict);
