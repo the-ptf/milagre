@@ -630,6 +630,29 @@ test("a new phone is held for Allow like a computer and saved only once allowed,
   h.close(12n);
 });
 
+test("a phone allowed after it hung up is saved, so its next hello opens at once", async () => {
+  let allow;
+  const awaitAllow = (request) =>
+    new Promise((resolve) => {
+      allow = () => resolve("allowed");
+      request.waiting();
+    });
+  const h = harness({ awaitAllow });
+  const phone = h.device();
+  h.open(14n);
+  phone.hello(14n);
+  h.close(14n);
+  const from = h.sent.length;
+  allow();
+  await until(() => h.store.has(b64url(phone.key.publicKey)), "the phone to be saved");
+  await sleep(10);
+  assert.equal(h.sent.length, from, "nothing is sent to the connection that ended");
+  h.open(15n);
+  phone.hello(15n);
+  assert.ok(phone.finish());
+  h.close(15n);
+});
+
 test("a known phone's hello alone could be a replay: it is neither seen nor connected until one of its frames opens", async () => {
   const seen = [];
   const h = harness({ seen: (key, info) => void seen.push([key, info.name]) });
