@@ -190,6 +190,7 @@ async function walkChat(page) {
 /** Opens `count` different Chats from the sidebar, one after another, scrolling the list as it goes. */
 async function walkProject(page, count) {
   const opened = [];
+  const openMs = [];
   for (let index = 0; opened.length < count && index < count * 3; index++) {
     const id = await page.evaluate(`(() => {
       const rows = [...document.querySelectorAll("aside [data-chat-id]")];
@@ -200,12 +201,33 @@ async function walkProject(page, count) {
     if (!id) break;
     const button = `document.querySelector('aside [data-chat-id="${id}"] button[data-inbox-row]')`;
     await until(() => page.evaluate(`!!${button}`), `the sidebar row of Chat ${id}`, 30000);
-    await page.evaluate(`${button}.click()`);
+    if (await page.evaluate(`${button}.getAttribute("aria-current") === "page"`)) continue;
+    const elapsed = await page.evaluate(`new Promise((done) => {
+      for (const message of document.querySelectorAll('[data-slot="message"]')) message.dataset.perfSeen = "";
+      const clicked = performance.now();
+      ${button}.click();
+      const fresh = () => document.querySelector('[data-slot="message"]:not([data-perf-seen])');
+      const finish = (value) => {
+        observer.disconnect();
+        clearTimeout(timer);
+        done(value);
+      };
+      const observer = new MutationObserver(() => fresh() && finish(performance.now() - clicked));
+      const timer = setTimeout(() => finish(null), 30000);
+      observer.observe(document.body, { childList: true, subtree: true });
+      if (fresh()) finish(performance.now() - clicked);
+    })`);
+    if (elapsed === null) throw new Error(`Timed out: the messages of Chat ${id}`);
     await until(() => page.evaluate(`!!document.querySelector('[contenteditable=true][aria-label="Prompt"]')`), "the composer", 60000);
+    openMs.push(elapsed);
     await delay(700);
     opened.push(id);
   }
-  return { chatsOpened: opened.length };
+  const sorted = openMs.toSorted((a, b) => a - b);
+  return {
+    chatsOpened: opened.length,
+    openMs: { p50: round(sorted[Math.floor(sorted.length / 2)] ?? 0), p90: round(sorted[Math.floor(sorted.length * 0.9)] ?? 0) },
+  };
 }
 
 async function workload(name, page) {
@@ -496,6 +518,7 @@ function summarize(runs) {
     rendererJsHeapMb: at((run) => run.rendererJsHeapMb),
     domElements: at((run) => run.domElements),
     workloadMs: at((run) => run.workloadMs),
+    ...(runs.every((run) => run.openMs) ? { openMs: { p50: at((run) => run.openMs.p50), p90: at((run) => run.openMs.p90) } } : {}),
   };
 }
 

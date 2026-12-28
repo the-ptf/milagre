@@ -29,6 +29,8 @@ It reports `windowMs` (spawn to the window's page starting to load: the main pro
 
 `--projects n` registers n Projects before the first launch, through the checkout's own registry and recents: the run's repository and n - 1 others, each with a GitHub-style `origin` under one of three owners, two Worktrees and a Chat in each checkout. Without it the app registers the one repository itself on its first launch. The host's `fetch` and `gh` go through a proxy that refuses every connection, so nothing leaves the computer.
 
+`PERF_NODE_OPTIONS` adds to the `NODE_OPTIONS` of the run's main process and host (`--require <file>` to time module loading, say), and `PERF_ELECTRON_FLAGS` adds Chromium switches, space-separated: `--trace-startup=devtools.timeline,v8.execute,blink,loading --trace-startup-format=json --trace-startup-file=<file> --trace-startup-duration=3` saves the launch's trace for Perfetto or DevTools.
+
 For a before and after, keep a copy of the baseline checkout with its own `node_modules` and built renderer (on macOS `cp -cR` makes one in seconds; delete its `.git` file) and pass `--root <copy>`, alternating with runs of your checkout. `--dist <folder>` points at another built renderer.
 
 Options: `--visible` (show the window, so paint and GPU work count), `--new-chat` (press ⌘N first: a new Chat's page), `--seconds n` (per scenario, or per reply in a soak), `--turns n`, `--settle n` (seconds to wait after the Chat opens), `--out file`, `--state <.milagre>`, `--heap <prefix>` (a soak writes `<prefix>-before.heapsnapshot` and `<prefix>-after.heapsnapshot`, which Chrome DevTools can compare).
@@ -75,11 +77,11 @@ npm run perf:memory -- compare before.json after.json
 
 Each run builds its fixture from a fixed seed (`memory-fixtures.cjs`), starts its own Electron on `apps/desktop` and `dist/` with its own profile, `HOME`, Chats home and throwaway repository, and drives one workload:
 
-| Scenario        | Fixture                                                     | Workload                                                                                |
-| --------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `new-chat`      | One Worktree, one short Chat                                | Open the Chat, press ⌘N, wait for the empty page                                        |
-| `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                   |
-| `large-project` | 100 Worktrees, 1,200 Chats (15,290 messages, 37 MB on disk) | Open the first Chat, then 20 Chats down the sidebar, 700 ms each, scrolling to each row |
+| Scenario        | Fixture                                                     | Workload                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new-chat`      | One Worktree, one short Chat                                | Open the Chat, press ⌘N, wait for the empty page                                                                                                                       |
+| `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                                                                                                  |
+| `large-project` | 100 Worktrees, 1,200 Chats (15,290 messages, 37 MB on disk) | Open the first Chat, then 20 Chats down the sidebar, 700 ms each, scrolling to each row; `openMs` is p50 and p90 from the click to the Chat's first message in the DOM |
 
 It samples `footprint` (physical footprint, what Activity Monitor shows as Memory) of every process every 500 ms through launch, workload and a `--settle` second idle (default 50, so the steady window starts after the new Chat page's intro animations, which end about 36 s in). `steady` is the median of the samples in the last `--window` seconds (default 10) of the settle; `peak` is the highest simultaneous sum sampled. `desktop` is the Electron main process and everything it started (GPU, renderer, utility); `host` is the background host and its children. `compare` prints both with the change in MB and percent, and each process kind's steady value.
 

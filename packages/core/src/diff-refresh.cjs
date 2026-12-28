@@ -13,7 +13,10 @@ class DiffRefresher {
     this.lastFocus = new Map();
     this.stepKinds = new Map();
     this.pending = [];
+    this.swept = [];
     this.active = 0;
+    this.reads = 0;
+    this.lastRead = new Map();
   }
 
   observe(chatId, event) {
@@ -44,7 +47,7 @@ class DiffRefresher {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     this.stepKinds.clear();
-    for (const job of this.pending.splice(0)) job.resolve(null);
+    for (const job of [...this.pending.splice(0), ...this.swept.splice(0)]) job.resolve(null);
   }
 
   focused(projectPath) {
@@ -71,17 +74,28 @@ class DiffRefresher {
     await this.refresh(projectPath, [worktreeId]);
   }
 
-  read(worktree) {
+  read(worktree, { sweep = false } = {}) {
     if (this.closed || !worktree) return Promise.resolve(null);
     return new Promise((resolve) => {
-      this.pending.push({ worktree, resolve });
+      if (sweep) this.swept.push({ worktree, resolve, after: this.reads });
+      else this.pending.push({ worktree, resolve });
       this.drain();
     });
   }
 
+  /** Reads run four at a time; a sweep's one at a time when nothing else reads, skipping a Worktree read since it was asked for. */
   drain() {
-    while (!this.closed && this.active < 4 && this.pending.length) {
-      const { worktree, resolve } = this.pending.shift();
+    while (!this.closed) {
+      let job;
+      if (this.active < 4 && this.pending.length) job = this.pending.shift();
+      else if (this.active === 0 && this.swept.length) job = this.swept.shift();
+      else return;
+      const { worktree, resolve, after } = job;
+      if (after !== undefined && (this.lastRead.get(worktree.path) ?? -1) >= after) {
+        resolve(null);
+        continue;
+      }
+      this.lastRead.set(worktree.path, this.reads++);
       this.active++;
       Promise.resolve()
         .then(() => this.readDiffStat(worktree.path, worktree.base))
@@ -132,15 +146,20 @@ class DiffRefresher {
     await Promise.all([...byProject].map(([projectPath, ids]) => this.refresh(projectPath, ids)));
   }
 
-  async refresh(projectPath, worktreeIds) {
+  /** Re-reads a Project's Worktrees behind every other read, so a first read of many Projects doesn't hold up the ones in use. */
+  sweep(projectPath) {
+    return this.refresh(projectPath, undefined, { sweep: true });
+  }
+
+  async refresh(projectPath, worktreeIds, { sweep = false } = {}) {
     if (this.closed) return;
     const state = await this.states.get(projectPath);
     const ids = worktreeIds ?? worktreesWithChats(state);
-    if (!worktreeIds) for (const id of ids) this.lastFocus.set(`${projectPath}\0${id}`, this.now());
+    if (!worktreeIds && !sweep) for (const id of ids) this.lastFocus.set(`${projectPath}\0${id}`, this.now());
     const stats = await Promise.all(
       ids.map(async (id) => {
         const worktree = state.worktrees[id];
-        return [id, await this.read(worktree)];
+        return [id, await this.read(worktree, { sweep })];
       }),
     );
     if (this.closed) return;

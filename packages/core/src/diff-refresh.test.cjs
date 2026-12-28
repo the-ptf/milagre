@@ -238,3 +238,40 @@ test("a step completed without a recorded start still refreshes, and a turn end 
   await waitUntil(() => reads.length === 2);
   diffs.close();
 });
+
+test("a sweep reads one Worktree at a time behind other reads, and skips one read since it was asked for", async () => {
+  const started = [];
+  const finish = new Map();
+  const states = new ProjectStates({
+    read: async (projectPath) => ({
+      worktrees: Object.fromEntries([1, 2, 3].map((id) => [id, { id, name: `w${id}`, path: `${projectPath}-${id}` }])),
+      sessions: Object.fromEntries([1, 2, 3].map((id) => [id, { id, worktree_id: id, summary: { count: 1 } }])),
+      messages: [],
+    }),
+    save: async () => {},
+  });
+  const diffs = new DiffRefresher({
+    states,
+    readDiffStat: (worktreePath) => {
+      started.push(worktreePath);
+      return new Promise((resolve) => finish.set(worktreePath, () => resolve({ added: 1, removed: 0 })));
+    },
+    update: (path, change) => states.update(path, change),
+  });
+  await states.get("/a");
+  const swept = diffs.sweep("/a");
+  await waitUntil(() => started.length === 1);
+  const refreshed = diffs.refresh("/a", [3]);
+  await waitUntil(() => started.length === 2);
+  assert.deepEqual(started, ["/a-1", "/a-3"]);
+  finish.get("/a-1")();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(started.length, 2);
+  finish.get("/a-3")();
+  await refreshed;
+  await waitUntil(() => started.length === 3);
+  finish.get("/a-2")();
+  await swept;
+  assert.deepEqual(started, ["/a-1", "/a-3", "/a-2"]);
+  assert.deepEqual((await states.get("/a")).worktrees[2].diff, { added: 1, removed: 0 });
+});

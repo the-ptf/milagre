@@ -73,8 +73,7 @@ async function untrackedLines(cwd) {
 async function readDiffStat(cwd, base) {
   try {
     const ref = await cachedDiffBase(cwd, base);
-    const mergeBase = ref === "HEAD" ? "HEAD" : (await git(cwd, ["merge-base", ref, "HEAD"])).trim();
-    const tracked = sumNumstat(await git(cwd, ["diff", "--numstat", mergeBase, ...PATHSPEC]));
+    const tracked = sumNumstat(await git(cwd, ["diff", "--numstat", ...(ref === "HEAD" ? ["HEAD"] : ["--merge-base", ref]), ...PATHSPEC]));
     return { added: tracked.added + (await untrackedLines(cwd)), removed: tracked.removed };
   } catch {
     return null;

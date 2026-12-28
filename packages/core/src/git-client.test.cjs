@@ -339,3 +339,43 @@ test("worktree list runs Git again only when the repository's worktrees changed 
   assert.deepEqual(await names(), ["main", "two"], "and one removed");
   assert.equal(lists, 4);
 });
+
+test("a checkout's top folder and common Git folder are asked of Git again only when its Git files changed", async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-locate-")));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const main = path.join(root, "main");
+  const run = (...args) => execFileSync("git", args, { stdio: "ignore" });
+  run("init", "-q", "-b", "main", main);
+  run("-C", main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+  let asked = 0;
+  const git = createGit({
+    execFile: (command, args, options, done) => {
+      if (args.includes("rev-parse")) asked++;
+      return execFile(command, args, options, done);
+    },
+  });
+  const top = async () => (await git.text(main, ["rev-parse", "--show-toplevel"])).trim();
+  assert.equal(await top(), main);
+  assert.equal(await top(), main);
+  assert.equal(await git.commonDir(main), path.join(main, ".git"));
+  assert.equal(await git.commonDir(main), path.join(main, ".git"));
+  assert.equal(asked, 2, "each is asked once while nothing changed");
+  await fs.writeFile(path.join(main, ".git", "milagre-runtime.lock"), "");
+  assert.equal(await top(), main);
+  assert.equal(asked, 2, "a file Milagre writes in .git changes nothing");
+  run("-C", main, "worktree", "add", "-q", "-b", "one", path.join(root, "one"));
+  assert.equal(await top(), main);
+  assert.equal(asked, 3, "a worktree added asks again");
+  const origin = async () => (await git.text(main, ["remote", "get-url", "origin"])).trim();
+  run("-C", main, "remote", "add", "origin", "https://github.com/one/repo.git");
+  assert.equal(await origin(), "https://github.com/one/repo.git");
+  assert.equal(await origin(), "https://github.com/one/repo.git");
+  run("-C", main, "remote", "set-url", "origin", "https://github.com/two/repo.git");
+  assert.equal(await origin(), "https://github.com/two/repo.git", "a changed origin is read again");
+  const plain = path.join(root, "plain");
+  await fs.mkdir(path.join(plain, "sub"), { recursive: true });
+  run("init", "-q", plain);
+  await git.run(path.join(plain, "sub"), ["rev-parse", "--show-toplevel"]);
+  await git.run(path.join(plain, "sub"), ["rev-parse", "--show-toplevel"]);
+  assert.equal(asked, 5, "a folder inside a checkout is never answered from memory");
+});

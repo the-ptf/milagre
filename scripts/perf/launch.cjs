@@ -121,8 +121,15 @@ async function launchOnce(work, repo, launcher, binDir, options) {
       : {}),
     ...launcher.env,
   };
+  if (process.env.PERF_NODE_OPTIONS) env.NODE_OPTIONS = [env.NODE_OPTIONS, process.env.PERF_NODE_OPTIONS].filter(Boolean).join(" ");
   const hostBefore = cpuOf(processes(work).filter((row) => row.kind === "host"));
-  const flags = [`--user-data-dir=${path.join(work, "profile")}`, "--remote-debugging-port=0", "--use-mock-keychain", "--proxy-server=http://127.0.0.1:9"];
+  const flags = [
+    `--user-data-dir=${path.join(work, "profile")}`,
+    "--remote-debugging-port=0",
+    "--use-mock-keychain",
+    "--proxy-server=http://127.0.0.1:9",
+    ...(process.env.PERF_ELECTRON_FLAGS ? process.env.PERF_ELECTRON_FLAGS.split(" ") : []),
+  ];
   const started = Date.now();
   const app = spawn(launcher.command, [...launcher.args, ...flags], { cwd: repo, env, stdio: ["ignore", "ignore", "pipe"] });
   let port;
